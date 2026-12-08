@@ -1380,6 +1380,19 @@ class TestLoadSocSpecFailureShape(unittest.TestCase):
             str(ctx.exception), "silicon ref 'acme:widget' is not a triple-colon string")
 
 
+_UART3_PINCTRL_BLOCK = (
+    "\tpinctrl_uart3: pinctrl_uart3 {\n"
+    "\t\tgroup0 {\n\t\t\tpinmux = <PIN_P1_2__UART3_RX_A>;\n"
+    "\t\t\tinput-enable;\n\t\t};\n\n"
+    "\t\tgroup1 {\n\t\t\tpinmux = <PIN_P1_3__UART3_TX_A>;\n\t\t};\n"
+    "\t};\n\n")
+_UART3_DTS_BLOCK = (
+    "/* E1M UART1 (routed in board.yaml): Alif UART3. */\n"
+    "&uart3 {\n\tstatus = \"okay\";\n\tpinctrl-0 = <&pinctrl_uart3>;\n"
+    "\tpinctrl-names = \"default\";\n};\n\n"
+    "/ {\n\taliases {\n\t\talp-uart1 = &uart3;\n\t};\n};\n\n")
+
+
 class TestZephyrBoardCli(unittest.TestCase):
     """`scripts/alp_project.py --emit zephyr-board` writes the board
     directory the docs describe."""
@@ -1401,6 +1414,7 @@ class TestZephyrBoardCli(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             committed_dir = BOARDS_ROOT / "e1m_aen801_m55_he"
+            seen: set[str] = set()
             for committed_file in committed_dir.iterdir():
                 if committed_file.name in HAND_MAINTAINED:
                     continue
@@ -1410,15 +1424,15 @@ class TestZephyrBoardCli(unittest.TestCase):
                 generated = generated_file.read_text(encoding="utf-8")
                 # The EVK preset this example resolves routes E1M UART1, so the
                 # CLI (unlike the project-less committed tree) also enables
-                # uart3 (#3136); everything else must match byte-for-byte.
-                generated = re.sub(
-                    r"\tpinctrl_uart3: pinctrl_uart3 \{.*?\n\t\};\n\n", "",
-                    generated, flags=re.S)
-                generated = re.sub(
-                    r"/\* E1M UART1 \(routed.*?alp-uart1 = &uart3;\n\t\};\n\};\n\n",
-                    "", generated, flags=re.S)
+                # uart3 (#3136).  Those blocks must be present, exactly as
+                # below; everything else matches the committed tree.
+                for block in (_UART3_PINCTRL_BLOCK, _UART3_DTS_BLOCK):
+                    if block in generated:
+                        seen.add(block)
+                        generated = generated.replace(block, "", 1)
                 self.assertEqual(
                     generated, committed_file.read_text(encoding="utf-8"))
+            self.assertEqual(seen, {_UART3_PINCTRL_BLOCK, _UART3_DTS_BLOCK})
 
     def test_cli_requires_core(self) -> None:
         board_yaml = REPO / "examples" / "aen" / "aen-analog-validate" / "board.yaml"

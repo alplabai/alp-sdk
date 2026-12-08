@@ -276,6 +276,43 @@ follow-up once the upstream SoM board files lock the gpio bank/index
 columns.  Encoders, cameras, and other non-bus device classes follow
 the same rule.
 
+### Routed UARTs in the generated Zephyr board (`--emit zephyr-board`, AEN)
+
+`--emit zephyr-board` enables every E1M UART the project routes in
+`e1m_routes.buses` (`E1M_UART<N>`), not only the console. E1M UART0 is
+the console and is always wired; each other routed UART gets, in the
+generated board tree:
+
+- its Alif UART node set to `status = "okay"` (E1M UART1 is `uart3`),
+- a `pinctrl_<node>` group with every routed pad -- RX and CTS carry
+  `input-enable`,
+- `hw-flow-control;` when both RTS and CTS are routed,
+- an `alp-uart<N>` alias, which is what `alp_uart_open()` resolves.
+
+The E1M edge has no RTS/CTS functions, so a UART route entry names the
+spare E1M pads the carrier wires to them:
+
+```yaml
+e1m_routes:
+  buses:
+    - { e1m: E1M_UART1, macro: MY_UART_PORT, rts_pad: A19, cts_pad: AB2 }
+```
+
+`rts_pad` and `cts_pad` are both-or-neither, must differ, and must not
+be a pad another route in the same board already uses (A19 is
+`CAN_STBY`, AB2 is `PDM_D1`, so those clash with a routed CAN0 or
+PDM1). Each pad resolves through `metadata/pinmux/aen.yaml` to its SoC
+pad, then to the RTS/CTS alternate listed in
+`metadata/e1m_modules/aen/uart-flow-control.yaml` (schema
+`metadata/schemas/aen-uart-flow-control-v1.schema.json`). To support
+another UART or pad, add its alternate there; a pad with no alternate
+is refused.
+
+Behaviour change: the EVK preset already routes E1M UART1, so a
+project on it now gets `uart3` enabled as `alp-uart1` (no RTS/CTS)
+without a hand-written overlay. An existing overlay that defines the
+same group, node or alias still builds; the definitions merge.
+
 ### What the loader does NOT yet do
 
 - **Cross-validation against `metadata/socs/*.json`** -- the loader

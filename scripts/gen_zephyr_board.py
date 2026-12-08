@@ -1009,16 +1009,47 @@ def _routed_uarts(e1m_routes: dict[str, Any] | None) -> list[dict[str, Any]]:
     """
     out: dict[int, dict[str, Any]] = {}
     for ent in (e1m_routes or {}).get("buses") or []:
-        m = re.match(r"^E1M(?:_X)?_UART(\d+)$", ent.get("e1m", ""))
-        if m and int(m.group(1)) != 0:
-            out[int(m.group(1))] = {
-                "index": int(m.group(1)),
-                "rts_pad": ent.get("rts_pad"), "cts_pad": ent.get("cts_pad")}
+        m = re.match(r"^E1M(_X)?_UART(\d+)$", ent.get("e1m", ""))
+        if not m:
+            continue
+        if m.group(1):
+            raise ZephyrBoardEmitError(
+                f"{ent['e1m']}: E1M-X UART routes do not apply to the AEN "
+                "(E1M-only) family")
+        n = int(m.group(2))
+        rts, cts = ent.get("rts_pad"), ent.get("cts_pad")
+        if (rts is None) != (cts is None):
+            raise ZephyrBoardEmitError(
+                f"E1M_UART{n}: set both rts_pad and cts_pad (hardware flow "
+                "control needs both) or neither")
+        if rts is not None and rts == cts:
+            raise ZephyrBoardEmitError(
+                f"E1M_UART{n}: rts_pad and cts_pad are both {rts!r}")
+        if n != 0:
+            out[n] = {"index": n, "rts_pad": rts, "cts_pad": cts}
     return [out[i] for i in sorted(out)]
 
 
+def _route_claims_function(inst: str, func: str) -> bool:
+    """Does the board route instance *inst* (`E1M_` and `GPIO_` stripped, e.g.
+    ``CAN0``, ``PDM1``, ``IO4``) use the aen.yaml `e1m_function` *func*?
+
+    Best effort on aen.yaml's naming: ``CAN0H/CAN0_TX`` is claimed by CAN0,
+    ``PDM_D1`` by PDM1, an index-less ``CAN_STBY`` by any CAN instance.
+    """
+    m = re.fullmatch(r"([A-Z][A-Z0-9]*?)(\d+)", inst)
+    for alt in func.split("/"):
+        if alt.startswith(inst) and not alt[len(inst):][:1].isdigit():
+            return True
+        if m and alt.startswith(m.group(1) + "_"):
+            d = re.search(r"(\d+)(?:_|$)", alt[len(m.group(1)) + 1:])
+            if d is None or d.group(1) == m.group(2):
+                return True
+    return False
+
+
 def _aen_routed_uart_pins(
-    metadata_root: Path, routed: list[dict[str, Any]],
+    metadata_root: Path, e1m_routes: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
     """Resolve each routed UART to its SoC node, pad macros and flow control.
 
@@ -1026,8 +1057,11 @@ def _aen_routed_uart_pins(
     RTS/CTS by the named E1M pad) and metadata/e1m_modules/aen/
     uart-flow-control.yaml (the RTS/CTS alternate of that SoC pad).
     """
+    routed = _routed_uarts(e1m_routes)
     if not routed:
         return []
+    others = [(sec, ent["e1m"]) for sec, ents in (e1m_routes or {}).items()
+              for ent in ents or [] if isinstance(ent, dict) and "e1m" in ent]
     pads = (_load_yaml(metadata_root / "pinmux" / "aen.yaml").get("pads") or [])
     by_func = {r["e1m_function"]: r for r in pads}
     by_pad = {r["e1m_pad"]: r for r in pads}
@@ -1052,13 +1086,21 @@ def _aen_routed_uart_pins(
                 raise ZephyrBoardEmitError(
                     f"E1M_UART{n} {sig}_pad {pad!r} is not an E1M pad in "
                     "metadata/pinmux/aen.yaml")
+            for _sec, inst in others:
+                short = inst.removeprefix("E1M_").removeprefix("GPIO_")
+                if inst == f"E1M_UART{n}":
+                    continue
+                if _route_claims_function(short, row["e1m_function"]):
+                    raise ZephyrBoardEmitError(
+                        f"E1M_UART{n} {sig}_pad {pad!r} is {row['e1m_function']} "
+                        f"on the E1M edge, already used by route {inst}")
             sp = row["silicon_pad"].split("/")[0]
             alt = next((a for a in (fc.get(node) or {}).get(sig) or []
                         if a["silicon_pad"] == sp), None)
             if alt is None:
                 raise ZephyrBoardEmitError(
                     f"E1M_UART{n} {sig}_pad {pad!r} is SoC pad {sp}, which has no "
-                    f"{node.upper()} {sig.upper()} alternate in "
+                    f"{node.upper()} {sig.upper()} alternate; add it to "
                     "metadata/e1m_modules/aen/uart-flow-control.yaml")
             entry[sig] = {"e1m_pad": pad, **row,
                           "macro": f"PIN_{sp}__{alt['silicon_peripheral']}"}
@@ -3584,8 +3626,7 @@ def emit_zephyr_board(
         # aen.yaml (an edge-pad projection) has no row for them -- see
         # _load_aen_on_module_links().
         on_module_links = _load_aen_on_module_links(metadata_root)
-        routed_uarts = _aen_routed_uart_pins(
-            metadata_root, _routed_uarts(e1m_routes))
+        routed_uarts = _aen_routed_uart_pins(metadata_root, e1m_routes)
         aen_pinctrl_relpath = f"{dir_name}/{dir_name}-pinctrl.dtsi"
         aen_dts_relpath = f"{dir_name}/{basename}.dts"
         files[aen_pinctrl_relpath] = _aen_pinctrl_dtsi(
