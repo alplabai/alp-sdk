@@ -67,18 +67,22 @@ struct _dw_port {
 
 #define _DW_NODE(idx) DT_ALIAS(_CONCAT(alp_uart, idx))
 #define _DW_OK(node)  UTIL_AND(DT_NODE_HAS_STATUS(node, okay), DT_NODE_HAS_COMPAT(node, ns16550))
-#define _DW_CLK(node) \
-	COND_CODE_1(DT_NODE_HAS_PROP(node, clocks), \
-	            (.clk    = DEVICE_DT_GET(DT_CLOCKS_CTLR(node)), \
-	             .subsys = (clock_control_subsys_t)DT_PHA(node, clocks, clkid)), \
-	            (.clk = NULL))
-#define _DW_PORT(idx) \
-	COND_CODE_1(_DW_OK(_DW_NODE(idx)), \
-	            ({ .base            = DT_REG_ADDR(_DW_NODE(idx)), \
-	               .shift           = DT_PROP_OR(_DW_NODE(idx), reg_shift, 0), \
-	               .clock_frequency = DT_PROP_OR(_DW_NODE(idx), clock_frequency, 0), \
-	               _DW_CLK(_DW_NODE(idx)) }), \
-	            ({ 0 }))
+/* Each COND_CODE_1 branch is a complete braced initializer, so tools that
+ * parse this file without Zephyr's macros (cppcheck) still see valid C. */
+#define _DW_INIT_CLK(node) \
+	{ .base            = DT_REG_ADDR(node), \
+	  .shift           = DT_PROP_OR(node, reg_shift, 0), \
+	  .clock_frequency = DT_PROP_OR(node, clock_frequency, 0), \
+	  .clk             = DEVICE_DT_GET(DT_CLOCKS_CTLR(node)), \
+	  .subsys          = (clock_control_subsys_t)DT_PHA(node, clocks, clkid) }
+#define _DW_INIT_NOCLK(node) \
+	{ .base            = DT_REG_ADDR(node), \
+	  .shift           = DT_PROP_OR(node, reg_shift, 0), \
+	  .clock_frequency = DT_PROP_OR(node, clock_frequency, 0), \
+	  .clk             = NULL }
+#define _DW_INIT(node) \
+	COND_CODE_1(DT_NODE_HAS_PROP(node, clocks), (_DW_INIT_CLK(node)), (_DW_INIT_NOCLK(node)))
+#define _DW_PORT(idx) COND_CODE_1(_DW_OK(_DW_NODE(idx)), (_DW_INIT(_DW_NODE(idx))), ({ 0 }))
 
 static const struct _dw_port _dw_ports[] = {
 	_DW_PORT(0), _DW_PORT(1), _DW_PORT(2), _DW_PORT(3),
