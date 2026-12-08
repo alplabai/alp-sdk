@@ -329,8 +329,9 @@ def _enable_dts(path: Path) -> str:
 def test_enable_emits_pin_polarity_and_default_delay(tmp_path: Path) -> None:
     dts = _enable_dts(_enable_board(tmp_path, enable="MY_CAM_EN"))
     assert 'compatible = "alp,camera-enable";' in dts
-    assert "pin = <5>;" in dts
-    assert "active-low;" in dts
+    # IO5 = Alif pad P7.4 (aen/from-alif.tsv) -> gpio7 pin 4; route is active_low.
+    assert "enable-gpios = <&gpio7 4 GPIO_ACTIVE_LOW>;" in dts
+    assert "pin-array" not in dts
     assert "delay-ms = <100>;" in dts
     assert "alp-camera-enable0 = &alp_camera_enable0;" in dts
 
@@ -358,3 +359,13 @@ def test_inline_board_enable_reaches_the_overlay_artefact(tmp_path: Path) -> Non
     plan = _plan(_enable_board(tmp_path))
     assert not any(c["path"].endswith("/alp.overlay")
                    for c in _slice(plan, "m55_he")["configArtefacts"])
+
+
+def test_enable_on_a_cc3501e_pad_is_rejected(tmp_path: Path) -> None:
+    # IO8 terminates on the CC3501E on AEN803: no SoC GPIO to drive.
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["e1m_routes"]["gpio"][0]["e1m"] = "E1M_GPIO_IO8"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    with pytest.raises(Exception, match="from-alif.tsv"):
+        _enable_dts(path)

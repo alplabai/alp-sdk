@@ -402,11 +402,15 @@ cameras:
   probes it.  The pad is never switched off again (the sensor driver does not
   re-probe after a power cut; the carrier keeps the supply off while the module
   is off or in reset), and `alp_camera_open()`/`close()` do not touch it.  The
-  pad is an `E1M_GPIO_IO<n>` route resolved through the `alp,pin-array`.  A
-  connector without `enable` is not affected.  An inline board (no
-  `include/alp/boards/` header) gets no `alp.overlay` otherwise; one that
-  declares `enable` gets an overlay holding just the enable node, and its own
-  DT must provide the `alp,pin-array`.  `enable_delay_ms` without `enable` is a
+  pad is an `E1M_GPIO_IO<n>` route, resolved at build time to the SoC GPIO
+  (`enable-gpios = <&gpioP N GPIO_ACTIVE_LOW|HIGH>`) from the SoM netlist table
+  `metadata/e1m_modules/aen/from-alif.tsv` (AEN only; a pad on the CC3501E is
+  an error), so the node needs no `alp,pin-array`.  A connector without
+  `enable` is not affected.  An inline board (no `include/alp/boards/` header)
+  gets no `alp.overlay` otherwise; one that declares `enable` gets an overlay
+  holding just the enable node.  A sensor driver that hard-codes an init
+  priority below 45 would still probe before the supply is on (the in-tree
+  drivers use `CONFIG_VIDEO_INIT_PRIORITY`, 60).  `enable_delay_ms` without `enable` is a
   validation error.
 - `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
   `lanes + 1` entries.

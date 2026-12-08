@@ -41,13 +41,13 @@
 		status = "okay";
 	};
 
-	/* Camera 1's supply enable: E1M GPIO 2, active-low (as the build emits it
-	 * for a connector whose enable route has active_low), 20 ms settle.
+	/* Camera 1's supply enable on gpio_emul0 pin 2, GPIO_ACTIVE_LOW (as the
+	 * build emits it for a connector whose enable route has active_low), 20 ms
+	 * settle.
 	 * Camera 0 has no enable node and must behave exactly as before. */
 	test_camera_enable1: test-camera-enable1 {
 		compatible = "alp,camera-enable";
-		pin = <2>;
-		active-low;
+		enable-gpios = <&gpio_emul0 2 GPIO_ACTIVE_LOW>;
 		delay-ms = <20>;
 	};
 
@@ -58,11 +58,4 @@
 		ngpios = <8>;
 	};
 
-	alp_pins: alp-pins {
-		compatible = "alp,pin-array";
-		gpios = <&gpio_emul0 0 GPIO_ACTIVE_HIGH>,
-			<&gpio_emul0 1 GPIO_ACTIVE_HIGH>,
-			<&gpio_emul0 2 GPIO_ACTIVE_HIGH>,
-			<&gpio_emul0 3 GPIO_ACTIVE_HIGH>;
-	};
 };

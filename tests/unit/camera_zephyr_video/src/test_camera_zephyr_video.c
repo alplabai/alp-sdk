@@ -288,7 +288,7 @@ ZTEST(alp_camera_zephyr_video_fps, test_apply_fps_caller_non_enosys_error_maps_t
 	              "ALP_ERR_NOSUPPORT");
 }
 
-/* Camera 1 carries an active-low `alp,camera-enable` on E1M GPIO 2 (20 ms).
+/* Camera 1 carries an active-low `alp,camera-enable` on gpio_emul0 pin 2 (20 ms).
  * It is driven at boot (camera_enable_init.c, SYS_INIT ahead of the video
  * drivers), so by the time any test runs the pad is already ACTIVE = LOW, and
  * alp_camera_open()/close() leave it alone: the sensor driver never re-probes

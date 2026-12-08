@@ -140,14 +140,41 @@ def yocto_camera_lines(project: BoardProject, slice_: Slice) -> list[str]:
 DEFAULT_ENABLE_DELAY_MS = 100
 
 
+def _alif_gpio(project: BoardProject, io: int, connector: str) -> tuple[str, int]:
+    """(DT gpio node label, pin) behind E1M_GPIO_IO<io> on an Alif (AEN) SoM.
+
+    The pad comes from the SoM netlist table `aen/from-alif.tsv` (e1m_function
+    IO<n> -> alif_pad P<port>.<pin>); the port -> node rule (P15 -> `lpgpio`,
+    else `gpio<port>`) is the one scripts/check_som_power_domains.py enforces
+    for the generated `alp,som-power` node.  A pad that terminates elsewhere
+    (CC3501E) or on another SoM family has no SoC GPIO and is an error."""
+    where = f"camera_connectors.{connector}.enable: E1M_GPIO_IO{io}"
+    if not project.sku.startswith("E1M-AEN"):
+        raise CameraSelectError(
+            f"{where}: no SoC GPIO mapping for SoM {project.sku} (Alif AEN only)")
+    tsv = project.effective_metadata_root() / "e1m_modules" / "aen" / "from-alif.tsv"
+    for line in tsv.read_text(encoding="utf-8").splitlines()[1:]:
+        c = line.split("\t")
+        if len(c) >= 4 and c[1] == f"IO{io}":
+            m = re.fullmatch(r"P(\d+)\.(\d)", c[3])
+            if m:
+                port = int(m.group(1))
+                return ("lpgpio" if port == 15 else f"gpio{port}"), int(m.group(2))
+    raise CameraSelectError(
+        f"{where} is not an Alif-owned pad in aen/from-alif.tsv (it terminates "
+        f"on the CC3501E or is unrouted); pick an Alif GPIO for the enable")
+
+
 def zephyr_camera_enable_dts(project: BoardProject, slice_: Slice,
                              repo: Path = REPO) -> str:
     """DTS for the `alp,camera-enable` nodes of the cameras this Zephyr slice
     owns whose connector declares `enable:`; "" when there are none.
 
     `alp-camera-enable<n>` (n = connector CAM<n>) is read by
-    src/backends/camera/zephyr_video.c: `pin` is the E1M GPIO index into the
-    `alp,pin-array`, `active-low` is the enable route's own `active_low`."""
+    src/backends/camera/camera_enable_init.c.  `enable-gpios` is the SoC
+    gpio controller + pin behind the route's E1M pad (`_alif_gpio`), with
+    GPIO_ACTIVE_LOW when the route is `active_low`, so the node is
+    self-contained: no `alp,pin-array` is needed."""
     try:
         mine = check(project, slice_, repo)
     except CameraSelectError:
@@ -171,15 +198,16 @@ def zephyr_camera_enable_dts(project: BoardProject, slice_: Slice,
                 f"camera_connectors.{p.connector}.enable: `{macro}` is not an "
                 f"E1M_GPIO_IO<n> route")
         n = p.connector[3:]
+        node, pin = _alif_gpio(project, int(m.group(1)), p.connector)
+        flag = "GPIO_ACTIVE_LOW" if route.get("active_low") else "GPIO_ACTIVE_HIGH"
         delay = conn.get("enable_delay_ms", DEFAULT_ENABLE_DELAY_MS)
         out += [f"\talp_camera_enable{n}: alp-camera-enable{n} {{",
                 '\t\tcompatible = "alp,camera-enable";',
-                f"\t\tpin = <{m.group(1)}>;"]
-        if route.get("active_low"):
-            out.append("\t\tactive-low;")
-        out += [f"\t\tdelay-ms = <{delay}>;", "\t};", "",
+                f"\t\tenable-gpios = <&{node} {pin} {flag}>;",
+                f"\t\tdelay-ms = <{delay}>;", "\t};", "",
                 f"\taliases {{ alp-camera-enable{n} = &alp_camera_enable{n}; }};"]
     if not out:
         return ""
     return ("\n/* Camera enable GPIO(s) (board.yaml camera_connectors.<CAMn>.enable). */\n"
+            "#include <zephyr/dt-bindings/gpio/gpio.h>\n"
             "/ {\n" + "\n".join(out) + "\n};\n")
