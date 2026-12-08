@@ -1,0 +1,3 @@
+### Added — board files for routed E1M UARTs, including RTS/CTS (#3136)
+
+**The generated AEN board files now enable every E1M UART that `board.yaml` routes in `e1m_routes.buses`, not only the console.** Each routed UART gets its SoC node enabled, a pinctrl group with its pads (RX and CTS as inputs) and an `alp-uartN` alias. New optional `rts_pad` and `cts_pad` route keys name the E1M pads that carry RTS/CTS; with both present the node also gets `hw-flow-control`. The pad-to-function mapping comes from the new `metadata/e1m_modules/aen/uart-flow-control.yaml`, which today lists E1M UART1 (Alif `uart3`) with RTS on A19 (`P7_3`, `UART3_RTS_B`) and CTS on AB2 (`P5_4`, `UART3_CTS_A`). Projects on the EVK preset, which routes E1M UART1, now get `uart3` enabled as `alp-uart1`.
