@@ -333,7 +333,9 @@ def test_enable_emits_pin_polarity_and_default_delay(tmp_path: Path) -> None:
     assert "enable-gpios = <&gpio7 4 GPIO_ACTIVE_LOW>;" in dts
     assert "pin-array" not in dts
     assert "delay-ms = <100>;" in dts
-    assert "alp-camera-enable0 = &alp_camera_enable0;" in dts
+    assert "pinctrl-0 = <&pinctrl_camera_enable0>;" in dts
+    assert "pinmux = <PIN_P7_4__GPIO>;" in dts
+    assert '&gpio7 { status = "okay"; };' in dts
 
 
 def test_enable_delay_ms_overrides_default(tmp_path: Path) -> None:
@@ -369,3 +371,31 @@ def test_enable_on_a_cc3501e_pad_is_rejected(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(doc), encoding="utf-8")
     with pytest.raises(Exception, match="from-alif.tsv"):
         _enable_dts(path)
+    assert any("from-alif.tsv" in d.message for d in validate_board_yaml(path))
+
+
+def test_enable_on_e4_missing_port_is_rejected_by_build_and_validator(tmp_path: Path) -> None:
+    # AEN401 = Ensemble E4: its devicetree has no gpio7 (IO5 = P7.4).
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["som"]["sku"] = "E1M-AEN401"
+    doc["cores"] = {"m55_hp": {"app": "./src"}}
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    msgs = [d.message for d in validate_board_yaml(path) if d.code == "ALP-B003"]
+    assert any("gpio7" in m and "does not define" in m for m in msgs), msgs
+    plan = _plan(path)  # degrades to a warning, never aborts the plan
+    assert any(w["code"] == "camera-select-failed" for w in plan["warnings"])
+
+
+def test_enable_equal_to_a_select_gpio_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable="MY_CAM_EN",
+                         select=[{"gpio": "MY_CAM_EN", "value": 0}])
+    assert any("also a `select` gpio" in d.message for d in validate_board_yaml(path))
+
+
+def test_enable_on_a_non_io_route_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["e1m_routes"]["gpio"][0]["e1m"] = "E1M_GPIO_ENC0_X"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    assert any("not an E1M_GPIO_IO<n> route" in d.message for d in validate_board_yaml(path))

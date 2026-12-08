@@ -930,6 +930,16 @@ def emit_build_plan(
                     "message": (f"core '{slice_.core_id}': no `alp.overlay` "
                                 f"artefact -- {exc}"),
                 })
+            except CameraSelectError as exc:
+                # Same degrade as the cmake-args listing below: the plan
+                # still says why instead of aborting.
+                if not any(w["code"] == "camera-select-failed"
+                           and w["coreId"] == slice_.core_id for w in warnings):
+                    warnings.append({
+                        "code":    "camera-select-failed",
+                        "coreId":  slice_.core_id,
+                        "message": str(exc),
+                    })
             try:
                 extras.append(_slice_cmake_args_artefact(project, slice_))
             except CameraSelectError as exc:

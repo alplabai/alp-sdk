@@ -259,7 +259,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5000,
-          "description": "Milliseconds the Zephyr camera open path waits after driving `enable` active, before it touches the sensor (regulator ramp + sensor power-up).  Optional; 100 when absent.  Only meaningful together with `enable`."
+          "description": "Milliseconds the Zephyr build waits after driving `enable` active at boot, before the video sensor drivers probe (regulator ramp + sensor power-up).  Optional; 100 when absent.  Only meaningful together with `enable`."
         },
         "reset": {
           "type": "string",
