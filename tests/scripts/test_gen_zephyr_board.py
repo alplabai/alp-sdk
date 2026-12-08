@@ -1407,9 +1407,18 @@ class TestZephyrBoardCli(unittest.TestCase):
                 generated_file = out_dir / committed_file.name
                 self.assertTrue(generated_file.is_file(),
                                  f"CLI didn't write {committed_file.name}")
+                generated = generated_file.read_text(encoding="utf-8")
+                # The EVK preset this example resolves routes E1M UART1, so the
+                # CLI (unlike the project-less committed tree) also enables
+                # uart3 (#3136); everything else must match byte-for-byte.
+                generated = re.sub(
+                    r"\tpinctrl_uart3: pinctrl_uart3 \{.*?\n\t\};\n\n", "",
+                    generated, flags=re.S)
+                generated = re.sub(
+                    r"/\* E1M UART1 \(routed.*?alp-uart1 = &uart3;\n\t\};\n\};\n\n",
+                    "", generated, flags=re.S)
                 self.assertEqual(
-                    generated_file.read_text(encoding="utf-8"),
-                    committed_file.read_text(encoding="utf-8"))
+                    generated, committed_file.read_text(encoding="utf-8"))
 
     def test_cli_requires_core(self) -> None:
         board_yaml = REPO / "examples" / "aen" / "aen-analog-validate" / "board.yaml"
