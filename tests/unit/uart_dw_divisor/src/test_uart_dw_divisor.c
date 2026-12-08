@@ -8,6 +8,7 @@
  * syst_pclk the AEN UARTs run from.
  */
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/ztest.h>
 
@@ -25,7 +26,7 @@ static uint32_t rate(uint32_t pclk, const struct alp_dw_uart_div *d)
 
 ZTEST(uart_dw_divisor, test_921600_uses_fraction)
 {
-	struct alp_dw_uart_div d = {0};
+	struct alp_dw_uart_div d = { 0 };
 
 	zassert_true(alp_dw_uart_divisor(PCLK, 921600U, &d));
 	/* Integer-only would be DLL=7: 892857 baud, -3.1 %. */
@@ -36,7 +37,7 @@ ZTEST(uart_dw_divisor, test_921600_uses_fraction)
 
 ZTEST(uart_dw_divisor, test_115200)
 {
-	struct alp_dw_uart_div d = {0};
+	struct alp_dw_uart_div d = { 0 };
 
 	zassert_true(alp_dw_uart_divisor(PCLK, 115200U, &d));
 	zassert_equal(d.integer, 54U);
@@ -48,7 +49,7 @@ ZTEST(uart_dw_divisor, test_common_rates_within_half_percent)
 	static const uint32_t bauds[] = { 9600U, 57600U, 230400U, 460800U, 1000000U, 1500000U };
 
 	for (size_t i = 0; i < ARRAY_SIZE(bauds); i++) {
-		struct alp_dw_uart_div d = {0};
+		struct alp_dw_uart_div d = { 0 };
 
 		zassert_true(alp_dw_uart_divisor(PCLK, bauds[i], &d));
 		zassert_within(rate(PCLK, &d), bauds[i], bauds[i] / 200U, "baud %u", bauds[i]);
@@ -57,7 +58,7 @@ ZTEST(uart_dw_divisor, test_common_rates_within_half_percent)
 
 ZTEST(uart_dw_divisor, test_rejects_impossible)
 {
-	struct alp_dw_uart_div d = {0};
+	struct alp_dw_uart_div d = { 0 };
 
 	zassert_false(alp_dw_uart_divisor(0U, 115200U, &d));
 	zassert_false(alp_dw_uart_divisor(PCLK, 0U, &d));
@@ -65,4 +66,74 @@ ZTEST(uart_dw_divisor, test_rejects_impossible)
 	zassert_false(alp_dw_uart_divisor(PCLK, PCLK / 8U, &d));
 	/* 16-bit integer overflow. */
 	zassert_false(alp_dw_uart_divisor(PCLK, 1U, &d));
+}
+
+/* alp_dw_uart_apply() against a RAM register block (reg-shift 2).  Plain
+ * RAM has no DLAB banking, so DLL shares a word with RBR/THR; the tests
+ * check the values left behind and the guard paths. */
+static uint32_t regs[64];
+#define BASE   ((uintptr_t)regs)
+#define W(off) regs[(off) / 4U]
+
+static void reset_regs(void)
+{
+	memset(regs, 0, sizeof(regs));
+	W(0x0C) = 0x03U; /* LCR: 8N1 */
+	W(0x10) = 0x0BU; /* MCR as the ns16550 driver leaves it */
+}
+
+ZTEST(uart_dw_divisor, test_apply_921600_rts_cts)
+{
+	reset_regs();
+	zassert_equal(alp_dw_uart_apply(BASE, 2U, PCLK, 921600U, true), 0);
+	zassert_equal(W(0x00), 6U, "DLL");
+	zassert_equal(W(0x04), 0U, "DLH");
+	zassert_equal(W(0xC0), 13U, "DLF");
+	zassert_equal(W(0x0C), 0x03U, "LCR restored, DLAB clear");
+	zassert_equal(W(0x10), 0x2BU, "MCR.AFCE set, rest kept");
+}
+
+ZTEST(uart_dw_divisor, test_apply_no_flow_leaves_mcr)
+{
+	reset_regs();
+	zassert_equal(alp_dw_uart_apply(BASE, 2U, PCLK, 115200U, false), 0);
+	zassert_equal(W(0x00), 54U);
+	zassert_equal(W(0xC0), 4U);
+	zassert_equal(W(0x10), 0x0BU);
+}
+
+ZTEST(uart_dw_divisor, test_apply_unknown_clock_clears_stale_dlf)
+{
+	reset_regs();
+	W(0x00) = 7U;  /* the driver's integer divisor */
+	W(0xC0) = 13U; /* left over from an earlier open */
+	zassert_equal(alp_dw_uart_apply(BASE, 2U, 0U, 921600U, true), 0);
+	zassert_equal(W(0xC0), 0U, "stale DLF must be cleared");
+	zassert_equal(W(0x00), 7U, "integer divisor untouched");
+	zassert_equal(W(0x10), 0x2BU, "AFCE still applied");
+}
+
+ZTEST(uart_dw_divisor, test_apply_busy_changes_nothing)
+{
+	reset_regs();
+	W(0x7C) = 0x01U; /* USR.BUSY stuck */
+	W(0x00) = 0xA5U; /* THR/DLL must not be written */
+	zassert_equal(alp_dw_uart_apply(BASE, 2U, PCLK, 921600U, true), -EBUSY);
+	zassert_equal(W(0x00), 0xA5U);
+	zassert_equal(W(0x0C), 0x03U);
+	zassert_equal(W(0xC0), 0U);
+}
+
+ZTEST(uart_dw_divisor, test_divisor_boundaries)
+{
+	struct alp_dw_uart_div d = { 0 };
+
+	/* baud = pclk / 16: divisor exactly 1.0 */
+	zassert_true(alp_dw_uart_divisor(PCLK, PCLK / 16U, &d));
+	zassert_equal(d.integer, 1U);
+	zassert_equal(d.frac, 0U);
+	/* 15.5 sixteenths rounds up to 16, i.e. 1.0 */
+	zassert_true(alp_dw_uart_divisor(31U, 2U, &d));
+	zassert_equal(d.integer, 1U);
+	zassert_equal(d.frac, 0U);
 }
