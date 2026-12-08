@@ -73,6 +73,7 @@ tests:
   alp_sdk.examples.aen.camera_firstlight.ov9281_enable:
     platform_allow:
       - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
     extra_args:
       - SHIELD="e1m_evk_rpi_csi innomaker_cam_ov9281"
       - AEN_CAMERA_ENABLE_TEST=ON

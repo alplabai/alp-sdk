@@ -62,11 +62,15 @@ option(AEN_CAMERA_IMX296_ROI "Capture IMX296's 1280x960 ROI crop instead of the 
 #   -DAEN_CAMERA_ENABLE_TEST=ON
 option(AEN_CAMERA_ENABLE_TEST "Layer the generated camera-enable overlay (build proof)" OFF)
 if(AEN_CAMERA_ENABLE_TEST)
-    set(_alp_sdk_root "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+    if(DEFINED ENV{ALP_SDK_ROOT})
+        set(ALP_SDK_ROOT $ENV{ALP_SDK_ROOT})
+    else()
+        get_filename_component(ALP_SDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../.. ABSOLUTE)
+    endif()
     set(_enable_overlay "${CMAKE_BINARY_DIR}/camera_enable.overlay")
     execute_process(
-        COMMAND python3 "${_alp_sdk_root}/scripts/alp_project.py"
-                --input "${_alp_sdk_root}/tests/fixtures/camera-enable/board.yaml"
+        COMMAND python3 ${ALP_SDK_ROOT}/scripts/alp_project.py
+                --input "${ALP_SDK_ROOT}/tests/fixtures/camera-enable/board.yaml"
                 --emit dts-overlay --core m55_he --output "${_enable_overlay}"
         RESULT_VARIABLE _enable_rc)
     if(NOT _enable_rc EQUAL 0)
