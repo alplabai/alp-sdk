@@ -41,6 +41,95 @@ static const struct device *const _devs[] = {
 	ALP_UART_DEV_OR_NULL(6), ALP_UART_DEV_OR_NULL(7),
 };
 
+#if defined(CONFIG_SOC_FAMILY_ENSEMBLE)
+#include <zephyr/drivers/clock_control.h>
+
+#include "dw_uart_div.h"
+
+/* Alif Ensemble UARTs are Synopsys DesignWare APB UARTs on Zephyr's plain
+ * "ns16550" compatible.  After uart_configure(), alp_dw_uart_apply() adds
+ * what the ns16550 driver leaves out for them: MCR.AFCE for RTS/CTS
+ * (issue #3134) and the fractional divisor (issue #3135); see
+ * dw_uart_div.h.
+ *
+ * Limitation: anything that reprograms the UART behind this backend -- a
+ * later uart_configure(), uart_line_ctrl_set(UART_LINE_CTRL_BAUD_RATE), or
+ * the driver's PM_DEVICE_ACTION_TURN_ON -- rewrites MCR without AFCE and
+ * the integer divisor without touching DLF.  Reopen the port through
+ * alp_uart_open() after such a change. */
+struct _dw_port {
+	uintptr_t              base; /* 0: port is not a DW UART */
+	uint8_t                shift;
+	uint32_t               clock_frequency; /* DT clock-frequency, 0 if absent */
+	const struct device   *clk;             /* NULL if no clocks property */
+	clock_control_subsys_t subsys;
+};
+
+#define _DW_NODE(idx) DT_ALIAS(_CONCAT(alp_uart, idx))
+#define _DW_OK(node)  UTIL_AND(DT_NODE_HAS_STATUS(node, okay), DT_NODE_HAS_COMPAT(node, ns16550))
+/* Each COND_CODE_1 branch is a complete braced initializer, so tools that
+ * parse this file without Zephyr's macros (cppcheck) still see valid C. */
+#define _DW_INIT_CLK(node) \
+	{ .base            = DT_REG_ADDR(node), \
+	  .shift           = DT_PROP_OR(node, reg_shift, 0), \
+	  .clock_frequency = DT_PROP_OR(node, clock_frequency, 0), \
+	  .clk             = DEVICE_DT_GET(DT_CLOCKS_CTLR(node)), \
+	  .subsys          = (clock_control_subsys_t)DT_PHA(node, clocks, clkid) }
+#define _DW_INIT_NOCLK(node) \
+	{ .base            = DT_REG_ADDR(node), \
+	  .shift           = DT_PROP_OR(node, reg_shift, 0), \
+	  .clock_frequency = DT_PROP_OR(node, clock_frequency, 0), \
+	  .clk             = NULL }
+#define _DW_INIT(node) \
+	COND_CODE_1(DT_NODE_HAS_PROP(node, clocks), (_DW_INIT_CLK(node)), (_DW_INIT_NOCLK(node)))
+#define _DW_PORT(idx) COND_CODE_1(_DW_OK(_DW_NODE(idx)), (_DW_INIT(_DW_NODE(idx))), ({ 0 }))
+
+static const struct _dw_port _dw_ports[] = {
+	_DW_PORT(0), _DW_PORT(1), _DW_PORT(2), _DW_PORT(3),
+	_DW_PORT(4), _DW_PORT(5), _DW_PORT(6), _DW_PORT(7),
+};
+
+static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zcfg)
+{
+	const struct _dw_port *p = &_dw_ports[port_id];
+	if (p->base == 0U) {
+		return ALP_OK;
+	}
+
+	/* Same clock source the ns16550 driver uses: clock-frequency first,
+	 * else the clock controller.  0 (unknown) makes apply() clear DLF and
+	 * keep the driver's integer divisor. */
+	uint32_t pclk = p->clock_frequency;
+	if (pclk == 0U && p->clk != NULL && device_is_ready(p->clk) &&
+	    clock_control_get_rate(p->clk, p->subsys, &pclk) != 0) {
+		pclk = 0U;
+	}
+
+	unsigned int key = irq_lock();
+	int          rc  = alp_dw_uart_apply(
+	    p->base, p->shift, pclk, zcfg->baudrate, zcfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS);
+	irq_unlock(key);
+
+	switch (rc) {
+	case 0:
+		return ALP_OK;
+	case -ENOTSUP:
+		return ALP_ERR_NOSUPPORT;
+	case -EBUSY:
+		return ALP_ERR_BUSY;
+	default:
+		return ALP_ERR_IO;
+	}
+}
+#else
+static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zcfg)
+{
+	ARG_UNUSED(port_id);
+	ARG_UNUSED(zcfg);
+	return ALP_OK;
+}
+#endif /* CONFIG_SOC_FAMILY_ENSEMBLE */
+
 static enum uart_config_parity _to_zephyr_parity(alp_uart_parity_t p)
 {
 	switch (p) {
@@ -142,7 +231,13 @@ z_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilit
 		}
 	} else if (err != 0) {
 		return _errno_to_alp(err);
-	} else if (cfg->flow_control != ALP_UART_FLOW_NONE) {
+	} else {
+		alp_status_t fx = _dw_uart_fixup(cfg->port_id, &zcfg);
+		if (fx != ALP_OK) {
+			return fx;
+		}
+	}
+	if (err == 0 && cfg->flow_control != ALP_UART_FLOW_NONE) {
 		/* uart_configure() reporting success does not mean the
 		 * driver acted on flow_ctrl -- nothing in the Zephyr UART
 		 * API requires a driver to reject a value it merely stores
