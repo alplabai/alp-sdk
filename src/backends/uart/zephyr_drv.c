@@ -41,6 +41,102 @@ static const struct device *const _devs[] = {
 	ALP_UART_DEV_OR_NULL(6), ALP_UART_DEV_OR_NULL(7),
 };
 
+#if defined(CONFIG_SOC_FAMILY_ENSEMBLE)
+#include <zephyr/drivers/clock_control.h>
+#include <zephyr/sys/sys_io.h>
+
+#include "dw_uart_div.h"
+
+/* Alif Ensemble UARTs are Synopsys DesignWare APB UARTs on Zephyr's plain
+ * "ns16550" compatible.  Two things the ns16550 driver does not do for
+ * them, applied here after uart_configure():
+ *
+ *   - MCR.AFCE (auto RTS/CTS).  The driver sets it only for the NS16750 /
+ *     NS16950 variants, and the NS16750 variant also assumes a 64-byte FIFO
+ *     where these UARTs have 32, so selecting it is not an option.  Without
+ *     AFCE an RTS_CTS request opens with ALP_OK and no flow control
+ *     (issue #3134).
+ *   - The 4-bit fractional divisor (DLF).  The driver programs only the
+ *     rounded integer divisor: 921600 baud from 100 MHz runs at 892857,
+ *     -3.1 % (issue #3135).
+ *
+ * Registers are 32-bit at index << reg-shift; DLF sits at a fixed 0xC0. */
+#define _DW_RBR_DLL  0U
+#define _DW_IER_DLH  1U
+#define _DW_LCR      3U
+#define _DW_MCR      4U
+#define _DW_DLF_OFF  0xC0U
+#define _DW_LCR_DLAB BIT(7)
+#define _DW_MCR_AFCE BIT(5)
+
+struct _dw_port {
+	mm_reg_t               base; /* 0: port is not a DW UART */
+	uint8_t                shift;
+	const struct device   *clk;
+	clock_control_subsys_t subsys;
+};
+
+#define _DW_NODE(idx) DT_ALIAS(_CONCAT(alp_uart, idx))
+#define _DW_OK(node) \
+	UTIL_AND(DT_NODE_HAS_STATUS(node, okay), \
+	         UTIL_AND(DT_NODE_HAS_COMPAT(node, ns16550), DT_NODE_HAS_PROP(node, clocks)))
+#define _DW_PORT(idx) \
+	COND_CODE_1(_DW_OK(_DW_NODE(idx)), \
+	            ({ .base   = DT_REG_ADDR(_DW_NODE(idx)), \
+	               .shift  = DT_PROP_OR(_DW_NODE(idx), reg_shift, 0), \
+	               .clk    = DEVICE_DT_GET(DT_CLOCKS_CTLR(_DW_NODE(idx))), \
+	               .subsys = (clock_control_subsys_t)DT_PHA(_DW_NODE(idx), clocks, clkid) }), \
+	            ({ 0 }))
+
+static const struct _dw_port _dw_ports[] = {
+	_DW_PORT(0), _DW_PORT(1), _DW_PORT(2), _DW_PORT(3),
+	_DW_PORT(4), _DW_PORT(5), _DW_PORT(6), _DW_PORT(7),
+};
+
+static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zcfg)
+{
+	const struct _dw_port *p = &_dw_ports[port_id];
+	if (p->base == 0U) {
+		return ALP_OK;
+	}
+#define _DW_REG(idx) (p->base + ((mm_reg_t)(idx) << p->shift))
+
+	uint32_t               pclk;
+	struct alp_dw_uart_div div;
+	if (device_is_ready(p->clk) && clock_control_get_rate(p->clk, p->subsys, &pclk) == 0 &&
+	    alp_dw_uart_divisor(pclk, zcfg->baudrate, &div)) {
+		/* With DLAB set, RBR/IER read as DLL/DLH: keep the RX ISR out. */
+		unsigned int key = irq_lock();
+		uint32_t     lcr = sys_read32(_DW_REG(_DW_LCR));
+
+		sys_write32(lcr | _DW_LCR_DLAB, _DW_REG(_DW_LCR));
+		sys_write32(div.integer & 0xFFU, _DW_REG(_DW_RBR_DLL));
+		sys_write32(div.integer >> 8, _DW_REG(_DW_IER_DLH));
+		sys_write32(lcr, _DW_REG(_DW_LCR));
+		sys_write32(div.frac, p->base + _DW_DLF_OFF);
+		irq_unlock(key);
+	}
+	/* else: keep the driver's integer divisor. */
+
+	if (zcfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS) {
+		sys_write32(sys_read32(_DW_REG(_DW_MCR)) | _DW_MCR_AFCE, _DW_REG(_DW_MCR));
+		/* AFCE reads back 0 on a UART built without auto flow control. */
+		if ((sys_read32(_DW_REG(_DW_MCR)) & _DW_MCR_AFCE) == 0U) {
+			return ALP_ERR_NOSUPPORT;
+		}
+	}
+	return ALP_OK;
+#undef _DW_REG
+}
+#else
+static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zcfg)
+{
+	ARG_UNUSED(port_id);
+	ARG_UNUSED(zcfg);
+	return ALP_OK;
+}
+#endif /* CONFIG_SOC_FAMILY_ENSEMBLE */
+
 static enum uart_config_parity _to_zephyr_parity(alp_uart_parity_t p)
 {
 	switch (p) {
@@ -142,7 +238,13 @@ z_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilit
 		}
 	} else if (err != 0) {
 		return _errno_to_alp(err);
-	} else if (cfg->flow_control != ALP_UART_FLOW_NONE) {
+	} else {
+		alp_status_t fx = _dw_uart_fixup(cfg->port_id, &zcfg);
+		if (fx != ALP_OK) {
+			return fx;
+		}
+	}
+	if (err == 0 && cfg->flow_control != ALP_UART_FLOW_NONE) {
 		/* uart_configure() reporting success does not mean the
 		 * driver acted on flow_ctrl -- nothing in the Zephyr UART
 		 * API requires a driver to reject a value it merely stores
