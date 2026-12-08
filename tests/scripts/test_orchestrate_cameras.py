@@ -347,3 +347,14 @@ def test_no_enable_emits_nothing(tmp_path: Path) -> None:
 def test_enable_delay_without_enable_is_rejected(tmp_path: Path) -> None:
     path = _enable_board(tmp_path, enable_delay_ms=50)
     assert any("enable_delay_ms" in d.message for d in validate_board_yaml(path))
+
+
+def test_inline_board_enable_reaches_the_overlay_artefact(tmp_path: Path) -> None:
+    # An inline board has no include/alp/boards header, so it normally gets no
+    # alp.overlay; one that declares a camera `enable` must still get the node.
+    plan = _plan(_enable_board(tmp_path, enable="MY_CAM_EN"))
+    he = _slice(plan, "m55_he")
+    assert "alp-camera-enable0" in _artefact(he, "alp.overlay")["contents"]
+    plan = _plan(_enable_board(tmp_path))
+    assert not any(c["path"].endswith("/alp.overlay")
+                   for c in _slice(plan, "m55_he")["configArtefacts"])

@@ -392,15 +392,22 @@ cameras:
   enable means "camera on", so on a carrier where the pad drives an N-FET
   that pulls the module enable low (X-EVK CAM0), the route is
   `active_low: true`.
-- On a Zephyr camera owner, `enable` is driven by the SDK: the build emits an
-  `alp,camera-enable` DT node (`alp-camera-enable<n>`) into `alp.overlay`,
-  `alp_camera_open()` drives the pad active and waits `enable_delay_ms`
-  (optional, 0-5000, default 100) before the sensor is touched, and
-  `alp_camera_close()` (or a failed open) drives it inactive.  The pad is a
-  `E1M_GPIO_IO<n>` route; a connector without `enable` is not affected.
-  `enable_delay_ms` without `enable` is a validation error.  The sensor
-  driver's own boot-time probe runs before `alp_camera_open()`, so a sensor
-  that must be powered at boot still needs the supply on by default.
+- On a Zephyr camera owner, `enable` is driven by the SDK **at boot**: the build
+  emits an `alp,camera-enable` DT node (`alp-camera-enable<n>`) into
+  `alp.overlay`, and `src/backends/camera/camera_enable_init.c` drives the pad
+  to its active level (the route's `active_low` applied) and waits
+  `enable_delay_ms` (optional, 0-5000, default 100) from a `SYS_INIT` that a
+  `BUILD_ASSERT` pins between the GPIO controllers and the video sensor
+  drivers, so a sensor on an external regulator is powered before its driver
+  probes it.  The pad is never switched off again (the sensor driver does not
+  re-probe after a power cut; the carrier keeps the supply off while the module
+  is off or in reset), and `alp_camera_open()`/`close()` do not touch it.  The
+  pad is an `E1M_GPIO_IO<n>` route resolved through the `alp,pin-array`.  A
+  connector without `enable` is not affected.  An inline board (no
+  `include/alp/boards/` header) gets no `alp.overlay` otherwise; one that
+  declares `enable` gets an overlay holding just the enable node, and its own
+  DT must provide the `alp,pin-array`.  `enable_delay_ms` without `enable` is a
+  validation error.
 - `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
   `lanes + 1` entries.
 

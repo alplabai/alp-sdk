@@ -1101,6 +1101,10 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_INFERENCE_SW_FALLBACK
 # alp_camera_open keeps succeeding on every supported SoC.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/zephyr_video.c)
+# Camera supply enable (board.yaml camera_connectors.<CAMn>.enable), driven at
+# boot ahead of the video sensor drivers; an empty TU without an enable node.
+zephyr_library_sources_ifdef(CONFIG_VIDEO
+    ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/camera_enable_init.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/v2n_n44_isp.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ALIF_ISP
