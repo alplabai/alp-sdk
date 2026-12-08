@@ -597,6 +597,12 @@
           "pattern": "^[A-Z][A-Z0-9_]*$",
           "description": "Macro of the e1m_routes `gpio` entry that enables the camera.  The referenced route's `active_low` is NORMATIVE here (generators emit GPIO_ACTIVE_LOW from it): an asserted enable means 'camera on', so a route behind an inverting stage (e.g. an N-FET pulling the module enable low) must carry `active_low: true`."
         },
+        "enable_delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "Milliseconds the Zephyr build waits after driving `enable` active at boot, before the video sensor drivers probe (regulator ramp + sensor power-up).  Optional; 100 when absent.  Only meaningful together with `enable`."
+        },
         "reset": {
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]*$",

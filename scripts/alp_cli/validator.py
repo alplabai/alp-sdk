@@ -182,10 +182,11 @@ def _xref_pass(
     if not isinstance(preset, str):
         _check_cameras(data, path, collector, data.get("camera_connectors"),
                        camera_module_dir=camera_module_dir, inline=True,
-                       som_doc=som_doc)
+                       som_doc=som_doc, routes=data.get("e1m_routes"))
     elif board_doc is not None:
         _check_cameras(data, path, collector, board_doc.get("camera_connectors"),
-                       camera_module_dir=camera_module_dir, som_doc=som_doc)
+                       camera_module_dir=camera_module_dir, som_doc=som_doc,
+                       routes=board_doc.get("e1m_routes"))
 
 
 def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
@@ -216,6 +217,8 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
         return {e.get("macro") for e in (routes.get(section) or [])
                 if isinstance(e, dict)}
 
+    from alp_orchestrate.camera_enable import ENABLE_ROUTE_RE  # lazy: import cycle
+
     gpio, buses = macros("gpio"), macros("buses")
     msgs: list[str] = []
     for name, c in connectors.items():
@@ -230,6 +233,22 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
             if macro is not None and macro not in known:
                 msgs.append(f"camera_connectors.{name}.{field}: `{macro}` is not a "
                             f"macro in e1m_routes.{section}")
+        enable = c.get("enable")
+        if isinstance(enable, str):
+            sels = {sel.get("gpio") for sel in (c.get("select") or [])
+                    if isinstance(sel, dict)}
+            if enable in sels:
+                msgs.append(f"camera_connectors.{name}.enable: `{enable}` is also a "
+                            f"`select` gpio of this connector (one pad cannot be both "
+                            f"the mux select and the supply enable)")
+            route = next((e for e in (routes.get("gpio") or [])
+                          if isinstance(e, dict) and e.get("macro") == enable), None)
+            if route is not None and not ENABLE_ROUTE_RE.match(str(route.get("e1m"))):
+                msgs.append(f"camera_connectors.{name}.enable: `{enable}` is "
+                            f"{route.get('e1m')}, not an E1M_GPIO_IO<n> route")
+        if "enable_delay_ms" in c and c.get("enable") is None:
+            msgs.append(f"camera_connectors.{name}.enable_delay_ms: needs `enable` "
+                        f"(the delay follows the enable GPIO)")
         if c.get("linux"):
             if name != "CAM0":
                 msgs.append(f"camera_connectors.{name}.linux: only CAM0 has a Linux "
@@ -251,6 +270,38 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
     return msgs
 
 
+def camera_enable_pad_problems(connectors: Any, e1m_routes: Any, som_doc: Any,
+                               data: dict[str, Any], cameras: list) -> list[str]:
+    """ALP-B003 text for a `cameras:`-selected connector whose `enable` cannot
+    become a SoC GPIO on this project's SoM -- exactly what the build refuses
+    (alp_orchestrate/camera_enable.py).  Only AEN SoMs have a Zephyr camera
+    path; a Linux camera (V2N/V2M) drives its enable from the generated DT."""
+    if not isinstance(connectors, dict) or not isinstance(som_doc, dict):
+        return []
+    som = data.get("som") if isinstance(data.get("som"), dict) else {}
+    sku = som.get("sku")
+    if not isinstance(sku, str) or not sku.startswith("E1M-AEN"):
+        return []
+    from alp_orchestrate.camera_enable import (ENABLE_ROUTE_RE, EnablePadError,
+                                               alif_enable_pad)
+    gpio = {e.get("macro"): e for e in ((e1m_routes or {}).get("gpio") or [])
+            if isinstance(e, dict)}
+    msgs: list[str] = []
+    for entry in cameras:
+        name = entry.get("connector") if isinstance(entry, dict) else None
+        macro = (connectors.get(name) or {}).get("enable") if name in connectors else None
+        route = gpio.get(macro)
+        m = ENABLE_ROUTE_RE.match(str((route or {}).get("e1m", "")))
+        if macro is None or m is None:
+            continue  # absent, or not an IO route (reported by camera_connector_problems)
+        try:
+            alif_enable_pad(int(m.group(1)), som_doc.get("silicon"), sku, METADATA,
+                            REPO / "zephyr" / "dts" / "alif")
+        except EnablePadError as exc:
+            msgs.append(f"camera_connectors.{name}.enable: `{macro}`: {exc}")
+    return msgs
+
+
 def _check_cameras(
     data: dict[str, Any],
     path: Path,
@@ -260,6 +311,7 @@ def _check_cameras(
     camera_module_dir: Path = CAMERA_MODULE_DIR,
     inline: bool = False,
     som_doc: Any = None,
+    routes: Any = None,
 ) -> None:
     """ALP-B003 for camera declarations the schema cannot judge:
 
@@ -292,6 +344,8 @@ def _check_cameras(
     cameras = data.get("cameras")
     if not isinstance(cameras, list):
         return
+    for message in camera_enable_pad_problems(connectors, routes, som_doc, data, cameras):
+        report("camera_connectors" if inline else "cameras", message)
     known_connectors = sorted(connectors) if isinstance(connectors, dict) else []
     seen: set[str] = set()
     for entry in cameras:

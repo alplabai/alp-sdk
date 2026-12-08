@@ -27,6 +27,7 @@ from typing import Optional
 
 import yaml
 
+from .camera_enable import ENABLE_ROUTE_RE, EnablePadError, alif_enable_pad
 from .camera_owner import CameraPlan, plan_cameras
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
@@ -130,3 +131,78 @@ def yocto_camera_lines(project: BoardProject, slice_: Slice) -> list[str]:
         return []
     return [f'ALP_CAMERA_CAM{p.connector[3:]} = "{p.module}"'
             for p in _plans(project) if p.owner == slice_.core_id]
+
+
+#: Settle time after the camera enable goes active, when board.yaml gives no
+#: `enable_delay_ms`.  A camera-supply regulator ramps in 1-10 ms and a MIPI
+#: sensor then needs its own power-up/PLL lock before it answers on I2C
+#: (typically 10-50 ms); 100 ms covers both with margin and costs one open().
+DEFAULT_ENABLE_DELAY_MS = 100
+
+
+def zephyr_camera_enable_dts(project: BoardProject, slice_: Slice,
+                             repo: Path = REPO) -> str:
+    """DTS for the `alp,camera-enable` nodes of the cameras this Zephyr slice
+    owns whose connector declares `enable:`; "" when there are none.
+
+    Read by src/backends/camera/camera_enable_init.c.  Self-contained, no
+    `alp,pin-array`: `enable-gpios` is the SoC gpio port + pin behind the
+    route's E1M pad (camera_enable.py), GPIO_ACTIVE_LOW when the route is
+    `active_low`.  The Alif DesignWare GPIO has no pinctrl of its own and every
+    port is disabled in the SoC dtsi, so the fragment also muxes the pad to GPIO
+    and enables the port (the e1m_evk_rpi_csi mux-select precedent).  Raises
+    CameraSelectError for a route that cannot be resolved (the same text
+    `tan validate` reports)."""
+    try:
+        mine = check(project, slice_, repo)
+    except CameraSelectError:
+        return ""  # the build command path reports it (camera-select-failed)
+    if not mine or slice_.os != "zephyr":
+        return ""
+    connectors = _connectors(project)
+    routes = ((project.board_preset or {}).get("e1m_routes")
+              or project.raw.get("e1m_routes") or {})
+    gpio = {e.get("macro"): e for e in routes.get("gpio") or []}
+    nodes: list[str] = []
+    muxes: list[str] = []
+    ports: list[str] = []
+    for p in mine:
+        conn = connectors[p.connector]
+        macro = conn.get("enable")
+        if macro is None:
+            continue
+        route = gpio.get(macro) or {}
+        m = ENABLE_ROUTE_RE.match(str(route.get("e1m", "")))
+        where = f"camera_connectors.{p.connector}.enable: `{macro}`"
+        if m is None:
+            raise CameraSelectError(f"{where} is not an E1M_GPIO_IO<n> route")
+        try:
+            node, pin, port = alif_enable_pad(
+                int(m.group(1)), project.som_preset.get("silicon"), project.sku,
+                project.effective_metadata_root(), repo / "zephyr" / "dts" / "alif")
+        except EnablePadError as exc:
+            raise CameraSelectError(f"{where}: {exc}") from None
+        n = p.connector[3:]
+        flag = "GPIO_ACTIVE_LOW" if route.get("active_low") else "GPIO_ACTIVE_HIGH"
+        func = "LPGPIO" if port == 15 else "GPIO"
+        delay = conn.get("enable_delay_ms", DEFAULT_ENABLE_DELAY_MS)
+        muxes += [f"\tpinctrl_camera_enable{n}: pinctrl_camera_enable{n} {{",
+                  f"\t\tgroup0 {{ pinmux = <PIN_P{port}_{pin}__{func}>; }};",
+                  "\t};"]
+        nodes += [f"\talp_camera_enable{n}: alp-camera-enable{n} {{",
+                  '\t\tcompatible = "alp,camera-enable";',
+                  f"\t\tenable-gpios = <&{node} {pin} {flag}>;",
+                  f"\t\tpinctrl-0 = <&pinctrl_camera_enable{n}>;",
+                  '\t\tpinctrl-names = "default";',
+                  f"\t\tdelay-ms = <{delay}>;", "\t};"]
+        if node not in ports:
+            ports.append(node)
+    if not nodes:
+        return ""
+    out = ["\n/* Camera enable GPIO(s) (board.yaml camera_connectors.<CAMn>.enable). */",
+           "#include <zephyr/dt-bindings/gpio/gpio.h>",
+           "#include <zephyr/dt-bindings/pinctrl/alif-ensemble-pinctrl.h>",
+           "&pinctrl {", *muxes, "};"]
+    out += [f'&{port} {{ status = "okay"; }};' for port in ports]
+    out += ["/ {", *nodes, "};", ""]
+    return "\n".join(out)

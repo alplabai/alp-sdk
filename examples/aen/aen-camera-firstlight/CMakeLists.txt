@@ -55,6 +55,30 @@ endif()
 #   -DAEN_CAMERA_IMX296_ROI=ON
 option(AEN_CAMERA_IMX296_ROI "Capture IMX296's 1280x960 ROI crop instead of the full frame" OFF)
 
+# Build proof for camera_connectors.<CAMn>.enable (#3137): render the alp.overlay
+# of an inline board.yaml that declares an `enable` route and layer it on, so the
+# GENERATED enable node (pinctrl + GPIO port + enable-gpios) goes through dtc
+# and the link for the real target.  OFF by default; not a customer option.
+#   -DAEN_CAMERA_ENABLE_TEST=ON
+option(AEN_CAMERA_ENABLE_TEST "Layer the generated camera-enable overlay (build proof)" OFF)
+if(AEN_CAMERA_ENABLE_TEST)
+    if(DEFINED ENV{ALP_SDK_ROOT})
+        set(ALP_SDK_ROOT $ENV{ALP_SDK_ROOT})
+    else()
+        get_filename_component(ALP_SDK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../.. ABSOLUTE)
+    endif()
+    set(_enable_overlay "${CMAKE_BINARY_DIR}/camera_enable.overlay")
+    execute_process(
+        COMMAND python3 ${ALP_SDK_ROOT}/scripts/alp_project.py
+                --input "${ALP_SDK_ROOT}/tests/fixtures/camera-enable/board.yaml"
+                --emit dts-overlay --core m55_he --output "${_enable_overlay}"
+        RESULT_VARIABLE _enable_rc)
+    if(NOT _enable_rc EQUAL 0)
+        message(FATAL_ERROR "alp_project.py could not render the camera-enable overlay")
+    endif()
+    list(APPEND DTC_OVERLAY_FILE "${_enable_overlay}")
+endif()
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(aen_camera_firstlight LANGUAGES C)
 
