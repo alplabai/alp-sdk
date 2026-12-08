@@ -75,6 +75,29 @@ static const struct device *const _devs[] = {
 	ALP_CAM_DEV_OR_NULL(3),
 };
 
+/* Camera supply enable (board.yaml camera_connectors.<CAMn>.enable), emitted by
+ * the build as an `alp,camera-enable` node aliased alp-camera-enable<n>.  No
+ * node (a board without `enable`) compiles every enable helper to a no-op. */
+struct alp_cam_enable {
+	int16_t  pin; /* E1M GPIO index; -1 = none */
+	bool     active_low;
+	uint16_t delay_ms;
+};
+
+#define ALP_CAM_ENABLE_OR_NONE(idx) \
+	COND_CODE_1(DT_NODE_EXISTS(DT_ALIAS(_CONCAT(alp_camera_enable, idx))), \
+	            ({ DT_PROP(DT_ALIAS(_CONCAT(alp_camera_enable, idx)), pin), \
+	               DT_PROP(DT_ALIAS(_CONCAT(alp_camera_enable, idx)), active_low), \
+	               DT_PROP(DT_ALIAS(_CONCAT(alp_camera_enable, idx)), delay_ms) }), \
+	            ({ -1, false, 0 }))
+
+static const struct alp_cam_enable _enables[] = {
+	ALP_CAM_ENABLE_OR_NONE(0),
+	ALP_CAM_ENABLE_OR_NONE(1),
+	ALP_CAM_ENABLE_OR_NONE(2),
+	ALP_CAM_ENABLE_OR_NONE(3),
+};
+
 /** Per-handle backend state.  Held inside the dispatcher's
  *  alp_camera struct via the `state.be_data` void * slot, allocated
  *  from a fixed pool sized to match CONFIG_ALP_SDK_MAX_CAMERA_HANDLES.
@@ -82,6 +105,8 @@ static const struct device *const _devs[] = {
 typedef struct {
 	const struct device *dev;
 	struct video_format  fmt;
+	alp_gpio_t          *enable; /* held while open; NULL when the camera has no enable */
+	bool                 enable_active_low;
 	struct video_buffer *vbufs[CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT];
 	uint8_t              vbuf_count;
 	/* held[i]: vbufs[i] was handed to the app by z_capture() and has not come
@@ -207,9 +232,9 @@ static void _release_vbufs(alp_z_video_state_t *st)
 	st->vbuf_count = 0;
 }
 
-static alp_status_t z_open(const alp_camera_config_t  *cfg,
-                           alp_camera_backend_state_t *state,
-                           alp_capabilities_t         *caps_out)
+static alp_status_t z_open_sensor(const alp_camera_config_t  *cfg,
+                                  alp_camera_backend_state_t *state,
+                                  alp_capabilities_t         *caps_out)
 {
 	(void)caps_out;
 	if (cfg == NULL || cfg->camera_id >= ARRAY_SIZE(_devs)) {
@@ -369,6 +394,49 @@ static alp_status_t z_open(const alp_camera_config_t  *cfg,
 	return ALP_OK;
 }
 
+/* Drive the enable pad to its active (@p on) or inactive level; the route's
+ * active_low is already folded into @p active_low. */
+static void _enable_drive(alp_gpio_t *en, bool active_low, bool on)
+{
+	(void)alp_gpio_write(en, on != active_low);
+}
+
+/* Power the camera, wait for the supply + sensor to come up, then run the
+ * normal open.  Any failure leaves the enable inactive again. */
+static alp_status_t z_open(const alp_camera_config_t  *cfg,
+                           alp_camera_backend_state_t *state,
+                           alp_capabilities_t         *caps_out)
+{
+	const struct alp_cam_enable *ce =
+	    (cfg != NULL && cfg->camera_id < ARRAY_SIZE(_enables)) ? &_enables[cfg->camera_id] : NULL;
+	if (ce == NULL || ce->pin < 0) {
+		return z_open_sensor(cfg, state, caps_out);
+	}
+
+	alp_gpio_t *en = alp_gpio_open((uint32_t)ce->pin);
+	if (en == NULL) {
+		return ALP_ERR_NOT_READY;
+	}
+	alp_status_t st = alp_gpio_configure(en, ALP_GPIO_OUTPUT, ALP_GPIO_PULL_NONE);
+	if (st != ALP_OK) {
+		alp_gpio_close(en);
+		return st;
+	}
+	_enable_drive(en, ce->active_low, true);
+	k_msleep(ce->delay_ms);
+
+	st = z_open_sensor(cfg, state, caps_out);
+	if (st != ALP_OK) {
+		_enable_drive(en, ce->active_low, false);
+		alp_gpio_close(en);
+		return st;
+	}
+	alp_z_video_state_t *vs = (alp_z_video_state_t *)state->be_data;
+	vs->enable              = en;
+	vs->enable_active_low   = ce->active_low;
+	return ALP_OK;
+}
+
 static alp_status_t z_start(alp_camera_backend_state_t *state)
 {
 	alp_z_video_state_t *st = (alp_z_video_state_t *)state->be_data;
@@ -483,6 +551,10 @@ static void z_close(alp_camera_backend_state_t *state)
 	 * _release_vbufs stops the stream itself (harmless when already
 	 * stopped), so the pool is whole again for the next open (#246). */
 	_release_vbufs(st);
+	if (st->enable != NULL) {
+		_enable_drive(st->enable, st->enable_active_low, false);
+		alp_gpio_close(st->enable);
+	}
 	_free_state(st);
 	state->be_data = NULL;
 }

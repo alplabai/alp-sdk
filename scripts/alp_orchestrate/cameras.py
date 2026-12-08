@@ -22,6 +22,7 @@ in `ALP_CAMERA_CAM<n>`).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -130,3 +131,55 @@ def yocto_camera_lines(project: BoardProject, slice_: Slice) -> list[str]:
         return []
     return [f'ALP_CAMERA_CAM{p.connector[3:]} = "{p.module}"'
             for p in _plans(project) if p.owner == slice_.core_id]
+
+
+#: Settle time after the camera enable goes active, when board.yaml gives no
+#: `enable_delay_ms`.  A camera-supply regulator ramps in 1-10 ms and a MIPI
+#: sensor then needs its own power-up/PLL lock before it answers on I2C
+#: (typically 10-50 ms); 100 ms covers both with margin and costs one open().
+DEFAULT_ENABLE_DELAY_MS = 100
+
+
+def zephyr_camera_enable_dts(project: BoardProject, slice_: Slice,
+                             repo: Path = REPO) -> str:
+    """DTS for the `alp,camera-enable` nodes of the cameras this Zephyr slice
+    owns whose connector declares `enable:`; "" when there are none.
+
+    `alp-camera-enable<n>` (n = connector CAM<n>) is read by
+    src/backends/camera/zephyr_video.c: `pin` is the E1M GPIO index into the
+    `alp,pin-array`, `active-low` is the enable route's own `active_low`."""
+    try:
+        mine = check(project, slice_, repo)
+    except CameraSelectError:
+        return ""  # the build command path reports it (camera-select-failed)
+    if not mine or slice_.os != "zephyr":
+        return ""
+    connectors = _connectors(project)
+    routes = ((project.board_preset or {}).get("e1m_routes")
+              or project.raw.get("e1m_routes") or {})
+    gpio = {e.get("macro"): e for e in routes.get("gpio") or []}
+    out: list[str] = []
+    for p in mine:
+        conn = connectors[p.connector]
+        macro = conn.get("enable")
+        if macro is None:
+            continue
+        route = gpio.get(macro) or {}
+        m = re.search(r"GPIO_IO(\d+)$", str(route.get("e1m", "")))
+        if m is None:
+            raise CameraSelectError(
+                f"camera_connectors.{p.connector}.enable: `{macro}` is not an "
+                f"E1M_GPIO_IO<n> route")
+        n = p.connector[3:]
+        delay = conn.get("enable_delay_ms", DEFAULT_ENABLE_DELAY_MS)
+        out += [f"\talp_camera_enable{n}: alp-camera-enable{n} {{",
+                '\t\tcompatible = "alp,camera-enable";',
+                f"\t\tpin = <{m.group(1)}>;"]
+        if route.get("active_low"):
+            out.append("\t\tactive-low;")
+        out += [f"\t\tdelay-ms = <{delay}>;", "\t};", "",
+                f"\taliases {{ alp-camera-enable{n} = &alp_camera_enable{n}; }};"]
+    if not out:
+        return ""
+    return ("\n/* Camera enable GPIO(s) (board.yaml camera_connectors.<CAMn>.enable). */\n"
+            "/ {\n" + "\n".join(out) + "\n};\n")

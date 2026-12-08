@@ -17,10 +17,13 @@
  * src/backends/camera/zephyr_video.c resolves camera_id 0/1 via
  * DT_ALIAS(alp_camera0)/DT_ALIAS(alp_camera1) (#2278).
  */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
 / {
 	aliases {
 		alp-camera0 = &video_sw_generator;
 		alp-camera1 = &test_camera1;
+		alp-camera-enable1 = &test_camera_enable1;
 	};
 
 	video_sw_generator: video-sw-generator {
@@ -36,5 +39,30 @@
 	test_camera_err: test-camera-err {
 		compatible = "alp,test-video-frmival-err";
 		status = "okay";
+	};
+
+	/* Camera 1's supply enable: E1M GPIO 2, active-low (as the build emits it
+	 * for a connector whose enable route has active_low), 20 ms settle.
+	 * Camera 0 has no enable node and must behave exactly as before. */
+	test_camera_enable1: test-camera-enable1 {
+		compatible = "alp,camera-enable";
+		pin = <2>;
+		active-low;
+		delay-ms = <20>;
+	};
+
+	gpio_emul0: gpio_emul0 {
+		compatible = "zephyr,gpio-emul";
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
+	};
+
+	alp_pins: alp-pins {
+		compatible = "alp,pin-array";
+		gpios = <&gpio_emul0 0 GPIO_ACTIVE_HIGH>,
+			<&gpio_emul0 1 GPIO_ACTIVE_HIGH>,
+			<&gpio_emul0 2 GPIO_ACTIVE_HIGH>,
+			<&gpio_emul0 3 GPIO_ACTIVE_HIGH>;
 	};
 };

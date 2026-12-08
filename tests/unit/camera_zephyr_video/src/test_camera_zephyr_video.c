@@ -33,6 +33,8 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/gpio/gpio_emul.h>
 #include <zephyr/drivers/video.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/ztest.h>
@@ -284,6 +286,50 @@ ZTEST(alp_camera_zephyr_video_fps, test_apply_fps_caller_non_enosys_error_maps_t
 	              "a non-ENOSYS video_set_frmival() failure on a CALLER request maps "
 	              "through alp_status_from_zephyr_errno(), it does not become "
 	              "ALP_ERR_NOSUPPORT");
+}
+
+/* Camera 1 carries an active-low `alp,camera-enable` on E1M GPIO 2 (20 ms).
+ * Inactive = pad high, active = pad low (the route's polarity is honoured). */
+#define EN_PIN      2
+#define EN_DELAY_MS 20
+
+static int en_pad(void)
+{
+	return gpio_emul_output_get(DEVICE_DT_GET(DT_NODELABEL(gpio_emul0)), EN_PIN);
+}
+
+ZTEST(alp_camera_zephyr_video_fps, test_enable_driven_active_for_open_and_inactive_on_close)
+{
+	alp_camera_config_t cfg = make_cfg(CAM1_ID, 0u);
+
+	int64_t t0  = k_uptime_get();
+	current_cam = alp_camera_open(&cfg);
+	zassert_not_null(current_cam);
+	zassert_true(k_uptime_get() - t0 >= EN_DELAY_MS, "open must wait the enable delay");
+	zassert_equal(en_pad(), 0, "active-low enable asserts the pad LOW while open");
+
+	alp_camera_close(current_cam);
+	current_cam = NULL;
+	zassert_equal(en_pad(), 1, "close drives the enable inactive (HIGH)");
+}
+
+ZTEST(alp_camera_zephyr_video_fps, test_enable_released_when_open_fails)
+{
+	alp_camera_config_t cfg = make_cfg(CAM1_ID, 0u);
+	cfg.format              = ALP_PIXFMT_MONO_VLSB; /* not negotiable -> open fails */
+
+	zassert_is_null(alp_camera_open(&cfg));
+	zassert_equal(en_pad(), 1, "a failed open must leave the enable inactive");
+}
+
+ZTEST(alp_camera_zephyr_video_fps, test_camera_without_enable_node_is_untouched)
+{
+	alp_camera_config_t cfg    = make_cfg(CAM0_ID, 0u);
+	int                 before = en_pad();
+
+	current_cam = alp_camera_open(&cfg);
+	zassert_not_null(current_cam);
+	zassert_equal(en_pad(), before, "camera 0 has no enable and must not touch camera 1's pad");
 }
 
 ZTEST_SUITE(alp_camera_zephyr_video_fps, NULL, NULL, suite_before, suite_after, NULL);

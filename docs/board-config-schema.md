@@ -392,6 +392,15 @@ cameras:
   enable means "camera on", so on a carrier where the pad drives an N-FET
   that pulls the module enable low (X-EVK CAM0), the route is
   `active_low: true`.
+- On a Zephyr camera owner, `enable` is driven by the SDK: the build emits an
+  `alp,camera-enable` DT node (`alp-camera-enable<n>`) into `alp.overlay`,
+  `alp_camera_open()` drives the pad active and waits `enable_delay_ms`
+  (optional, 0-5000, default 100) before the sensor is touched, and
+  `alp_camera_close()` (or a failed open) drives it inactive.  The pad is a
+  `E1M_GPIO_IO<n>` route; a connector without `enable` is not affected.
+  `enable_delay_ms` without `enable` is a validation error.  The sensor
+  driver's own boot-time probe runs before `alp_camera_open()`, so a sensor
+  that must be powered at boot still needs the supply on by default.
 - `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
   `lanes + 1` entries.
 

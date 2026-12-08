@@ -300,3 +300,50 @@ def test_ownerless_error_blocks_only_cores_that_could_own_it(tmp_path: Path) -> 
     assert _blocked(_plan(path)) == {"m55_he"}
     # Ambiguous HE+HP: both could own it, both blocked.
     assert _blocked(_plan(_write(tmp_path, AEN_HE_HP))) == {"m55_he", "m55_hp"}
+
+
+def _enable_board(tmp_path: Path, **connector) -> Path:
+    doc = {
+        "name": "mine", "som": {"sku": "E1M-AEN803"},
+        "cores": {"a32_cluster": {"os": "off"}, "m55_he": {"app": "./src"}},
+        "populated": {},
+        "e1m_routes": {
+            "buses": [{"e1m": "E1M_I2C1", "macro": "MY_I2C"}],
+            "gpio": [{"e1m": "E1M_GPIO_IO5", "macro": "MY_CAM_EN", "active_low": True}]},
+        "camera_connectors": {"CAM0": {
+            "refdes": "J1", "csi": "E1M_CSI0", "lanes": 2, "i2c": "MY_I2C",
+            "zephyr_shields": ["e1m_evk_rpi_csi"], **connector}},
+        "cameras": [{"connector": "CAM0", "module": OV9281}],
+    }
+    path = tmp_path / "board.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    return path
+
+
+def _enable_dts(path: Path) -> str:
+    from alp_orchestrate.cameras import zephyr_camera_enable_dts
+    project = load_board_yaml(path)
+    return zephyr_camera_enable_dts(project, project.cores["m55_he"])
+
+
+def test_enable_emits_pin_polarity_and_default_delay(tmp_path: Path) -> None:
+    dts = _enable_dts(_enable_board(tmp_path, enable="MY_CAM_EN"))
+    assert 'compatible = "alp,camera-enable";' in dts
+    assert "pin = <5>;" in dts
+    assert "active-low;" in dts
+    assert "delay-ms = <100>;" in dts
+    assert "alp-camera-enable0 = &alp_camera_enable0;" in dts
+
+
+def test_enable_delay_ms_overrides_default(tmp_path: Path) -> None:
+    dts = _enable_dts(_enable_board(tmp_path, enable="MY_CAM_EN", enable_delay_ms=250))
+    assert "delay-ms = <250>;" in dts
+
+
+def test_no_enable_emits_nothing(tmp_path: Path) -> None:
+    assert _enable_dts(_enable_board(tmp_path)) == ""
+
+
+def test_enable_delay_without_enable_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable_delay_ms=50)
+    assert any("enable_delay_ms" in d.message for d in validate_board_yaml(path))

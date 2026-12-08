@@ -230,6 +230,9 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
             if macro is not None and macro not in known:
                 msgs.append(f"camera_connectors.{name}.{field}: `{macro}` is not a "
                             f"macro in e1m_routes.{section}")
+        if "enable_delay_ms" in c and c.get("enable") is None:
+            msgs.append(f"camera_connectors.{name}.enable_delay_ms: needs `enable` "
+                        f"(the delay follows the enable GPIO)")
         if c.get("linux"):
             if name != "CAM0":
                 msgs.append(f"camera_connectors.{name}.linux: only CAM0 has a Linux "

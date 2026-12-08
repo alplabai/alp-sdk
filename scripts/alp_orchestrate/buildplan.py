@@ -290,6 +290,8 @@ def _slice_dts_overlay(project: BoardProject, slice_: Slice) -> str:
     if own_dts:
         out += ("\n/* Assignable peripherals owned by the M33 "
                 "(board.yaml `ownership:`). */\n" + "\n".join(own_dts) + "\n")
+    from .cameras import zephyr_camera_enable_dts
+    out += zephyr_camera_enable_dts(project, slice_)
     return out
 
 
