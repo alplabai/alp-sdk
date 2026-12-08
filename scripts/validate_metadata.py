@@ -116,6 +116,8 @@ LINUX_KERNEL_DRIVERS = REPO / "metadata" / "os" / "linux-kernel-drivers.yaml"
 SUPERVISOR_LINKS_SCHEMA = REPO / "metadata" / "schemas" / "supervisor-links-v1.schema.json"
 ON_MODULE_LINKS_SCHEMA = REPO / "metadata" / "schemas" / "on-module-links-v2.schema.json"
 ON_MODULE_LINKS_DATA = REPO / "metadata" / "e1m_modules" / "aen" / "on-module-links.yaml"
+UART_FLOW_CONTROL_SCHEMA = REPO / "metadata" / "schemas" / "aen-uart-flow-control-v1.schema.json"
+UART_FLOW_CONTROL_DATA = REPO / "metadata" / "e1m_modules" / "aen" / "uart-flow-control.yaml"
 CORE_OWNERSHIP_SCHEMA = REPO / "metadata" / "schemas" / "core-ownership-v1.schema.json"
 CORE_OWNERSHIP_DATA = REPO / "metadata" / "e1m_modules" / "v2n" / "core-ownership.yaml"
 SUPERVISOR_LINKS_DATA = REPO / "metadata" / "e1m_modules" / "v2n" / "supervisor-links.yaml"
@@ -3576,6 +3578,27 @@ def main() -> int:
                 "schemaVersion",
             )
 
+    # AEN UART RTS/CTS pad alternates (read by gen_zephyr_board.py for routed
+    # UARTs, #3136).  Single explicit file, same hard-error-if-missing rule.
+    uart_flow_control_failures: list = []
+    if UART_FLOW_CONTROL_SCHEMA.is_file():
+        print()
+        if not UART_FLOW_CONTROL_DATA.is_file():
+            rel = UART_FLOW_CONTROL_DATA.relative_to(REPO).as_posix()
+            msg = ("missing -- the AEN UART RTS/CTS alternate table must exist "
+                   "at this exact path")
+            print(f"FAIL {rel}")
+            print(f"  · {msg}")
+            uart_flow_control_failures.append((rel, [msg]))
+        else:
+            ufc_validator = jsonschema.Draft202012Validator(
+                json.loads(UART_FLOW_CONTROL_SCHEMA.read_text(encoding="utf-8")))
+            uart_flow_control_failures = _check_files(
+                "YAML", [UART_FLOW_CONTROL_DATA], ufc_validator,
+                lambda p: strict_yaml_load(p.read_text(encoding="utf-8"), source=p),
+                "schemaVersion",
+            )
+
     # AMP core-ownership policy (fixed rows + assignable per-product choices).
     core_ownership_failures: list = []
     if CORE_OWNERSHIP_SCHEMA.is_file() and CORE_OWNERSHIP_DATA.is_file():
@@ -3809,6 +3832,7 @@ def main() -> int:
                       + len(tier_a_library_ci_failures)
                       + len(supervisor_links_failures)
                       + len(on_module_links_failures)
+                      + len(uart_flow_control_failures)
                       + len(core_ownership_failures)
                       + len(power_tree_failures))
     print(f"{len(soc_files)} SoC file(s) + {len(som_files)} SoM preset(s) + "
