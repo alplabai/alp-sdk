@@ -61,7 +61,7 @@ env:
   # ZEPHYR_SDK_VERSION is NOT set here as a literal -- it comes from
   # metadata/toolchains.json (issue #949 item 3) at run time, via the
   # "Read Zephyr SDK toolchain pin" step below, which is the single source
-  # for the Zephyr SDK release matching the v4.4.1 Zephyr pin in west.yml.
+  # for the Zephyr SDK release matching the v4.4.2 Zephyr pin in west.yml.
   # docs/getting-started.md §1 prerequisites table + docs/local-ci.md
   # Path B §5 document the same pin for a human reader.
 
@@ -137,7 +137,7 @@ jobs:
           # new patch content.  The `*/` glob (it only matches the alp-sdk
           # checkout) keeps the checkout dir name off this line, which
           # check_toolchain_lock.py would otherwise read as an SDK cache key.
-          key: getting-started-aen801-zephyr-v4.4.1-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml') }}
+          key: getting-started-aen801-zephyr-v4.4.2-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml') }}
 
       - name: Cache Zephyr SDK
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
