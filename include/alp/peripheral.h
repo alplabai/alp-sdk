@@ -823,7 +823,7 @@ const alp_capabilities_t *alp_spi_capabilities(const alp_spi_t *bus);
 /* clocks a transfer, inspect what arrived, preload the next reply.   */
 /*                                                                     */
 /* Availability: requires controller-driver slave support (patchy     */
-/* across Zephyr SoC drivers; needs CONFIG_SPI_SLAVE).  Backend-level */
+/* across Zephyr SoC drivers; needs CONFIG_SPI_PERIPHERAL).  Backend-level */
 /* absence fails open() with ALP_ERR_NOSUPPORT / ALP_ERR_NOT_READY;   */
 /* driver-level absence surfaces on the FIRST transceive as           */
 /* ALP_ERR_NOSUPPORT (the Zephyr backend cannot probe it at open).    */

@@ -96,8 +96,8 @@ int main(void)
 	 * field zero-initializes to that already. */
 	struct spi_config cfg = {
 		.frequency = TEST_FREQ_HZ,
-		.operation = SPI_OP_MODE_MASTER | SPI_TRANSFER_MSB | SPI_WORD_SET(8) | SPI_MODE_LOOP,
-		.slave     = 0, /* HW SS0 (SS0_B on P5_2) */
+		.operation = SPI_OP_MODE_CONTROLLER | SPI_TRANSFER_MSB | SPI_WORD_SET(8) | SPI_MODE_LOOP,
+		.peripheral = 0, /* HW SS0 (SS0_B on P5_2) */
 	};
 
 	uint8_t tx[4] = { 0xA5, 0x5A, 0xC3, 0x3C };

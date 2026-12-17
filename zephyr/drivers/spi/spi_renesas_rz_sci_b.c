@@ -43,7 +43,6 @@
 #define DT_DRV_COMPAT renesas_rz_sci_b_spi
 
 #include <zephyr/drivers/spi.h>
-#include <zephyr/drivers/spi/alp_spi_compat.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/drivers/interrupt_controller/intc_rz_icu.h>
@@ -364,7 +363,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 
 	switch (p_args->event) {
 	case SPI_EVENT_TRANSFER_COMPLETE:
-		if (!ALP_SPI_CTX_IS_PERIPHERAL(&data->ctx)) {
+		if (!spi_context_is_peripheral(&data->ctx)) {
 			if (data->fsp_ctrl.rx_count == data->fsp_ctrl.count ||
 			    data->fsp_ctrl.tx_count == data->fsp_ctrl.count) {
 				data_receive_len = (!!(data->fsp_ctrl.rx_count))
@@ -382,7 +381,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 				return;
 			}
 		}
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 		else {
 			if (data->fsp_ctrl.rx_count == data->fsp_ctrl.count) {
 				if (data->ctx.rx_buf != NULL && data->ctx.tx_buf != NULL) {
@@ -394,7 +393,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 				}
 			}
 		}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 		rz_sci_b_spi_cs_set(data, false);
 		spi_context_complete(&data->ctx, dev, 0);
 		break;
@@ -467,8 +466,8 @@ static int rz_sci_b_spi_configure(const struct device *dev, const struct spi_con
 		return -ENOTSUP;
 	}
 
-	if ((config->operation & SPI_OP_MODE_PERIPHERAL) && !IS_ENABLED(CONFIG_SPI_SLAVE)) {
-		LOG_ERR("CONFIG_SPI_SLAVE not enabled");
+	if ((config->operation & SPI_OP_MODE_PERIPHERAL) && !IS_ENABLED(CONFIG_SPI_PERIPHERAL)) {
+		LOG_ERR("CONFIG_SPI_PERIPHERAL not enabled");
 		return -ENOTSUP;
 	}
 
@@ -894,11 +893,11 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	}
 #endif /* ALP_V2N_SCI7_DMAC */
 
-#ifdef CONFIG_SPI_SLAVE
-	if (ALP_SPI_CTX_IS_PERIPHERAL(&data->ctx) && !ret) {
+#ifdef CONFIG_SPI_PERIPHERAL
+	if (spi_context_is_peripheral(&data->ctx) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 end:
 	spi_context_release(&data->ctx, ret);
