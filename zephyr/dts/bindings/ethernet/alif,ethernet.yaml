@@ -75,7 +75,9 @@ description: |
 
 compatible: "alif,ethernet"
 
-include: [snps,dwmac.yaml, pinctrl-device.yaml]
+include:
+  - name: snps,dwmac.yaml
+  - name: pinctrl-device.yaml
 
 properties:
   reg:
