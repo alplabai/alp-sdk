@@ -292,17 +292,6 @@ if(CONFIG_ALP_SDK_STORAGE_ZEPHYR_LITTLEFS)
     endif()
 endif()
 
-# Renesas RZ SPI_B (RSPI) controller driver -- carried here (not upstream
-# Zephyr) so it survives a `west update`.  Upstream Zephyr ships no driver
-# for the SPI_B IP the rzv FSP serves; this one wraps FSP r_spi_b and adds
-# the RZ/V2N CM33 INTSEL selectable-interrupt routing.  Needs Zephyr's
-# private drivers/spi/spi_context.h on the include path.
-if(CONFIG_SPI_RENESAS_RZ_SPI_B)
-    zephyr_library_sources(
-        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/spi_renesas_rz_spi_b.c)
-    zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/spi)
-endif()
-
 # Renesas RZ SCI-B Simple-SPI controller driver + vendored FSP module.
 # The on-module GD32 supervisor SPI fast path is wired to SCI7 (P76/P77/P96/P97
 # = MOSI7/MISO7/SCK7/SS7), an SCI channel in clock-synchronous Simple-SPI mode,

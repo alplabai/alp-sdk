@@ -412,7 +412,7 @@ assignable:
       reason: "P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1) and the carrier parts on E1M SPI0 are not yet confirmed 1.8 V (audit IO-05 / IO-M2 / CM33-13)"
     default: "a55"
     # "m33" is added once the `m33:` devicetree block exists (the driver is
-    # zephyr/drivers/spi/spi_renesas_rz_spi_b.c + hal_renesas rzv r_spi_b, but
+    # upstream Zephyr's drivers/spi/spi_renesas_rz.c + hal_renesas rzv r_spi_b, but
     # the RSPI0 PFC codes, SPI_B CM33 interrupt routing and the Zephyr node
     # are not in metadata) and hw_blocked is released.
     candidates: ["a55"]
