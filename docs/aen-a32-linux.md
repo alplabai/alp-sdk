@@ -123,9 +123,11 @@ shim instead.
 
 SETOOLS (`app-gen-toc`, `app-write-mram`) is license-gated and not
 redistributed; get it from Alif (`SETOOLS_DIR`, see
-[scripts/bench/aen/README.md](../scripts/bench/aen/README.md)). **Use Flow A
+`scripts/bench/aen/README.md`). **Use Flow A
 over the SE-UART** ([aen-bench-bringup.md](aen-bench-bringup.md)); it goes
-through the Secure Enclave, so no core has to be halted.
+through the Secure Enclave, so no core has to be halted. On a board with no
+SE-UART, Flow D (the J-Link Alif MRAM loader) writes the same images; halt the
+A32 first, because it executes `xipImage` in place from MRAM.
 
 ```sh
 cd "$SETOOLS_DIR"
