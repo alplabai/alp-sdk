@@ -34,6 +34,10 @@ locally and CI on the next PR -- by design.
 > list-only `tags:`.  `zephyr/patches/mcuboot/0001` (slot base) and
 > `zephyr/patches/zephyr/0005` (TINT status clear) are upstream and dropped;
 > the other mcuboot and Zephyr patches are re-ported.
+> A bare `CONFIG_MBEDTLS=y` is silently dropped on 4.5 (`MBEDTLS` now depends
+> on `PSA_CRYPTO`); the mbedtls library manifest and the crypto examples set
+> `CONFIG_PSA_CRYPTO=y` as well, and `zephyr/CMakeLists.txt` refuses a build
+> whose conf files ask for `CONFIG_MBEDTLS=y` but lost it.
 
 > **Migration note (2026-05).**  v0.5 bumps from Zephyr **v3.7.0
 > LTS** to **v4.4.0** stable.  The trade is mainline-feature access
