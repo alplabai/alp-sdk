@@ -115,6 +115,25 @@ for _bid, _board in _PROJ_BOARDS:
         for _mode in _PROJ_CARRIER_MODES:
             CASES.append((f"proj-{_bid}.{_mode}", PROJ, _board, _mode))
 
+# Keep R2 tested (#3155): one `composed-route-table` golden per AEN SKU with
+# `som.hw_rev: r2` pinned in the fixture, so the R2 pad routing cannot change
+# by accident when R3 lands (each SKU YAML carries its own `pad_routes:` copy,
+# hence one case per SKU, not one per family).  The r1 case is the contrast:
+# tests/scripts/test_emit_snapshot_hw_rev.py asserts r1 and r2 differ at
+# exactly the pads aen/hw-revisions.yaml overrides, proving the goldens can
+# tell revisions apart.  AEN r3 is `status: reserved` and refuses to emit, so
+# it has no golden until it becomes buildable.
+_HWREV_BOARDS = [
+    "aen301-r2", "aen401-r2", "aen501-r2", "aen601-r2", "aen701-r2",
+    "aen801-r2", "aen803-r2", "aen801-r1",
+]
+for _bid in _HWREV_BOARDS:
+    CASES.append((
+        f"hwrev-{_bid}.composed-route-table", PROJ,
+        f"tests/fixtures/emit-snapshots/boards/{_bid}/board.yaml",
+        "composed-route-table",
+    ))
+
 # --emit scaffold (issue #864): a render_to_envelope(template, sku) render is
 # a pure function of --template/--sku, not of a board.yaml -- `board` below
 # is unused (alp_project.py dispatches scaffold before --input is ever
