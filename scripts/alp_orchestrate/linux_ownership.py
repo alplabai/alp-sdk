@@ -17,7 +17,7 @@ from typing import Optional
 import yaml
 
 from .models import OrchestratorError
-from .ownership import instance_pfc, load_ownership_doc, ownership_doc_rel, resolve_ownership
+from .ownership import instance_pfc, pad_pfc, load_ownership_doc, ownership_doc_rel, resolve_ownership
 
 # The V2N SoM-default source; a project passes its own family's via render(src=).
 SRC = "metadata/e1m_modules/v2n/core-ownership.yaml"
@@ -166,9 +166,18 @@ def render(doc: dict, soc: dict, links: dict,
         pins.append(f"\t{grp_label}: {grp_node} {{\n{body}\t}};\n")
         labels.add(label)
         chan = ld.get("channel")
+        # `pinctrl_state`: the pinctrl-names entry the node's driver looks up
+        # (spi-rsci selects "master"; everything else uses "default").
         node = (f"{head}owned by a55. */\n&{label} {{\n"
-                f"\tpinctrl-0 = <&{grp_label}>;\n\tpinctrl-names = \"default\";\n"
+                f"\tpinctrl-0 = <&{grp_label}>;\n"
+                f"\tpinctrl-names = \"{ld.get('pinctrl_state', 'default')}\";\n"
                 f"\tstatus = \"okay\";\n")
+        # SCI-B SPI masters have no hardware slave-select: chip selects are GPIOs.
+        if e.get("linux_cs_gpios"):
+            gp = [pad_pfc(p, 0)[0][-1] + ", " + p[2] for p in e["linux_cs_gpios"]]
+            node += ("\tcs-gpios = "
+                     + ",\n\t\t   ".join(f"<&pinctrl RZV2N_GPIO({g}) GPIO_ACTIVE_LOW>" for g in gp)
+                     + ";\n\tnum-cs = <%d>;\n" % len(gp))
         if chan is not None:
             node += f"\n\tchannel{chan} {{\n\t\tstatus = \"okay\";\n\t}};\n"
             labels.add(f"{label}/channel{chan}")

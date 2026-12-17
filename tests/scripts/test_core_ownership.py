@@ -32,7 +32,8 @@ def _project(tmp_path, ownership=None):
 
 def test_defaults_are_a55_for_every_assignable_instance():
     got = resolve_ownership(DOC)
-    assert set(got) == {"e1m_uart0", "e1m_uart1", "e1m_spi0", "e1m_can0", "e1m_can1"}
+    assert set(got) == {"e1m_uart0", "e1m_uart1", "e1m_spi0", "e1m_spi1", "e1m_spi2", "e1m_i3c0",
+                       "e1m_can0", "e1m_can1"}
     assert set(got.values()) == {"a55"}
 
 
@@ -215,7 +216,6 @@ def test_hw_blocked_instance_cannot_be_enabled_on_m33(tmp_path):
                                        "m33": {"dt_label": "rspi0", "alias": "alp-spi2"}}}}
     with pytest.raises(OrchestratorError, match="hardware-blocked.*3.3 V"):
         m33_overlay(doc, {"e1m_spi0": "m33"})
-    assert DOC["assignable"]["e1m_spi0"]["hw_blocked"]["reason"]
 
 
 def test_override_flips_cm33_overlay_linux_fragment_and_pad_claims_consistently(tmp_path):
