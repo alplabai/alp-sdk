@@ -1,22 +1,11 @@
 # West patch carry for the alp-sdk workspace (west patch apply).
 # alp-sdk does not own the mcuboot manifest pin (mcuboot is imported via Zephyr's
-# allowlist), so this Alif MRAM do_boot fix is carried as a re-appliable patch and
-# submitted upstream; drop it once the Zephyr mcuboot pin advances past it.
+# allowlist), so the Alif MRAM swap-trailer fixes are carried as re-appliable
+# patches and submitted upstream; drop each once the Zephyr mcuboot pin advances
+# past it.
 patches:
-  - path: mcuboot/0001-flash_map_extended-alif-mram-base.patch
-    sha256sum: 9933c296212da9c205d2a25c26555c97867309c83cbee95b349d2a26a9beb5be
-    module: mcuboot
-    author: Alp Lab AB
-    email: contact@alplab.ai
-    date: 2026-06-16
-    upstreamable: true
-    comments: |
-      do_boot() used CONFIG_FLASH_BASE_ADDRESS (MCUboot's ITCM exec base, 0x0)
-      for the slot vector address, but slot0 is in MRAM at 0x80000000 -> garbage
-      jump -> reboot loop. Derive the slot base from the alif,mram controller reg.
-      Bench-proven on E1M-AEN801 (E8): SES->MCUboot->slot0->app RESULT PASS.
   - path: mcuboot/0002-bootutil_misc-reject-erased-swap_size-trailer.patch
-    sha256sum: f4fac0ff7b843bcf9708fdec5da858464885f93de88ee3e28d832304d06927b4
+    sha256sum: 8b78bed6e0b12b4cd770abb5f2b13294b724d938f67cfe943797baad910e2b07
     module: mcuboot
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -84,7 +73,7 @@ patches:
       0004-scramble-scratch-trailer-and-backward-scramble-off-by-one.patch.
       Upstream to mcu-tools/mcuboot then drop.
   - path: mcuboot/0003-sim-swap-size-erased-collision-regression-test.patch
-    sha256sum: 63db24252651d1aacd9e70fed3ee376225073ed655f059d5608cf052507779cc
+    sha256sum: 5bfede8627b298b9699b2dcf595ba746cf84026c4e52119c15f19456d5febdda
     module: mcuboot
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -111,7 +100,7 @@ patches:
       swap_size_erased_collision`. Upstream to mcu-tools/mcuboot then
       drop alongside 0002.
   - path: mcuboot/0004-scramble-scratch-trailer-and-backward-scramble-off-by-one.patch
-    sha256sum: e00cc36858f2aa6c3b5adffe4dbc84113d7e8572bc448676a03c230989e39942
+    sha256sum: 9635d8bb4109ad49a8b35206c21c56fe0cd25b168e7049499fa2fcb032726e73
     module: mcuboot
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -187,7 +176,7 @@ patches:
       two), across every device/alignment/erased_val {0x00, 0xff}
       combination. Upstream to mcu-tools/mcuboot then drop.
   - path: mcuboot/0005-sim-scratch-trailer-no-erase-device-regression-test.patch
-    sha256sum: 28b177d39c560fa18016409e4b758ad8265b4170342aae401291c50234c476ad
+    sha256sum: c0c75a21df55ced1c724d7882534ba4cab5f80cbf61eb1ea34f99381dc4be077
     module: mcuboot
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -245,7 +234,7 @@ patches:
       `... --test core -- scramble_region_backwards_boundary`. Upstream
       to mcu-tools/mcuboot then drop alongside 0004.
   - path: zephyr/0001-clock_control_alif-master-source-expmst-i2s-setrate.patch
-    sha256sum: d4655df3492d8226aea403ee36bcf5b827d2288e7cd562100a89c7068076ec93
+    sha256sum: def003a05f9c3d34f2ed62cb72e2100d4065d31c8889250f6ae2877a7713a1bc
     module: zephyr
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -936,7 +925,7 @@ patches:
       format is untouched, so traceconfig.py and tests/kconfig/tracing are
       unaffected. Upstream to Zephyr then drop.
   - path: zephyr/0004-imx335-2lane-link-freq-and-binning.patch
-    sha256sum: ebb526ef1a2ca063ed37ca511759ed99e1ff3a427a2bf81c4c5b6d68b36496d2
+    sha256sum: 022eed844a2351d93d4357c64ff817b9d8caf0296a7249f04d54676ca7521886
     module: zephyr
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -1059,24 +1048,6 @@ patches:
       any host configures its D-PHY. Bench, E1M-AEN803 2026W36-0001,
       aen-camera-firstlight after a power cycle: 2/2 fail without it, 3/3
       clean captures with it.
-  - path: zephyr/0005-intc_renesas_rz_tint-clear-only-own-status-bit.patch
-    sha256sum: 531bf2c26ee8a08a9927fe11736310313ac5e6b3dc9546659f182c511d25dee7
-    module: zephyr
-    author: Alp Lab AB
-    email: contact@alplab.ai
-    date: 2026-10-05
-    upstreamable: true
-    comments: |
-      Issue #2692. On the RZ/V2H/V2N path (CONFIG_RENESAS_RZ_TINT_SUPPORT_STATUS_CLEAR_REG)
-      intc_renesas_rz_tint.c clears a TINT status with
-      REG_TSCLR_WRITE(tint, TINT_STATUS_READ(tint) | BIT(tint)). TSCLR is
-      write-1-to-clear, so that writes every currently pending TSCTR bit and
-      clears the pending status of ALL slots, including slots owned by the
-      A55 under AMP (e.g. the Linux AMP.FAULT edge interrupt). Every CM33 TINT
-      ISR and every edge set_type would silently drop the pending status of any
-      other slot pending at that moment, including A55 interrupts. Write
-      only BIT(tint). Upstream to Zephyr then drop. Upstream submission text:
-      zephyr/patches/zephyr/0005-UPSTREAM.md.
   - path: zephyr/0006-imx335-wait-for-sensor-after-power-up.patch
     sha256sum: bb5be8c04d3e743ea840b26f5d73a8e31bbd7b19b3af8786f3bb01da22a53983
     module: zephyr

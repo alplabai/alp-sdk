@@ -149,24 +149,13 @@ _alp_pg_check(hal_alif/0013 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h IMX296_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
 
-# RZ/V2H/V2N TINT: upstream clears TSCLR (write-1-to-clear) with
-# TINT_STATUS_READ(tint) | BIT(tint), dropping the pending status of every slot,
-# including the ones the A55 owns under AMP (#2692).
-_alp_pg_check(zephyr/0005 zephyr "${ZEPHYR_BASE}"
-  drivers/interrupt_controller/intc_renesas_rz_tint.c
-  "TINT_STATUS_CLEAR(tint)  REG_TSCLR_WRITE(tint, BIT(tint))"
-  CONFIG_RENESAS_RZ_TINT_SUPPORT_STATUS_CLEAR_REG)
-
-# AEN MCUboot (mcuboot module).  Without 0001 do_boot() takes the slot vector
-# from CONFIG_FLASH_BASE_ADDRESS (ITCM, 0x0) instead of the MRAM slot -> garbage
-# jump -> reboot loop; without 0002/0004 an erased swap_size / unscrambled
-# trailer reads as "nothing to do" on the 0x00-erase MRAM.  The guard runs in
+# AEN MCUboot (mcuboot module).  Without 0002/0004 an erased swap_size /
+# unscrambled trailer reads as "nothing to do" on the 0x00-erase MRAM.  (The
+# slot-base fix, formerly 0001, is upstream: MCUboot 2.5 derives the slot vector
+# from the partition's devicetree address.)  The guard runs in
 # the MCUboot child image (CONFIG_MCUBOOT) and in the application image that
 # selects it (CONFIG_BOOTLOADER_MCUBOOT); MRAM_FLASH_ALIF limits it to AEN.
 foreach(_alp_pg_mcuboot_sym CONFIG_MCUBOOT CONFIG_BOOTLOADER_MCUBOOT)
-  _alp_pg_check(mcuboot/0001 mcuboot "${ZEPHYR_MCUBOOT_MODULE_DIR}"
-    boot/zephyr/flash_map_extended.c alif_mram_flash_controller
-    ALL ${_alp_pg_mcuboot_sym} CONFIG_MRAM_FLASH_ALIF)
   _alp_pg_check(mcuboot/0002 mcuboot "${ZEPHYR_MCUBOOT_MODULE_DIR}"
     boot/bootutil/src/bootutil_misc.c "is_erased(fap, swap_size,"
     ALL ${_alp_pg_mcuboot_sym} CONFIG_MRAM_FLASH_ALIF)

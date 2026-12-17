@@ -154,7 +154,7 @@ def test_unpatched_aen_mcuboot_build_fails_naming_the_patches(tmp_path):
     z, a = _tree(tmp_path, patched=False)
     r = _run(z, a, *_MCU, mcuboot=_mcuboot_dir(tmp_path))
     assert r.returncode != 0
-    for pid in ("mcuboot/0001", "mcuboot/0002", "mcuboot/0004"):
+    for pid in ("mcuboot/0002", "mcuboot/0004"):
         assert pid in r.stderr
     assert "west patch --dst-module mcuboot apply" in r.stderr
 
@@ -171,13 +171,6 @@ def test_mcuboot_without_alif_mram_is_not_blocked(tmp_path):
     z, a = _tree(tmp_path, patched=False)
     r = _run(z, a, "CONFIG_BOOTLOADER_MCUBOOT=y", mcuboot=_mcuboot_dir(tmp_path))
     assert r.returncode == 0, r.stderr
-
-
-@needs_cmake
-def test_unpatched_tint_build_fails(tmp_path):
-    z, a = _tree(tmp_path, patched=False)
-    r = _run(z, a, "CONFIG_RENESAS_RZ_TINT_SUPPORT_STATUS_CLEAR_REG=y")
-    assert r.returncode != 0 and "zephyr/0005" in r.stderr
 
 
 @needs_cmake
