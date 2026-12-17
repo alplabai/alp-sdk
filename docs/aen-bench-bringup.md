@@ -262,9 +262,9 @@ boot-model change than this backend's scope, but it's a real alternative
 worth evaluating if the deferred-TOC path ever proves awkward.
 
 `se_service_process_toc_entry()` ships **unpatched** in the west-pinned
-hal_alif v2.3.0 module (`services_lib_ids.h SERVICE_BOOT_PROCESS_TOC_ENTRY=500`,
+hal_alif module (`services_lib_ids.h SERVICE_BOOT_PROCESS_TOC_ENTRY=500`,
 `se_services/zephyr/src/se_service.c`) — unlike `se_service_boot_cpu()`
-(hal_alif patch `0001-se-service-add-boot-cpu.patch`), no hal_alif patch is
+(upstream in hal_alif v2.4.0+), no hal_alif patch is
 needed for this path. This is a property of that pinned module revision,
 not a general hal_alif guarantee — a separate `alif-dfp-ref` tree used for
 vendor-doc research does not carry either service-500 or service-501

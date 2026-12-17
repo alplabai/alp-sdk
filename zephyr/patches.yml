@@ -295,8 +295,8 @@ patches:
       not compile without them. Add ipm_poll_out/ipm_poll_in (struct fields +
       __syscall wrappers, returning -ENOSYS when the op is NULL). Pure additive
       API extension; drop once the Zephyr IPM pin gains a polling API.
-  - path: hal_alif/0001-se-service-add-boot-cpu.patch
-    sha256sum: cb456dbc41d51385539bd59cc221e7861547021a2abe882e2df9ac044dc8e86b
+  - path: hal_alif/0002-se-service-add-public-send-request.patch
+    sha256sum: ec5b7e73c29054c4b376ee47a0786c0e907f9dfcf4712d402a186806b5e18c1c
     # `module:` must match the zephyr/module.yml `name:` the west-patch
     # command resolves against (zephyr_module.parse_modules), NOT the west
     # manifest project name -- hal_alif's own module.yml declares itself
@@ -305,26 +305,6 @@ patches:
     # `west patch apply` (issue #1076: only surfaced once pr-twister-aen.yml
     # became the first CI job to ever call `west patch apply` and then
     # actually compile hal_alif's se_service.c against the result).
-    module: alif
-    author: Alp Lab AB
-    email: contact@alplab.ai
-    date: 2026-06-18
-    upstreamable: true
-    comments: |
-      hal_alif's SE client (se_services/zephyr/src/se_service.c) ships
-      se_service_boot_reset_cpu() but NOT se_service_boot_cpu() -- the SE service
-      that RELEASES a second M55 core at runtime (SERVICE_BOOT_CPU=501). The
-      marshalling struct (boot_cpu_svc_t {send_cpu_id, send_address}) is already
-      in services_lib_protocol.h. Add the thin Zephyr wrapper (a copy of
-      se_service_boot_reset_cpu's body with the boot_cpu_d union member + the
-      send_address field). Bench-proven on E1M-AEN801 (E8): the SES-booted HP
-      core calls se_service_boot_cpu(EXTSYS_1, 0x58000000) -> rc=0 -> the HE core
-      runs (both M55s live from one power-on). Pure additive; upstream to hal_alif
-      then drop. See [[project_aen_he_hp_mhu_doorbell_blocked]] / examples/aen/
-      aen-dualcore-master.
-  - path: hal_alif/0002-se-service-add-public-send-request.patch
-    sha256sum: af2d7f5eb065c4eb6dc6f2d1a12b01d7fcf43ed2e1c15bf8d7eb8ecf78dc63b6
-    # See the module-name note on the 0001 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -345,9 +325,30 @@ patches:
       own service policy. Unblocked ALP_SDK_SECURITY_SE_CRYPTOCELL_SEND_SEAM,
       which now defaults ON and is bench-validated on real E8 silicon (see
       zephyr/Kconfig). Upstream to hal_alif then drop.
+  - path: hal_alif/0016-isp-keep-calib-tables-in-headers.patch
+    sha256sum: 9b80878afa54c814087dfe8600c3629fe233a8c03663ce878bc4fc24d0fabcc4
+    # See the module-name note on the 0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-17
+    upstreamable: false
+    comments: |
+      hal_alif v2.4.0 moved the ISP calibration table (isp_calib_param) and
+      the AE sensor table (sensor_attributes) out of isp_param_conf.h /
+      sensor_attributes.h into per-sensor .c files (OV5675 / ARX3A0 /
+      MT9M114, chosen by the ISP_SENSOR_PARAMS Kconfig choice), leaving the
+      two headers as extern declarations. Patches 0006/0008/0011/0013/0014
+      edit the OV5647, IMX296 and IMX335 calibration IN those headers, and
+      isp_pico.c reads them from there. Restore the v2.3.0 header contents
+      (static tables in the headers) so that stack applies unchanged; none
+      of the ISP_SENSOR_* choices is selected for an alp-sdk sensor, so no
+      per-sensor .c file is compiled and no symbol is defined twice. Applied
+      before 0006. Drop when the OV5647/IMX296/IMX335 calibrations move to
+      their own per-sensor files in the v2.4.0 layout.
   - path: hal_alif/0003-isp-add-sbggr10p-bggr10-input-mapping.patch
-    sha256sum: 58d8fa4cb7a14c5427c370e73ca9b4d788bcd78b3283cfcf92520badb6552029
-    # See the module-name note on the 0001 patch above.
+    sha256sum: f0cc93496e1d81675ccd91e985ef265c255ade08baa6fd344bd7c1fb91b8dbd2
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -376,7 +377,7 @@ patches:
       zephyr/drivers/video/isp_pico.c's "PLANNED FIX" note) then drop.
   - path: hal_alif/0004-isp-fix-wbm-v10-config-prefix.patch
     sha256sum: ad97d6fbe61f990c03b852ef91c1502547bb5187895ac7b916c79b5d93dee764
-    # See the module-name note on the 0001 patch above.
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -399,8 +400,8 @@ patches:
       mpi_isp_calib.h's calib helpers from hitting the same silent gap.
       Pure additive/corrective; upstream to hal_alif then drop.
   - path: hal_alif/0005-isp-port-ae-writeback-to-v4.4-video-ctrl.patch
-    sha256sum: ba5b57d3a2fd3e443b44d20dc11429b3c69b20671fdf9397f97dc9fef26134b3
-    # See the module-name note on the 0001 patch above.
+    sha256sum: 7f12d7231d34356e51ff5e86eff8e04075fc95ed4a26ad148e8936d1e4cffe7e
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -461,7 +462,7 @@ patches:
       same reason). Not something to propose upstream as a general fix.
   - path: hal_alif/0006-isp-ov5647-ae-sensor-defaults.patch
     sha256sum: 73c8ee6dc4e08176484dc39280b05a9e124e1b0607249d0b17c79b6b4662c03f
-    # See the module-name note on the 0001 patch above.
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -533,8 +534,8 @@ patches:
       unity, the library's own attribute table let it go lower" pattern as
       run 83's maxDgain bug, at the other end of the range this time.
   - path: hal_alif/0007-isp-setcalib-load-once.patch
-    sha256sum: 2340b949abcf413894ac2b8b2ffeae7e31d9e7e209991cf27c7720d79e201b40
-    # See the module-name note on the 0001 patch above.
+    sha256sum: 20e049003749270a98737480d26cd93f6c59c2655bf0e7717855a5776cdc333c
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -561,7 +562,7 @@ patches:
       on our sensor or board.
   - path: hal_alif/0008-isp-ov5647-awb-ccm-calibration.patch
     sha256sum: 2875160b0657a87d28b7bda9b20ee18c3b2597dd5f2861dd098cb11f909b99e6
-    # See the module-name note on the 0001 patch above.
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -616,38 +617,9 @@ patches:
       -- retire this patch, not upstream it, once/if isp_param_conf.h
       gains a real per-sensor calibration mechanism instead of one
       compiled-in global table.
-  - path: hal_alif/0009-isp-setcalib-before-3a-callbacks.patch
-    sha256sum: 3f6b3a513a26e73e61f6816865275b7a195e1fc31f76906802818ef06d942e72
-    # See the module-name note on the 0001 patch above.
-    module: alif
-    author: Alp Lab AB
-    email: contact@alplab.ai
-    date: 2026-09-23
-    upstreamable: false
-    comments: |
-      The pinned hal_alif isp_vsi_init() registers the AWB and AE
-      algorithm callbacks (VSI_MPI_ISP_AwbRegCallBack / AeRegCallBack)
-      without loading the calibration first; SetCalib only ran later, from
-      isp_vsi_update_cfg(). Upstream alifsemi/hal_alif calls
-      VSI_MPI_ISP_SetCalib() in isp_vsi_init() BEFORE the callback
-      registration. Registering the callbacks before SetCalib left both
-      algorithms idle (DGAIN_RB stuck at 0x01000100, exposure never
-      moved); with this patch they converge on the FIRST stream instead
-      (E1M-AEN803 + OV5647, bench run 153), no restart needed. Brings the
-      pinned module to upstream's order; drop when the pin moves to a
-      hal_alif revision that has it (upstreamable: false only because
-      upstream already carries the fix).
-
-      Side effect worth noting: this SetCalib() call in isp_vsi_init()
-      runs once at driver init, before patch 0007's own once-guarded
-      SetCalib() call in isp_vsi_update_cfg() ever fires -- so 0007's
-      call (on the first isp_stream_start() after init) is now redundant.
-      Left in place here rather than pulled into this patch, to keep this
-      change to the one fix bench run 153 needed; a candidate to drop in
-      a follow-up.
   - path: hal_alif/0010-isp-clamp-ae-writeback-to-ctrl-range.patch
-    sha256sum: f4a56ad7fee200055ce3a7b8053e436a4121892285f08e6e59addf2222e1b24c
-    # See the module-name note on the 0001 patch above.
+    sha256sum: 6798dcf0528d70f99b2c6bf8f5697b121e32ad32986bc9cc676f64a30106fc81
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -692,8 +664,8 @@ patches:
       write, so the bench can see which library term breached its ceiling.
       Pure additive; upstream to hal_alif then drop.
   - path: hal_alif/0011-isp-ov5647-ae-calib-envelope.patch
-    sha256sum: eb51ee34836346f2c314cf0204d35ecf06fdae52e3fbbcee55c2aab19b7b41ad
-    # See the module-name note on the 0001 patch above.
+    sha256sum: 08ffba36a407a304686a45e07aa41b05e47b5a823eb86affe279d27f1ca975de
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -740,8 +712,8 @@ patches:
       isp_param_conf.h gains a real per-sensor calibration mechanism
       instead of one compiled-in global table.
   - path: hal_alif/0012-isp-srggb10p-input.patch
-    sha256sum: 7b2ecf646be430d4b0b81ffcf00f9116fcc7130688474c66f98d7e3b7a283a3e
-    # See the module-name note on the 0001 patch above.
+    sha256sum: dce0ccf30a0d9c22825c954287af10843dee79d64210fb929cbda3f08dda89a0
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -767,8 +739,8 @@ patches:
       additive, touches only the two switches' SRGGB10P case; every other
       fourcc's mapping is unchanged. Upstream to hal_alif then drop.
   - path: hal_alif/0013-isp-imx296-ae-envelope.patch
-    sha256sum: d9fdb37170ebe23c2725a82fea78d3294ba173f4196a1a49409c03c781de83a2
-    # See the module-name note on the 0001 patch above.
+    sha256sum: 38d80adbca3c27fbde194a90261aa6372bdad83d537bfc47087295b523871351
+    # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -855,7 +827,7 @@ patches:
       needed for that fix; it clamps the push to agree with this
       patch's own 16229, kept in sync by hand.
   - path: hal_alif/0014-isp-imx335-ae-envelope.patch
-    sha256sum: c9ec4ff6c2df61bf0bb706b569de5737a600696e917e0c5e7918a54cb00b1c59
+    sha256sum: 42b55a9f63e9c9c270b60f514e5e0890b2091514dcc93b4525d0de7432b27cb6
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -923,7 +895,7 @@ patches:
       construction (same status as patch 0005/0013), not upstreamable
       as-is.
   - path: hal_alif/0015-se-service-toc-entry-id-memcpy.patch
-    sha256sum: c6807eade8274ad73de291c259e00fec72b96e4753c5a0b860dc7c2694ea79ca
+    sha256sum: e5c7bb816d8b3d7b0be86d8ebc01dd107c0f397cb6aa00360cf7843b9c73af23
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai

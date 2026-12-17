@@ -1,3 +1,5 @@
+diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
+index 17260ca..525217d 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 @@ -4,6 +4,25 @@
@@ -83,6 +85,9 @@
  				.dampUnder = 0x40,
  				.tolerance = 1,
  				.antiflicker = {
+diff --git a/drivers/isp/isp_wrapper/inc/ov5647_ae_envelope.h b/drivers/isp/isp_wrapper/inc/ov5647_ae_envelope.h
+new file mode 100644
+index 0000000..8767430
 --- /dev/null
 +++ b/drivers/isp/isp_wrapper/inc/ov5647_ae_envelope.h
 @@ -0,0 +1,93 @@
@@ -179,6 +184,8 @@
 +	       "scale) overflows the 20-bit video-ctrl exposure field");
 +
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_OV5647_AE_ENVELOPE_H */
+diff --git a/drivers/isp/isp_wrapper/inc/sensor_attributes.h b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
+index d42ddf2..369cc27 100644
 --- a/drivers/isp/isp_wrapper/inc/sensor_attributes.h
 +++ b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
 @@ -105,6 +105,23 @@ static AE_SNS_DEFAULT_S sensor_attributes = {

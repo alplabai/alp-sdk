@@ -148,8 +148,8 @@ def classify_module(patch_files: list[Path], module_dir: Path) -> dict[Path, str
 
     Per-patch `git apply --reverse --check` is UNSOUND when two patches touch
     the same file, and two of this repo's do:
-    `hal_alif/0001-se-service-add-boot-cpu.patch` and
-    `hal_alif/0002-se-service-add-public-send-request.patch` both write
+    `hal_alif/0002-se-service-add-public-send-request.patch` and
+    `hal_alif/0015-se-service-toc-entry-id-memcpy.patch` both write
     `se_services/zephyr/include/se_service.h` and
     `se_services/zephyr/src/se_service.c`. With 0002 applied on top, reversing
     0001 alone fails on changed context and reports a patch that IS applied as

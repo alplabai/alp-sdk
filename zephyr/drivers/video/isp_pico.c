@@ -960,8 +960,8 @@ uint32_t isp_sns_exposure_ctrl_from_lines(uint32_t lines)
  * for the FIRST apply to stick), it just no longer needs re-applying every
  * time.
  *
- * Patch 0009 (zephyr/patches/hal_alif/0009-isp-setcalib-before-3a-callbacks.
- * patch) fixed the real bug behind "AWB/AE never move": the pinned hal_alif
+ * hal_alif v2.4.0's isp_vsi_init() (patch 0009 against v2.3.0) fixed the
+ * real bug behind "AWB/AE never move": hal_alif v2.3.0
  * registered the AWB/AE callbacks BEFORE SetCalib. With it, the
  * calibration's own OP_TYPE_AUTO AE+AWB converge from the FIRST stream with
  * no runtime isp_vsi_set_param() and no restart at all (bench runs 153,
@@ -1542,8 +1542,8 @@ static int isp_apply_aem_wbm(const struct device *dev, uint16_t width, uint16_t 
 }
 
 /*
- * Runs 153, 156 (patch 0009: zephyr/patches/hal_alif/
- * 0009-isp-setcalib-before-3a-callbacks.patch): the calibration's own
+ * Runs 153, 156 (SetCalib before the 3A callbacks, now in hal_alif v2.4.0
+ * itself): the calibration's own
  * OP_TYPE_AUTO AE+AWB converge from the FIRST stream with no help from this
  * driver, so a ctrl left at its calibration-matching default (range.def,
  * isp_init_controls()) needs no isp_vsi_set_param() call, ever -- just
@@ -1782,7 +1782,7 @@ static unsigned int bayer_sample_depth(uint32_t fourcc)
  * zephyr/patches.yml (path/sha256sum/module/author/email/date/upstreamable/
  * comments per entry, applied via `west patch apply`, checked by
  * scripts/verify_west_patches.py) -- see
- * zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch for the shape
+ * zephyr/patches/hal_alif/0002-se-service-add-public-send-request.patch for the shape
  * of an existing hal_alif entry.  Do NOT hand-edit the vendored
  * isp_api_wrapper.c in the west workspace; carry the fix as a new
  * zephyr/patches/hal_alif/000N-*.patch + patches.yml entry instead, so it

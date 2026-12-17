@@ -273,8 +273,7 @@ config ALP_SDK_MPROC_BOOT_ALIF_SE
 	  se_service_process_toc_entry() (service 500), see
 	  ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC for the choice.
 
-	  se_service_boot_cpu() itself is added to hal_alif by
-	  zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch.
+	  se_service_boot_cpu() itself is provided by hal_alif (v2.4.0+).
 	  Needs the SE mailboxes (ARM_MHUV2 + the se_service DT node).
 	  With this OFF, or on non-E8 AEN SoMs without a matching
 	  silicon_ref registration, alp_mproc_boot_core() returns

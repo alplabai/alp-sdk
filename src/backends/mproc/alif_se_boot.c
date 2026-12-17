@@ -19,8 +19,7 @@
  * The A32 cluster boots through a different SE flow (ES0/Linux boot
  * services), so every other core id reports ALP_ERR_NOSUPPORT here.
  *
- * se_service_boot_cpu() is provided by the alp-sdk hal_alif patch
- * zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch and
+ * se_service_boot_cpu() is provided by hal_alif (v2.4.0+) and
  * bounds its wait inside se_service.c, so the call never hangs.
  *
  * Deferred-TOC path (CONFIG_ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC):
