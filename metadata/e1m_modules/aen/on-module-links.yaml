@@ -104,6 +104,13 @@ on_module_links:
         node_name: "rtc@52"
         compatible: "microcrystal,rv3028"
         address_7bit: 0x52
+        # Zephyr 4.5 made microcrystal,rv3028 a multifunction parent; the RTC
+        # function is this child, which the `rtc` alias and the rtc power
+        # domain point at.
+        child:
+          node_label: rv3028_rtc
+          node_name: rtc
+          compatible: "microcrystal,rv3028-rtc"
         alias: rtc
         int_gpio_link: rtc_alarm
         properties:
@@ -579,7 +586,7 @@ power_domains:
   rtc:
     chip: rv3028c7
     presence: { on_module_key: rtc_external }
-    device_label: rv3028
+    device_label: rv3028_rtc
     controls:
       # RV-3028 /INT -> RTC_ALARM -> P15_0 (LPGPIO0): the wake INPUT.
       - signal: RTC_ALARM

@@ -1256,6 +1256,14 @@ def _aen_i2c_device_nodes(
             lines.append(
                 f"{indent}\tint-gpios = <&{alarm['gpio_node']} "
                 f"{alarm['gpio_pin']} {flag}>;")
+        child = dev.get("child")
+        if child:
+            # A multifunction parent (Zephyr 4.5's microcrystal,rv3028 MFD) whose
+            # functional device is a child node: the child's label is what the
+            # aliases and power domains must point at.
+            lines += ["", f"{indent}\t{child['node_label']}: {child['node_name']} {{",
+                      f'{indent}\t\tcompatible = "{child["compatible"]}";',
+                      f"{indent}\t}};"]
         lines.append(f"{indent}}};")
     return lines
 
@@ -1569,7 +1577,8 @@ def _aen_brd_i2c_dts(links: dict[str, Any], part: str) -> list[str]:
     alias_lines = [f"\t\t{bus['alias']} = &{bus['dt_label']};"]
     for dev in devices:
         if dev.get("alias"):
-            alias_lines.append(f"\t\t{dev['alias']} = &{dev['node_label']};")
+            target = (dev.get("child") or dev)["node_label"]
+            alias_lines.append(f"\t\t{dev['alias']} = &{target};")
     lines += [
         "/*",
         " * Portable aliases.  The bus alias is what alp_i2c_open(.bus_id = N)",
@@ -2472,8 +2481,10 @@ def _aen_som_power_dts(
     """
     on_module = sku_preset.get("on_module") or {}
     device_labels = {
-        d["node_label"]
-        for d in (links["brd_i2c"].get("devices") or []) if d.get("node_label")}
+        lbl
+        for d in (links["brd_i2c"].get("devices") or [])
+        for lbl in (d.get("node_label"), (d.get("child") or {}).get("node_label"))
+        if lbl}
     children: list[str] = []
     gpio_ports: set[str] = set()
     for name, dom in domains.items():
