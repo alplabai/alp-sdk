@@ -243,7 +243,7 @@ gcc -I include -o v2n-drpai-inference \
   every RZ/V2N-family SKU, per
   [`docs/bring-up-drpai-v2n.md`](../../../docs/bring-up-drpai-v2n.md)'s
   intro (DEEPX on V2M is an addition, not a replacement), so
-  E1M-V2N102/103 and E1M-V2M101/102/103 should run it too, but this
+  E1M-V2N102..106 and E1M-V2M101..106 should run it too, but this
   example is neither built nor checked against them.
 - E1M-X-EVK carrier.
 - An `alp-image-edge` bake with `meta-rz-drpai` in `bblayers.conf` and
