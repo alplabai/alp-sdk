@@ -49,6 +49,11 @@ into the topic-specific docs.
 - [architecture.md](architecture.md) — SDK overview, repository
   layout, per-core slice fan-out, sparse capabilities flow,
   on_module: auto-enable, generators inventory.
+- [supported-hardware.md](supported-hardware.md) — per-SKU table: silicon,
+  AI throughput, OS targets, M33 status.
+- [alp-platform.md](alp-platform.md) — Alp Platform releases (versioning,
+  pinning, `alp.lock`, support window).
+- [project-status.md](project-status.md) — verification status and backlog.
 - [board-config.md](board-config.md) — `board.yaml` v2 reference
   (landing page: quick start, single-source-of-truth model, file
   location, cross-field validation, versioning).
