@@ -71,7 +71,6 @@ def _boot_signing_supported_for_family(
       - Renesas RZ/V2N (+ V2N + DEEPX): `ecdsa_p256`, `rsa2048`,
         `rsa3072`.  ed25519 is excluded (not in the U-Boot
         fit-signature stack used on V2N today).
-      - NXP i.MX 9x: `ecdsa_p256`, `rsa2048`, `rsa3072`.
       - Unknown families: None (validator falls through to the schema
         enum -- don't block on missing capability data for
         in-development presets).
@@ -80,8 +79,6 @@ def _boot_signing_supported_for_family(
     if f.startswith("alif-ensemble"):
         return frozenset({"ecdsa_p256", "ed25519"})
     if f.startswith("renesas-rzv2n"):
-        return frozenset({"ecdsa_p256", "rsa2048", "rsa3072"})
-    if f.startswith("nxp-imx9"):
         return frozenset({"ecdsa_p256", "rsa2048", "rsa3072"})
     return None
 
@@ -234,6 +231,19 @@ def _validate_consistency(project: "BoardProject") -> None:
                 "ota.provider: mcumgr requires at least one "
                 "cores.<id>.os: zephyr (MCUmgr is Zephyr's SMP "
                 "transport for OTA); none found.")
+
+    # ---- OTA + storage: every partition pins its offset (#2988) --
+    # Unpinned partitions are allocated in name order, so adding or
+    # renaming one MOVES later ones -- fatal for a shipped OTA layout.
+    if provider and provider != "none":
+        unpinned = [e.name for e in project.storage if e.offset_kib is None]
+        if unpinned:
+            raise OrchestratorError(
+                "ota.provider is set, so every storage[] partition must pin "
+                "`offset_kib:` (unpinned partitions shift when another is "
+                "added or renamed, moving OTA slots; SoM memory_map regions "
+                "are not covered by this rule); missing on: "
+                + ", ".join(sorted(unpinned)) + ".")
 
     # ---- Rule 2: boot.signing.algorithm supported by SoM family --
     boot = project.boot or {}

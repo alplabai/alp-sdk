@@ -53,8 +53,8 @@
  *
  * @note The framing format is deliberately minimal in v0.6.  A
  *       richer schema (length-prefixed binary blocks or protobuf
- *       envelopes via nanopb) is an opt-in upgrade tracked for
- *       v0.7; it will reuse the same `<alp/rpc.h>` public API.  Both
+ *       envelopes via nanopb) is not implemented; it would reuse the
+ *       same `<alp/rpc.h>` public API.  Both
  *       ends of an `alp_rpc_channel_t` must agree on the framing
  *       format -- mixing framed and raw firmwares is a wire-protocol
  *       break.
@@ -89,22 +89,34 @@
  *     reports both @ref ALP_RPC_LINK_UP (chardev open) and
  *     @ref ALP_RPC_LINK_LOST (its rx thread's poll()/read() failing).
  *   - Zephyr/M-class backend (`src/backends/rpc/zephyr_drv.c`):
- *     reliably reports @ref ALP_RPC_LINK_UP (`ipc_service`'s `bound`
- *     callback), but the pinned Zephyr v4.4.1 `ipc_service` RPMsg
- *     static-vrings backend never invokes the `unbound`/`error`
- *     callbacks this code wires -- so @ref ALP_RPC_LINK_LOST is
- *     currently NOT observable on Zephyr; a far-core reset there
- *     stays silently reported as UP.  See that file's own `@par Link
- *     liveness` comment for the confirmation and what would flip it.
+ *     reports @ref ALP_RPC_LINK_UP from `ipc_service`'s `bound`
+ *     callback.  On the AEN M55 cores the pinned Zephyr v4.4.1
+ *     `ipc_service` RPMsg static-vrings backend never invokes the
+ *     `unbound`/`error` callbacks this code wires, so
+ *     @ref ALP_RPC_LINK_LOST is NOT observable there; a far-core reset
+ *     stays silently reported as UP.  On the RZ/V2N / V2M Cortex-M33
+ *     the SDK's own `ipc_service` backend
+ *     (`zephyr/drivers/ipc/ipc_alp_v2n_rpmsg.c`) does call `unbound`
+ *     when the Linux A55 resets the link (a re-attach), so there
+ *     @ref ALP_RPC_LINK_LOST is reported, and @ref ALP_RPC_LINK_UP
+ *     again once the A55 re-attaches and sends its first frame.  See
+ *     zephyr_drv.c's own `@par Link liveness` comment.
  *   - RZ/V2N's userspace-virtio backend
  *     (`src/backends/rpc/yocto_uio_drv.c`) -- the backend that wins on
  *     every V2N `silicon_ref` -- is not wired for link liveness at
  *     all yet, so V2N reports UP only, same as Zephyr today.
  *
  * A caller that needs @ref ALP_RPC_LINK_LOST reliably in THIS revision
- * has it only via a Linux/A-class peer running the plain chardev
- * backend -- not on Zephyr, and not on V2N's own A55 (which selects
- * the unwired UIO backend).
+ * has it via a Linux/A-class peer running the plain chardev backend,
+ * or on the V2N/V2M Cortex-M33 (A55-requested link reset) -- not on
+ * the AEN M55 cores, and not on V2N's own A55 (which selects the
+ * unwired UIO backend).
+ *
+ * @b Endpoint addressing on the V2N/V2M M33: `ipc_service` has no
+ * address field, so @ref alp_rpc_config_t `src_ept` / `dst_ept` are
+ * ignored there; the M33 serves channel N (in `alp_rpc_open()` order,
+ * first free slot) at rpmsg address 1024 + N, and the A55 must pass
+ * that as its `dst_ept`.
  *
  * @par ABI status: [ABI-STABLE]
  *      v0.6 framed RPC surface.  Adding optional fields to
@@ -314,10 +326,21 @@ typedef void (*alp_rpc_link_cb_t)(alp_rpc_link_state_t state, void *user);
  *                                       method-name too long
  *           - @ref ALP_ERR_NOMEM     — channel pool exhausted
  *           - @ref ALP_ERR_NOT_READY — RPMsg device or memory
- *                                       region not yet up
+ *                                       region not yet up, or (Linux
+ *                                       UIO) no CM33 beacon
+ *           - @ref ALP_ERR_BUSY      — Linux UIO: the CM33 is still
+ *                                       attached to an earlier session
+ *                                       and cannot reset, or another
+ *                                       process holds the link; also
+ *                                       the single-link busy of a
+ *                                       second concurrent open
+ *           - @ref ALP_ERR_TIMEOUT   — Linux UIO: the CM33 did not
+ *                                       acknowledge the attach reset
  *           - @ref ALP_ERR_NOSUPPORT — SDK built without
  *                                       CONFIG_ALP_SDK_RPC / no
- *                                       OpenAMP backend available
+ *                                       OpenAMP backend available, or
+ *                                       (Linux UIO) the CM33 image
+ *                                       serves no RPC
  */
 alp_rpc_channel_t *alp_rpc_open(const alp_rpc_config_t *cfg);
 
@@ -396,6 +419,19 @@ const alp_capabilities_t *alp_rpc_capabilities(const alp_rpc_channel_t *ch);
  *                                  longer than 32 bytes
  *          - @ref ALP_ERR_NOMEM   per-channel subscribe table full
  *                                  (v0.6 cap: 8 entries)
+ *
+ * @par Oversized or malformed peer frames (#1645)
+ * A frame larger than the backend's frame maximum (1024 bytes by default)
+ * or one that fails to parse is DROPPED by the backend before @p cb is
+ * invoked -- @p cb never sees it.  Whether the drop is logged depends on
+ * the backend (the Zephyr backend logs a frame it cannot parse as a
+ * warning; the Linux backends log an oversized frame to stderr and drop
+ * a malformed one silently).  Neither is reported back to the peer on the wire:
+ * from the peer's side, the method call this frame carried simply never
+ * arrives.  A peer that expects a reply via
+ * @ref alp_rpc_call on this method sees that call time out
+ * (@ref ALP_ERR_TIMEOUT), not a distinct "your frame was too big"
+ * error.
  */
 alp_status_t
 alp_rpc_subscribe(alp_rpc_channel_t *ch, const char *method, alp_rpc_method_cb_t cb, void *user);
@@ -528,7 +564,9 @@ alp_rpc_send(alp_rpc_channel_t *ch, const char *method, const void *payload, siz
  *                                    channel's link has already
  *                                    observed @ref ALP_RPC_LINK_LOST --
  *                                    see @ref alp_rpc_link_state and
- *                                    the note below
+ *                                    the note below, OR an earlier call
+ *                                    on this channel timed out (see the
+ *                                    note below)
  *          - @ref ALP_ERR_INVAL   @c method invalid, or
  *                                  @c resp != NULL with
  *                                  @c resp_len == NULL
@@ -546,6 +584,11 @@ alp_rpc_send(alp_rpc_channel_t *ch, const char *method, const void *payload, siz
  *
  * @note Do not call this from a subscribe callback on the UIO/OpenAMP
  *       backend: it returns @ref ALP_ERR_BUSY instead of blocking.
+ * @note Replies are matched by method name only (the frame has no
+ *       sequence id), so after a call times out (or its wait fails) the
+ *       channel refuses every later call with @ref ALP_ERR_NOT_READY
+ *       until it is closed and reopened -- otherwise that call's late
+ *       reply would be returned to the next call of the same method.
  * @note Concurrent calls on the same channel from multiple threads
  *       are serialised by the SDK; the second caller blocks until
  *       the first call returns or times out.
@@ -555,6 +598,15 @@ alp_rpc_send(alp_rpc_channel_t *ch, const char *method, const void *payload, siz
  *       @p timeout_ms.  Waking it early would cross the
  *       GHSA-xhm8-7f87-93q5 close-protocol's handle-lifetime rules and
  *       is out of scope for issue #1643.
+ *
+ * @par A dropped peer response looks like a timeout (#1645)
+ * If the peer's response frame is larger than the backend's frame
+ * maximum (1024 bytes by default) or fails to parse, the backend drops
+ * it -- logged or not depending on the backend, as described under
+ * @ref alp_rpc_subscribe -- and nothing is delivered here shortened -- rather than filling @p resp with a
+ * truncated response.  This call then simply runs out @p timeout_ms
+ * and returns @ref ALP_ERR_TIMEOUT; it does not distinguish "the peer
+ * never replied" from "the peer's reply was dropped".
  */
 alp_status_t alp_rpc_call(alp_rpc_channel_t *ch,
                           const char        *method,

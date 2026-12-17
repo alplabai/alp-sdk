@@ -356,10 +356,10 @@ def test_requires_min_ram_names_constraint(tmp_path: Path) -> None:
 
 def test_requires_capability_names_constraint(tmp_path: Path) -> None:
     project = load_board_yaml(_write_board(tmp_path, _V2N_NOLIB))
-    manifest = {"requires": {"capabilities": ["gpu2d"]}}  # V2N has no gpu2d cap
+    manifest = {"requires": {"capabilities": ["dave2d"]}}  # V2N has no dave2d cap
     with pytest.raises(OrchestratorError) as exc:
         liblayer._check_requires("needsgpu", manifest, project, liblayer.METADATA_ROOT)
-    assert "gpu2d" in str(exc.value)
+    assert "dave2d" in str(exc.value)
 
 
 def test_incompatible_selection_not_wireable(tmp_path: Path) -> None:
@@ -585,17 +585,45 @@ def test_ros2_edge_image_pulls_rclcpp_and_alp_perception() -> None:
     """
     meta = REPO / "meta-alp-sdk"
     edge_image = (meta / "recipes-images" / "alp-image-edge.bb").read_text(encoding="utf-8")
-    assert "alp-ros" in edge_image.split('IMAGE_FEATURES += "', 1)[1].split('"', 1)[0]
+    features = " ".join(part.split('"', 1)[0] for part in edge_image.split('IMAGE_FEATURES += "')[1:])
+    assert "alp-ros" in features
 
     common_inc = (meta / "recipes-images" / "alp-image-common.inc").read_text(encoding="utf-8")
     assert 'FEATURE_PACKAGES_alp-ros     = "packagegroup-alp-ros"' in common_inc
 
     packagegroup = (
-        meta / "recipes-core" / "packagegroups" / "packagegroup-alp-ros.bb"
+        meta / "dynamic-layers" / "ros2-humble-layer" / "recipes-core" / "packagegroups" / "packagegroup-alp-ros.bb"
     ).read_text(encoding="utf-8")
     rdepends = packagegroup.split('RDEPENDS:${PN} = "', 1)[1].split('"', 1)[0]
     assert "rclcpp" in rdepends
     assert "alp-perception" in rdepends
+    # The node recipe floats on branch=main (AUTOREV) and its example is not on
+    # main until dev is promoted: keep it out of the image closure until then.
+    assert "alp-ros2-temperature" not in rdepends
+
+
+def test_ros2_is_opt_in_by_layer_presence() -> None:
+    """ROS recipes parse only with upstream meta-ros2-humble present, and
+    ALP_ENABLE_ROS2 defaults from that, so ROS-free builds stay ROS-free."""
+    meta = REPO / "meta-alp-sdk"
+    layer_conf = (meta / "conf" / "layer.conf").read_text(encoding="utf-8")
+    assert "ros2-humble-layer:${LAYERDIR}/dynamic-layers/ros2-humble-layer/" in layer_conf
+    # No static BBFILES glob may reach the dynamic layer (it would parse without meta-ros).
+    for line in layer_conf.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if "BBFILES" in line and "BBFILES_DYNAMIC" not in line:
+            assert "dynamic-layers/ros2-humble-layer" not in line
+    assert not any(
+        "dynamic-layers" in ln and "BBFILES +=" in ln and "ros2-humble-layer" in ln
+        for ln in layer_conf.splitlines()
+        if not ln.lstrip().startswith("#")
+    )
+
+    common_inc = (meta / "recipes-images" / "alp-image-common.inc").read_text(encoding="utf-8")
+    assert "ALP_ENABLE_ROS2 ?=" in common_inc
+    assert "'ros2-humble-layer' in" in common_inc
+    assert "${ALP_ROS2_FEATURE_OFF}" in common_inc.split("IMAGE_FEATURES:remove", 1)[1].splitlines()[0]
 
 
 # ---------------------------------------------------------------------
@@ -729,7 +757,8 @@ def test_lwm2m_on_non_zephyr_target_errors(tmp_path: Path) -> None:
 #   * CONFIG_MODBUS       $ZEPHYR_BASE/subsys/modbus/Kconfig `menuconfig MODBUS`
 #   * CONFIG_CANOPENNODE  $ZEPHYR_BASE/modules/canopennode/Kconfig
 #                         `config CANOPENNODE`
-#   * canopennode west pin from $ZEPHYR_BASE/submanifests/optional.yaml
+#   * canopennode west pin: v4.4.x optional.yaml SHA, carried as the manifest's
+#     own integration.zephyr.west (Zephyr v4.5 drops it from optional.yaml)
 #   * micropython is not in the pinned workspace; exact source pin lives in
 #     integration.zephyr.west and no CONFIG is invented.
 # ---------------------------------------------------------------------
@@ -753,7 +782,7 @@ def test_modbus_manifest_is_tier_a_in_tree() -> None:
     assert zephyr.get("kconfig") == ["CONFIG_MODBUS=y"]
 
 
-def test_canopennode_manifest_records_optional_west_pin() -> None:
+def test_canopennode_manifest_carries_its_own_west_pin() -> None:
     doc = yaml.safe_load((LIBRARIES_DIR / "canopennode.yaml").read_text(encoding="utf-8"))
     assert doc["tier"] == "B"
     assert doc["license"] == "Apache-2.0"
@@ -764,6 +793,8 @@ def test_canopennode_manifest_records_optional_west_pin() -> None:
     assert zephyr["west"]["name"] == "canopennode"
     assert zephyr["west"]["revision"] == "dec12fa3f0d790cafa8414a4c2930ea71ab72ffd"
     assert zephyr["west"]["path"] == "modules/lib/canopennode"
+    # Self-contained pin: full URL, never a reference to Zephyr's optional group.
+    assert zephyr["west"]["url"] == "https://github.com/zephyrproject-rtos/canopennode"
 
 
 def test_micropython_manifest_is_module_only_source_pin() -> None:
@@ -1164,8 +1195,6 @@ def test_declaration_form_does_not_change_emitted_kconfig(tmp_path: Path) -> Non
     # project-wide form, so a future regression names exactly what broke.
     for symbol in (
         "CONFIG_ALP_CMSIS_DSP_SCALAR=y",
-        "CONFIG_ALP_CMSIS_DSP_HELIUM=y",
-        "CONFIG_ALP_CMSIS_DSP_ADC_DMA=y",
     ):
         assert symbol in bare_lines, f"missing {symbol} from project-wide form"
 

@@ -28,10 +28,48 @@ REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "metadata" / "schemas" / "som-release-bundle-v1.schema.json"
 EXAMPLE = REPO / "metadata" / "templates" / "som-release-bundle.example.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-DEFAULT_PUBKEY = REPO / "keys" / "alp_release_signing_ecdsa_p256.pub.pem"
+# The published release-signing public keys, all trusted, so a key rotation keeps
+# bundles signed with the previous key verifiable (docs/som-release-signing.md).
+# Listed explicitly: an untracked .pub.pem dropped into keys/ must not become trusted.
+DEFAULT_PUBKEYS = [
+    REPO / "keys" / "alp_release_signing_ecdsa_p256_2026-12.pub.pem",   # current, cf89832811e94574
+    REPO / "keys" / "alp_release_signing_ecdsa_p256.pub.pem",           # previous, 8be383f850354f40
+]
 
 
-def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_path=None, require_signature=False) -> int:
+def _bmap_problem(bundle_dir: Path, doc: dict) -> str | None:
+    """system_image_bmap must be a valid bmap whose ImageSize matches the gunzipped
+    system_image. Checked only when both files sit beside the bundle (a manifest
+    alone, like the shipped example, has nothing to open)."""
+    files = {c["role"]: bundle_dir / c["file"] for c in doc["components"]}
+    bm_path, img = files.get("system_image_bmap"), files.get("system_image")
+    if bm_path is None or not bm_path.is_file():
+        return None
+    from provision import bmap  # lazy: only bundles carrying a bmap need it
+    try:
+        bm = bmap.parse(bm_path)
+    except Exception as e:
+        return str(e)
+    if img is not None and img.is_file() and img.suffix == ".gz":
+        with open(img, "rb") as f:         # gzip ISIZE: uncompressed size mod 2**32 (cheap, no gunzip)
+            f.seek(-4, 2)
+            isize = int.from_bytes(f.read(4), "little")
+        if isize != bm.image_size % (1 << 32):
+            return f"ImageSize {bm.image_size} does not match the gunzipped {img.name} (ISIZE {isize})"
+    return None
+
+
+def _cm33_problem(bundle_dir: Path, doc: dict) -> str | None:
+    """cm33 is the stored (padded) image BL2 loads raw; run the flash runner's sanity checks on it.
+    Checked only when the file sits beside the bundle."""
+    c = next((c for c in doc["components"] if c["role"] == "cm33"), None)
+    if c is None or not (bundle_dir / c["file"]).is_file():
+        return None
+    from provision import gates  # lazy: only bundles carrying a cm33 image need it
+    return "; ".join(gates.cm33_problems((bundle_dir / c["file"]).read_bytes())) or None
+
+
+def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_paths=None, require_signature=False) -> int:
     rel = path.name
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -52,20 +90,34 @@ def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_pat
         print(f"FAIL {rel}")
         print(f"  · components: duplicate role(s) {dupes}")
         return 1
+    if (why := _bmap_problem(path.parent, doc)):
+        print(f"FAIL {rel}")
+        print(f"  · system_image_bmap: {why}")
+        return 1
+    if (why := _cm33_problem(path.parent, doc)):
+        print(f"FAIL {rel}")
+        print(f"  · cm33: {why}")
+        return 1
     sig = doc.get("signature")
     if sig:
         import som_signing  # lazy: only the verify path needs cryptography
-        pub_path = pubkey_path or DEFAULT_PUBKEY
-        if not pub_path.exists():
-            print(f"FAIL {rel}: signature present but no public key at {pub_path}")
+        pub_paths = list(pubkey_paths or DEFAULT_PUBKEYS)
+        if not pub_paths:
+            print(f"FAIL {rel}: signature present but no release-signing public key under keys/")
             return 1
-        try:
-            pub = som_signing.load_public_key_file(pub_path)
-        except Exception as e:
-            print(f"FAIL {rel}: cannot load public key {pub_path}: {e}")
-            return 1
-        if not som_signing.verify_signature(doc, pub):
-            print(f"FAIL {rel}: signature verification failed")
+        pubs = []
+        for pub_path in pub_paths:
+            if not pub_path.exists():
+                print(f"FAIL {rel}: signature present but no public key at {pub_path}")
+                return 1
+            try:
+                pubs.append(som_signing.load_public_key_file(pub_path))
+            except Exception as e:
+                print(f"FAIL {rel}: cannot load public key {pub_path}: {e}")
+                return 1
+        if not som_signing.verify_with_keys(doc, pubs):
+            print(f"FAIL {rel}: signature verification failed against "
+                  f"{', '.join(p.name for p in pub_paths)}")
             return 1
         print(f"OK   {rel}  (release_version={doc.get('release_version', '?')}, "
               f"status={doc.get('status', '?')}, signature verified key_id={sig.get('key_id')})")
@@ -82,9 +134,10 @@ def main() -> int:
     ap.add_argument("--bundle", type=Path, action="append", default=[],
                     help="bundle.json to validate (repeatable). Default: the shipped example.")
     ap.add_argument("--schema", type=Path, default=SCHEMA)
-    ap.add_argument("--pubkey", type=Path, default=None,
-                    help="public key PEM to verify signatures against "
-                         "(default: keys/alp_release_signing_ecdsa_p256.pub.pem)")
+    ap.add_argument("--pubkey", type=Path, action="append", default=None,
+                    help="public key PEM to verify signatures against (repeatable; a bundle "
+                         "passes when any of them verifies it). Default: every "
+                         "published release-signing key in keys/")
     ap.add_argument("--require-signature", action="store_true",
                     help="fail if a bundle is unsigned")
     args = ap.parse_args()

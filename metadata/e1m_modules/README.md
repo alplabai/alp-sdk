@@ -1,8 +1,8 @@
 # `metadata/e1m_modules/`
 
 Per-SoM-family metadata for the E1M module catalogue -- both form
-factors.  AEN (`E1M-AEN301..803`) and imx93 (`E1M-NX9101` [^imx93-tbd])
-are **E1M** (35×35, `default_board: E1M-EVK` in each SKU's preset);
+factors.  AEN (`E1M-AEN301..803`)
+is **E1M** (35×35, `default_board: E1M-EVK` in each SKU's preset);
 v2n and v2n-m1 are **E1M-X** (45×65, `default_board: E1M-X-EVK`).
 
 Each family directory carries the pin-to-function mapping for the
@@ -23,22 +23,8 @@ for E1M-X).  `scripts/check_e1m_pinout.py` cross-checks every non-`TBD`
 | Family | SKUs                          | Silicon                           |
 |--------|-------------------------------|-----------------------------------|
 | AEN    | `E1M-AEN301..803`             | Alif Ensemble E3..E8              |
-| imx93  | `E1M-NX9101` [^imx93-tbd]     | NXP i.MX 93 (i.MX 9352 variant)   |
-| v2n    | `E1M-V2N101`, `E1M-V2N102`, `E1M-V2N103` | Renesas RZ/V2N          |
-| v2n-m1 | `E1M-V2M101`, `E1M-V2M102`, `E1M-V2M103` | Renesas RZ/V2N + DEEPX DX-M1 |
-
-[^imx93-tbd]: `E1M-NX9101` is a **placeholder MPN** — the production SKU is
-TBD pending the hand-written HW config (see the header of
-`E1M-NX9101.yaml`).  The `som.sku` regex accepts `E1M-NX9xxx` for any
-4-digit tail, so the real SKU drops in as a sibling preset; do not treat
-`E1M-NX9101` as the canonical, released MPN and **never hardcode the
-string `E1M-NX9101`** in tooling, docs, or examples as if it were a
-shipping part.  The machine-visible marker is the preset's
-`status.preliminary: true` (paired with `status.partial_hw_config:
-true`) — tools that filter for released SoMs must key off that flag,
-not off the SKU string.  When the real SKU lands, its preset flips
-`preliminary` to `false` and this placeholder is deleted (no
-legacy-compat alias).
+| v2n    | `E1M-V2N101`..`E1M-V2N103` (N44), `E1M-V2N104`..`E1M-V2N106` (N48) | Renesas RZ/V2N          |
+| v2n-m1 | `E1M-V2M101`..`E1M-V2M103` (N44), `E1M-V2M104`..`E1M-V2M106` (N48) | Renesas RZ/V2N + DEEPX DX-M1 |
 
 ## Schema + validation
 
@@ -47,7 +33,7 @@ Every `E1M-<SKU>.yaml` preset validates against
 tightening the schema sets `additionalProperties: false` and pins
 **one canonical shape** per fact family — `memory:` (module DRAM /
 flash capacities), `on_module:` (incl. `pmic_main` and the
-`i2c_devices` address map), and `inference:` (`preferred_backend`
+`i2c_devices` address map), and `inference:` (`auto_order`
 always; `ethos_u_variant` where applicable — the Ethos-U
 instance list is silicon-derived, not authored) — so
 a preset can no longer carry a misspelled or family-idiosyncratic
@@ -127,13 +113,13 @@ recovery_only`, and no `flash_method`.  The CC3501E (TI Wi-Fi 6 + BLE
 link, programming the chip's own OTP — Alp Lab programs it in
 production, and a customer flash is permitted only to recover a
 bricked device, with Alp Lab-supplied binaries.
-The six SKUs must stay in lockstep (same `update_channel`, same
+The twelve SKUs must stay in lockstep (same `update_channel`, same
 `flash_policy`, same `firmware_path` provenance).
 
 ### V2N / V2M / `gd32_bridge`
 
-All six E1M-X presets (`E1M-V2N101`, `E1M-V2N102`, `E1M-V2N103`,
-`E1M-V2M101`, `E1M-V2M102`, `E1M-V2M103` — one PCB, variant-populated)
+All twelve E1M-X presets (`E1M-V2N101`..`E1M-V2N106`,
+`E1M-V2M101`..`E1M-V2M106` — one PCB, variant-populated)
 carry a byte-identical `gd32_bridge` entry declaring **two** axes:
 `flash_policy: recovery_only` + `update_channel: alp_ota_spi_bridge`.
 Field updates stream over the bridge link into the slot-A/B application

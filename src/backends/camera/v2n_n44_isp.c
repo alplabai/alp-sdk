@@ -34,17 +34,14 @@
  *     port landed; that undersold the gap by five separate missing
  *     facts -- see the DATA-GATED block below.
  *   - configure_isp() validates the input, latches the config into
- *     backend state, and returns ALP_OK -- the actual register
- *     poke (toggling the AE / AWB / AF enable bits in the N44 ISP
- *     control registers) is left as a TBD pending the Renesas RZ/V2N
- *     ISP register map (datasheet section 18 "Image Signal Processor"
- *     in the V2N Hardware User's Manual r01uh1003ej -- once
- *     available the latched config flows into the matching MMIO
- *     writes).
+ *     backend state, and returns ALP_ERR_NOSUPPORT: no ISP register
+ *     is written.  The ISP is section 9.8 of the RZ/V2N Hardware
+ *     User's Manual (R01UH1071EJ0120; details in R01UH1072EJ0120),
+ *     the CM33 FSP has no CRU/CSI/ISP module, and CRU/CSI-2 are
+ *     A55-owned (Linux cru0/csi20).
  *   - The Renesas vendor-ext surface (alp/ext/renesas/camera.h:
  *     3A window rectangles, per-channel gain tables, LSC LUT)
- *     routes through this backend's latched state today and grows
- *     real MMIO writes when the N44 port lands.
+ *     reads this backend's latched state; no MMIO is written.
  *
  * DATA-GATED -- what an alp-cameraN alias on V2N Zephyr still needs, and
  * why none of it can be written from this tree.  Tracked by alp-sdk #1149;
@@ -61,9 +58,10 @@
  *      carries no CRU entry; and metadata/socs/renesas/rzv2n/n44.json's
  *      peripheral_instances block covers i2c / uart / gpt / gtm only, so
  *      the board generator has no base to emit either.  Source for the
- *      real value: the RZ/V2N Hardware User's Manual r01uh1003ej, CRU +
- *      MIPI CSI-2 register chapters (the Renesas BSP reference dts also
- *      carries it -- neither ships in this repo).
+ *      real value: the RZ/V2N Hardware User's Manual R01UH1071EJ0120 (CRU +
+ *      MIPI CSI-2 register chapters; details in R01UH1072EJ0120).  The
+ *      Renesas BSP reference dts also carries it; neither ships in this
+ *      repo.
  *   3. Its CM33 interrupt, which is NOT a datasheet constant here.
  *      hal_renesas's rzv2n bsp_irq_id.h lists CRU0_CSI2_LINK_INT_IRQSELn
  *      = 494 and CRU1_CSI2_LINK_INT_IRQSELn = 500 in IRQSELn_Type -- the
@@ -91,8 +89,7 @@
  * Guessing any of 2-5 produces a devicetree that builds clean and binds to
  * nothing, which then reads as reviewed.  Leave it unwritten.
  *
- * The configure_isp register poke above is blocked on the same manual's
- * ISP chapter, and rides the same issue.
+ * configure_isp returns ALP_ERR_NOSUPPORT; see its note above.
  */
 
 #include <errno.h>
@@ -103,6 +100,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/video.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include <alp/backend.h>
@@ -110,15 +108,14 @@
 #include <alp/cap_instance.h>
 #include <alp/peripheral.h>
 
+LOG_MODULE_REGISTER(alp_camera_v2n_n44_isp, CONFIG_LOG_DEFAULT_LEVEL);
+
 #include "alp_errno.h"
+#include "camera_frmival.h"
 #include "camera_ops.h"
 #include "v2n_n44_isp.h"
 #include "alp_slot_claim.h"
-
-#include <zephyr/logging/log.h>
-LOG_MODULE_REGISTER(alp_camera_v2n_n44_isp, CONFIG_LOG_DEFAULT_LEVEL);
-
-#include "camera_frmival.h"
+#include "alp_sliced_wait.h"
 
 #ifndef CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT
 #define CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT 2
@@ -283,6 +280,21 @@ static alp_status_t isp_open(const alp_camera_config_t  *cfg,
 		(void)video_get_format(dev, &st->fmt);
 	}
 
+	/* fps AFTER format, same ordering rationale as zephyr_video.c (#2278).
+	 * No backend default -- cfg->fps == 0 leaves the device at its own
+	 * rate.  Unexercised on real silicon until the N44 CSI-2 receiver
+	 * driver lands (#1149) -- see the DATA-GATED block above: `dev` is
+	 * already known non-NULL by this point (the _devs[]/device_is_ready
+	 * check above returns ALP_ERR_NOT_READY before this line), but no
+	 * V2N board or overlay in this repo populates alp-camera0..3 with a
+	 * real drivers/video/ device today, so this call has never had a
+	 * real device to reach in practice, same as the rest of isp_open(). */
+	alp_status_t fps_status = camera_apply_fps(dev, cfg->camera_id, cfg->fps, 0u, NULL);
+	if (fps_status != ALP_OK) {
+		_free_state(st);
+		return fps_status;
+	}
+
 	uint8_t want = ARRAY_SIZE(st->vbufs);
 	if (vcaps.min_vbuf_count > want) {
 		_free_state(st);
@@ -341,7 +353,6 @@ static alp_status_t isp_open(const alp_camera_config_t  *cfg,
 	}
 	st->vbuf_count = want;
 
-	alp_camera_apply_fps(dev, cfg->camera_id, cfg->fps);
 	state->fps_x1000 = alp_camera_read_fps_x1000(dev); /* #2279 */
 
 	state->be_data = st;
@@ -381,9 +392,19 @@ isp_capture(alp_camera_backend_state_t *state, alp_camera_frame_t *out, uint32_t
 	if (st == NULL) return ALP_ERR_NOT_READY;
 	if (!st->streaming) return ALP_ERR_NOT_READY;
 
-	k_timeout_t          t   = (timeout_ms == UINT32_MAX) ? K_FOREVER : K_MSEC(timeout_ms);
+	/* video_dequeue() has no cancel API: wait in slices and re-check the
+	 * closing flag between them (see alp_sliced_wait.h). */
 	struct video_buffer *vb  = NULL;
-	int                  err = video_dequeue(st->dev, &vb, t);
+	int                  err = 0;
+	uint32_t             slice;
+	if (ALP_SLICED_WAIT(&state->closing,
+	                    timeout_ms,
+	                    slice,
+	                    err,
+	                    video_dequeue(st->dev, &vb, K_MSEC(slice)),
+	                    err == -EAGAIN)) {
+		return ALP_ERR_NOT_READY;
+	}
 	if (err != 0) return _errno_to_alp(err);
 	if (vb == NULL) return ALP_ERR_IO;
 
@@ -408,9 +429,8 @@ static alp_status_t isp_release(alp_camera_backend_state_t *state, alp_camera_fr
 }
 
 /* ============================================================== */
-/* ISP configure path -- latches the requested config into backend */
-/* state.  Real MMIO writes deferred to when the V2N N44 Zephyr    */
-/* SoC port grows the ISP control-register surface.                 */
+/* ISP configure path -- validates and reports ALP_ERR_NOSUPPORT    */
+/* (no register is written).                                        */
 /* ============================================================== */
 
 static alp_status_t isp_configure_isp(alp_camera_backend_state_t    *state,
@@ -420,21 +440,13 @@ static alp_status_t isp_configure_isp(alp_camera_backend_state_t    *state,
 	if (st == NULL) return ALP_ERR_NOT_READY;
 	if (isp == NULL) return ALP_ERR_INVAL;
 
-	/* Latch verbatim; once the N44 port lands an ISP driver, the
-     * latched values get translated into the matching control
-     * register writes (datasheet r01uh1003ej §18 "Image Signal
-     * Processor" -- TBD register addresses) at this point in the
-     * call.  The vendor-ext surface
-     * (include/alp/ext/renesas/camera.h) reads the same latched
-     * state for finer-grained knobs (3A windows / gain tables /
-     * LSC LUT). */
-	st->cfg            = *isp;
-	st->isp_configured = true;
-	/* TBD: poke the AE / AWB / AF enable bits into the ISP control
-     * register block when the V2N N44 Zephyr SoC port grows the
-     * matching driver.  Keep the call ALP_OK today so apps that
-     * configure the ISP eagerly during init don't fail. */
-	return ALP_OK;
+	/* Report ALP_ERR_NOSUPPORT: nothing is written to the ISP.
+     * The ISP is section 9.8 of the RZ/V2N Hardware User's Manual
+     * (R01UH1071EJ0120; details in the Additional Document
+     * R01UH1072EJ0120), the Renesas CM33 FSP has no CRU/CSI/ISP module,
+     * and CRU/CSI-2 belong to the A55 (Linux cru0/csi20).  Returning
+     * ALP_OK here would claim AE/AWB/AF took effect when they did not. */
+	return ALP_ERR_NOSUPPORT;
 }
 
 static void isp_close(alp_camera_backend_state_t *state)

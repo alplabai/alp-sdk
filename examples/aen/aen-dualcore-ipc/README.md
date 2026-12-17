@@ -51,6 +51,17 @@ Recipe: dual ATOC HP `["load","boot"]` @0x50000000 + HE `["load"]` @0x58000000;
 `app-gen-toc` + `app-write-mram`; read the beacons over SWD; restore canonical
 slot0 after.
 
+## Build
+
+Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. Build the HP master + responder and the HE requester for the same SoM; use `aen801` or `aen803`:
+
+```sh
+west build -p always -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/aen/aen-dualcore-ipc -d build/hp -- "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
+west build -p always -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-dualcore-ipc -d build/he -- "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
+```
+
+For E1M-AEN803 use `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
 ## Verdicts, timeouts, and the HE↔HP boot block on this bench
 
 Both HP and HE hold their verdict to a bounded window rather than looping
@@ -60,11 +71,11 @@ before dropping into its trailing idle/serve loop:
 - `RESULT PASS: dualcore-ipc -- ...` — real evidence: HP serviced >=1 HE
   request (or, on HE, all `ROUND_TRIPS` round-trips completed with 0 reply
   mismatches).
-- `RESULT SKIP: dualcore-ipc -- ...` — the peer never showed, or stopped
-  responding, within a bounded window: either core's MHU-1 sender link never
-  came ready (`ACCESS_READY`), HP never saw a request, or HP never replied to
-  HE's first (or a later) round — states what was locally proven, not a
-  failure of this app's code.
+- `RESULT SKIP: dualcore-ipc -- ...` — the peer never showed within a bounded
+  window: either core's MHU-1 sender link never came ready (`ACCESS_READY`),
+  HP never saw a request, or HP never replied to HE's first round — states
+  what was locally proven, not a failure of this app's code. HP that answers
+  some rounds and then stops replying is a `FAIL`, not a `SKIP`.
 - `RESULT FAIL: dualcore-ipc -- ...` — a real local error: `alp_mproc_boot_core`
   (HP) returned an unexpected rc (`ALP_ERR_NOSUPPORT` included -- see below),
   or a reply's payload did not match `request.payload + 1` (a correctness

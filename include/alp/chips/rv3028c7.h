@@ -96,6 +96,10 @@ typedef struct {
  *         clears it, Application Manual Rev. 1.4 p.22), and force
  *         24-hour mode.
  *
+ *  A stale External Event flag (EVF) is cleared too, but only while the
+ *  External-event interrupt enable (EIE) is off; with EIE on, EVF is a live
+ *  event (possibly the cause of the wake being decoded) and is left set.
+ *
  *  Call @ref rv3028c7_was_cold_start afterwards to learn whether
  *  PORF was set going in, i.e. whether the time this RTC is holding
  *  should be treated as trustworthy. */
@@ -130,7 +134,11 @@ alp_status_t rv3028c7_get_time(rv3028c7_t *ctx, rv3028c7_time_t *out);
 /** @brief Write a wall-clock time (24-hour mode). */
 alp_status_t rv3028c7_set_time(rv3028c7_t *ctx, const rv3028c7_time_t *t);
 
-/** @brief Configure the alarm registers + match mask. */
+/** @brief Configure the alarm registers + match mask.
+ * @return ALP_OK, ALP_ERR_NOT_READY, ALP_ERR_INVAL (a pointer NULL, or
+ *         minute > 59, hour > 23, day outside 1..31 when
+ *         @c use_weekday is false, weekday > 6 when it is true -- no
+ *         register is written), or ALP_ERR_IO. */
 alp_status_t rv3028c7_set_alarm(rv3028c7_t                   *ctx,
                                 const rv3028c7_time_t        *when,
                                 const rv3028c7_alarm_match_t *match);
@@ -246,6 +254,226 @@ alp_status_t rv3028c7_route_clkout(rv3028c7_t *ctx, rv3028c7_clkout_src_t src);
  *         (periodic update), BSIE (backup-switchover), CLKIE
  *         (clock-out sync). */
 alp_status_t rv3028c7_set_int_enable(rv3028c7_t *ctx, rv3028c7_src_t src, bool enable);
+
+/* ---------------------------------------------------------------- */
+/* Wake-source services: countdown timer, alarm, flag service        */
+/* ---------------------------------------------------------------- */
+
+/**
+ * @name Wake-source services (STOP / low-power wake on INT)
+ *
+ * These calls arm and service the two timed wake sources of the part
+ * (Periodic Countdown Timer and Alarm) on the `INT` pin.  Register and
+ * bit citations are to the RV-3028-C7 Application Manual Rev. 1.4
+ * (November 2021): Timer Value 0/1 (0Ah/0Bh) Sec. 3.6 p.20, Timer
+ * Status 0/1 (0Ch/0Dh) p.21, Status (0Eh) p.22, Control 1 (0Fh)
+ * TRPT/WADA/EERD/TE/TD p.23, Control 2 (10h) TIE/AIE p.24, Alarm
+ * registers 07h..09h Sec. 3.5 pp.18-19, countdown procedure Sec. 4.8.2
+ * p.63, first-period table Sec. 4.8.3 p.65.
+ *
+ * **No EEPROM access.**  Nothing in this group reads or writes the
+ * EEPROM or any register of the EEPROM RAM mirror (0x30..0x37,
+ * including EEPROM_BACKUP 0x37 and its backup-switchover mode BSM
+ * field), and none touches EEADDR/EEDATA/EECMD (0x25..0x27) or the
+ * EERD bit.  Every register they use (0x07..0x10, 0x13) is a plain
+ * RAM register.  This is deliberate: an EEPROM write wears the part
+ * (nCYCLE endurance, p.98, as low as 100 cycles at the hot corner)
+ * and a changed backup-switchover mode changes how the part is
+ * powered, which a wake-timing path must never do as a side effect.
+ * This is also why the bench power application uses this driver and
+ * not Zephyr's `rtc_rv3028` driver, whose init writes the
+ * backup-switch mode.
+ * @{
+ */
+
+/** Longest one-shot countdown rounded to the part's coarsest tick:
+ *  4095 x 60 s (TD = 11, 1/60 Hz; Sec. 4.8.2 table p.63). */
+#define RV3028C7_TIMER_MAX_SECONDS (4095u * 60u)
+
+/** Longest countdown that keeps 1 s resolution (TD = 10, 1 Hz). */
+#define RV3028C7_TIMER_MAX_SECONDS_1HZ 4095u
+
+/** Countdown state, as returned by @ref rv3028c7_timer_read. */
+typedef struct {
+	bool     running;      /**< TE (Control 1 bit 2) is set: a countdown is in progress. */
+	bool     expired;      /**< TF (Status bit 3) is latched. */
+	uint32_t preset_ms;    /**< Timer Value (0Ah/0Bh) preset, in ms of the active TD tick. */
+	uint32_t remaining_ms; /**< Timer Status (0Ch/0Dh) current value, in ms. */
+	uint32_t elapsed_ms;   /**< preset_ms - remaining_ms (saturating at 0). */
+} rv3028c7_timer_state_t;
+
+/**
+ * @brief Start a one-shot countdown of @p seconds with INT enabled.
+ *
+ * Picks the Timer Clock Frequency (TD, Control 1 bits 1:0) from the
+ * range: 1 Hz (TD = 10) for 1..4095 s, 1/60 Hz (TD = 11) above that.
+ * Longer requests are rounded UP to a whole number of minutes so the
+ * wake is never early.  The request must be 1..@ref
+ * RV3028C7_TIMER_MAX_SECONDS.
+ *
+ * Follows the Sec. 4.8.2 procedure (p.63): TE, TIE and TF are cleared
+ * in that order first (no stray INT), then TRPT = 0 (single mode) and
+ * TD are written, then the 12-bit Timer Value, then TIE = 1, and
+ * finally TE 0 -> 1 starts the countdown.  WADA, USEL and EERD in
+ * Control 1 and the other Control 2 enables are preserved.  Other
+ * latched flags in Status (including PORF) are left set.
+ *
+ * Timing: the first period may run up to 15.625 ms long (Sec. 4.8.3
+ * p.65); after expiry TF latches, INT goes low (cleared after tRTN1 =
+ * 7.813 ms, or when TF is cleared) and TE self-clears (single mode).
+ *
+ * @param ctx      Initialised driver context.
+ * @param seconds  Requested delay, 1..RV3028C7_TIMER_MAX_SECONDS.
+ * @param actual_s Output: the delay actually programmed, in seconds.
+ *                 May be NULL.
+ * @return ALP_OK, ALP_ERR_NOT_READY, ALP_ERR_INVAL (0 or too long),
+ *         or ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_timer_start(rv3028c7_t *ctx, uint32_t seconds, uint32_t *actual_s);
+
+/**
+ * @brief Stop the countdown and silence it: TE = 0, TIE = 0, TF
+ *        cleared.  The preset in Timer Value is left alone (writing 0
+ *        to a running Timer Value is documented as harmful, p.65).
+ *        Idempotent.
+ *
+ * @param ctx  Initialised driver context.
+ * @return ALP_OK, ALP_ERR_NOT_READY (@p ctx not initialised), or
+ *         ALP_ERR_IO on a transport failure.
+ */
+alp_status_t rv3028c7_timer_stop(rv3028c7_t *ctx);
+
+/**
+ * @brief Read the countdown state: running, expired, preset, remaining
+ *        and elapsed.
+ *
+ * Remaining time comes from Timer Status 0/1 (0Ch/0Dh), which hold
+ * the live count while TE = 1 and the last value after TE = 0 (p.21).
+ * Reading 0Ch first latches 0Dh, so both bytes are read in one
+ * transaction.  Units follow the active TD tick (4096 Hz, 64 Hz, 1 Hz
+ * or 1/60 Hz), expressed in whole milliseconds.
+ *
+ * @param ctx  Initialised driver context.
+ * @param out  Output: countdown state.
+ * @return ALP_OK, ALP_ERR_NOT_READY, ALP_ERR_INVAL (@p out NULL), or
+ *         ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_timer_read(rv3028c7_t *ctx, rv3028c7_timer_state_t *out);
+
+/**
+ * @brief Arm the alarm: disable AIE, clear AF, write the 07h..09h alarm
+ *        registers (AE bits from @p match, see @ref rv3028c7_set_alarm),
+ *        then enable AIE.  Fields not selected in @p match do not
+ *        participate in the comparison (AE_x = 1, pp.18-19).
+ *
+ * @param ctx    Initialised driver context.
+ * @param when   Alarm time (minute, hour, and day or weekday).
+ * @param match  Which fields participate and whether 09h is a date or a
+ *               weekday.
+ * @return ALP_OK, ALP_ERR_NOT_READY, ALP_ERR_INVAL (a pointer NULL, or
+ *         minute > 59, hour > 23, day outside 1..31, weekday > 6 --
+ *         checked before any write, so a previously armed alarm stays
+ *         armed), or ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_alarm_arm(rv3028c7_t                   *ctx,
+                                const rv3028c7_time_t        *when,
+                                const rv3028c7_alarm_match_t *match);
+
+/**
+ * @brief Disarm the alarm: AIE = 0, AE_M/AE_H/AE_WD = 1 (all match
+ *        fields disabled, the POR state, pp.18-19) and AF cleared.
+ *        Other latched flags are left alone.  Idempotent.
+ *
+ * @param ctx  Initialised driver context.
+ * @return ALP_OK, ALP_ERR_NOT_READY, or ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_alarm_clear(rv3028c7_t *ctx);
+
+/** Wake flags reported by @ref rv3028c7_wake_service (bit masks). */
+#define RV3028C7_WAKE_EVF 0x02u /**< External event on EVI (Status bit 1); needs EIE. */
+#define RV3028C7_WAKE_TF  0x08u /**< Countdown timer expired (Status bit 3). */
+#define RV3028C7_WAKE_AF  0x04u /**< Alarm matched (Status bit 2). */
+#define RV3028C7_WAKE_UF  0x10u /**< Periodic update (Status bit 4). */
+
+/**
+ * @brief Interrupt service for the wake path: read Status and Control 2,
+ *        report the enabled wake sources that are latched, and clear
+ *        every latched TF / AF / UF flag (and EVF while EIE is on).
+ *
+ * Reported (@p flags) is only a source whose interrupt enable is on:
+ * TF needs TIE, AF needs AIE, UF needs UIE, EVF needs EIE (Control 2,
+ * p.24; EIE is set with rv3028c7_set_int_enable(RV3028C7_SRC_EXT_EVENT)).  UF in
+ * particular latches every second regardless of UIE (p.22, Sec. 4.9),
+ * so it is never a wake cause unless UIE is set.  A latched but
+ * unreported flag is still cleared.
+ *
+ * The acknowledge is a constant-mask STATUS write, not a
+ * read-modify-write: 0 for the flags being cleared and 1 for every
+ * other latchable flag.  The same convention as
+ * rv3028c7_alarm_check_and_clear().  PORF, BSF and CLKF (and EVF
+ * while EIE is off) are therefore preserved, and EEbusy (read-only) is never written.  No
+ * handlers are invoked.
+ *
+ * @note Writing 1 to a STATUS flag has no effect and only writing 0
+ *       clears it -- bench-verified on E1M-AEN803 (2026-10-08) for
+ *       PORF/EVF/AF/TF/BSF/CLKF; App Manual p.22 states only
+ *       "retained until a 0 is written".  The constant mask is kept
+ *       over a read-back write because a flag that latches between
+ *       the read and the write is not lost.  The strategy lives in one
+ *       helper in rv3028c7.c (RV3028_STATUS_WRITE1_IGNORED).
+ *
+ * @param ctx   Initialised driver context.
+ * @param flags Output: OR of RV3028C7_WAKE_* for enabled, latched
+ *              sources.  May be NULL.
+ * @return ALP_OK, ALP_ERR_NOT_READY, or ALP_ERR_IO.  No STATUS write is
+ *         issued when no TF/AF/UF flag (or EVF with EIE on) is latched.
+ */
+alp_status_t rv3028c7_wake_service(rv3028c7_t *ctx, uint8_t *flags);
+
+/** Sampling period of the EVI input filter (Event Control 13h, ET field, bits 5:4,
+ *  Application Manual Rev. 1.4 Sec. 3.8 p.26). */
+typedef enum {
+	RV3028C7_EVI_FILTER_NONE    = 0, /**< ET = 00: no filtering, edge detection. */
+	RV3028C7_EVI_FILTER_3_9_MS  = 1, /**< ET = 01: tSP = 3.9 ms (256 Hz), level detection. */
+	RV3028C7_EVI_FILTER_15_6_MS = 2, /**< ET = 10: tSP = 15.6 ms (64 Hz), level detection. */
+	RV3028C7_EVI_FILTER_125_MS  = 3, /**< ET = 11: tSP = 125 ms (8 Hz), level detection. */
+} rv3028c7_evi_filter_t;
+
+/**
+ * @brief Arm the External Event input (EVI, pin 8) as an INT source.
+ *
+ * Follows Sec. 4.11.1 (p.71): EIE (Control 2 10h bit 2, p.24) is cleared, Event Control
+ * (13h, Sec. 3.8 p.26) gets EHL (bit 6: 0 = falling edge / low level, 1 = rising edge / high
+ * level), ET (bits 5:4, @p filter) and TSS = 0 (bit 0: the EVI pin is the event source, not the
+ * backup switchover), EVF (Status 0Eh bit 1, p.22) is cleared by writing 0, and EIE is set.
+ * From then on an event latches EVF and holds INT low until EVF is cleared
+ * (@ref rv3028c7_wake_service or @ref rv3028c7_event_disarm).  TSOW is preserved; no time stamp
+ * is enabled (TSE stays as it is).
+ *
+ * With @ref RV3028C7_EVI_FILTER_NONE the event is an edge, so EVF can be cleared while EVI
+ * still sits at the active level and INT stays released.  With a filter the event is a level:
+ * EVF is set again after tDELAY (tSP < tDELAY < 2 tSP) for as long as the level holds
+ * (p.71 note 6).  An event that happened before this call is not seen.
+ *
+ * @param ctx          Initialised driver context.
+ * @param active_high  true: rising edge / high level is the event; false: falling / low (POR).
+ * @param filter       EVI filter.
+ * @return ALP_OK, ALP_ERR_NOT_READY, ALP_ERR_INVAL (@p filter out of range), ALP_ERR_BUSY
+ *         (TSE = 1 with TSS = 1: the time stamp is bound to the backup switchover and is not
+ *         taken over), or ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_event_arm(rv3028c7_t *ctx, bool active_high, rv3028c7_evi_filter_t filter);
+
+/**
+ * @brief Disarm the External Event input: EIE = 0 and EVF cleared.  The Event Control
+ *        polarity / filter bits are left as they are.  Idempotent.
+ *
+ * @param ctx  Initialised driver context.
+ * @return ALP_OK, ALP_ERR_NOT_READY, or ALP_ERR_IO.
+ */
+alp_status_t rv3028c7_event_disarm(rv3028c7_t *ctx);
+
+/** @} */
 
 /** @brief Release resources.  Idempotent. */
 void rv3028c7_deinit(rv3028c7_t *ctx);

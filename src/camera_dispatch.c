@@ -165,8 +165,15 @@ alp_status_t alp_camera_capture(alp_camera_t *h, alp_camera_frame_t *out, uint32
 	 * of busy-spinning (issue #1114: unsafe regardless of op duration) --
 	 * generalised from rpc_dispatch.c's _rpc_op_enter()/
 	 * _rpc_begin_close()/_rpc_drain() (GHSA-xhm8). A close() racing an
-	 * in-flight capture() can no longer tear down state underneath it. */
-	if (h == NULL || !alp_handle_op_enter(&h->lifecycle, &h->active_ops)) {
+	 * in-flight capture() can no longer tear down state underneath it.
+	 *
+	 * A NULL handle is a caller bug and returns ALP_ERR_INVAL, as
+	 * <alp/camera.h> documents for capture(); a non-NULL handle that is
+	 * closed (or closing) is the state error ALP_ERR_NOT_READY. */
+	if (h == NULL) {
+		return ALP_ERR_INVAL;
+	}
+	if (!alp_handle_op_enter(&h->lifecycle, &h->active_ops)) {
 		return ALP_ERR_NOT_READY;
 	}
 	alp_status_t rc;
@@ -240,14 +247,20 @@ void alp_camera_close(alp_camera_t *h)
 	if (h == NULL) {
 		return;
 	}
-	/* Sleep-poll drain (issue #629): this pool counts alp_camera_capture(),
-	 * which can block up to its caller's timeout_ms, so
-	 * alp_handle_begin_close_blocking() sleeps between polls instead of
-	 * busy-spinning (same rationale as rpc_dispatch.c's _rpc_drain(),
-	 * GHSA-xhm8). Idempotent: a second/never-opened close no-ops. */
-	if (!alp_handle_begin_close_blocking(&h->lifecycle, &h->active_ops)) {
+	/* Cancel, then sleep-poll drain (issue #629): this pool counts
+	 * alp_camera_capture(), which can block up to its caller's
+	 * timeout_ms.  Mark the handle closing, wake the blocked capture()
+	 * (it returns ALP_ERR_NOT_READY), and only then wait for it to leave
+	 * -- the drain sleeps between polls instead of busy-spinning (same
+	 * rationale as rpc_dispatch.c's _rpc_drain(), GHSA-xhm8).
+	 * Idempotent: a second/never-opened close no-ops. */
+	if (!alp_handle_mark_closing(&h->lifecycle, &h->state.closing)) {
 		return;
 	}
+	if (h->state.ops != NULL && h->state.ops->cancel != NULL) {
+		h->state.ops->cancel(&h->state);
+	}
+	alp_handle_drain_blocking(&h->active_ops);
 	if (h->state.ops != NULL && h->state.ops->close != NULL) {
 		h->state.ops->close(&h->state);
 	}

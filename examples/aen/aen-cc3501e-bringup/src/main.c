@@ -87,6 +87,8 @@
  * run still shows whether the link ever comes up). */
 #define CC3501E_PING_RETRIES 25u
 #define CC3501E_PING_GAP_MS  200u
+/* Idle time that lets the slave's reply-stall watchdog (250 ms) self-heal the link. */
+#define CC3501E_OTA_QUIET_RESYNC_MS 320u
 
 /* Poll-by-repeat budgets for the Wi-Fi helpers (firmware kicks off a worker
  * and answers BUSY until it finishes; the host re-issues until OK/timeout). */
@@ -676,23 +678,34 @@ static void ota_progress(size_t off, size_t total, int64_t t_begin)
 
 #ifdef CC3501E_OTA_PROMOTE
 /*
- * Promote (unjam) an already-committed pending image.  The over-bridge install
- * leaves the image STAGED and relies on the CC35's OWN `psa_fwu_request_reboot()`
- * (armed at FINISH) to swap it.  An image left pending by a bare reset (which
- * carries no swap request) jams the slot: a fresh `cc3501e_ota_update`
- * short-circuits on the occupied slot and can never re-arm the reboot.
- * `cc3501e_ota_promote()` requests the swap-reboot for that committed image.
- * Build with -DCC3501E_OTA_PROMOTE=ON to swap-boot an image a prior
- * -DCC3501E_OTA_REAL run left STAGED-but-unpromoted.
+ * Show what a standalone PROMOTE does to an image a PRIOR boot staged.  It does
+ * not swap it.  FINISH only stages; PROMOTE commits, and only in the SAME
+ * CC3501E boot as that FINISH: the TI PSA-FWU swap request lives in CC3501E
+ * RAM and is gone after any reboot or reset.  This mode always runs in a later
+ * boot than the -DCC3501E_OTA_REAL run that staged the image, so the device
+ * refuses the swap (`psa_fwu_request_reboot()` -> PSA_ERROR_BAD_STATE, stored
+ * as OTA_STATUS reserved[0] = 119) and the image stays STAGED (#2741).  The way
+ * to get that image in is OTA_ABORT (or a new BEGIN) and a full re-send;
+ * `cc3501e_ota_update()` already sends FINISH and PROMOTE back to back.
+ * Build with -DCC3501E_OTA_PROMOTE=ON to watch the refusal on a unit.
  */
 static void cc3501e_demo_ota_promote(cc3501e_t *fw)
 {
-	printf("[cc3501e-bringup] OTA: promoting the pending image (cc3501e_ota_promote)...\n");
+	printf("[cc3501e-bringup] OTA: promote an image staged in an earlier boot "
+	       "(expected: refused, reserved[0] = 119)...\n");
 	alp_status_t s = cc3501e_ota_promote(fw, CC3501E_OTA_DEMO_TIMEOUT_MS);
 	if (s == ALP_OK) {
-		printf("[cc3501e-bringup] OTA promote acked -- the CC35 swaps+boots the pending "
-		       "slot; the bridge drops during its reboot, then GET_VERSION should report "
-		       "the new image\n");
+		/* An ack is not a swap.  If the link stays up, the status says why. */
+		alp_cc3501e_ota_status_t st = { 0 };
+		if (cc3501e_ota_status(fw, &st, CC3501E_OTA_DEMO_TIMEOUT_MS) == ALP_OK) {
+			printf("[cc3501e-bringup] OTA promote acked; OTA_STATUS reserved[0]=%u "
+			       "pending=%u (119 + STAGED = cannot promote; abort and re-send)\n",
+			       (unsigned)st.reserved[0],
+			       (unsigned)st.pending);
+		} else {
+			printf("[cc3501e-bringup] OTA promote acked and the link dropped -- a swap "
+			       "reboot is in progress\n");
+		}
 	} else if (s == ALP_ERR_NOT_READY) {
 		printf("[cc3501e-bringup] OTA promote -> NOT_READY (no PSA-FWU in this build)\n");
 	} else {
@@ -704,8 +717,8 @@ static void cc3501e_demo_ota_promote(cc3501e_t *fw)
 static void cc3501e_demo_ota(cc3501e_t *fw)
 {
 #ifdef CC3501E_OTA_PROMOTE
-	/* Unjam/promote mode: do NOT stream -- request the swap for an image a prior
-	 * run left STAGED-but-unpromoted (a fresh stream would short-circuit). */
+	/* Promote-only mode: do NOT stream -- show that an image a prior boot staged
+	 * cannot be promoted now (see cc3501e_demo_ota_promote). */
 	cc3501e_demo_ota_promote(fw);
 	return;
 #endif
@@ -807,21 +820,26 @@ static void cc3501e_demo_ota(cc3501e_t *fw)
 	 * durations are ALSO entirely explained by the HOST's own timers (361046 ms =
 	 * blind settle + confirm budget), i.e. the device contributes nothing -- it is
 	 * silent from the first moment, not slow.  So ask directly: after a failed
-	 * BEGIN, PING as-is, then do a HOST-ONLY resync (cc3501e_reset re-syncs the
-	 * link without touching WIFI_EN/nRESET), then PING again, then a hard reset.
-	 * PING recovering after a host-only step means the HOST's SPI desynced and the
-	 * CC35 was healthy all along -- a completely different bug from "the device
-	 * crashes in psa_fwu". */
+	 * BEGIN, PING as-is, then give the link its own self-heal -- sit idle for longer
+	 * than the slave's reply-stall watchdog (firmware CC3501E_REPLY_STALL_MS = 250;
+	 * 320 ms here) and toggle NO pin -- then PING again, then a hard reset.  Do NOT
+	 * use cc3501e_sync() for this: its byte-walk PARKS the slave on the 4-byte
+	 * lockstep (proven on silicon, chips/cc3501e/cc3501e_core.c:2504 --
+	 * reply_hdr stuck at 0xA5A5A5A5, link never recovers), which would fail p1 even
+	 * on a healthy CC35.  cc3501e_reset() is out too: it would drop nRESET and
+	 * WIFI_EN for 50 ms, a supply cold cycle in the middle of an OTA.  PING recovering
+	 * after the quiet wait means the HOST's SPI desynced and the CC35 was healthy
+	 * all along -- a completely different bug from "the device crashes in psa_fwu". */
 	if (s != ALP_OK) {
 		const alp_status_t p0 = cc3501e_ping(fw);
-		const alp_status_t r1 = cc3501e_reset(fw);
+		alp_delay_ms(CC3501E_OTA_QUIET_RESYNC_MS);
 		const alp_status_t p1 = cc3501e_ping(fw);
 		const alp_status_t r2 = cc3501e_hard_reset(fw);
 		const alp_status_t p2 = cc3501e_ping(fw);
-		printf("[cc3501e-bringup] OTA post-fail probe: ping=%d | reset=%d ping=%d | "
+		printf("[cc3501e-bringup] OTA post-fail probe: ping=%d | quiet_wait=%ums ping=%d | "
 		       "hard_reset=%d ping=%d\n",
 		       (int)p0,
-		       (int)r1,
+		       (unsigned)CC3501E_OTA_QUIET_RESYNC_MS,
 		       (int)p1,
 		       (int)r2,
 		       (int)p2);

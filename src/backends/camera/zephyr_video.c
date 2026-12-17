@@ -43,6 +43,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/video.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include <alp/backend.h>
@@ -50,14 +51,13 @@
 #include <alp/cap_instance.h>
 #include <alp/peripheral.h>
 
-#include "alp_errno.h"
-#include "camera_ops.h"
-#include "alp_slot_claim.h"
-
-#include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(alp_camera_zephyr_video, CONFIG_LOG_DEFAULT_LEVEL);
 
+#include "alp_errno.h"
 #include "camera_frmival.h"
+#include "camera_ops.h"
+#include "alp_slot_claim.h"
+#include "alp_sliced_wait.h"
 
 #ifndef CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT
 #define CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT 2
@@ -84,8 +84,13 @@ typedef struct {
 	struct video_format  fmt;
 	struct video_buffer *vbufs[CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT];
 	uint8_t              vbuf_count;
-	bool                 streaming;
-	bool                 in_use;
+	/* held[i]: vbufs[i] was handed to the app by z_capture() and has not come
+	 * back through z_release() yet.  Guards z_release() against re-enqueuing a
+	 * node the driver already owns (double release), which would link the same
+	 * video_buffer into the driver FIFO twice. */
+	bool held[CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT];
+	bool streaming;
+	bool in_use;
 } alp_z_video_state_t;
 
 #ifndef CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
@@ -126,8 +131,8 @@ static alp_status_t _errno_to_alp(int err)
 
 /** Whether @p fmt participates in FourCC negotiation at all.  MONO_VLSB /
  *  YUV420_PLANAR / NV12 have no Zephyr video FourCC this backend maps --
- *  a request for one of those leaves the sensor's default format in
- *  place (no set_format call), same as before raw formats existed. */
+ *  z_open() refuses a request for one of those with ALP_ERR_NOSUPPORT
+ *  rather than hand back frames in the sensor's default layout. */
 static bool _pixfmt_is_negotiable(alp_pixfmt_t fmt)
 {
 	switch (fmt) {
@@ -210,6 +215,9 @@ static alp_status_t z_open(const alp_camera_config_t  *cfg,
 	if (cfg == NULL || cfg->camera_id >= ARRAY_SIZE(_devs)) {
 		return ALP_ERR_INVAL;
 	}
+	if (!_pixfmt_is_negotiable(cfg->format)) {
+		return ALP_ERR_NOSUPPORT;
+	}
 	const struct device *dev = _devs[cfg->camera_id];
 	if (dev == NULL || !device_is_ready(dev)) {
 		return ALP_ERR_NOT_READY;
@@ -239,11 +247,10 @@ static alp_status_t z_open(const alp_camera_config_t  *cfg,
 
 	/* Walk the format_caps list -- accept the first entry whose
      * (pixelformat, width, height) bracket the requested config.
-     * If no portable FourCC is requested or the list is empty the
-     * sensor's default format stays in place. */
-	bool want_negotiation = _pixfmt_is_negotiable(cfg->format);
-	bool fmt_negotiated   = false;
-	if (want_negotiation && vcaps.format_caps != NULL) {
+     * If the driver reports no format list the sensor's default format
+     * stays in place. */
+	bool fmt_negotiated = false;
+	if (vcaps.format_caps != NULL) {
 		for (const struct video_format_cap *fc = vcaps.format_caps; fc->pixelformat != 0u; ++fc) {
 			if (!_fourcc_in_class(cfg->format, fc->pixelformat)) continue;
 			if (cfg->width < fc->width_min || cfg->width > fc->width_max) continue;
@@ -266,11 +273,26 @@ static alp_status_t z_open(const alp_camera_config_t  *cfg,
 			return ALP_ERR_OUT_OF_RANGE;
 		}
 	} else {
-		/* Caller didn't supply a portable format -- read back the
+		/* Driver advertises no format list -- read back the
 		 * sensor's default so our buffer allocations match.  get_format
 		 * reads the endpoint named by fmt.type, so set it first. */
 		st->fmt.type = VIDEO_BUF_TYPE_OUTPUT;
 		(void)video_get_format(dev, &st->fmt);
+	}
+
+	/* fps AFTER format, never before: ov5647_set_fmt() re-derives its
+	 * stored frame-interval request from the just-negotiated mode
+	 * (zephyr/drivers/video/ov5647.c), so a frmival set ahead of
+	 * set_format would be silently overwritten (#2278).  No backend
+	 * default here -- cfg->fps == 0 leaves this device at whatever
+	 * rate the sensor's default mode already runs. */
+	alp_status_t fps_status = camera_apply_fps(dev, cfg->camera_id, cfg->fps, 0u, NULL);
+	if (fps_status != ALP_OK) {
+		/* Nothing allocated yet (vbufs come after this) -- releasing
+		 * the state slot is the only cleanup an open failure this
+		 * early needs (#246). */
+		_free_state(st);
+		return fps_status;
 	}
 
 	/* Decide buffer count: clamp the configured pool to the
@@ -339,7 +361,6 @@ static alp_status_t z_open(const alp_camera_config_t  *cfg,
 	}
 	st->vbuf_count = want;
 
-	alp_camera_apply_fps(dev, cfg->camera_id, cfg->fps);
 	state->fps_x1000 = alp_camera_read_fps_x1000(dev); /* #2279 */
 
 	state->be_data = st;
@@ -386,13 +407,28 @@ z_capture(alp_camera_backend_state_t *state, alp_camera_frame_t *out, uint32_t t
 	if (st == NULL) return ALP_ERR_NOT_READY;
 	if (!st->streaming) return ALP_ERR_NOT_READY;
 
-	k_timeout_t t = (timeout_ms == UINT32_MAX) ? K_FOREVER : K_MSEC(timeout_ms);
-
+	/* video_dequeue() has no cancel API: wait in slices and re-check the
+	 * closing flag between them (see alp_sliced_wait.h). */
 	struct video_buffer *vb  = NULL;
-	int                  err = video_dequeue(st->dev, &vb, t);
+	int                  err = 0;
+	uint32_t             slice;
+	if (ALP_SLICED_WAIT(&state->closing,
+	                    timeout_ms,
+	                    slice,
+	                    err,
+	                    video_dequeue(st->dev, &vb, K_MSEC(slice)),
+	                    err == -EAGAIN)) {
+		return ALP_ERR_NOT_READY;
+	}
 	if (err != 0) return _errno_to_alp(err);
 	if (vb == NULL) return ALP_ERR_IO;
 
+	for (uint8_t i = 0; i < st->vbuf_count; ++i) {
+		if (st->vbufs[i] == vb) {
+			st->held[i] = true;
+			break;
+		}
+	}
 	out->data = vb->buffer;
 	out->size = vb->bytesused;
 	/* Zephyr's video_buffer timestamp is milliseconds; expose as
@@ -408,10 +444,18 @@ static alp_status_t z_release(alp_camera_backend_state_t *state, alp_camera_fram
 	if (st == NULL) return ALP_ERR_NOT_READY;
 	if (frame == NULL || frame->data == NULL) return ALP_ERR_INVAL;
 
-	/* Find the vbuf whose buffer pointer matches and re-enqueue it. */
+	/* Find the vbuf whose buffer pointer matches and re-enqueue it, but only
+	 * if the app actually holds it: a second release of the same frame must
+	 * not put a node the driver already owns back into its FIFO. */
 	for (uint8_t i = 0; i < st->vbuf_count; ++i) {
 		if (st->vbufs[i] != NULL && st->vbufs[i]->buffer == frame->data) {
+			if (!st->held[i]) {
+				return ALP_ERR_INVAL;
+			}
 			int err = video_enqueue(st->dev, st->vbufs[i]);
+			if (err == 0) {
+				st->held[i] = false;
+			}
 			return _errno_to_alp(err);
 		}
 	}

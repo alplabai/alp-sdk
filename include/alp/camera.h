@@ -21,12 +21,15 @@
  *     100): same sensor pipeline as zephyr_video, real once the
  *     V2N N44 SoC port wires its MIPI CSI-2 IP up to
  *     `drivers/video/` (not yet landed), plus the N44 on-die ISP's
- *     `configure_isp` (AE/AWB/AF + tuning offsets latch and return
- *     ALP_OK; the MMIO pokes land once the N44 ISP register map is
- *     public).
+ *     `configure_isp`, which validates and returns ALP_ERR_NOSUPPORT:
+ *     no ISP register is written (the CM33 FSP has no CRU/CSI-2/ISP
+ *     module and the A55 owns them; RZ/V2N Hardware User's Manual
+ *     R01UH1071EJ0120 section 9.8).
  *   - **alif_isp_pico** (silicon_ref `"alif:ensemble:e8"`, priority
  *     100): same real sensor pipeline, plus the E8 VeriSilicon
- *     ISP-Pico's `configure_isp` (same latch-and-ALP_OK posture).
+ *     ISP-Pico's `configure_isp` (validates, latches the config in backend state and
+ *     returns ALP_OK; unlike v2n_n44_isp it does NOT return
+ *     ALP_ERR_NOSUPPORT).
  *     OPT-IN (`CONFIG_ALP_SDK_CAMERA_ALIF_ISP`, default n) --
  *     depends on `VIDEO_ISP_VSI`.  Negotiates a YUV ISP MI output
  *     (converting to RGB565 on the CPU when the caller asked for
@@ -39,12 +42,23 @@
  *     this PORTABLE header, on examples/aen/aen-isp-ov5647-viewfinder --
  *     30/30 colour frames captured with AE+AWB on E1M-AEN803 + OV5647
  *     (runs 156-166).
+ *   - **yocto_drv** (silicon_ref `"*"`, priority 100, Linux/Yocto
+ *     only): V4L2 + media-controller, SoC-agnostic.  `camera_id` N
+ *     is the device-tree alias `alp-camera<N>` (e.g.
+ *     `aliases { alp-camera0 = &sensor; };`); the sensor -> CSI-2 ->
+ *     capture-node chain is discovered from the media graph, so any
+ *     sensor with a mainline V4L2 subdev driver works with no
+ *     per-sensor code.  Supports ALP_PIXFMT_GREY8 / RAW8 / RAW10 only
+ *     (colour formats are ALP_ERR_NOSUPPORT).  RAW10 bench-verified
+ *     on E1M-V2M103 with an IMX296LQ (30.00 fps at a 30 fps request); RAW8
+ *     and the direct Y8 path are not.  Known limits and the static-link
+ *     caveat: docs/v2n-camera-csi.md.
  *   - **zephyr_stub** (silicon_ref `"*"`, priority 0): tracked
  *     fallback for silicon none of the above cover -- every op
  *     returns ALP_ERR_NOT_IMPLEMENTED (issue #223).
  *
- * On Yocto and baremetal only `zephyr_stub` is linked today, so
- * every call there returns ALP_ERR_NOT_IMPLEMENTED / NULL.
+ * On baremetal only `zephyr_stub` is linked today, so every call
+ * there returns ALP_ERR_NOT_IMPLEMENTED / NULL.
  *
  * @par ABI status: [ABI-EXPERIMENTAL]
  *      v0.5 added alp_camera_configure_isp -- surface tentative pending real hardware feedback.  Base capture path stable; ISP block experimental.
@@ -69,16 +83,27 @@ typedef struct {
 	uint16_t     width;
 	uint16_t     height;
 	uint8_t      fps; /**< Requested frame rate, in frames/second. 0 = let the
-	                   *   backend pick its own default; nonzero is a
+	                   *   backend pick its own default (some backends have
+	                   *   none either, in which case the device is left at
+	                   *   whatever rate it powered up with); nonzero is a
 	                   *   REQUEST, not a guarantee -- the backend settles on
 	                   *   the nearest rate its sensor/mode actually supports
 	                   *   (e.g. each ISP-Pico sensor only reaches one of its
 	                   *   own fixed rate table; some sensors have exactly one
 	                   *   fixed rate and ignore the request entirely). The
 	                   *   settled rate is read back with
-	                   *   alp_camera_get_fps() (issue #2279). A driver with no settable rate
-	                   *   keeps its own rate and logs that the request was
-	                   *   not applied (#2278). */
+	                   *   alp_camera_get_fps() (issue #2279). If this field
+	                   *   is NONZERO and the terminal sensor device has no
+	                   *   frame-rate control at all, the Zephyr backends'
+	                   *   @ref alp_camera_open fails loudly with
+	                   *   ALP_ERR_NOSUPPORT rather than silently ignoring
+	                   *   the request (the Linux backend instead keeps the
+	                   *   sensor's own rate and logs to stderr) -- but if it is left
+	                   *   at 0 and only a BACKEND's own internal default
+	                   *   rate fails to apply (e.g. a transient sensor I/O
+	                   *   error), that failure is not surfaced at all: it
+	                   *   is logged and open() still succeeds, since the
+	                   *   caller never asked for that rate specifically. */
 	alp_pixfmt_t format;
 } alp_camera_config_t;
 
@@ -90,11 +115,14 @@ typedef struct {
  * "you must choose" sentinel -- @ref alp_camera_open rejects an
  * out-of-range configuration, so a caller who forgets to set them
  * fails loudly rather than opening at an unintended size.  @c fps
- * defaults to 30 (the common video frame rate) and @c format defaults
- * to @ref ALP_PIXFMT_RGB565 (the widely-supported embedded-camera
- * default -- @ref ALP_PIXFMT_MONO_VLSB, the enum's zero value, is a
- * narrow SSD1306-specific format and would be a misleading default
- * here). Set @c width / @c height before calling open().
+ * defaults to 0 ("let the backend pick its own default" -- see @c fps's
+ * own doc above; most backends have no opinion either and just leave
+ * the sensor at whatever rate it powered up with) and @c format
+ * defaults to @ref ALP_PIXFMT_RGB565 (the widely-supported
+ * embedded-camera default -- @ref ALP_PIXFMT_MONO_VLSB, the enum's
+ * zero value, is a narrow SSD1306-specific format and would be a
+ * misleading default here). Set @c width / @c height before calling
+ * open().
  *
  * @note Expands to a compound literal (a GCC/Clang extension in C++ -- the
  *       SDK's toolchains; standard through C23).  Usable as an initializer
@@ -103,7 +131,7 @@ typedef struct {
  */
 #define ALP_CAMERA_CONFIG_DEFAULT(id) \
 	((alp_camera_config_t){ \
-	    .camera_id = (id), .width = 0u, .height = 0u, .fps = 30u, .format = ALP_PIXFMT_RGB565 })
+	    .camera_id = (id), .width = 0u, .height = 0u, .fps = 0u, .format = ALP_PIXFMT_RGB565 })
 
 typedef struct {
 	void    *data;
@@ -130,6 +158,21 @@ typedef struct {
  *         requested @c camera_id, OR the aliased device -- or a device
  *         it depends on, e.g. an absent sensor that failed its own
  *         chip-ID check at init -- never reached device_is_ready()),
+ *         ALP_ERR_NOT_READY (yocto_drv: no `alp-camera<N>` DT alias,
+ *         or no matching sensor/capture chain in any media device),
+ *         ALP_ERR_NOSUPPORT (zephyr_video: MONO_VLSB / YUV420_PLANAR /
+ *         NV12, which it cannot negotiate -- note MONO_VLSB is the
+ *         zero value, so an unset format fails; zephyr_video /
+ *         v2n_n44_isp / alif_isp_pico: @c cfg->fps is nonzero and the
+ *         terminal sensor device has no frame-rate control at all -- a
+ *         backend's own internal default rate failing to apply never
+ *         surfaces as an error; yocto_drv: colour pixel format, or the
+ *         sensor offers no media-bus code for the requested format),
+ *         ALP_ERR_INVAL (yocto_drv: width/height is not a size the
+ *         sensor produces natively, or a pipeline element adjusted the
+ *         requested format; an out-of-range fps is NOT a failure, it
+ *         settles on the nearest rate), ALP_ERR_IO / ALP_ERR_NOMEM
+ *         (yocto_drv: V4L2 ioctl failure, buffer allocation or mmap),
  *         or ALP_ERR_NOT_IMPLEMENTED (zephyr_stub, on silicon with no
  *         real backend).
  */
@@ -173,9 +216,14 @@ alp_status_t alp_camera_stop(alp_camera_t *c);
  * @param[in]  timeout_ms  Max wait in milliseconds; UINT32_MAX for
  *                         "wait indefinitely".
  *
+ * @note A concurrent @ref alp_camera_close wakes a blocked call, which
+ *       returns ALP_ERR_NOT_READY; close() then completes without waiting
+ *       out @p timeout_ms.
+ *
  * @return ALP_OK / ALP_ERR_INVAL (NULL out or handle) /
- *         ALP_ERR_NOT_READY (stream not started) / ALP_ERR_TIMEOUT /
- *         ALP_ERR_NOSUPPORT / ALP_ERR_IO.
+ *         ALP_ERR_NOT_READY (stream not started, or the handle was closed
+ *         while waiting) / ALP_ERR_TIMEOUT / ALP_ERR_NOSUPPORT /
+ *         ALP_ERR_IO.
  */
 alp_status_t alp_camera_capture(alp_camera_t *c, alp_camera_frame_t *out, uint32_t timeout_ms);
 

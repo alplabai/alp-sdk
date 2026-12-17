@@ -103,6 +103,19 @@
  *   bblayers.conf.)  None of it is restated here; this file only ASKS the
  *   driver.
  *
+ * Several models, one process
+ *   The NPU runs ONE job at a time and the driver has no queue (a second
+ *   DRPAI_START gets -EBUSY).  So (a) each open handle is loaded into its
+ *   own range of the arena -- drpai_arena.h places it after the previous
+ *   one using the runtime's GetLastAddress() (real wrapper, rzv_drp-ai_tvm
+ *   Release-2026-04-17 apps/MeraDrpRuntimeWrapper.h: `uint64_t
+ *   GetLastAddress()`, an absolute end address, 0 for a CPU-only model),
+ *   leaving the arena tail free
+ *   for pre-processing, and open() returns ALP_ERR_NOMEM when it no longer
+ *   fits -- and (b) invoke() holds one process-wide mutex across SetInput +
+ *   Run, so threads on different handles take turns.  Two PROCESSES are not
+ *   coordinated: both would load at the arena base.
+ *
  * Dispatcher contract
  *   Mirrors the 7-symbol hook shape the Yocto dispatcher in
  *   inference_yocto.c calls.  The handle layout (struct alp_inference)
@@ -115,6 +128,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <new>
 #include <string>
 #include <tuple>
@@ -124,9 +138,14 @@
  * into the RZ/V sysroot as ${includedir}/linux/drpai.h from meta-rz-drpai's
  * drpai_1.4.0 recipe, so the ALP_SDK_USE_DRPAI_V2N=ON build must carry a
  * `drpai` DEPENDS (recipe-side; not this file's to add). */
+/* Before <linux/drpai.h>: the test fake of that header redefines open()/ioctl()
+ * for the code that follows it, and drpai_arena.h opens its own lock file. */
+#include "drpai_arena.h"
+
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <linux/drpai.h>
 #include <sys/ioctl.h>
@@ -214,12 +233,16 @@ alp_status_t _drpai_errno_to_status(int err)
  *  opens its own fd and initialises it again.  Cheap enough at open() time,
  *  but do not call this per inference.
  *
+ *  @p out_size receives the arena size (the runtime's GetLastAddress() is
+ *  checked against it so several handles can share the arena -- see
+ *  drpai_arena.h).
+ *
  *  @return ALP_OK on success; otherwise the mapped driver errno --
  *          ALP_ERR_TIMEOUT / ALP_ERR_BUSY when the driver is contended,
  *          ALP_ERR_IO when the node is absent (i.e. &drpai0 was never
  *          enabled) or the ioctl fails for any other reason.
  */
-alp_status_t _drpai_mem_start(uint64_t &out)
+alp_status_t _drpai_mem_start(uint64_t &out, uint64_t &out_size)
 {
 	const int fd = ::open(kDrpAiDevice, O_RDWR | O_CLOEXEC);
 	if (fd < 0) {
@@ -243,7 +266,109 @@ alp_status_t _drpai_mem_start(uint64_t &out)
 		return ALP_ERR_IO;
 	}
 
-	out = area.address;
+	out      = area.address;
+	out_size = area.size;
+	return ALP_OK;
+}
+
+/** True if this process already has /dev/drpai0 open (the runtime's fd).
+ *
+ *  The driver counts opens: the first open runs drpai_open_process() (CPG
+ *  init, status reset to IDLE, two device resets, shared-memory lock) and
+ *  the close that leaves one fd runs drpai_close_process() (another device
+ *  reset).  Our status query must therefore never be the first open: that
+ *  would reset a device the runtime is about to use and wipe the job result.
+ *  Only this process is checked; DRP-AI is one process per board (flock). */
+bool _drpai_fd_held()
+{
+#ifdef ALP_DRPAI_TEST_FD_HELD
+	return ALP_DRPAI_TEST_FD_HELD;
+#else
+	DIR *d = ::opendir("/proc/self/fd");
+	if (d == nullptr) {
+		return false;
+	}
+	const int self = ::dirfd(d);
+	bool      held = false;
+	char      link[64], target[64];
+	while (const struct dirent *e = ::readdir(d)) {
+		if (e->d_name[0] == '.' || atoi(e->d_name) == self) {
+			continue;
+		}
+		std::snprintf(link, sizeof link, "/proc/self/fd/%s", e->d_name);
+		const ssize_t n = ::readlink(link, target, sizeof target - 1);
+		if (n > 0) {
+			target[n] = '\0';
+			if (std::strcmp(target, kDrpAiDevice) == 0) {
+				held = true;
+				break;
+			}
+		}
+	}
+	::closedir(d);
+	return held;
+#endif
+}
+
+/** Read the driver's record of the job the runtime just ran.
+ *
+ *  MeraDrpRuntimeWrapper::Run() is void.  The driver keeps the job result in
+ *  device-global state (priv->drpai_status), not per fd; DRPAI_GET_STATUS
+ *  reads it.
+ *
+ *  Our open/close are only safe while another fd of this process holds the
+ *  device (driver refcount >= 2 at our open, >= 3 at our close): then
+ *  drpai_open_process() / drpai_close_process() do not run, and the query
+ *  only waits on the driver semaphore (up to 1000 ms each for the open,
+ *  the ioctl and the close) and the shared-memory lock.  A semaphore
+ *  timeout in our open or close leaves the driver semaphore one count too
+ *  high (the vendor driver releases it on that path too), so after an
+ *  ALP_ERR_TIMEOUT from the query later driver calls are no longer
+ *  serialised.  If the runtime holds no fd,
+ *  our open would be the first (CPG init, status reset to IDLE, two device
+ *  resets, and a failure there is -EIO/-ETIMEDOUT for a job that ran fine)
+ *  and our close the last-but-one (another reset).  In that case nothing is
+ *  queried and the result is ALP_OK, as before this check existed.
+ *
+ *  Detected: a job still in RUN after Run() returned, and a DRP/AIMAC error,
+ *  reset or suspend the driver recorded.  NOT detected: a DRPAI_START the
+ *  driver rejects before it starts the job (not ready, busy, bad argument,
+ *  semaphore timeout): the driver clears the result and sets RUN only after
+ *  those checks, so the previous result reads as success.  A runtime that
+ *  resets the NPU on its own wait timeout reads as ALP_ERR_IO, not TIMEOUT.
+ *  Whether the closed MERA2 runtime keeps its fd open during Run() is not
+ *  bench-verified; if it does not, the check never runs.
+ *
+ *  @return ALP_OK (also when no runtime fd is held); otherwise
+ *          ALP_ERR_TIMEOUT (job still RUN, or a semaphore wait timed out),
+ *          ALP_ERR_BUSY (shared-memory lock held by another user), or
+ *          ALP_ERR_IO (recorded job error, or any other query failure). */
+alp_status_t _drpai_job_status()
+{
+	if (!_drpai_fd_held()) {
+		return ALP_OK;
+	}
+	const int fd = ::open(kDrpAiDevice, O_RDWR | O_CLOEXEC);
+	if (fd < 0) {
+		return _drpai_errno_to_status(errno);
+	}
+
+	drpai_status_t st = {};
+	const int      rc = ::ioctl(fd, DRPAI_GET_STATUS, &st);
+	const int      e  = errno;
+	::close(fd);
+
+	/* The driver fills @st even when it fails the call (-EBUSY while RUN,
+	 * -EIO on a hardware error, -EAGAIN after suspend). */
+	if (st.status == DRPAI_STATUS_RUN) {
+		return ALP_ERR_TIMEOUT;
+	}
+	if (st.err != DRPAI_ERRINFO_SUCCESS) {
+		return ALP_ERR_IO;
+	}
+	if (rc != 0) {
+		return _drpai_errno_to_status(e);
+	}
 	return ALP_OK;
 }
 
@@ -320,6 +445,9 @@ alp_status_t _stage_drpai_blob(const void *data, size_t len, std::string &out_di
 struct DrpaiState {
 	MeraDrpRuntimeWrapper runtime; /* default-constructed */
 	std::string           model_dir;
+	/* This handle's range in the process-wide arena (drpai_arena.h);
+	 * close() gives it back. */
+	alp_drpai::Range arena_range;
 	/* mkdtemp() staging dir holding the extracted .dat object files; removed
      * (after the runtime is torn down) in close(). Empty if not staged. */
 	std::string staged_dir;
@@ -400,6 +528,10 @@ extern "C" alp_status_t alp_inference_drpai_open(struct alp_inference         *h
 	if (cfg->model_data == nullptr || cfg->model_size == 0) {
 		return ALP_ERR_INVAL;
 	}
+	/* DRP-AI3 is one unit: accel_unit_mask may only be 0 (default) or bit 0. */
+	if ((cfg->accel_unit_mask & ~1u) != 0u) {
+		return ALP_ERR_NOSUPPORT;
+	}
 	/* The tar is extracted into /tmp before LoadModel() reads it; bound it
 	 * so an oversized blob is a portable INVAL, not a tar ENOSPC on a
 	 * small rootfs.  64 MiB is generous for a DRP-AI YOLOX-S bundle. */
@@ -412,33 +544,78 @@ extern "C" alp_status_t alp_inference_drpai_open(struct alp_inference         *h
      * fails here, without the untar-then-rm_rf round trip.  No constant
      * fallback on failure: guessing this address is a memory-corruption
      * class bug, so a driver that cannot answer fails the open instead. */
-	uint64_t     mem_start = 0;
-	alp_status_t mem       = _drpai_mem_start(mem_start);
+	/* Everything from the area probe to the end of LoadModel() runs under
+	 * the arena lock (so two opens cannot be handed the same range) AND the
+	 * DRP-AI run lock (so no job is running on the NPU while another model is
+	 * loaded or the area probe opens the device).  Order: arena, then run;
+	 * invoke() only ever takes the run lock. */
+	alp_drpai::Arena            &arena = alp_drpai::arena();
+	std::unique_lock<std::mutex> arena_lk(arena.mutex());
+	std::unique_lock<std::mutex> run_lk(alp_drpai::run_mutex());
+
+	/* One DRP-AI process per board: take the cross-process file lock before
+	 * touching the device.  Another process holding it -> ALP_ERR_BUSY.
+	 * Handles in this process share the single lock (drpai_arena.h). */
+	const int lk = arena.lock_acquire_locked();
+	if (lk != 0) {
+		return (lk == EWOULDBLOCK || lk == EAGAIN) ? ALP_ERR_BUSY : ALP_ERR_IO;
+	}
+
+	uint64_t     mem_base = 0, mem_size = 0;
+	alp_status_t mem = _drpai_mem_start(mem_base, mem_size);
 	if (mem != ALP_OK) {
+		arena.lock_release_locked();
 		return mem;
 	}
 
 	auto *st = new (std::nothrow) DrpaiState();
 	if (st == nullptr) {
+		arena.lock_release_locked();
 		return ALP_ERR_NOMEM;
 	}
+
+	/* Failure exit: tear the runtime down while still holding the run lock
+	 * (its dtor talks to the device), then drop both locks and remove the
+	 * staging dir. */
+	auto fail = [&](alp_status_t rc) {
+		const std::string dir = st->staged_dir;
+		delete st; /* tears down the runtime before we remove the dir */
+		arena.lock_release_locked();
+		run_lk.unlock();
+		arena_lk.unlock();
+		_rm_rf(dir);
+		return rc;
+	};
 
 	/* Stage the tar out to a private dir; the .dat object files land flat. */
 	alp_status_t stage = _stage_drpai_blob(cfg->model_data, cfg->model_size, st->staged_dir);
 	if (stage != ALP_OK) {
-		delete st;
-		return stage;
+		return fail(stage);
 	}
 	st->model_dir = st->staged_dir;
+
+	/* Each handle gets its own range of the arena: every handle would
+	 * otherwise load at the base and overwrite the previous one. */
+	uint64_t mem_start = 0;
+	if (!arena.begin(mem_base, mem_size, mem_start)) {
+		return fail(ALP_ERR_NOMEM); /* arena full: close a model first */
+	}
 
 	/* LoadModel returns false on a missing/corrupt object dir or a DRP-AI
      * memory-mapping failure. */
 	if (!st->runtime.LoadModel(st->model_dir, mem_start)) {
-		std::string dir = st->staged_dir;
-		delete st; /* tears down the runtime before we remove the dir */
-		_rm_rf(dir);
-		return ALP_ERR_IO;
+		return fail(ALP_ERR_IO);
 	}
+	/* GetLastAddress() is the absolute end of the model (0 for a CPU-only
+	 * model that used no DRP-AI memory; see drpai_arena.h); the next handle
+	 * starts after it.  A model that overruns the arena (minus the
+	 * pre-processing reserve) is refused -- its tail would be outside the
+	 * carve-out. */
+	if (!arena.commit(mem_start, st->runtime.GetLastAddress(), st->arena_range)) {
+		return fail(ALP_ERR_NOMEM);
+	}
+	run_lk.unlock();
+	arena_lk.unlock();
 
 	st->in_info  = st->runtime.GetInputInfo();
 	st->out_info = st->runtime.GetOutputInfo();
@@ -563,9 +740,9 @@ extern "C" alp_status_t alp_inference_drpai_get_output(struct alp_inference   *h
 
 	/* rank/shape: same deploy.json-derived, open()-time-resolved source
      * and same fail-safe (empty == rank 0) as get_input() above. */
-	const std::vector<uint16_t> &shape = st->out_shapes[index];
-	const std::size_t info_bytes = std::get<1>(st->out_info[index]);
-	std::size_t       elem_bytes = 0;
+	const std::vector<uint16_t> &shape      = st->out_shapes[index];
+	const std::size_t            info_bytes = std::get<1>(st->out_info[index]);
+	std::size_t                  elem_bytes = 0;
 	switch (dtype) {
 	case InOutDataType::FLOAT32:
 	case InOutDataType::INT32:
@@ -615,6 +792,11 @@ extern "C" alp_status_t alp_inference_drpai_invoke(struct alp_inference *h_)
 		return ALP_ERR_NOT_READY;
 	}
 
+	/* The NPU runs one job at a time and the driver rejects a concurrent
+	 * DRPAI_START (-EBUSY) rather than queueing it: hold one process-wide
+	 * lock across SetInput + Run so handles on other threads wait. */
+	std::lock_guard<std::mutex> run_lk(alp_drpai::run_mutex());
+
 	/* Push each SDK-owned input into the runtime.  SetInput is overloaded
      * on fp32 vs fp16; pick by the reported input dtype so fp16 models
      * route through the uint16_t overload (raw half-float bytes). */
@@ -628,10 +810,10 @@ extern "C" alp_status_t alp_inference_drpai_invoke(struct alp_inference *h_)
 		}
 	}
 
-	/* Run() is void and blocks until DRP-AI completes; it reports
-     * hard faults via its own logging/abort path, not a return code. */
+	/* Run() is void and blocks until DRP-AI completes, so ask the driver
+	 * what it recorded (see _drpai_job_status() for what that can miss). */
 	st->runtime.Run();
-	return ALP_OK;
+	return _drpai_job_status();
 }
 
 extern "C" void alp_inference_drpai_close(struct alp_inference *h_)
@@ -644,8 +826,17 @@ extern "C" void alp_inference_drpai_close(struct alp_inference *h_)
 	/* MeraDrpRuntimeWrapper owns its DRP-AI mappings + releases them in
      * its dtor (unique_ptr<Impl>); deleting the state tears it down.  Remove
      * the staging dir AFTER the runtime is gone (it may hold the dir open). */
-	std::string dir = st->staged_dir;
-	delete st;
+	const std::string      dir   = st->staged_dir;
+	const alp_drpai::Range range = st->arena_range;
+	{
+		/* The runtime's teardown talks to the device: not while another
+		 * handle's job is running. */
+		std::lock_guard<std::mutex> run_lk(alp_drpai::run_mutex());
+		delete st;
+	}
+	/* Not nested inside the run lock: arena -> run is the only order. */
+	alp_drpai::arena().release(range);
+	alp_drpai::arena().lock_release(); /* the process lock goes with the last handle */
 	_rm_rf(dir);
 	h->be_state = nullptr;
 }
