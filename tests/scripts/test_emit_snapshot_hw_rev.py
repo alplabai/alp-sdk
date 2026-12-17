@@ -237,8 +237,11 @@ def test_carrier_r3_pins_follow_the_r3_routes(tmp_path, macro, r2_pad, r3_pad):
 def test_carrier_r3_pins_refuse_a_removed_macro(tmp_path, macro):
     sys.path.insert(0, str(REPO / "scripts"))
     from alp_orchestrate.models import OrchestratorError
-    with pytest.raises(OrchestratorError):
-        _load(_pins_board(tmp_path, {"e1m": _evk_base_pad(macro), "macro": macro}))
+    pad = _evk_base_pad(macro)
+    # r3 drops the route, so the pad itself is no longer in the board.
+    with pytest.raises(OrchestratorError,
+                       match=rf"pins\[0\]\.e1m: {pad}` is not in the resolved board"):
+        _load(_pins_board(tmp_path, {"e1m": pad, "macro": macro}))
 
 
 def test_rev_selector_define_maps_a_dashed_rev_key():

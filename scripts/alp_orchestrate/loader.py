@@ -889,7 +889,8 @@ def _validate_topology_cores(
     board_preset: dict[str, Any],
     board_name: Optional[str],
     metadata_root: Path,
-    board_hw_rev: Optional[str] = None,
+    *,
+    board_hw_rev: Optional[str],
 ) -> tuple[dict[str, Slice], list[IpcEntry]]:
     """Stage 3 of the #673 Phase-1 `load_board_yaml` split: per-core
     topology resolution + OS/class enforcement, IPC endpoint

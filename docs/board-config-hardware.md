@@ -154,9 +154,10 @@ build defines `ALP_<BOARD>_HW_REV_<REV>` (e.g. `ALP_E1M_EVK_HW_REV_R3`)
 for every backend: in `CONFIG_COMPILER_OPT` for Zephyr, as a compile
 definition for a baremetal slice, and as `ALP_SDK_BOARD_HW_REV_DEFINE`
 in the Yocto `local.conf`. That macro selects the revision's block in the
-generated `include/alp/boards/alp_<board>_routes.h`, and
-`--emit composed-route-table`, `carrier-netlist` and `dts-overlay` apply
-the same overrides. The default revision, and any revision without route
+generated `include/alp/boards/alp_<board>_routes.h`. The same overrides
+drive the `pins:` cross-check, the camera-enable devicetree,
+`--emit zephyr-board`, the `alp validate` camera checks, and
+`--emit composed-route-table`, `carrier-netlist` and `dts-overlay`. The default revision, and any revision without route
 changes, emits nothing extra. A hand-added `-DALP_E1M_EVK_HW_REV_R3`
 still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
 `..._HW_REV_R3_A`). `ALP_BOARD_HW_REV_DEFINE` is a CMake cache variable,

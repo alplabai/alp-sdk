@@ -364,7 +364,11 @@ The loader cross-checks every entry against the resolved board's
 is supplied it must match the board's macro for that pad
 (catches drift if the demo references `EVK_PIN_LED_RED` but the
 preset moved it).  Bare-string and object entries can mix in the
-same list.
+same list.  The check uses the carrier revision's routes: with a
+top-level `hw_rev:` whose `hw_revisions` entry carries
+`route_overrides:` / `route_removals:`, entries are matched against
+those, not the base block (see
+[board-config-hardware.md](board-config-hardware.md)).
 
 #### `cameras:` and `camera_connectors:` (camera modules)
 
