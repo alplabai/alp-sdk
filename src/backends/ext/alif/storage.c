@@ -21,7 +21,7 @@
  *      SERVICES_application_ospi_write_key(handle, command, key,
  *      error_code) with OSPI_WRITE_OTP_KEY_OSPI0/1 and
  *      OSPI_WRITE_EXTERNAL_KEY_OSPI0/1 command codes
- *      (se_services/include/services_lib_api.h, hal_alif v2.3.0 --
+ *      (se_services/include/services_lib_api.h, hal_alif v2.4.0 --
  *      pinned by this SDK's west.yml).  Bench/vendor-confirmed only
  *      for alif:ensemble:e8 so far -- E4/E6 SE firmware exposing
  *      service 105 is untried, not merely unsupported.

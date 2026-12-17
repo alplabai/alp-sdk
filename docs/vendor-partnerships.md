@@ -102,7 +102,7 @@ matter for AEN builds.
 **Piece 1 -- HAL drivers (`hal_alif`)**: Apache-2.0,
 standalone, at
 [`github.com/alifsemi/hal_alif`](https://github.com/alifsemi/hal_alif).
-We pin v2.3.0 (see `west.yml`); steady release cadence
+We pin v2.4.0 (see `west.yml`); steady release cadence
 (v2.2.0 2026-03-27, v2.1.0 Dec 2025, v2.0.0 Nov 2025).  Standard Zephyr-module
 shape (`zephyr/module.yml` + `zephyr/Kconfig` + root
 `CMakeLists.txt`) -- structurally indistinguishable from
