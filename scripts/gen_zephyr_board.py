@@ -1000,6 +1000,158 @@ def _uart_node_label(row: dict[str, Any]) -> str:
     return m.group(1).lower()
 
 
+def _routed_uarts(e1m_routes: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """E1M UARTs a board.yaml routes (`e1m_routes.buses`), minus the console.
+
+    Returns ``[{"index": N, "rts_pad": pad|None, "cts_pad": pad|None}]`` sorted
+    by index.  E1M UART0 is the console and already wired unconditionally, so
+    it is skipped.
+    """
+    out: dict[int, dict[str, Any]] = {}
+    for ent in (e1m_routes or {}).get("buses") or []:
+        m = re.match(r"^E1M(_X)?_UART(\d+)$", ent.get("e1m", ""))
+        if not m:
+            continue
+        if m.group(1):
+            raise ZephyrBoardEmitError(
+                f"{ent['e1m']}: E1M-X UART routes do not apply to the AEN "
+                "(E1M-only) family")
+        n = int(m.group(2))
+        rts, cts = ent.get("rts_pad"), ent.get("cts_pad")
+        if (rts is None) != (cts is None):
+            raise ZephyrBoardEmitError(
+                f"E1M_UART{n}: set both rts_pad and cts_pad (hardware flow "
+                "control needs both) or neither")
+        if rts is not None and rts == cts:
+            raise ZephyrBoardEmitError(
+                f"E1M_UART{n}: rts_pad and cts_pad are both {rts!r}")
+        if n != 0:
+            out[n] = {"index": n, "rts_pad": rts, "cts_pad": cts}
+    return [out[i] for i in sorted(out)]
+
+
+def _route_claims_function(inst: str, func: str) -> bool:
+    """Does the board route instance *inst* (`E1M_` and `GPIO_` stripped, e.g.
+    ``CAN0``, ``PDM1``, ``IO4``) use the aen.yaml `e1m_function` *func*?
+
+    Best effort on aen.yaml's naming: ``CAN0H/CAN0_TX`` is claimed by CAN0,
+    ``PDM_D1`` by PDM1, an index-less ``CAN_STBY`` by any CAN instance.
+    """
+    m = re.fullmatch(r"([A-Z][A-Z0-9]*?)(\d+)", inst)
+    for alt in func.split("/"):
+        if alt.startswith(inst) and not alt[len(inst):][:1].isdigit():
+            return True
+        if m and alt.startswith(m.group(1) + "_"):
+            d = re.search(r"(\d+)(?:_|$)", alt[len(m.group(1)) + 1:])
+            if d is None or d.group(1) == m.group(2):
+                return True
+    return False
+
+
+def _aen_routed_uart_pins(
+    metadata_root: Path, e1m_routes: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Resolve each routed UART to its SoC node, pad macros and flow control.
+
+    Every pad comes from metadata/pinmux/aen.yaml (TX/RX by E1M function,
+    RTS/CTS by the named E1M pad) and metadata/e1m_modules/aen/
+    uart-flow-control.yaml (the RTS/CTS alternate of that SoC pad).
+    """
+    routed = _routed_uarts(e1m_routes)
+    if not routed:
+        return []
+    others = [(sec, ent["e1m"]) for sec, ents in (e1m_routes or {}).items()
+              for ent in ents or [] if isinstance(ent, dict) and "e1m" in ent]
+    pads = (_load_yaml(metadata_root / "pinmux" / "aen.yaml").get("pads") or [])
+    by_func = {r["e1m_function"]: r for r in pads}
+    by_pad = {r["e1m_pad"]: r for r in pads}
+    fc = (_load_yaml(metadata_root / "e1m_modules" / "aen" / "uart-flow-control.yaml")
+          .get("uarts") or {})
+    out = []
+    for r in routed:
+        n = r["index"]
+        tx, rx = by_func.get(f"UART{n}_TX"), by_func.get(f"UART{n}_RX")
+        if tx is None or rx is None:
+            raise ZephyrBoardEmitError(
+                f"board.yaml routes E1M_UART{n} but metadata/pinmux/aen.yaml "
+                f"has no UART{n}_TX/UART{n}_RX rows")
+        node = _uart_node_label(rx)
+        entry = {"index": n, "node": node, "rx": rx, "tx": tx}
+        for sig in ("rts", "cts"):
+            pad = r[f"{sig}_pad"]
+            if pad is None:
+                continue
+            row = by_pad.get(pad)
+            if row is None:
+                raise ZephyrBoardEmitError(
+                    f"E1M_UART{n} {sig}_pad {pad!r} is not an E1M pad in "
+                    "metadata/pinmux/aen.yaml")
+            for _sec, inst in others:
+                short = inst.removeprefix("E1M_").removeprefix("GPIO_")
+                if inst == f"E1M_UART{n}":
+                    continue
+                if _route_claims_function(short, row["e1m_function"]):
+                    raise ZephyrBoardEmitError(
+                        f"E1M_UART{n} {sig}_pad {pad!r} is {row['e1m_function']} "
+                        f"on the E1M edge, already used by route {inst}")
+            sp = row["silicon_pad"].split("/")[0]
+            alt = next((a for a in (fc.get(node) or {}).get(sig) or []
+                        if a["silicon_pad"] == sp), None)
+            if alt is None:
+                raise ZephyrBoardEmitError(
+                    f"E1M_UART{n} {sig}_pad {pad!r} is SoC pad {sp}, which has no "
+                    f"{node.upper()} {sig.upper()} alternate; add it to "
+                    "metadata/e1m_modules/aen/uart-flow-control.yaml")
+            entry[sig] = {"e1m_pad": pad, **row,
+                          "macro": f"PIN_{sp}__{alt['silicon_peripheral']}"}
+        out.append(entry)
+    return out
+
+
+def _aen_routed_uart_pinctrl(uarts: list[dict[str, Any]]) -> str:
+    """pinctrl groups for the routed (non-console) UARTs; RX + CTS are inputs."""
+    out = ""
+    for u in uarts:
+        pins = [(_pin_macro(u["rx"]), True), (_pin_macro(u["tx"]), False)]
+        if "rts" in u:
+            pins.append((u["rts"]["macro"], False))
+        if "cts" in u:
+            pins.append((u["cts"]["macro"], True))
+        out += f"\tpinctrl_{u['node']}: pinctrl_{u['node']} {{\n"
+        for i, (macro, is_in) in enumerate(pins):
+            out += (f"\t\tgroup{i} {{\n\t\t\tpinmux = <{macro}>;\n"
+                    + ("\t\t\tinput-enable;\n" if is_in else "") + "\t\t};\n")
+            if i != len(pins) - 1:
+                out += "\n"
+        out += "\t};\n\n"
+    return out
+
+
+def _aen_routed_uart_dts(uarts: list[dict[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    for u in uarts:
+        n, node = u["index"], u["node"]
+        flow = "rts" in u and "cts" in u
+        lines += [
+            f"/* E1M UART{n} (routed in board.yaml): Alif {node.upper()}"
+            + (", hardware flow control" if flow else "") + ". */",
+            f"&{node} {{",
+            '\tstatus = "okay";',
+            f"\tpinctrl-0 = <&pinctrl_{node}>;",
+            '\tpinctrl-names = "default";',
+            *(["\thw-flow-control;"] if flow else []),
+            "};",
+            "",
+            "/ {",
+            "\taliases {",
+            f"\t\talp-uart{n} = &{node};",
+            "\t};",
+            "};",
+            "",
+        ]
+    return lines
+
+
 # ---------------------------------------------------------------------
 # AEN on-module (non-edge) links: BRD_I2C + its devices, the RTC alarm
 # ---------------------------------------------------------------------
@@ -1111,6 +1263,7 @@ def _aen_i2c_device_nodes(
 def _aen_pinctrl_dtsi(
     role: str, sku_display: str, rx_row: dict[str, Any], tx_row: dict[str, Any],
     family_display: str, links: dict[str, Any], part: str,
+    routed_uarts: "list[dict[str, Any]] | None" = None,
 ) -> str:
     other_role = "he" if role == "hp" else "hp"
     rx_macro, tx_macro = _pin_macro(rx_row), _pin_macro(tx_row)
@@ -1173,7 +1326,8 @@ def _aen_pinctrl_dtsi(
         "\t\t};\n"
         "\t};\n"
         "\n"
-        + _aen_i2c_pinctrl_group(links) +
+        + _aen_routed_uart_pinctrl(routed_uarts or []) +
+        _aen_i2c_pinctrl_group(links) +
         "\n"
         + _aen_e1m_i2c0_pinctrl_group(links, part) +
         "};\n"
@@ -1870,6 +2024,7 @@ def _aen_dts(
     memory_map: "list[dict[str, Any]] | None" = None,
     power_domains: "dict[str, Any] | None" = None,
     wired_pads: "list[dict[str, Any]] | None" = None,
+    routed_uarts: "list[dict[str, Any]] | None" = None,
 ) -> str:
     role = core_id.split("_")[-1]                     # "hp" / "he"
     role_u = role.upper()
@@ -2183,6 +2338,7 @@ def _aen_dts(
         "};",
         "",
     ]
+    lines += _aen_routed_uart_dts(routed_uarts or [])
     if part == "E8":
         # lptimer0 is a single-owner timer (its channel registers and its IRQ,
         # an M55HE_IRQS[] line, are shared): off on both cores by default, each
@@ -3416,6 +3572,7 @@ def _v2n_defconfig(links: dict[str, Any], soc_spec: dict[str, Any]) -> str:
 
 def emit_zephyr_board(
     sku: str, core_id: str, metadata_root: Path,
+    e1m_routes: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Return {relative_path: content} for the requested SoM+core's board tree.
 
@@ -3469,11 +3626,12 @@ def emit_zephyr_board(
         # aen.yaml (an edge-pad projection) has no row for them -- see
         # _load_aen_on_module_links().
         on_module_links = _load_aen_on_module_links(metadata_root)
+        routed_uarts = _aen_routed_uart_pins(metadata_root, e1m_routes)
         aen_pinctrl_relpath = f"{dir_name}/{dir_name}-pinctrl.dtsi"
         aen_dts_relpath = f"{dir_name}/{basename}.dts"
         files[aen_pinctrl_relpath] = _aen_pinctrl_dtsi(
             role, sku, rx_row, tx_row, _aen_family_display(soc_spec),
-            on_module_links, _aen_part(soc_spec))
+            on_module_links, _aen_part(soc_spec), routed_uarts)
         files[f"{dir_name}/{basename}_defconfig"] = _aen_defconfig(
             uart_node, rx_row, tx_row, slot0_base)
         files[f"{dir_name}/Kconfig.defconfig"] = _aen_kconfig_defconfig(
@@ -3483,7 +3641,7 @@ def emit_zephyr_board(
             rx_row, tx_row, metadata_root, on_module_links,
             _aen_ethos_u(soc_spec), memory_map,
             _load_aen_power_domains(metadata_root),
-            _load_aen_wired_lpgpio_pads(metadata_root))
+            _load_aen_wired_lpgpio_pads(metadata_root), routed_uarts)
         banner_extra_source.update(dict.fromkeys(
             (aen_pinctrl_relpath, aen_dts_relpath),
             "metadata/e1m_modules/aen/on-module-links.yaml"))

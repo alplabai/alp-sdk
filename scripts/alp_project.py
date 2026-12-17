@@ -338,7 +338,11 @@ def _run_v2_per_core_emit(args: argparse.Namespace) -> int:
             return 1
         from gen_zephyr_board import ZephyrBoardEmitError, emit_zephyr_board
         try:
-            files = emit_zephyr_board(project.sku, args.core, args.metadata_root)
+            from alp_project_loader import _resolve_inline_or_preset_board
+            board = _resolve_inline_or_preset_board(
+                project.raw, args.metadata_root)
+            files = emit_zephyr_board(project.sku, args.core, args.metadata_root,
+                                      board.get("e1m_routes"))
         except ZephyrBoardEmitError as e:
             print(f"alp_project: {e}", file=sys.stderr)
             return 1

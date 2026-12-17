@@ -1,0 +1,104 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Alp Lab AB
+#
+# Bring the DEEPX DX-M1 firmware up to the version this image carries.
+#
+# Runs once per boot from dxm1-fw-update.service, before dxrt.service.
+# Reads the running firmware version with `dxrt-cli -s` and the image's
+# firmware version with `dxrt-cli -g`; writes the image's firmware with
+# `dxrt-cli -u` only when the running one is older. A failed write is
+# recorded and not retried on later boots for the same image, so a unit
+# that cannot take the update does not rewrite its NAND on every boot.
+#
+# Environment overrides (used by the host test):
+#   DXM1_FW_CLI    dxrt-cli binary
+#   DXM1_FW_IMAGE  firmware image
+#   DXM1_FW_STATE  path prefix of the failure marker
+#   DXM1_FW_DEV    device node to wait for
+#   DXM1_FW_WAIT_S seconds to wait for it
+set -u
+
+CLI=${DXM1_FW_CLI:-/usr/bin/dxrt-cli}
+FW=${DXM1_FW_IMAGE:-/lib/firmware/deepx/dx-m1/mdot2/fw.bin}
+STATE=${DXM1_FW_STATE:-/var/lib/alp/dxm1-fw-update}
+DEV=${DXM1_FW_DEV:-/dev/dxrt0}
+WAIT_S=${DXM1_FW_WAIT_S:-60}
+
+log() {
+	echo "dxm1-fw-update: $*"
+}
+
+# Exit 0 when version $1 is older than version $2 (x.y.z, numeric fields).
+older() {
+	awk -v a="$1" -v b="$2" 'BEGIN {
+		split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) {
+			if (x[i] + 0 < y[i] + 0) exit 0
+			if (x[i] + 0 > y[i] + 0) exit 1
+		}
+		exit 1
+	}'
+}
+
+running_version() {
+	"$CLI" -s 2>/dev/null | sed -n 's/^ *\* FW version *: *v\([0-9][0-9.]*\).*/\1/p' | sed -n 1p
+}
+
+if [ ! -f "$FW" ]; then
+	log "no firmware image at $FW, nothing to do"
+	exit 0
+fi
+
+# dxrt_driver may probe after this unit starts. Wait for its node rather
+# than skipping: a skipped update leaves an old-firmware DX-M1 that the
+# runtime refuses.
+waited=0
+while [ ! -e "$DEV" ]; do
+	if [ "$waited" -ge "$WAIT_S" ]; then
+		log "no $DEV after ${WAIT_S} s (DX-M1 driver not loaded?), not updating"
+		exit 1
+	fi
+	sleep 1
+	waited=$((waited + 1))
+done
+
+want=$("$CLI" -g "$FW" 2>/dev/null | sed -n 's/^Firmware Ver: *\([0-9][0-9.]*\).*/\1/p' | sed -n 1p)
+if [ -z "$want" ]; then
+	log "cannot read the firmware version of $FW"
+	exit 1
+fi
+
+have=$(running_version)
+if [ -z "$have" ]; then
+	log "cannot read the running DX-M1 firmware version, not updating"
+	exit 1
+fi
+
+if ! older "$have" "$want"; then
+	rm -f "$STATE.failed"
+	log "DX-M1 firmware $have is current (image carries $want)"
+	exit 0
+fi
+
+sum=$(sha256sum "$FW" | cut -d' ' -f1)
+if [ -f "$STATE.failed" ] && [ "$(cat "$STATE.failed")" = "$sum" ]; then
+	log "an update to $want failed on an earlier boot, not retrying (remove $STATE.failed to retry)"
+	exit 1
+fi
+
+log "updating DX-M1 firmware $have to $want"
+if "$CLI" -u "$FW"; then
+	now=$(running_version)
+	if [ "$now" = "$want" ]; then
+		rm -f "$STATE.failed"
+		log "DX-M1 firmware is now $now"
+		exit 0
+	fi
+	log "update reported success but the DX-M1 reports '$now'"
+fi
+
+mkdir -p "$(dirname "$STATE")"
+echo "$sum" > "$STATE.failed"
+log "DX-M1 firmware update to $want failed"
+exit 1

@@ -10,9 +10,13 @@ bootable firmware images with a different, device-scoped key).
 
 - The release-signing key is an ECDSA P-256 key. Alp holds the **private** half (in the
   pilot phase a restricted key file; in production a hardware-backed signer). The
-  **public** half is published in this repo at
+  **public** halves are published in this repo as
+  `keys/alp_release_signing_ecdsa_p256*.pub.pem` so anyone can verify. Two keys are
+  trusted since the 2026-12 rotation (see "Key rotation" below):
   [`keys/alp_release_signing_ecdsa_p256.pub.pem`](../keys/alp_release_signing_ecdsa_p256.pub.pem)
-  so anyone can verify.
+  (key_id `8be383f850354f40`, signed releases up to `som-0.2.3`) and
+  [`keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem`](../keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem)
+  (key_id `cf89832811e94574`, signs new releases).
 - A signature is computed over the bundle manifest serialized in a canonical form (the
   document with its `signature` field set to `null`, sorted keys, compact separators),
   digested with SHA-256. The bundle manifest already records the SHA-256 of every
@@ -46,8 +50,8 @@ python scripts/check_som_bundle.py \
 - Without `--require-signature`, an **unsigned** bundle (signature `null`) still passes —
   early bundles such as `som-0.1.0` predate signing.
 - `--require-signature` makes an unsigned bundle a failure.
-- `--pubkey <PEM>` verifies against a specific public key instead of the published default
-  (e.g. during a key rotation, or to check a bundle signed with a not-yet-default key).
+- `--pubkey <PEM>` (repeatable) verifies against the given public keys instead of the
+  published trusted set (e.g. to check a bundle signed with a not-yet-published key).
 - A present-but-invalid signature, a tampered manifest, or an unloadable key all fail with
   a clear `FAIL …` line and a non-zero exit code.
 
@@ -55,22 +59,35 @@ You can also verify programmatically:
 
 ```python
 import som_signing  # scripts/som_signing.py — verify-only, no private key
-pub = som_signing.load_public_key_file("keys/alp_release_signing_ecdsa_p256.pub.pem")
-assert som_signing.verify_signature(bundle_dict, pub)
+pubs = [som_signing.load_public_key_file(p) for p in (
+    "keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem",   # current key
+    "keys/alp_release_signing_ecdsa_p256.pub.pem",           # previous key
+)]
+assert som_signing.verify_with_keys(bundle_dict, pubs)
 ```
 
 ## Key rotation
 
 `scripts/som_signing.py` exposes `verify_with_keys(doc, [pub1, pub2, …])`, which accepts a
-bundle signed by **any** trusted public key. A rotation is therefore: publish the new
-public key, sign new releases with the new key, and retire the old public key after the
-overlap window. Already-shipped bundles stay verifiable against the retained old key.
+bundle signed by **any** trusted public key, and `scripts/check_som_bundle.py` trusts both
+published keys by default (its `DEFAULT_PUBKEYS` list; `--pubkey`, repeatable, replaces
+it). A rotation is therefore: publish the new public key beside the old one, sign new
+releases with the new key, and retire the old public key after the overlap window.
+Already-shipped bundles stay verifiable against the retained old key.
+
+**Rotation 2026-12-17.** New SoM releases are signed with key
+`cf89832811e94574` (`keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem`). The old public
+key stays trusted: bundles up to `som-0.2.3` and the GD32 bridge firmware releases below,
+whose workflow still signs with the old key, keep verifying. The old key can be retired
+only after that workflow moves to its own key or to the new one; until then it stays in
+the trusted set.
 
 ## GD32 bridge firmware releases
 
 The public [`alplabai/gd32-bridge-firmware`](https://github.com/alplabai/gd32-bridge-firmware)
 release workflow signs its recovery images (`SHA256SUMS` and each `.bin`,
-detached ECDSA-P256/SHA-256 `.sig`) with the same release-signing key and
+detached ECDSA-P256/SHA-256 `.sig`) with the previous release-signing key
+(`8be383f850354f40`) and
 verifies every signature against the published
 [`keys/alp_release_signing_ecdsa_p256.pub.pem`](../keys/alp_release_signing_ecdsa_p256.pub.pem)
 before publishing. Unlike a SoM bundle, the private half is supplied to that

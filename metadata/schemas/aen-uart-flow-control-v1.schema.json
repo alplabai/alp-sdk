@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/alplabai/alp-sdk/metadata/schemas/aen-uart-flow-control-v1.schema.json",
+  "title": "ALP AEN UART RTS/CTS pad alternates (metadata/e1m_modules/aen/uart-flow-control.yaml) v1",
+  "description": "Hand-authored table of the SoC pads that carry a UART's RTS / CTS alternate. A board.yaml UART route names spare E1M pads with `rts_pad` / `cts_pad`; scripts/gen_zephyr_board.py resolves each to its SoC pad via metadata/pinmux/aen.yaml and then to the alternate listed here. Peripheral names are the Alif DFP pinctrl macros (PIN_<pad>__<peripheral>).",
+  "type": "object",
+  "required": ["schemaVersion", "uarts"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": "aen-uart-flow-control-v1" },
+    "uarts": {
+      "type": "object",
+      "description": "Keyed by the Alif UART node label (uart3, lpuart, ...).",
+      "propertyNames": { "pattern": "^[a-z]+[0-9]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rts": { "$ref": "#/$defs/alternates" },
+          "cts": { "$ref": "#/$defs/alternates" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "alternates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["silicon_pad", "silicon_peripheral"],
+        "additionalProperties": false,
+        "properties": {
+          "silicon_pad": { "type": "string", "pattern": "^P[0-9]+_[0-9]+$" },
+          "silicon_peripheral": { "type": "string", "pattern": "^[A-Z0-9]+_(RTS|CTS)_[A-Z]$" }
+        }
+      }
+    }
+  }
+}

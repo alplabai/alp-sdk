@@ -92,6 +92,7 @@ SRC_URI:append = " \
     file://0031-gpio-gd32-bridge-gate-IO15-IO26-on-protocol-minor-16.patch \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
+    file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
@@ -462,8 +463,8 @@ SRC_URI:append = " \
     file://pcie-ep-trim.cfg \
 "
 
-# On-module RTC (all six V2N-family SKUs carry the same RV-3028-C7 --
-# see rtc_external: in each metadata/e1m_modules/E1M-V2{N,M}10{1,2,3}.yaml).
+# On-module RTC (all twelve V2N-family SKUs carry the same RV-3028-C7 --
+# see rtc_external: in each metadata/e1m_modules/E1M-V2{N,M}10{1..6}.yaml).
 # Unconditional like the two trims above, not per-machine like
 # display.cfg: this is a SoM-level fact, not a carrier one.
 SRC_URI:append = " file://rv3028-rtc.cfg"

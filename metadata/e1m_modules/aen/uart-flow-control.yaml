@@ -1,0 +1,17 @@
+# Alif UART RTS/CTS pad alternates a carrier may route for an E1M UART.
+#
+# The E1M edge defines only UARTn_TX / UARTn_RX; RTS and CTS are NOT edge
+# functions, so a carrier that wants hardware flow control wires them to two
+# spare E1M pads whose SoC pad carries the UART RTS / CTS alternate.  A
+# board.yaml `e1m_routes.buses` UART entry names those E1M pads with
+# `rts_pad:` / `cts_pad:`; scripts/gen_zephyr_board.py resolves each pad to its
+# SoC pad via metadata/pinmux/aen.yaml and then to the alternate below.
+# Peripheral names are the Alif DFP pinctrl macros
+# (PIN_<pad>__<peripheral> in alif-ensemble-pinctrl.h).
+schemaVersion: aen-uart-flow-control-v1
+uarts:
+  uart3:                       # E1M UART1
+    rts:
+      - { silicon_pad: "P7_3", silicon_peripheral: "UART3_RTS_B" }
+    cts:
+      - { silicon_pad: "P5_4", silicon_peripheral: "UART3_CTS_A" }

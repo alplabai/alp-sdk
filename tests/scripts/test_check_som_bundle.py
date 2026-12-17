@@ -342,3 +342,29 @@ def test_cm33_must_target_mtd1(tmp_path):
 def test_cm33_sanity_rejections(tmp_path, kw, msg):
     r = _run("--bundle", str(_cm33_bundle(tmp_path, _cm33_image(**kw))))
     assert r.returncode == 1 and msg in r.stdout, r.stdout
+
+
+def test_signature_by_any_trusted_key_verifies(tmp_path):
+    """Key rotation: a bundle verifies when any of several trusted keys signed it."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    p = tmp_path / "bundle.json"
+    p.write_text(json.dumps(_sign_bundle(_valid_bundle(), key)), encoding="utf-8")
+    pub = tmp_path / "pub.pem"; _write_pub(key, pub)
+    other = tmp_path / "other.pub.pem"; _write_pub(ec.generate_private_key(ec.SECP256R1()), other)
+    proc = _run("--bundle", str(p), "--pubkey", str(other), "--pubkey", str(pub), "--require-signature")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    proc = _run("--bundle", str(p), "--pubkey", str(other))
+    assert proc.returncode != 0 and "verification failed" in proc.stdout
+
+
+def test_default_keyring_keeps_the_previous_release_key():
+    """Rotation must not drop the key older bundles were signed with."""
+    import hashlib
+
+    import check_som_bundle
+    ids = set()
+    for path in check_som_bundle.DEFAULT_PUBKEYS:
+        der = serialization.load_pem_public_key(path.read_bytes()).public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        ids.add(hashlib.sha256(der).hexdigest()[:16])
+    assert ids == {"8be383f850354f40", "cf89832811e94574"}

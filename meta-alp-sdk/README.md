@@ -258,7 +258,7 @@ bitbake-layers add-layer ../alp-sdk/meta-alp-sdk
 # 6. For V2N-M1 / V2M, also add DEEPX's own official meta-deepx-m1
 #    layer, pinned to the verified commit:
 git clone -b scarthgap https://github.com/DEEPX-AI/meta-deepx-m1.git ../meta-deepx-m1
-git -C ../meta-deepx-m1 checkout 8d09b25f20f81104c16c7de90928ff8920eb482d
+git -C ../meta-deepx-m1 checkout a2864d9f9756d0e9f87ad7d52dc48fcb211dc883
 bitbake-layers add-layer ../meta-deepx-m1
 
 # 7. Pick the MACHINE in conf/local.conf:
@@ -432,13 +432,14 @@ dependency of the recipe.
 | `e1m-v2m101-a55`     | DRP-AI3 — node on by default with `meta-rz-drpai`; backend (`PACKAGECONFIG[drpai]`) on when `RUHMI_DRPAI_TVM_DIR` is set; BENCH-UNVERIFIED + DEEPX DX-M1 — opt-in (`ALP_ENABLE_DEEPX_DXM1`) | DRP-AI3 as above; `dx-driver`/`dx-rt` via `meta-deepx-m1` (`ALP_ENABLE_DEEPX_DXM1`) |
 | `e1m-v2m102-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
 | `e1m-v2m103-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
+| `e1m-v2n104-a55` .. `e1m-v2n106-a55` | Same as V2N101..V2N103 (R9A09G056N48GBG twins) | Same as V2N101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
+| `e1m-v2m104-a55` .. `e1m-v2m106-a55` | Same as V2M101..V2M103 (R9A09G056N48GBG twins) | Same as V2M101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
 
 | `e1m-aen801-a32`     | Ethos-U85 + 2x U55                   | Ethos-U path inside the alp-sdk library                               |
 | `e1m-aen701-a32`     | 2x Ethos-U55                         | Ethos-U path inside the alp-sdk library                               |
 
 The Mali-G31 GPU backend of `<alp/gpu2d.h>` (`PACKAGECONFIG[gles]`) is on for
-the six RZ/V2N machines (`e1m-v2n101-a55`, `e1m-v2n102-a55`, `e1m-v2n103-a55`,
-`e1m-v2m101-a55`, `e1m-v2m102-a55`, `e1m-v2m103-a55`) when the Renesas
+the twelve RZ/V2N machines (`e1m-v2n101..106-a55`, `e1m-v2m101..106-a55`) when the Renesas
 `meta-rz-graphics` layer is in `bblayers.conf`; see
 [`docs/v2n-mali-gpu.md`](../docs/v2n-mali-gpu.md).
 
@@ -701,3 +702,7 @@ hardware.
   — DEEPX DX-M1 integration notes (covers V2M101 / V2M102 / V2M103).
 - `docs/superpowers/specs/2026-05-15-heterogeneous-os-orchestration-design.md`
   — the orchestrator spec this layer is wired to.
+
+For a downstream product layer and custom carrier on V2N / V2N-M1, start from
+[`templates/meta-example-product/`](templates/meta-example-product/) and
+[`docs/v2n-custom-carrier.md`](../docs/v2n-custom-carrier.md).
