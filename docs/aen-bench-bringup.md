@@ -261,11 +261,7 @@ default; adopting MRAM-XIP for both cores simultaneously would be a bigger
 boot-model change than this backend's scope, but it's a real alternative
 worth evaluating if the deferred-TOC path ever proves awkward.
 
-`se_service_process_toc_entry()` ships **unpatched** in the west-pinned
-hal_alif module (`services_lib_ids.h SERVICE_BOOT_PROCESS_TOC_ENTRY=500`,
-`se_services/zephyr/src/se_service.c`) — unlike `se_service_boot_cpu()`
-(upstream in hal_alif v2.4.0+), no hal_alif patch is
-needed for this path. This is a property of that pinned module revision,
+`se_service_process_toc_entry()` (service 500) and `se_service_boot_cpu()` (service 501) both ship in the west-pinned hal_alif v2.4.0 module (`services_lib_ids.h SERVICE_BOOT_PROCESS_TOC_ENTRY=500`, `se_services/zephyr/src/se_service.c`). Neither needs a functional patch; the one alp-sdk patch on this path, `zephyr/patches/hal_alif/0015-se-service-toc-entry-id-memcpy.patch`, only replaces the `strncpy` of the TOC entry ID with a `memcpy` of `strnlen()` bytes to silence GCC `-Wstringop-truncation` under `-Werror`; the packet sent to the SE is unchanged. This is a property of that pinned module revision,
 not a general hal_alif guarantee — a separate `alif-dfp-ref` tree used for
 vendor-doc research does not carry either service-500 or service-501
 wrapper at all.

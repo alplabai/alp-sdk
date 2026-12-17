@@ -1,13 +1,18 @@
 diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index 3d4b7b7..db9a09f 100644
+index 3d4b7b7..4adb820 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -2,18 +2,365 @@
+@@ -2,18 +2,370 @@
   * Copyright (C) 2025 Alif Semiconductor.
   * SPDX-License-Identifier: Apache-2.0
   */
 -#ifndef DRIVERS_ISP_ISP_WRAPPER_INC_ISP_PARAM_CONF_H
 -#define DRIVERS_ISP_ISP_WRAPPER_INC_ISP_PARAM_CONF_H
++#if defined(CONFIG_ISP_SENSOR_OV5675) || defined(CONFIG_ISP_SENSOR_ARX3A0) || \
++	defined(CONFIG_ISP_SENSOR_MT9M114)
++#error "alp-sdk hal_alif patch 0016 keeps the ISP calibration in this header; the ISP_SENSOR_* per-sensor files would be silently ignored"
++#endif
++
  #include "vsi_comm_calib.h"
  
  #ifdef __cplusplus

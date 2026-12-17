@@ -147,24 +147,26 @@ def classify_module(patch_files: list[Path], module_dir: Path) -> dict[Path, str
     """`{patch -> APPLIED/ABSENT/DRIFTED}` for one module's whole patch stack.
 
     Per-patch `git apply --reverse --check` is UNSOUND when two patches touch
-    the same file, and two of this repo's do:
-    `hal_alif/0002-se-service-add-public-send-request.patch` and
-    `hal_alif/0015-se-service-toc-entry-id-memcpy.patch` both write
-    `se_services/zephyr/include/se_service.h` and
-    `se_services/zephyr/src/se_service.c`. With 0002 applied on top, reversing
-    0001 alone fails on changed context and reports a patch that IS applied as
-    DRIFTED. Measured on a tree where both had just applied forward, rc=0 each:
+    the same file, and several of this repo's do:
+    `hal_alif/0016-isp-keep-calib-tables-in-headers.patch` and
+    `hal_alif/0006`/`0008`/`0011`/`0013`/`0014` all write
+    `drivers/isp/isp_wrapper/inc/isp_param_conf.h` and/or
+    `sensor_attributes.h`, and `hal_alif/0002` and `0015` both write
+    `se_services/zephyr/src/se_service.c`. With 0014 applied on top, reversing
+    0016 alone fails on changed context and reports a patch that IS applied as
+    DRIFTED. Measured on a pristine v2.4.0 with the whole stack applied
+    forward (`git apply -R --check` on the single patch):
 
-        git apply -R --check 0001.patch            -> rc=1   (false DRIFTED)
-        git apply -R --check 0002.patch 0001.patch -> rc=1   (also unsound:
-                                                     --check does not stage
-                                                     intermediate results)
+        0016 -> rc=1   (false DRIFTED; 0014 -> rc=0)
+
+    Checking several patches in one `--check` is no fix either: --check does
+    not stage intermediate results.
 
     So the stack is reversed SEQUENTIALLY, with real writes, into a throwaway
     copy of just the files the patches touch -- never the workspace. Every
     reverse succeeding proves every patch is present. Verified against a
-    pristine `hal_alif` at `v2.3.0`: reverse 0002 then 0001 both rc=0 on the
-    patched tree, and rc=1 on the unpatched one.
+    pristine `hal_alif` at `v2.4.0`: the stack reverses in reverse order with every
+    step rc=0 on the patched tree, and rc=1 on the unpatched one.
     """
     ordered = list(patch_files)
     with tempfile.TemporaryDirectory(prefix="verify-west-patches-") as tmp:

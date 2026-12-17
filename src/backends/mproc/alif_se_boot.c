@@ -59,8 +59,9 @@
  * 4m11s) and the in-tree aen-rpc-pingpong example (2026-08-01, 16/16
  * pongs) -- see the Kconfig help text and docs/aen-bench-bringup.md for
  * the full asymmetry table and both PDF citations.
- * se_service_process_toc_entry() ships unpatched in the west-pinned
- * hal_alif v2.3.0 module (se_services/zephyr/src/se_service.c); it is
+ * se_service_process_toc_entry() ships in the west-pinned hal_alif v2.4.0
+ * module (se_services/zephyr/src/se_service.c; patch 0015 only swaps a
+ * strncpy for a memcpy there, the packet is unchanged); it is
  * NOT present in every hal_alif tree (e.g. the separate alif-dfp-ref
  * checkout used for vendor-doc research does not carry it), so its
  * availability here is a property of the pinned module revision.

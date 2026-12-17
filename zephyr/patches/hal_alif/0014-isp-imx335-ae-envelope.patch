@@ -116,10 +116,10 @@ index 0000000..bfb7bce
 +
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H */
 diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index e8f2e8b..cd9b4d8 100644
+index a71977f..436e1e9 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -33,6 +33,14 @@
+@@ -38,6 +38,14 @@
  #include "imx296_ae_envelope.h"
  #endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
  
@@ -134,7 +134,7 @@ index e8f2e8b..cd9b4d8 100644
  #ifdef __cplusplus
  extern "C"{
  #endif
-@@ -170,6 +178,37 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -175,6 +183,37 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  				.aeRunInterval = 1,
  				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
  				.dampOver = 0x40,

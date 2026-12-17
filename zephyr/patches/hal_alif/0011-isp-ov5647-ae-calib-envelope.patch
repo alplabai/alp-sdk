@@ -1,9 +1,9 @@
 diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index 17260ca..525217d 100644
+index 6a319d3..0ed75a2 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -4,6 +4,25 @@
-  */
+@@ -9,6 +9,25 @@
+ 
  #include "vsi_comm_calib.h"
  
 +/*
@@ -28,7 +28,7 @@ index 17260ca..525217d 100644
  #ifdef __cplusplus
  extern "C"{
  #endif
-@@ -66,6 +85,48 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -71,6 +90,48 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  #if defined(CONFIG_ISP_LIB_AE_MODULE)
  		.ae = {
  			.opType = OP_TYPE_AUTO,
@@ -77,7 +77,7 @@ index 17260ca..525217d 100644
  			.manualAttr = {
  				.intTime = 100000,
  				.again = 75000,
-@@ -87,6 +148,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -92,6 +153,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  				.aeRunInterval = 1,
  				.aeTarget = 255,
  				.dampOver = 0x40,

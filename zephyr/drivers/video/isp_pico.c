@@ -16,7 +16,7 @@
  * so it survives a `west update`.  Retire onto the opt-in sdk-alif fork
  * compatible once the ISP node is repointed AND bench-verified.
  * See docs/adr/0017-alp-sdk-over-the-vendor-sdk.md.
- * COMPILES + LINKS against hal_alif v2.3.0 (west.yml pinned): the two headers
+ * COMPILES + LINKS against hal_alif v2.4.0 (west.yml pinned): the two headers
  * this TU needed, <zephyr/drivers/video/isp-vsi.h> and its
  * isp_ctrl_params.h, are vendored VERBATIM (Apache-2.0) into
  * zephyr/include/zephyr/drivers/video/ -- see the HAL_ALIF note below.
@@ -57,7 +57,7 @@
  * !!! HAL_ALIF VERSION MISMATCH -- RESOLVED (was FLAGGED) !!!
  * This 2026 isp_pico.c was authored against a NEWER hal_alif libisp wrapper than
  * the one that used to be vendored locally (modules/hal/alif/drivers/isp/isp_wrapper,
- * 2025).  west.yml now pins hal_alif v2.3.0, whose isp_wrapper/src/isp_api_wrapper.c
+ * 2025).  west.yml now pins hal_alif v2.4.0, whose isp_wrapper/src/isp_api_wrapper.c
  * itself #includes <zephyr/drivers/video/isp-vsi.h> -- so the missing-header
  * blocker is upstream's too, and it ships a 3-arg
  * isp_vsi_bottom_half(dev, init_cfg, mi_mis) that already matches this driver's
@@ -120,11 +120,11 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_FP_HARDABI),
 
 /*
  * alp-sdk glue (Alp Lab AB): modules/hal/alif/drivers/isp/isp_wrapper/src/
- * isp_api_wrapper.c declares `extern int log_level(void);` and takes its
- * address for VsiLogLevelSet() (the wrapper's own public log API,
- * inc/lib/vsios_log.h) -- that header's contract is for the CALLER to supply
- * this getter; hal_alif ships no definition anywhere in the module, so
- * without it the final link fails with an undefined reference.  This is a
+ * isp_api_wrapper.c takes the address of log_level() for VsiLogLevelSet()
+ * (the wrapper's own public log API, inc/lib/vsios_log.h).  hal_alif v2.4.0
+ * ships a __weak log_level() there; this strong definition overrides it and
+ * is kept because upstream's reads the log filter and so needs CONFIG_LOG,
+ * which the CONFIG_LOG=n RAM-run configs do not have.  This is a
  * direct pass-through, not new logic: VsiLogLevel_t (vsios_log.h) numbers its
  * levels identically to Zephyr's LOG_LEVEL_* for every level both define
  * (NONE=0, ERR=1, WARN/WRN=2, INFO/INF=3, DEBUG/DBG=4).  CONFIG_LOG_DEFAULT_LEVEL
@@ -269,7 +269,9 @@ static const struct video_format_cap supported_tpg_fmts[] = {
  * SetChnAttr for the channel.  So the fourccs below are dropped from this
  * list because they map to an input-only Bayer enum:
  *   BGGR/GBRG/GRBG/RGGB {8,10,12} (isp_pixelfmt_from_fourcc:201-224)
- * ...and these are dropped because they map to -1 (unhandled -> "Unsupported
+ * ...GREY is not an output format either: hal_alif v2.4.0 maps it to
+ * ISP_MODE_RAW + PIXEL_FORMAT_BGGR8, an input-only Bayer placeholder.
+ * These are also dropped because they map to -1 (unhandled -> "Unsupported
  * Channel pixel format!", isp_api_wrapper.c:577-580) or to a Bayer enum via a
  * TODO hack instead of the RAW* family:
  *   VIDEO_PIX_FMT_Y10, VIDEO_PIX_FMT_Y12 (no case in isp_pixelfmt_from_fourcc
@@ -280,7 +282,7 @@ static const struct video_format_cap supported_tpg_fmts[] = {
  * genuinely output-capable PIXEL_FORMAT_E: YUYV/VYUY/UYVY (packed YUV422,
  * Alif's own DFP default MI output -- RTE_Device.h RTE_ISP_OUTPUT_FORMAT=32
  * == PIXEL_FORMAT_YUYV), NV12/NV21/NV16/NV61 (semi-planar YUV),
- * YUV422P/YUV420 (planar YUV), GREY (-> PIXEL_FORMAT_RAW8), Y12P
+ * YUV422P/YUV420 (planar YUV), Y12P
  * (-> PIXEL_FORMAT_RAW12), RGB888_PLANAR_PRIVATE.
  */
 static const struct video_format_cap supported_output_fmts[] = {
@@ -293,7 +295,6 @@ static const struct video_format_cap supported_output_fmts[] = {
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_YUYV, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_VYUY, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_UYVY, 1920, 1080),
-	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_GREY, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_Y12P, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_RGB888_PLANAR_PRIVATE, 1920, 1080),
 	{ 0 },
