@@ -3,8 +3,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Linux-side build helper: AEN A32 Linux boot chain (#1972, #1970). Needs
-# git, make, a cross toolchain and util-linux mkfs.cramfs; no Windows
-# equivalent by design (the flash side needs the Linux-only Alif SETOOLS).
+# git, make, curl, python3, a host gcc (kernel and busybox host tools),
+# fakeroot, util-linux mkfs.cramfs and the cross toolchains below; no
+# Windows equivalent by design (the flash side needs the Linux-only Alif
+# SETOOLS).
+#
+# BL32 needs the alp-sdk-internal checkout: the TF-A patch is carried there
+# (like SETOOLS it is not redistributed). Point ALP_SDK_INTERNAL at it.
 #
 # Builds the four MRAM images of the silicon-proven chain from pinned
 # upstreams plus the patches in firmware/aen-a32-linux/, then writes the
@@ -13,13 +18,13 @@
 #   scripts/aen_a32/build.sh [tfa|kernel|rootfs|atoc|all]   (default: all)
 #
 # HARDWARE GATE. The chain enables the 64 MiB HyperRAM at 0xa0000000 as
-# Linux System RAM. That only works on an E1M-AEN803 whose OSPI0 clock
-# pair is corrected: a 2626-R2 with R17/R18 crossed (and R12 removed), or
-# the R3 PCB. On an unreworked module the kernel runs off the HyperRAM and
-# hangs/panics. So the build refuses unless you state which board it is for:
+# Linux System RAM. That only works on an E1M-AEN803 with the OSPI0
+# HyperRAM clock-pair correction. On any other module the kernel runs off a
+# RAM that does not answer and hangs/panics (BL32 also panics at boot). So
+# the build refuses unless you state which board it is for:
 #
-#   ALP_AEN_A32_HW=aen803-r17r18   # reworked 2626-R2
-#   ALP_AEN_A32_HW=aen803-r3       # R3 PCB
+#   ALP_AEN_A32_HW=aen803-r2-ckfix   # corrected 2626-R2 (bench-proven)
+#   ALP_AEN_A32_HW=aen803-r3         # R3 PCB (expected to work; NOT verified)
 #
 # Environment (all optional except ALP_AEN_A32_HW):
 #   OUT_DIR          output dir (default: build/aen-a32-linux under the repo)
@@ -27,6 +32,8 @@
 #   TFA_CROSS        TF-A cross prefix (default arm-zephyr-eabi-; Zephyr SDK 1.x)
 #   LINUX_CROSS      kernel/busybox prefix (default arm-none-linux-gnueabihf-;
 #                    Arm GNU Toolchain 13.3.rel1)
+#   ALP_SDK_INTERNAL path of the alp-sdk-internal checkout (default:
+#                    ../alp-sdk-internal next to this checkout); needed by `tfa`
 #   TFA_SRC/LINUX_SRC  use an existing clone instead of fetching (it is
 #                    reset to the pinned commit in a private worktree copy)
 #   JOBS             make -j (default nproc)
@@ -45,13 +52,16 @@ LINUX_CROSS="${LINUX_CROSS:-arm-none-linux-gnueabihf-}"
 JOBS="${JOBS:-$(nproc)}"
 IMG="$OUT_DIR/images"
 
+SHIM=""
+trap 'if [ -n "$SHIM" ]; then rm -rf "$SHIM"; fi' EXIT
+
 die() { echo "aen-a32: $*" >&2; exit 1; }
 
 gate() {
 	case "${ALP_AEN_A32_HW:-}" in
-	aen803-r17r18 | aen803-r3) ;;
+	aen803-r2-ckfix | aen803-r3) ;;
 	*)
-		die "refusing to build: set ALP_AEN_A32_HW=aen803-r17r18 (E1M-AEN803 2626-R2 with R17/R18 crossed and R12 removed) or aen803-r3 (R3 PCB). This chain runs Linux from the OSPI0 HyperRAM, which needs the corrected clock pair; on any other module it will not boot. See docs/aen-a32-linux.md."
+		die "refusing to build: set ALP_AEN_A32_HW=aen803-r2-ckfix (E1M-AEN803 2626-R2 with the OSPI0 HyperRAM clock-pair correction) or aen803-r3 (R3 PCB, not yet verified). This chain runs Linux from the OSPI0 HyperRAM; on any other module it will not boot. See docs/aen-a32-linux.md."
 		;;
 	esac
 }
@@ -88,22 +98,28 @@ source_tree() {
 }
 
 apply_patches() {
-	local dir="$1" pdir="$2" p
-	git -C "$dir" -c user.name="Alp Lab AB" -c user.email="noreply@alplab.ai" \
-		am -q --no-gpg-sign "$pdir"/*.patch || die "patch apply failed in $dir"
+	local dir="$1" pdir="$2"
+	git -C "$dir" -c user.name="Alp Lab AB" -c user.email="contact@alplab.ai" \
+		am -q --no-gpg-sign "$pdir"/*.patch || {
+		git -C "$dir" am --abort 2>/dev/null || true
+		die "patch apply failed in $dir"
+	}
 }
 
 build_tfa() {
 	local dir
+	local pdir="${ALP_SDK_INTERNAL:-$REPO/../alp-sdk-internal}/vendors/alif-ensemble/e1m-aen-a32/patches/tfa"
+	ls "$pdir"/*.patch >/dev/null 2>&1 ||
+		die "TF-A patch not found in $pdir. BL32 needs the alp-sdk-internal checkout (set ALP_SDK_INTERNAL=<path>); see docs/aen-a32-linux.md."
 	dir="$(source_tree tfa "$TFA_REPO" "$TFA_BASE" "${TFA_SRC:-}")"
-	apply_patches "$dir" "$FW/tfa"
+	apply_patches "$dir" "$pdir"
 	# Bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003). Knob notes:
 	#  - ARM_LINUX_KERNEL_AS_BL33 + ARM_PRELOADED_DTB_BASE: BL32 jumps into
 	#    the XIP kernel with the DTB pointer in r2; without them no boot.
 	#  - UART5 console on P3_4/P3_5 alt func 2 (the E1M EVK carrier).
-	#  - ALP_HYPERRAM_DIAG_ONLY=0 arms the HyperRAM XIP window and
-	#    ALP_HYPERRAM_QUICK=1 skips the clock-pair diagnostics: both are
-	#    only valid on a module with the corrected OSPI0 clock pair (gate()).
+	#  - ALP_HYPERRAM_DIAG_ONLY=0 arms the HyperRAM XIP window; only valid
+	#    on a module with the corrected clock pair (gate()). BL32 panics at
+	#    boot if the part does not answer.
 	#  - ISSI_FLASH_EN=0: the NOR is not used by this chain.
 	#  - DEBUG=1 + BUILD_STRING pinned: the proven image is a debug build;
 	#    the string is fixed so the binary does not depend on git state.
@@ -117,7 +133,7 @@ build_tfa() {
 		ALIF_CONSOLE_RX_PORT=PORT_3 ALIF_CONSOLE_RX_PIN=PIN_4 \
 		ALIF_CONSOLE_TX_PORT=PORT_3 ALIF_CONSOLE_TX_PIN=PIN_5 \
 		ALIF_CONSOLE_PIN_FUNC=PINMUX_ALTERNATE_FUNCTION_2 \
-		ALP_HYPERRAM_EN=1 ALP_HYPERRAM_DIAG_ONLY=0 ALP_HYPERRAM_QUICK=1 \
+		ALP_HYPERRAM_EN=1 ALP_HYPERRAM_DIAG_ONLY=0 \
 		ISSI_FLASH_EN=0 bl32
 	mkdir -p "$IMG"
 	cp "$dir/build/devkit_e7/debug/bl32.bin" "$IMG/bl32-hr.bin"
@@ -141,20 +157,18 @@ build_kernel() {
 	# `date`: pin both ($o/.version = 2 gives #3; a `date` shim on PATH for
 	# this make only). Build identity defaults to alp@alp; export
 	# KBUILD_BUILD_USER/KBUILD_BUILD_HOST to match another banner.
-	local shim
-	shim="$(mktemp -d)"
-	printf '#!/bin/sh\necho "Sat Sep  5 14:50:58 UTC 2026"\n' >"$shim/date"
-	chmod +x "$shim/date"
+	SHIM="$(mktemp -d)"
+	printf '#!/bin/sh\necho "Sat Sep  5 14:50:58 UTC 2026"\n' >"$SHIM/date"
+	chmod +x "$SHIM/date"
 	echo 2 >"$o/.version"
-	PATH="$shim:$PATH" KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-alp}" \
+	PATH="$SHIM:$PATH" KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-alp}" \
 		KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-alp}" \
 		"${mk[@]}" -j"$JOBS" xipImage dtbs
-	rm -rf "$shim"
 	mkdir -p "$IMG"
 	cp "$o/arch/arm/boot/xipImage" "$IMG/xipImage.bin"
 	cp "$o/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dtb" \
 		"$IMG/aen-evk-hr-dtb.bin"
-	# xipImage must stay below the cramfs window at 0x80380000.
+	# xipImage must stay below the cramfs window.
 	local sz limit
 	sz="$(stat -c %s "$IMG/xipImage.bin")"
 	limit=$((MRAM_ROOTFS - MRAM_XIPIMAGE))
@@ -188,7 +202,7 @@ build_rootfs() {
 	# values) so the bytes do not depend on who builds. Irrelevant to boot
 	# (init runs as root).
 	fakeroot sh -c 'chown -R 1000:1000 "$1" && mkfs.cramfs -N little "$1" "$2"' \
-		sh "$root" "$IMG/aen-rootfs.bin" 2>/dev/null
+		sh "$root" "$IMG/aen-rootfs.bin"
 	local sz
 	sz="$(stat -c %s "$IMG/aen-rootfs.bin")"
 	[ "$sz" -le "$ROOTFS_SIZE" ] || die "rootfs is $sz bytes, over the $ROOTFS_SIZE-byte slot"

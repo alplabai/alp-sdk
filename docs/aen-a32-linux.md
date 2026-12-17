@@ -10,29 +10,28 @@ Maintained by **Alp Lab AB**.
 
 ## Hardware requirement (read first)
 
-> **Needs an E1M-AEN803 with the OSPI0 clock-pair correction.** The module
-> HyperRAM (Infineon `S80KS5122GABHM02`, 64 MiB, OSPI0 CS0) is wired with
-> `CK`/`CK#` swapped on 2626-R2. The chain runs the kernel's RAM from that
-> part, so it only boots on:
+> **Needs an E1M-AEN803 with the OSPI0 HyperRAM clock-pair correction.** The
+> chain runs the kernel's RAM from the module's 64 MiB HyperRAM (OSPI0, CS0),
+> and on a R2 module as built that part does not answer. It boots only on:
 >
-> - a **2626-R2 module with R17/R18 crossed and R12 removed** (hand rework,
->   bench-proven), or
-> - the **R3 PCB** (fixes it at U9).
+> - a **reworked R2 module** (bench-proven), or
+> - the **R3 PCB** (expected to work; not built or verified yet).
 >
-> On any other module (unreworked R2, any other SKU) the kernel hangs or
-> panics when it first touches the HyperRAM. The build refuses to run unless
-> you state the board:
+> On any other module BL32 panics at boot with `HyperRAM not answering`; an
+> image built without that check would hang or panic in the kernel. The
+> build refuses to run unless you state the board:
 >
 > ```sh
-> export ALP_AEN_A32_HW=aen803-r17r18    # or aen803-r3
+> export ALP_AEN_A32_HW=aen803-r2-ckfix    # corrected R2 module
+> # export ALP_AEN_A32_HW=aen803-r3        # R3: unverified
 > ```
 >
-> `scripts/aen_a32/gen_atoc.py` enforces the same gate (`--hw`).
+> `scripts/aen_a32/gen_atoc.py` enforces the same gate (`--hw`). Rework
+> details are in the internal repository.
 
-Bench evidence (2026-12-15): E1M-AEN803 `2026W36-0003` and `2026W36-0009`
-(2626-R2, R17/R18 crossed, R12 removed): `MemTotal: 55784 kB`, full 64 MiB
-XIP read/write test 0 errors, 16 MiB random-file hash stable, gzip round
-trip, survives a cold power cycle.
+Bench evidence (2026-12-15): two corrected E1M-AEN803 modules,
+`MemTotal: 55784 kB`, full 64 MiB XIP read/write test 0 errors, 16 MiB
+random-file hash stable, gzip round trip, survives a cold power cycle.
 
 ## What it is
 
@@ -53,22 +52,21 @@ the cramfs window ends before the boot table the SE places at the top of MRAM.
 
 ## Where each part comes from
 
-| Part | Source | What the SDK carries |
+| Part | Source | Where the patch lives |
 |---|---|---|
-| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | `firmware/aen-a32-linux/tfa/0001-alif-alp-e1m-aen-a32-bsp.patch` |
-| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | `firmware/aen-a32-linux/linux/0001-arm-dts-alif-add-alp-e1m-aen-evk.patch` (carrier DTS) and `alp-aen-a32.cfg` |
-| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
+| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
+| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/0001-arm-dts-alif-add-alp-e1m-aen-evk.patch` (carrier DTS, GPL) and `alp-aen-a32.cfg` |
+| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
 | ATOC config | generated | `scripts/aen_a32/gen_atoc.py` |
 
 ### TF-A HyperRAM init (#1970)
 
-The TF-A patch adds `plat/alif/common/drivers/ospi/alp_hyperram.c`, a
-HyperBus driver for the `S80KS5122` on OSPI0 SS0 (the part TF-A had no driver
-for), plus the UART5 console knobs and the OSPI0 NOR (ISSI `IS25WX256`)
-bring-up. The settings that matter, all bench-proven on the reworked units:
+The TF-A patch adds a HyperBus driver for the Infineon `S80KS5122` on OSPI0
+SS0 (TF-A had none for it) plus the UART5 console knobs. Settings that
+matter, all bench-proven:
 
-- XIP window armed per Alif's `ospi_hyperbus_xip_init` (`HB_AES_RXDS_DELAY`
-  = `0x0B0B`).
+- XIP window armed the way Alif's DFP does it, read data strobe delay
+  `0x0B0B`.
 - **XIP `CTRLR0.DFS = 16`, not Alif's 32.** With DFS=32 plus
   `XIP_WRITE_CTRL.DFS_HC`, every byte or halfword write whose address has
   bit 1 set lands 2 bytes low (word writes and all reads are fine, so word
@@ -76,12 +74,9 @@ bring-up. The settings that matter, all bench-proven on the reworked units:
   (`cramfs: Error -3 while decompressing!`). The mode is fixed at boot: data
   written under one DFS reads halfword-swapped under the other. A sub-word
   write check in the boot probe catches a regression.
-- `CR0` is never written (power-on default `0x8F2F`; `0x8F2D` after boot).
-- The OSPI0 NOR (`ALP_NOR_ON_OSPI0`) is not used by this chain; on the
-  corrected clock pair it needs `SCPH=1` (and `rx_sample_dly` 3 at 100 MHz).
-- `ALP_HYPERRAM_DIAG_ONLY=0` arms XIP; `ALP_HYPERRAM_QUICK=1` skips the
-  clock-pair diagnostics. Both are valid only on a corrected module, which is
-  why `build.sh` is gated.
+- `CR0` is written once at boot (`0x8F2D`) after the part is identified.
+- `ALP_HYPERRAM_DIAG_ONLY=0` arms XIP; the default `1` only identifies the
+  part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer.
 - BL32 maps `0xA1000000..0xA1FFFFFF` cacheable (A32 cached-access test).
 
 The M55-HE cannot drive OSPI0 (imprecise BusFault on any write to
@@ -89,7 +84,10 @@ The M55-HE cannot drive OSPI0 (imprecise BusFault on any write to
 
 ## Build
 
-Host: Linux, git, make, `mkfs.cramfs` (util-linux), `curl`, Python 3.
+Host: Linux, git, make, host `gcc`, `curl`, Python 3, `fakeroot`,
+`mkfs.cramfs` (util-linux), and the **alp-sdk-internal checkout** for BL32
+(`ALP_SDK_INTERNAL=<path>`, default `../alp-sdk-internal`; the `tfa` stage
+fails with a clear message without it).
 
 - TF-A: `arm-zephyr-eabi-` (Zephyr SDK 1.x, override `TFA_CROSS`).
 - Kernel and busybox: `arm-none-linux-gnueabihf-` (Arm GNU Toolchain
@@ -97,7 +95,7 @@ Host: Linux, git, make, `mkfs.cramfs` (util-linux), `curl`, Python 3.
   `flex bison libelf-dev libssl-dev`.
 
 ```sh
-export ALP_AEN_A32_HW=aen803-r17r18          # or aen803-r3
+export ALP_AEN_A32_HW=aen803-r2-ckfix        # or aen803-r3 (unverified)
 scripts/aen_a32/build.sh all                 # or: tfa | kernel | rootfs | atoc
 ```
 
@@ -106,21 +104,20 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-Reproducibility against the bench-proven images (2026-12-15), built with
-`KBUILD_BUILD_USER=caner KBUILD_BUILD_HOST=alplab-gw` (the proven banner; the
-default identity is `alp@alp`, which only changes the banner text):
+Reproducible against the bench-proven images (2026-12-15): the rootfs
+(sha256 `b346190a...`, cramfs ownership fixed to 1000:1000 with `fakeroot`),
+the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON; `xipImage.bin`
+is byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
+padding) when built with the proven banner identity. `bl32-hr.bin` differs in
+the `Built: <time>, <date>` banner. The kernel build identity defaults to
+`alp@alp`, which only changes the banner text; export `KBUILD_BUILD_USER` and
+`KBUILD_BUILD_HOST` to change it. The proven-banner values and the exact
+hashes are in the internal repository.
 
-- `aen-rootfs.bin` (sha256 `b346190a...`), `aen-evk-hr-dtb.bin` (to its last
-  byte; SETOOLS pads it to 36464) and the ATOC JSON are byte-identical.
-  cramfs ownership is fixed to 1000:1000 with `fakeroot`, so it does not
-  depend on the builder.
-- `xipImage.bin` is byte-identical (the proven file is it plus 3 zero bytes of
-  SETOOLS padding). The kernel banner is compiled with an empty build number
-  and date, so `KBUILD_BUILD_VERSION`/`_TIMESTAMP` must stay unset; `build.sh`
-  pins the final `#3 ... Sat Sep  5 14:50:58 UTC 2026` through `.version` and
-  a `date` shim instead.
-- `bl32-hr.bin` matches except the `Built: <time>, <date>` banner (and
-  `BUILD_STRING`).
+The kernel banner is compiled with an empty build number and date, so
+`KBUILD_BUILD_VERSION`/`_TIMESTAMP` must stay unset; `build.sh` pins the
+final `#3 ... Sat Sep  5 14:50:58 UTC 2026` through `.version` and a `date`
+shim instead.
 
 ## Flash
 
@@ -137,6 +134,17 @@ cp <out>/e1m-aen-evk-linux-hr.json build/config/
 ./app-gen-toc -f build/config/e1m-aen-evk-linux-hr.json
 ./app-write-mram -c "$SE_UART" -p     # y at the revision prompt; ~4 min
 ```
+
+**This replaces the whole ATOC.** `app-write-mram -p` writes one package: the
+`HP_APP`/`HE_APP` slots become Alif's M55 stubs and any application that was
+resident (an M55 app, an earlier A32 chain) is delisted, with no warning from
+the SE. Before flashing, record the resident table
+(`maintenance -opt gettoc`, as `scripts/bench/aen/flash-run.sh` does through
+`bench_atoc_replace_guard`) and keep that application's build outputs. To go
+back, re-flash the previous application with its own flow (for example
+`REPLACE_ATOC=1 scripts/bench/aen/flash-run.sh ...`); that rewrites the ATOC
+and the M55 slots from that application's images. The A32 chain's MRAM
+(`0x80002000` to the boot table) is only freed by that rewrite, not erased.
 
 Traps, all measured:
 
@@ -159,9 +167,8 @@ firmware`, `Memory: ...` with a HighMem zone to `0xa3ffffff`, a shell, and
 ## Not covered
 
 No Yocto `MACHINE` yet (`e1m-aen*-a32` stay placeholders; see
-`meta-alp-sdk/README.md`). Unreworked 2626-R2 modules are unsupported: a
-variant without the HyperRAM would need a separate DTB and
-`ALP_HYPERRAM_EN=0`, and is not built here. Signal integrity of the hand
-rework is not characterised beyond a 100 MHz baud. The TF-A patch still
-carries the unused Winbond W958 driver and the bring-up diagnostics from the
-bench branch.
+`meta-alp-sdk/README.md`). Modules without the clock-pair correction are
+unsupported: a variant without the HyperRAM would need a separate DTB and
+`ALP_HYPERRAM_EN=0`, and is not built here. R3 is not built or verified, and
+the signal integrity of the rework is not characterised beyond a 100 MHz
+baud.

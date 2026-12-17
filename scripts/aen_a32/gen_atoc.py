@@ -9,43 +9,66 @@ TF-A build addresses in firmware/aen-a32-linux/pins.env. The two M55
 stubs are Alif's (license-gated, in the SETOOLS tree) and are referenced
 by name only.
 
+Addresses and slot ends come from firmware/aen-a32-linux/pins.env, the same
+file build.sh uses, so the two cannot drift.
+
 The hardware gate lives here as well as in build.sh: the chain runs Linux
-from the OSPI0 HyperRAM, which needs the corrected clock pair (R17/R18
-rework, or R3). Refuses without ``--hw``.
+from the OSPI0 HyperRAM, which needs the OSPI0 HyperRAM clock-pair
+correction (a reworked R2 module; R3 is expected to work but is not built or
+verified). Refuses without ``--hw``.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import aen_atoc  # noqa: E402
 
-HW_OK = ("aen803-r17r18", "aen803-r3")
-
-# name -> (image, mramAddress, extra); order matters: BOOTLOAD first.
-CHAIN = (
-    ("BOOTLOAD", "bl32-hr.bin", 0x80002000, {"version": "0.4.4", "flags": ["boot"]}),
-    ("A32_DTB", "aen-evk-hr-dtb.bin", 0x80010000, {"version": "1.0.0"}),
-    ("A32_APP", "xipImage.bin", 0x80020000, {"version": "1.0.0"}),
-    ("A32_ROOT", "aen-rootfs.bin", 0x80380000, {"version": "1.0.0"}),
-)
-# Slot sizes from the memory map: each image must end before the next.
-SLOT_END = {"BOOTLOAD": 0x80010000, "A32_DTB": 0x80020000,
-            "A32_APP": 0x80380000, "A32_ROOT": 0x80480000}
+HW_OK = ("aen803-r2-ckfix", "aen803-r3")
+HW_HELP = ("aen803-r2-ckfix = E1M-AEN803 2626-R2 with the OSPI0 HyperRAM "
+           "clock-pair correction (bench-proven); aen803-r3 = R3 PCB "
+           "(expected to work, NOT built or verified yet)")
+PINS = Path(__file__).resolve().parents[2] / "firmware" / "aen-a32-linux" / "pins.env"
 
 
-def build_config(images: Path) -> dict:
+def load_pins(path: Path = PINS) -> "dict[str, int | str]":
+    """Parse pins.env (KEY=VALUE, '#' comments); numbers become ints."""
+    out: "dict[str, int | str]" = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, val = line.partition("=")
+        out[key] = int(val, 0) if re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", val) else val
+    return out
+
+
+def chain(pins: "dict[str, int | str]"):
+    """(name, image, mramAddress, slot_end, extra); order: BOOTLOAD first."""
+    dtb, app, root = pins["MRAM_DTB"], pins["MRAM_XIPIMAGE"], pins["MRAM_ROOTFS"]
+    return (
+        ("BOOTLOAD", "bl32-hr.bin", pins["MRAM_BL32"], dtb,
+         {"version": "0.4.4", "flags": ["boot"]}),
+        ("A32_DTB", "aen-evk-hr-dtb.bin", dtb, app, {"version": "1.0.0"}),
+        ("A32_APP", "xipImage.bin", app, root, {"version": "1.0.0"}),
+        ("A32_ROOT", "aen-rootfs.bin", root, root + pins["ROOTFS_SIZE"],
+         {"version": "1.0.0"}),
+    )
+
+
+def build_config(images: Path, pins: "dict[str, int | str] | None" = None) -> dict:
     cfg: dict = {"DEVICE": {"disabled": False, "binary": "app-device-config.json",
                             "version": "0.5.00", "signed": True}}
-    for name, binary, addr, extra in CHAIN:
+    for name, binary, addr, end, extra in chain(pins or load_pins()):
         size = (images / binary).stat().st_size
-        if addr + size > SLOT_END[name]:
+        if addr + size > end:
             raise SystemExit(
                 f"aen-a32: {binary} is {size} bytes, overruns its slot "
-                f"(0x{addr:08x}..0x{SLOT_END[name]:08x})")
+                f"(0x{addr:08x}..0x{end:08x})")
         cfg[name] = {"binary": binary, "mramAddress": f"0x{addr:08x}",
                      "signed": True, "cpu_id": "A32_0", **extra}
     for name, binary, load, cpu in (("HP_APP", "m55_stub_hp.bin", "0x50000000", "M55_HP"),
@@ -59,13 +82,13 @@ def build_config(images: Path) -> dict:
 
 def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--hw", help="board this chain is for: " + " | ".join(HW_OK))
+    ap.add_argument("--hw", help="board this chain is for: " + HW_HELP)
     ap.add_argument("--images", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
     if a.hw not in HW_OK:
         print("aen-a32: refusing: --hw must be one of " + ", ".join(HW_OK) +
-              " (E1M-AEN803 with the R17/R18 OSPI0 clock-pair rework, or R3). "
+              " (E1M-AEN803 with the OSPI0 HyperRAM clock-pair correction; R3 unverified). "
               "See docs/aen-a32-linux.md.", file=sys.stderr)
         return 2
     cfg = build_config(a.images)

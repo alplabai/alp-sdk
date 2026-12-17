@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +14,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "aen_a32" / "gen_atoc.py"
+BUILD = REPO / "scripts" / "aen_a32" / "build.sh"
+PINS = REPO / "firmware" / "aen-a32-linux" / "pins.env"
 IMAGES = ("bl32-hr.bin", "aen-evk-hr-dtb.bin", "xipImage.bin", "aen-rootfs.bin")
 
 
@@ -30,7 +35,7 @@ def images(tmp_path):
 
 def test_refuses_without_hw(images):
     r = _run(images)
-    assert r.returncode == 2 and "R17/R18" in r.stderr
+    assert r.returncode == 2 and "clock-pair" in r.stderr
     assert not (images / "o.json").exists()
 
 
@@ -38,14 +43,47 @@ def test_refuses_unknown_hw(images):
     assert _run(images, "--hw", "aen801").returncode == 2
 
 
-@pytest.mark.parametrize("hw", ["aen803-r17r18", "aen803-r3"])
+@pytest.mark.parametrize("hw", ["aen803-r2-ckfix", "aen803-r3"])
 def test_proven_map(images, hw):
     assert _run(images, "--hw", hw).returncode == 0
     cfg = json.loads((images / "o.json").read_text(encoding="utf-8"))
-    assert cfg["BOOTLOAD"]["mramAddress"] == "0x80002000"
     assert cfg["BOOTLOAD"]["flags"] == ["boot"]
-    assert cfg["A32_APP"]["mramAddress"] == "0x80020000"
-    assert cfg["A32_ROOT"]["mramAddress"] == "0x80380000"
+    # pins.env is the single source of the map; the JSON must carry it.
+    pins = _pins()
+    for name, key in (("BOOTLOAD", "MRAM_BL32"), ("A32_DTB", "MRAM_DTB"),
+                      ("A32_APP", "MRAM_XIPIMAGE"), ("A32_ROOT", "MRAM_ROOTFS")):
+        assert int(cfg[name]["mramAddress"], 0) == pins[key], name
+
+
+def _pins() -> dict:
+    out = {}
+    for line in PINS.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            k, _, v = line.partition("=")
+            out[k] = int(v, 0) if re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", v) else v
+    return out
+
+
+def test_pins_match_proven_map():
+    """The proven 2026-12-15 MRAM map; a deliberate map change edits both."""
+    p = _pins()
+    assert (p["MRAM_BL32"], p["MRAM_DTB"], p["MRAM_XIPIMAGE"], p["MRAM_ROOTFS"]) == (
+        0x80002000, 0x80010000, 0x80020000, 0x80380000)
+
+
+def test_build_sh_uses_pins_not_literals():
+    text = BUILD.read_text(encoding="utf-8")
+    for key in ("MRAM_BL32", "MRAM_DTB", "MRAM_XIPIMAGE", "MRAM_ROOTFS"):
+        assert key in text, key
+    assert "0x80002000" not in text and "0x80380000" not in text
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_build_sh_refuses_without_hw_gate():
+    env = {k: v for k, v in os.environ.items() if k != "ALP_AEN_A32_HW"}
+    r = subprocess.run(["bash", str(BUILD), "atoc"], capture_output=True,
+                       encoding="utf-8", env=env, check=False)
+    assert r.returncode != 0 and "ALP_AEN_A32_HW" in r.stderr
 
 
 def test_oversized_kernel_rejected(images):
