@@ -28,9 +28,13 @@ REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "metadata" / "schemas" / "som-release-bundle-v1.schema.json"
 EXAMPLE = REPO / "metadata" / "templates" / "som-release-bundle.example.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# Every published release-signing public key is trusted, so a key rotation keeps
+# The published release-signing public keys, all trusted, so a key rotation keeps
 # bundles signed with the previous key verifiable (docs/som-release-signing.md).
-DEFAULT_PUBKEYS = sorted((REPO / "keys").glob("alp_release_signing_ecdsa_p256*.pub.pem"))
+# Listed explicitly: an untracked .pub.pem dropped into keys/ must not become trusted.
+DEFAULT_PUBKEYS = [
+    REPO / "keys" / "alp_release_signing_ecdsa_p256_2026-12.pub.pem",   # current, cf89832811e94574
+    REPO / "keys" / "alp_release_signing_ecdsa_p256.pub.pem",           # previous, 8be383f850354f40
+]
 
 
 def _bmap_problem(bundle_dir: Path, doc: dict) -> str | None:
@@ -133,7 +137,7 @@ def main() -> int:
     ap.add_argument("--pubkey", type=Path, action="append", default=None,
                     help="public key PEM to verify signatures against (repeatable; a bundle "
                          "passes when any of them verifies it). Default: every "
-                         "keys/alp_release_signing_ecdsa_p256*.pub.pem")
+                         "published release-signing key in keys/")
     ap.add_argument("--require-signature", action="store_true",
                     help="fail if a bundle is unsigned")
     args = ap.parse_args()

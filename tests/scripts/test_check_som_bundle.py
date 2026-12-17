@@ -367,4 +367,4 @@ def test_default_keyring_keeps_the_previous_release_key():
         der = serialization.load_pem_public_key(path.read_bytes()).public_bytes(
             serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
         ids.add(hashlib.sha256(der).hexdigest()[:16])
-    assert {"8be383f850354f40", "cf89832811e94574"} <= ids
+    assert ids == {"8be383f850354f40", "cf89832811e94574"}
