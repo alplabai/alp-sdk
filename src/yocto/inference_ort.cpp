@@ -15,12 +15,13 @@
  * (ALP_SDK_USE_ORT_CPU, default OFF) is on.  Ran on silicon 2026-09-28
  * (#1255, E1M-V2M103, libonnxruntime 1.20.1 from the DEEPX layer):
  * yolox-S_VOC.onnx matches Python ONNX Runtime on x86 to 3.6e-5 on every
- * output head.  The own 1.28.0 recipe has not run on silicon yet.
+ * output head.  A C API smoke test of the own 1.32.0 recipe's library passed
+ * on E1M-V2M103 (2026-12-17); this backend itself has not yet run against it.
  *
  * ----------------------------------------------------------------------
  * Real vendor API
  *   Written against the *real* ONNX Runtime C API (onnxruntime_c_api.h,
- *   `microsoft/onnxruntime`, own-recipe pin v1.28.0 -- see
+ *   `microsoft/onnxruntime`, own-recipe pin v1.32.0 -- see
  *   metadata/libraries/onnxruntime.yaml).  This is a plain C API (a struct
  *   of function pointers reached via OrtGetApiBase()->GetApi()), so this
  *   file calls it directly rather than pulling in the header-only C++
