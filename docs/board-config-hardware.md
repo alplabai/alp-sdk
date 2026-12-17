@@ -50,12 +50,15 @@ for this hardware" two ways:
   A production build that would rather halt than risk driving a pad on
   the wrong chip opts in via `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL`.
   That halt happens at `APPLICATION` init level: it stops `main()` and
-  every pad the application dispatches, but device pinctrl defaults and
-  earlier `SYS_INIT`s (camera enable, the som_power boot restore) have
-  already configured their pads, and it does not fire on an unreadable
-  or unprovisioned manifest
+  every pad the application dispatches, but most device pinctrl defaults
+  and earlier `SYS_INIT`s (any camera-enable pad declared in DT, the
+  som_power boot restore) have already configured their pads, and it
+  does not fire on an unreadable or unprovisioned manifest
   ([#3162](https://github.com/alplabai/alp-sdk/issues/3162) tracks
-  runtime `hw_rev` selection).
+  runtime `hw_rev` selection). It is a halt only under Zephyr's default
+  fatal-error handler: with `CONFIG_RESET_ON_FATAL_ERROR=y` or an
+  app-overridden `k_sys_fatal_error_handler()` it becomes a reboot loop
+  that re-applies those early pad drives on every cycle.
   On an AEN target with the CC3501E GPIO proxy enabled
   (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 get a STRONGER,
   per-pin runtime guard on top of this boot-banner warning:

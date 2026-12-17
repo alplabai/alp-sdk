@@ -306,10 +306,15 @@ static void alp_print_unit_identity(const alp_hw_info_t *info)
  *     from alp_sdk_banner() at APPLICATION level, so k_panic() stops
  *     main() and the later APPLICATION inits -- every pad the application
  *     dispatches through an alp handle.  It does NOT undo what ran
- *     before it: each enabled devicetree peripheral has already applied
- *     its PINCTRL_STATE_DEFAULT, alp_camera_enable_init() (POST_KERNEL)
- *     has already driven its enable pad active, and the som_power boot
- *     restore (POST_KERNEL) may already have driven power-domain pads.
+ *     before it: most enabled devicetree peripherals have already applied
+ *     their PINCTRL_STATE_DEFAULT (PM-runtime drivers defer it to the
+ *     first resume), alp_camera_enable_init() (POST_KERNEL) has already
+ *     driven any camera-enable pad declared in DT active, and the
+ *     som_power boot restore (POST_KERNEL) may already have driven
+ *     power-domain pads.  "Halts" holds only under Zephyr's default
+ *     k_sys_fatal_error_handler(): with CONFIG_RESET_ON_FATAL_ERROR=y or
+ *     an app-overridden handler, the panic becomes a reboot loop that
+ *     re-applies those early pad drives on every cycle.
  *     It also never fires when the manifest read is not ALP_OK
  *     (unprovisioned or unreadable).  Issue #3162 tracks runtime hw_rev
  *     selection, which configures revision-dependent pads only after the

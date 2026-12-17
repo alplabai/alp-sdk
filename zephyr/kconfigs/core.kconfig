@@ -243,9 +243,13 @@ config ALP_SDK_HW_REV_MISMATCH_FATAL
 
 	  Timing: the check runs at APPLICATION init level, so the halt
 	  stops main() and every pad the application dispatches, but not
-	  what ran earlier -- device pinctrl defaults and POST_KERNEL
+	  what ran earlier -- most device pinctrl defaults and POST_KERNEL
 	  SYS_INITs (camera enable, som_power boot restore) have already
-	  configured their pads.  It also does not fire when the manifest
+	  configured their pads.  The halt holds only under Zephyr's
+	  default fatal-error handler: with RESET_ON_FATAL_ERROR=y or an
+	  app-overridden k_sys_fatal_error_handler() it becomes a reboot
+	  loop that re-applies those early pad drives on every cycle.
+	  It also does not fire when the manifest
 	  is unreadable or unprovisioned.  Runtime hw_rev selection
 	  (issue #3162) is the design that configures revision-dependent
 	  pads only after the EEPROM read.
