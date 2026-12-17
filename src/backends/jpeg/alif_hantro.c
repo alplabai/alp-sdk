@@ -371,10 +371,9 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 	 * .index / .type then need to travel through the local vbuf --
 	 * .buffer/.size are already live on the pool slot the driver reads.
 	 */
-	uint16_t out_idx;
-	err = video_import_buffer((uint8_t *)out_buf, out_cap, &out_idx);
-	if (err != 0) {
-		return _errno_to_alp(err);
+	struct video_buffer *imported = video_import_buffer((uint8_t *)out_buf, out_cap);
+	if (imported == NULL) {
+		return _errno_to_alp(-ENOMEM);
 	}
 
 	/* video_import_buffer() sets the pool slot's .size = out_cap and resets
@@ -386,7 +385,7 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 	 * overran the buffer); no bytesused priming needed here. */
 	struct video_buffer vbuf = {
 		.type  = VIDEO_BUF_TYPE_OUTPUT,
-		.index = out_idx,
+		.index = imported->index,
 	};
 	err = video_enqueue(st->dev, &vbuf);
 	if (err != 0) {
