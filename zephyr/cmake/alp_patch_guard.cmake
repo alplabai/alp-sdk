@@ -23,10 +23,10 @@
 # stays in scripts/bootstrap.sh / verify_west_patches.py.
 #
 # Coverage (#2949): every patch in patches.yml whose absence the build does NOT
-# notice -- camera/ISP, the AEN MCUboot MRAM do_boot / swap-trailer fixes and the
-# RZ TINT status clear.  The mcuboot/sim-only regression-test patches
-# (mcuboot/0003, 0005), the ipm poll patch (zephyr/0002), the se-service
-# patches (hal_alif/0001, 0002, 0015) and the Kconfig-serialize patch
+# notice -- camera/ISP and the AEN MCUboot swap-trailer fixes.  The
+# mcuboot/sim-only regression-test patches (mcuboot/0003, 0005), the ipm poll
+# patch (zephyr/0002), the se-service patches (hal_alif/0002, 0015), the ISP
+# wrapper include-path patch (hal_alif/0017) and the Kconfig-serialize patch
 # (zephyr/0003) fail at build/link time when absent, so they need no guard.
 #
 # Scope: an entry only fires when the Kconfig symbol(s) that make the build
