@@ -735,22 +735,7 @@
 	 * alp-sdk upstream-Zephyr build path is bench-TBD (read CURRENTVAL; if it
 	 * never advances, the source clock is the cause).  Tier-1.5, INTERIM.
 	 */
-	lptimer0: lptimer@42001000 {
-		compatible = "alif,lptimer";
-		reg = <0x42001000 0xc0>;
-		interrupts = <60 3>;
-		channel = <0>;
-		clock-source = <0>;       /* 0 = 32 kHz VBAT LF source */
-		clock-frequency = <32768>;
-		/*
-		 * Single-owner timer: the generated AEN board trees set this
-		 * "disabled" on both cores, and the app that needs it (the STOP
-		 * wake timer, a counter) enables it in its own board overlay.
-		 * Left "okay" here only so a tree that does not override it keeps
-		 * the pre-#2984 behaviour.
-		 */
-		status = "okay";
-	};
+	/* lptimer0: re-bound to alif,lptimer at the end of this file. */
 
 	/*
 	 * CRC engine -- the Alif Ensemble hardware CRC accelerator (two
@@ -1765,4 +1750,27 @@
 		reg = <0x36>;
 		status = "disabled";
 	};
+};
+
+/*
+ * Upstream Zephyr 4.5 declares lptimer0..3 itself (snps,dw-timers, one node per
+ * channel).  Re-bind them in place to the alp-sdk alif,lptimer counter driver,
+ * keeping the labels every consumer already uses.
+ */
+&lptimer0 {
+	compatible = "alif,lptimer";
+	reg = <0x42001000 0xc0>;
+	interrupts = <60 3>;
+	channel = <0>;
+	clock-source = <0>;       /* 0 = 32 kHz VBAT LF source */
+	clock-frequency = <32768>;
+	/*
+	 * Single-owner timer: the generated AEN board trees set this
+	 * "disabled" on both cores, and the app that needs it (the STOP
+	 * wake timer, a counter) enables it in its own board overlay.
+	 * Left "okay" here only so a tree that does not override it keeps
+	 * the pre-#2984 behaviour.
+	 */
+	status = "okay";
+	/delete-property/ clocks;
 };

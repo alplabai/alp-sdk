@@ -78,15 +78,7 @@
 	};
 
 	/* LPTIMER channel 0, same node as the E8 overlay's lptimer0 (disabled here, see above). */
-	lptimer0: lptimer@42001000 {
-		compatible = "alif,lptimer";
-		reg = <0x42001000 0xc0>;
-		interrupts = <60 3>;
-		channel = <0>;
-		clock-source = <0>;       /* 0 = 32 kHz VBAT LF source */
-		clock-frequency = <32768>;
-		status = "disabled";
-	};
+	/* lptimer0: re-bound to alif,lptimer at the end of this file. */
 
 	/*
 	 * SE <-> RTSS-HP mailbox pair (the RTSS-HP view of the same SE channel the
@@ -130,4 +122,20 @@
 		 */
 		alp,power-wake-timer = &lptimer0;
 	};
+};
+
+/*
+ * Upstream Zephyr 4.5 declares lptimer0..3 itself (snps,dw-timers, one node per
+ * channel).  Re-bind them in place to the alp-sdk alif,lptimer counter driver,
+ * keeping the labels every consumer already uses.
+ */
+&lptimer0 {
+	compatible = "alif,lptimer";
+	reg = <0x42001000 0xc0>;
+	interrupts = <60 3>;
+	channel = <0>;
+	clock-source = <0>;       /* 0 = 32 kHz VBAT LF source */
+	clock-frequency = <32768>;
+	status = "disabled";
+	/delete-property/ clocks;
 };
