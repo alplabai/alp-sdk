@@ -70,7 +70,7 @@ west flash
 
 ## Drop in your own model
 
-Place a Vela-compiled (AEN / Ethos-U) or DX-M1 (V2M101/102/103) `.tflite` and point
+Place a Vela-compiled (AEN / Ethos-U) or DX-M1 (V2M101..V2M106) `.tflite` and point
 `alp_inference_open` at it. Train a 4-class classifier
 (`HEALTHY/CORRUGATION/JOINT_WELD/ROUGH_RCF`) over the
 `RAIL_FEATURE_DIM`-float feature vector at the same 256-sample @ 800 Hz

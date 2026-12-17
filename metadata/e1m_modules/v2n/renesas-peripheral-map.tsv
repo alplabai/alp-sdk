@@ -145,8 +145,8 @@ XSPI0_IO7	AC18
 XSPI0_RESET0N	AF18
 XSPI0_RSTO0N	AH18
 # Pad-voltage caveat (R01UH1071EJ0120 4.2.3.1.1 Note 1): P2x (I3C_SCL30/SDA30), P90-P92 (RSPI0 MOSIA/MISOA/RSPCKA) and PBx (WIFI_SDIO.*)
-# are NOT 3.3 V tolerant; every other Pxx pad is. Do not enable an rspi0 or i3c devicetree node before the carrier parts on those pads are
-# confirmed not to drive 3.3 V.
+# are NOT 3.3 V tolerant; every other Pxx pad is. The E1M-X EVK carrier parts on E1M I3C and SPI0 are 1.8 V I/O (2641-R3; R2 driven safely,
+# maintainer 2026-12-17, #3096), so the rspi0 and i3c Linux nodes are enabled; a custom carrier must still keep 3.3 V off those pads.
 # Pin-function index (Table 1.2-3): CANFD2 P84 CTX2 / P85 CRX2 and CANFD3 P86 CTX3 / P87 CRX3 are all function 5 (f5).
 # RSCI2 (E1M SPI1): P54 f1 MOSI2, P55 f1 MISO2, P56 f2 SCK2, P57 f2 SS2 (slave only). P14 has no RSCI2 function: GPIO chip select.
 # RSCI3 (E1M SPI2): P62 f6 MOSI3, P63 f6 MISO3, P66 f1 SCK3. P60/P61 carry no RSCI3 slave select: GPIO chip selects.
