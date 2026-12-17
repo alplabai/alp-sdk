@@ -138,7 +138,8 @@ for _bid in _HWREV_BOARDS:
 # and the alp.conf selector define; tests/scripts/test_emit_snapshot_hw_rev.py
 # checks the r3 table differs from boards/aen801-r2's at exactly the macros
 # e1m-evk.yaml lists under r3 `route_overrides:` / `route_removals:`.
-for _mode in ("composed-route-table", "dts-overlay", "zephyr-conf"):
+for _mode in ("composed-route-table", "carrier-netlist", "dts-overlay",
+              "zephyr-conf"):
     CASES.append((
         f"hwrev-evk-r3.{_mode}", PROJ,
         "tests/fixtures/emit-snapshots/boards/evk-r3/board.yaml", _mode,

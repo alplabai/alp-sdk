@@ -158,7 +158,10 @@ generated `include/alp/boards/alp_<board>_routes.h`, and
 `--emit composed-route-table`, `carrier-netlist` and `dts-overlay` apply
 the same overrides. The default revision, and any revision without route
 changes, emits nothing extra. A hand-added `-DALP_E1M_EVK_HW_REV_R3`
-still works.
+still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
+`..._HW_REV_R3_A`). `ALP_BOARD_HW_REV_DEFINE` is a CMake cache variable,
+so in a reused plain-CMake build directory dropping the `-D` keeps the old
+revision; reconfigure from a clean build directory when you change it.
 
 ## Modular SoM: optional chip populations
 

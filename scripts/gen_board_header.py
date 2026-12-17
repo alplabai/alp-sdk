@@ -416,8 +416,11 @@ def rev_selector_define(board_name: str, rev_id: str) -> str:
     """`E1M-EVK`, `r3` -> `ALP_E1M_EVK_HW_REV_R3`: the macro the generated
     header's per-revision block keys on.  The build orchestrator derives
     the same name from board.yaml's carrier `hw_rev:` (#3163), so the two
-    sides read it from here and cannot spell it differently."""
-    return f"ALP_{_board_slug(board_name).upper()}_HW_REV_{rev_id.upper()}"
+    sides read it from here and cannot spell it differently.  A rev key may
+    carry `-` (schema `^[a-z0-9_-]+$`), which is not a C identifier
+    character, so it maps to `_` (`r3-a` -> `..._HW_REV_R3_A`)."""
+    rev = rev_id.upper().replace("-", "_")
+    return f"ALP_{_board_slug(board_name).upper()}_HW_REV_{rev}"
 
 
 def board_rev_selector(board: dict[str, Any] | None,

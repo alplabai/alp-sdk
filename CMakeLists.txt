@@ -185,7 +185,7 @@ endif()
 set(ALP_BOARD_HW_REV_DEFINE "" CACHE STRING
     "Carrier hw_rev selector, e.g. ALP_E1M_EVK_HW_REV_R3 (empty = default revision routes)")
 if(ALP_BOARD_HW_REV_DEFINE)
-    if(NOT ALP_BOARD_HW_REV_DEFINE MATCHES "^ALP_[A-Z0-9_]+_HW_REV_[A-Z0-9]+$")
+    if(NOT ALP_BOARD_HW_REV_DEFINE MATCHES "^ALP_[A-Z0-9_]+_HW_REV_[A-Z0-9_]+$")
         message(FATAL_ERROR
             "ALP_BOARD_HW_REV_DEFINE='${ALP_BOARD_HW_REV_DEFINE}' must look like "
             "ALP_<BOARD>_HW_REV_<REV>, e.g. ALP_E1M_EVK_HW_REV_R3")

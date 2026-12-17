@@ -197,6 +197,62 @@ def test_carrier_r3_build_defines_the_revision_selector(tmp_path):
     assert f'ALP_SDK_BOARD_HW_REV_DEFINE ?= "{define}"' in out
 
 
+def _evk_base_pad(macro: str) -> str:
+    routes = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))["e1m_routes"]
+    return next(e["e1m"] for entries in routes.values() for e in entries
+                if e["macro"] == macro)
+
+
+def _pins_board(tmp_path: Path, pin: dict) -> Path:
+    board = tmp_path / "board.yaml"
+    board.write_text(
+        "som:\n  sku: E1M-AEN801\n  hw_rev: r2\npreset: e1m-evk\nhw_rev: r3\n"
+        "cores:\n  m55_hp:\n    app: ./src\n    peripherals: []\n"
+        f"pins:\n  - {{ e1m: {pin['e1m']}, macro: {pin['macro']} }}\n",
+        encoding="utf-8")
+    return board
+
+
+def _r3_moved_pins() -> list[tuple[str, str, str]]:
+    """(macro, r2 pad, r3 pad) for every r3 override that moves a pad."""
+    overrides, _ = _evk_r3_changes()
+    moved = [(m, _evk_base_pad(m), e1m) for m, e1m in overrides.items()
+             if _evk_base_pad(m) != e1m]
+    assert moved, "e1m-evk r3 moves no macro to another pad"
+    return moved
+
+
+@pytest.mark.parametrize("macro,r2_pad,r3_pad", _r3_moved_pins())
+def test_carrier_r3_pins_follow_the_r3_routes(tmp_path, macro, r2_pad, r3_pad):
+    """`pins:` is checked against the carrier revision's routes: on r3 the
+    r3 pad passes and the stale r2 pad is refused."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.models import OrchestratorError
+    assert _load(_pins_board(tmp_path, {"e1m": r3_pad, "macro": macro})).board_hw_rev == "r3"
+    with pytest.raises(OrchestratorError, match=macro):
+        _load(_pins_board(tmp_path, {"e1m": r2_pad, "macro": macro}))
+
+
+@pytest.mark.parametrize("macro", sorted(_evk_r3_changes()[1]))
+def test_carrier_r3_pins_refuse_a_removed_macro(tmp_path, macro):
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.models import OrchestratorError
+    with pytest.raises(OrchestratorError):
+        _load(_pins_board(tmp_path, {"e1m": _evk_base_pad(macro), "macro": macro}))
+
+
+def test_rev_selector_define_maps_a_dashed_rev_key():
+    """A schema-legal rev key with `-` still yields a C identifier, and the
+    generated header keys its block on the same spelling."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    import gen_board_header as gbh
+    assert gbh.rev_selector_define("E1M-EVK", "r3-a") == "ALP_E1M_EVK_HW_REV_R3_A"
+    routes = {"gpio": [{"e1m": "E1M_GPIO_IO4", "macro": "EVK_PIN_X"}]}
+    block = gbh._emit_rev_overrides(
+        "e1m_evk", routes, {"r3-a": {"route_removals": ["EVK_PIN_X"]}})
+    assert "#ifdef ALP_E1M_EVK_HW_REV_R3_A" in block
+
+
 def test_composed_route_table_refuses_an_unknown_carrier_revision(tmp_path):
     """The route-table emit resolves the board on its own, so it must refuse
     an undeclared carrier hw_rev rather than emit the base routes."""

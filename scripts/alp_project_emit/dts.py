@@ -162,18 +162,22 @@ def _parse_board_macros(
                       r"\1", text, flags=re.MULTILINE | re.DOTALL)
         text = re.sub(r"^#ifdef ALP_\w+_HW_REV_\w+$.*?^#endif$", "", text,
                       flags=re.MULTILINE | re.DOTALL)
-        live: dict[str, tuple[str, int]] = {}
+        # Assign in place: an `#undef` + `#define` pair keeps the macro's
+        # base position (a dict keeps first-insertion order), so only the
+        # value moves; an `#undef` left standing drops the macro.
+        live: dict[str, tuple[str, int] | None] = {}
         for line in text.splitlines():
             undef = _UNDEF_RE.match(line)
             if undef:
-                live.pop(undef.group(1), None)
+                if undef.group(1) in live:
+                    live[undef.group(1)] = None
                 continue
             m = _DEFINE_E1M_RE.match(line)
             if m:
-                live.pop(m.group(1), None)
                 live[m.group(1)] = (m.group(2), int(m.group(3)))
-        for macro_name, (cls, idx) in live.items():
-            out.setdefault(cls, []).append((macro_name, idx))
+        for macro_name, val in live.items():
+            if val is not None:
+                out.setdefault(val[0], []).append((macro_name, val[1]))
         return out
     # Per-revision route overrides (`#ifdef ALP_<BOARD>_HW_REV_<REV>` ...
     # `#endif`, see gen_board_header.py) apply only when the build selects
