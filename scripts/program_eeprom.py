@@ -45,6 +45,7 @@ from typing import Any
 # the sibling import below resolves either way.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from alp_eth_mac import AlpEthMacError, parse_serial  # noqa: E402
+from board_designator import board_datecode, board_designator  # noqa: E402
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -159,24 +160,37 @@ def _resolve_hw_rev(project: dict[str, Any], metadata_root: Path) -> str:
     return str(default)
 
 
-def _resolve_board_datecode(family: str, metadata_root: Path) -> str | None:
-    """Read the family's Altium board-number datecode, if it declares one.
-
-    The physical board is `E1M-AEN-2626-R2`: `2626` is a YYWW datecode carried by
-    the board number and shared across every revision of that PCB.  A module whose
-    manifest says only `r2` cannot be tied back to its board number, so the
-    datecode belongs in the identity -- see the note in the family's
-    hw-revisions.yaml.
-
-    Returns None for a family that declares no datecode, in which case the bare
-    revision key is used and nothing changes for that family.
-    """
+def _load_family_revisions(family: str, metadata_root: Path) -> dict[str, Any]:
+    """The family's parsed hw-revisions.yaml, or {} when it ships none."""
     revs = metadata_root / "e1m_modules" / family / "hw-revisions.yaml"
     if not revs.is_file():
-        return None
+        return {}
     doc = yaml.safe_load(revs.read_text(encoding="utf-8")) or {}
-    datecode = doc.get("board_datecode")
-    return str(datecode) if datecode else None
+    return doc if isinstance(doc, dict) else {}
+
+
+def _resolve_board_datecode(family: str, metadata_root: Path,
+                            hw_rev: str | None = None) -> str | None:
+    """The Altium board-number datecode for `hw_rev`, if one is declared.
+
+    The physical board is `E1M-AEN-2626-R2`: `2626` is a YYWW datecode carried by
+    the board number.  A module whose manifest says only `r2` cannot be tied back
+    to its board number, so the datecode belongs in the identity -- see the note
+    in the family's hw-revisions.yaml.  A revision that is a different PCB
+    declares its own `board_datecode:`, which wins over the family value; the
+    resolution is `board_designator.board_datecode()`, the same function the
+    build side uses for CONFIG_ALP_SDK_SOM_HW_REV.
+
+    Returns None when neither declares one, in which case the bare revision key
+    is used and nothing changes for that family.
+    """
+    return board_datecode(_load_family_revisions(family, metadata_root), hw_rev)
+
+
+def _resolve_board_designator(family: str, metadata_root: Path,
+                              hw_rev: str) -> str:
+    """The composed manifest hw_rev (`2626-r2`), via the shared resolver."""
+    return board_designator(_load_family_revisions(family, metadata_root), hw_rev)
 
 
 def _parse_date(s: str) -> date:
@@ -247,8 +261,8 @@ def main() -> int:
     # hw_revisions lookup, pad_route_overrides -- because that is the key those
     # tables are indexed by.  Only the identity written onto the module carries
     # the composed form, since only the module needs to name its own board.
-    datecode = _resolve_board_datecode(family, args.metadata_root)
-    hw_rev_field = f"{datecode}-{hw_rev}" if datecode else hw_rev
+    # A revision's own `board_datecode:` wins over the family one.
+    hw_rev_field = _resolve_board_designator(family, args.metadata_root, hw_rev)
 
     blob = _build_manifest(family, sku, hw_rev_field, args.serial, mfg)
     if len(blob) != MANIFEST_SIZE:
