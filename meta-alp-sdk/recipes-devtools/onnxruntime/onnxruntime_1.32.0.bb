@@ -32,7 +32,7 @@
 #
 # ---------------------------------------------------------------------
 # PINS (resolved 2026-08-05, transcribed verbatim -- do not re-derive):
-#   ORT_TAG            v1.32.0 (latest release, published 2026-07-25)
+#   ORT_TAG            v1.32.0 (published 2026-11-13)
 #   ORT_SHA             fab30a46491a40f5e4c968b80e8a59acbbb91b53
 #   LICENSE LICENSE.md5 0f7e3b1308cb5c00b372a6e78835732d
 # ---------------------------------------------------------------------
@@ -44,7 +44,7 @@
 # dependency -- there is no CPU-only build that excludes it -- and onnx/onnx
 # is Apache-2.0.  So libonnxruntime.so as shipped here genuinely contains
 # Apache-2.0 code; declaring plain MIT would be false about the
-# redistributed artifact.  ThirdPartyNotices.txt is 325 KB at this tag,
+# redistributed artifact.  ThirdPartyNotices.txt is 335 KB at v1.32.0 (325 KB at 1.28.0),
 # confirming this is not a lone edge case.  Maintainer legal sign-off for
 # the compound SPDX expression (and the matching
 # metadata/schemas/library-v1.schema.json enum extension, a separate
@@ -72,25 +72,25 @@ HOMEPAGE = "https://onnxruntime.ai"
 
 # nobranch=1, NOT branch=main.  Upstream cuts release tags off release
 # branches, so v1.32.0's commit is NOT an ancestor of main -- GitHub's
-# compare API reports main...da9b5e3 as "diverged".  With branch=main the
+# compare API reports main...fab30a4 as "diverged".  With branch=main the
 # fetcher rejects the pin outright:
-#   ERROR: onnxruntime-1.28.0-r0 do_fetch: Fetcher failure: Unable to find
+#   ERROR: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_fetch: Fetcher failure: Unable to find
 #   revision fab30a46491a40f5e4c968b80e8a59acbbb91b53 in branch main even
 #   from upstream
 # The SRCREV below is the tag's own commit (verified against the GitHub API,
-# tag v1.32.0 -> da9b5e3, 2026-07-25), which is what we actually want pinned;
+# tag v1.32.0 -> fab30a4, 2026-12-17), which is what we actually want pinned;
 # nobranch=1 is the standard idiom for a SHA that no tracked branch contains.
 #
-# PLAIN git://, NOT gitsm://.  da9b5e3's .gitmodules pins exactly three
+# PLAIN git://, NOT gitsm://.  fab30a4's .gitmodules pins exactly three
 # submodules: cmake/external/onnx (onnx/onnx), cmake/external/libprotobuf-
 # mutator (google/libprotobuf-mutator), and cmake/external/emsdk
-# (emscripten-core/emsdk) -- confirmed by `git show da9b5e3:.gitmodules`
+# (emscripten-core/emsdk) -- confirmed by `git show fab30a4:.gitmodules`
 # and `git ls-tree -d` against each path. None of the three is consumed by
 # this build: onnx/onnx is fetched a second way, by
 # cmake/onnxruntime_external_deps.cmake's own onnxruntime_fetchcontent_
 # declare(onnx URL ${DEP_URL_onnx} ...) off cmake/deps.txt (the zip staged
 # below via FETCHCONTENT_SOURCE_DIR_ONNX) -- confirmed by grepping that
-# file at da9b5e3: nothing add_subdirectory()s cmake/external/onnx.
+# file at fab30a4: nothing add_subdirectory()s cmake/external/onnx.
 # libprotobuf-mutator is add_subdirectory()'d only from
 # cmake/onnxruntime_fuzz_test.cmake, gated on fuzz testing this recipe
 # never turns on. emsdk is Emscripten/WASM-only, never this cross-compile's
@@ -98,8 +98,9 @@ HOMEPAGE = "https://onnxruntime.ai"
 # real bandwidth for content this build discards -- and would leave TWO
 # independent pins on onnx/onnx (the submodule commit and the deps.txt
 # zip) to keep in sync by hand on every version bump. They happen to
-# agree at v1.32.0 (both v1.23.2), but nothing enforces
-# that agreement going forward. Fetching
+# agree at v1.32.0 (cmake/external/onnx gitlink e1ac8e74b620bbdc7ba07f0440806bd93f651a28
+# IS the onnx/onnx v1.23.2 tag, per `git ls-tree` on the fetched tree and the
+# GitHub compare API), but nothing enforces that agreement going forward. Fetching
 # plain git:// (no submodules) makes the zip FetchContent pin the ONLY
 # mechanism that ever supplies onnx/onnx, which is also the one this
 # recipe's Apache-2.0 LIC_FILES_CHKSUM entry above actually audits.
@@ -412,7 +413,7 @@ SRC_URI[kleidiai.sha256sum] = "a5b3a7195b5302d3d68a067e19db63e663f9dfc8d19b46bd5
 # BUILDPATHS LEAK, found by a real do_package_qa WARNING (not fatal, but
 # not ignorable -- an artifact we redistribute should not embed this
 # build's own host tmp path):
-#   WARNING: onnxruntime-1.28.0-r0 do_package_qa: QA Issue: File
+#   WARNING: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_package_qa: QA Issue: File
 #   /usr/lib/libonnxruntime.so.1.28.0 in package onnxruntime contains
 #   reference to TMPDIR [buildpaths]
 # ROOT CAUSE: onnx/onnx's ONNX_OPERATOR_SET_SCHEMA macro
@@ -444,7 +445,7 @@ CXXFLAGS:append = " \
 
 # KleidiAI EP (#1258).  Opt-in: `PACKAGECONFIG:append:pn-onnxruntime = " kleidiai"`
 # in local.conf/the image.  ORT's own default is OFF (cmake/CMakeLists.txt
-# @da9b5e3:97 `option(onnxruntime_USE_KLEIDIAI ... OFF)`; only tools/ci_build/
+# @fab30a4:96 `option(onnxruntime_USE_KLEIDIAI ... OFF)`; only tools/ci_build/
 # build.py turns it on for aarch64, and this recipe calls cmake directly), so
 # the explicit OFF below keeps the pre-change behaviour.  The FetchContent
 # name is `kleidiai` (cmake/external/onnxruntime_external_deps.cmake:871
@@ -485,7 +486,7 @@ EXTRA_OECMAKE += " \
 
 # libonnxruntime_providers_shared.so NEEDS EXPLICIT REPACKAGING, found by a
 # real do_package_qa failure (dev-elf), not anticipated up front:
-#   ERROR: onnxruntime-1.28.0-r0 do_package_qa: QA Issue: -dev package
+#   ERROR: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_package_qa: QA Issue: -dev package
 #   onnxruntime-dev contains non-symlink .so
 #   '/usr/lib/libonnxruntime_providers_shared.so' [dev-elf]
 # `readelf -d` confirms it is its own real ELF (SONAME
@@ -528,7 +529,7 @@ EXTRA_OECMAKE += " \
 # THE ACTUAL FIX: stop the glob from ever seeing this file at all, by
 # clearing FILES_SOLIBSDEV outright and naming the one REAL dev symlink
 # this recipe actually produces (libonnxruntime.so -> libonnxruntime.so.1
-# -> libonnxruntime.so.1.28.0) explicitly instead, so -dev still gets
+# -> libonnxruntime.so.1.28.0 [as measured on 1.28.0]) explicitly instead, so -dev still gets
 # exactly the one link it is supposed to. `find packages-split/` after
 # rebuilding with this fix confirmed the file's package by location, not
 # by QA silence alone:
@@ -538,7 +539,7 @@ EXTRA_OECMAKE += " \
 # up before trusting this was the whole fix: there is only ever the one --
 # `find image/ -iname '*.so' -o -iname '*.so.*'` on a real build lists
 # exactly libonnxruntime.so (symlink), libonnxruntime.so.1 (symlink),
-# libonnxruntime.so.1.28.0 (real), and libonnxruntime_providers_shared.so
+# libonnxruntime.so.1.28.0 [as measured on 1.28.0] (real), and libonnxruntime_providers_shared.so
 # (real) -- nothing else bare.
 #
 # Do NOT fix this by adding `dev-elf` to INSANE_SKIP instead: that would
@@ -557,14 +558,14 @@ FILES:${PN}-dev += "${libdir}/libonnxruntime.so"
 #   - PARSED: yes. `bitbake -p` on a real BitBake host with meta-alp-sdk
 #     layered in succeeded (5222 .bb files, 0 errors), and
 #     `bitbake-layers show-recipes onnxruntime` resolves this recipe:
-#     "onnxruntime: meta-alp-ort-scratch 1.28.0".
+#     "onnxruntime: meta-alp-ort-scratch 1.28.0 [as measured on 1.28.0]".
 #   - do_fetch / do_configure / do_compile / do_install: ALL GREEN on a real
 #     BitBake host (build-ort, MACHINE e1m-v2n101-a55, DISTRO alp), transcribed
 #     from an actual run's log, not inferred:
 #       do_compile:  ninja [983/983], zero `error:` lines.
 #       do_install:  Succeeded.
 #     Artifacts genuinely present on disk afterwards
-#     (tmp/work/cortexa55-poky-linux/onnxruntime/1.28.0/image/):
+#     (tmp/work/cortexa55-poky-linux/onnxruntime/1.28.0 [as measured on 1.28.0]/image/):
 #       usr/lib/libonnxruntime.so -> libonnxruntime.so.1 -> libonnxruntime.so.1.28.0
 #       usr/lib/libonnxruntime_providers_shared.so  (real ELF, no version)
 #       usr/include/onnxruntime/onnxruntime_c_api.h

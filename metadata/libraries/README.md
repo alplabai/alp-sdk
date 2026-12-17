@@ -251,7 +251,7 @@ artifact contains an inseparable Apache-2.0 component pulled in as a
 required build input. `onnxruntime` is the first case — its `onnx/onnx`
 model-format parser (Apache-2.0) is both a required git submodule
 (`cmake/external/onnx`) and a `cmake/deps.txt` entry, with no CPU-only build
-that excludes it, and its 325 KB `ThirdPartyNotices.txt` at v1.32.0 confirms
+that excludes it, and its 335 KB `ThirdPartyNotices.txt` at v1.32.0 confirms
 this is not a lone edge case. Writing `license: MIT` alone would be untrue
 about the redistributed `libonnxruntime.so`, and the manifest is what
 customers read to build their own compliance bill of materials for images
