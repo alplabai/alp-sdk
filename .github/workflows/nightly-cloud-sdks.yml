@@ -70,7 +70,7 @@ jobs:
           git config --global http.lowSpeedTime 30
           mkdir -p zephyrproject
           cd zephyrproject
-          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 .
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.2 .
           for attempt in 1 2 3; do
             west update --narrow -o=--depth=1 && break
             rc=$?

@@ -133,8 +133,8 @@ _alp_pg_check(hal_alif/0007 alif "${ZEPHYR_ALIF_MODULE_DIR}"
 _alp_pg_check(hal_alif/0008 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/isp_param_conf.h "{-881824, -471580, -1441613}"
   CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
-_alp_pg_check(hal_alif/0009 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/src/isp_api_wrapper.c "Upstream alifsemi/hal_alif order"
+_alp_pg_check(hal_alif/0016 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/inc/isp_param_conf.h "static ISP_CALIB_DATA_S isp_calib_param"
   CONFIG_VIDEO_ISP_VSI)
 _alp_pg_check(hal_alif/0010 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_clamp_ctrl_val

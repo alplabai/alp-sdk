@@ -331,9 +331,9 @@ struct isp_ctrls {
 	struct video_ctrl exposure_auto;
 
 	/*
-	 * Patch 0009 (zephyr/patches/hal_alif/
-	 * 0009-isp-setcalib-before-3a-callbacks.patch) fixed the real cause
-	 * of "AWB/AE never move": the pinned hal_alif registered the AWB/AE
+	 * hal_alif v2.4.0's isp_vsi_init() (v2.3.0 patch 0009 before it) fixed
+	 * the real cause
+	 * of "AWB/AE never move": hal_alif v2.3.0 registered the AWB/AE
 	 * callbacks BEFORE SetCalib. With it, the calibration's own
 	 * OP_TYPE_AUTO AE+AWB converge from the FIRST stream with NO
 	 * runtime isp_vsi_set_param() and no restart at all (bench runs

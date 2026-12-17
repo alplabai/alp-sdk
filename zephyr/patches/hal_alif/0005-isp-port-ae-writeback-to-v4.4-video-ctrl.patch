@@ -1,8 +1,8 @@
 diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index 7e2ae21..cffd1b1 100644
+index ecd2a7e..49211a6 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-@@ -93,6 +93,19 @@ static struct sensor_config {
+@@ -98,6 +98,19 @@ static struct sensor_config {
  	vsi_u32_t dGain;
  	vsi_u32_t intLine;
  } sns_config = {0}, cached_sns_config = {0};
@@ -21,8 +21,8 @@ index 7e2ae21..cffd1b1 100644
 +static bool exposure_write_err_logged;
  #endif /* defined(CONFIG_ISP_LIB_AE_MODULE) */
  
- extern int log_level(void);
-@@ -666,24 +679,57 @@ void isp_vsi_bottom_half(const struct device *dev,
+ /* Default for apps that do not supply one. Samples may override this. */
+@@ -712,24 +725,57 @@ void isp_vsi_bottom_half(const struct device *dev,
  #if defined(CONFIG_ISP_LIB_AE_MODULE)
  	if ((cached_sns_config.aGain != sns_config.aGain) ||
  	    (cached_sns_config.dGain != sns_config.dGain)) {
@@ -42,7 +42,7 @@ index 7e2ae21..cffd1b1 100644
  		totalGain = ((vsi_u64_t)sns_config.aGain *
  				sns_config.dGain) / ISP_SNS_GAIN_ACCU;
  
--		ret = video_set_ctrl(dev, VIDEO_CID_GAIN, (void *)&totalGain);
+-		ret = video_set_ctrl(dev, VIDEO_CID_GAIN, (void *)UINT_TO_POINTER(totalGain));
 +		ctrl.id  = VIDEO_CID_ANALOGUE_GAIN;
 +		ctrl.val = (int32_t)((vsi_u64_t)totalGain * 16 / ISP_SNS_GAIN_ACCU);
 +		ret = video_set_ctrl(dev, &ctrl);
@@ -60,7 +60,7 @@ index 7e2ae21..cffd1b1 100644
  	}
  	if (cached_sns_config.intLine != sns_config.intLine) {
 -		ret = video_set_ctrl(dev, VIDEO_CID_EXPOSURE,
--				(void *)&sns_config.intLine);
+-				(void *)UINT_TO_POINTER(sns_config.intLine));
 +		/*
 +		 * alp-sdk v4.4 video-API port (Alp Lab AB): same 3-arg ->
 +		 * struct video_control port as above. sns_config.intLine is

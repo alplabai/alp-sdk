@@ -13,8 +13,8 @@ upstream releases.**
 
 | Surface                              | Pinned to                | Where                                                                                |
 |--------------------------------------|--------------------------|--------------------------------------------------------------------------------------|
-| Zephyr release                       | **v4.4.1** (stable)      | [`metadata/bootstrap.json`](../metadata/bootstrap.json) (`zephyr.version` -- the bootstrap-facts single source of truth, issue #917), [`west.yml`](../west.yml) (manifest), [`.github/workflows/pr-twister.yml`](../.github/workflows/pr-twister.yml), [`.github/workflows/pr-tier-a-libraries.yml`](../.github/workflows/pr-tier-a-libraries.yml), [`.github/workflows/pr-getting-started-aen801.yml`](../.github/workflows/pr-getting-started-aen801.yml) (CI), the `Zephyr-vX.Y.Z` badge in [`README.md`](../README.md), and the `ARG ZEPHYR_REV` default in [`tools/native-sim-container/Containerfile`](../tools/native-sim-container/Containerfile) (issue #1458 -- a fallback for a standalone `docker build`/`podman build` only; [`tools/native-sim-container/Makefile`](../tools/native-sim-container/Makefile)'s `build` target derives the live value from `west.yml` instead of reading this default).  (The bench itself pins its own Zephyr checkout by hand per [`HW-IN-LOOP.md`](ci/HW-IN-LOOP.md); there's no CI workflow pin for it -- CI does not drive the bench.) |
-| `hal_alif` Zephyr module             | **v2.3.0** (our own pin) | A **top-level project** in [`west.yml`](../west.yml) pinned from Alif's GitHub (`alifsemi` remote) -- Zephyr's own west.yml does **not** carry it, so we fetch and re-pin it ourselves on every `west update`.  Bumped deliberately with the Zephyr cycle. |
+| Zephyr release                       | **v4.4.2** (stable)      | [`metadata/bootstrap.json`](../metadata/bootstrap.json) (`zephyr.version` -- the bootstrap-facts single source of truth, issue #917), [`west.yml`](../west.yml) (manifest), [`.github/workflows/pr-twister.yml`](../.github/workflows/pr-twister.yml), [`.github/workflows/pr-tier-a-libraries.yml`](../.github/workflows/pr-tier-a-libraries.yml), [`.github/workflows/pr-getting-started-aen801.yml`](../.github/workflows/pr-getting-started-aen801.yml) (CI), the `Zephyr-vX.Y.Z` badge in [`README.md`](../README.md), and the `ARG ZEPHYR_REV` default in [`tools/native-sim-container/Containerfile`](../tools/native-sim-container/Containerfile) (issue #1458 -- a fallback for a standalone `docker build`/`podman build` only; [`tools/native-sim-container/Makefile`](../tools/native-sim-container/Makefile)'s `build` target derives the live value from `west.yml` instead of reading this default).  (The bench itself pins its own Zephyr checkout by hand per [`HW-IN-LOOP.md`](ci/HW-IN-LOOP.md); there's no CI workflow pin for it -- CI does not drive the bench.) |
+| `hal_alif` Zephyr module             | **v2.4.0** (our own pin) | A **top-level project** in [`west.yml`](../west.yml) pinned from Alif's GitHub (`alifsemi` remote) -- Zephyr's own west.yml does **not** carry it, so we fetch and re-pin it ourselves on every `west update`.  Bumped deliberately with the Zephyr cycle. |
 
 All pins above move together when we bump.  Drift between them fails
 [`scripts/check_bootstrap_manifest.py`](../scripts/check_bootstrap_manifest.py)
@@ -60,7 +60,7 @@ Five reasons, in order of weight:
 3. **CI cost.**  Every Zephyr bump invalidates the `actions/cache`
    build artefacts under `~/zephyrproject` -- a clean rebuild adds
    ~5 min per PR.  The cache key embeds the full `X.Y.Z`
-   (`zephyr-v4.4.1-${{ runner.os }}`), so a patch bump forces the same
+   (`zephyr-v4.4.2-${{ runner.os }}`), so a patch bump forces the same
    clean rebuild a minor bump does -- there is no tier that stays
    within the cache key.
 4. **Customer support window.**  Per [`VERSIONS.md`](../VERSIONS.md),
