@@ -344,7 +344,7 @@ self-contained and grep-able.
 ```yaml
 pins:
   - { e1m: E1M_GPIO_IO4,  macro: EVK_PIN_ENCODER_SW, doc: "user button" }
-  - { e1m: E1M_GPIO_PWM3, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM3 pad driven as GPIO)" }
+  - { e1m: E1M_GPIO_PWM0, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM0 pad driven as GPIO)" }
   - E1M_I2C0                                                       # bare form OK
 ```
 
