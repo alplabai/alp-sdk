@@ -92,7 +92,7 @@ def main(argv: "list[str] | None" = None) -> int:
               "See docs/aen-a32-linux.md.", file=sys.stderr)
         return 2
     cfg = build_config(a.images)
-    a.out.write_text(json.dumps(cfg, indent=4) + "\n", encoding="utf-8")
+    a.out.write_text(json.dumps(cfg, indent=4) + "\n", encoding="utf-8", newline="")
     print(f"aen-a32: wrote {a.out}")
     return 0
 
