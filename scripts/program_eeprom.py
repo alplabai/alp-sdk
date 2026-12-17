@@ -45,7 +45,7 @@ from typing import Any
 # the sibling import below resolves either way.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from alp_eth_mac import AlpEthMacError, parse_serial  # noqa: E402
-from board_designator import board_datecode, board_designator  # noqa: E402
+from board_designator import board_designator  # noqa: E402
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -169,27 +169,19 @@ def _load_family_revisions(family: str, metadata_root: Path) -> dict[str, Any]:
     return doc if isinstance(doc, dict) else {}
 
 
-def _resolve_board_datecode(family: str, metadata_root: Path,
-                            hw_rev: str | None = None) -> str | None:
-    """The Altium board-number datecode for `hw_rev`, if one is declared.
+def _resolve_board_designator(family: str, metadata_root: Path,
+                              hw_rev: str) -> str:
+    """The composed manifest hw_rev (`2626-r2`), via the shared resolver.
 
     The physical board is `E1M-AEN-2626-R2`: `2626` is a YYWW datecode carried by
     the board number.  A module whose manifest says only `r2` cannot be tied back
     to its board number, so the datecode belongs in the identity -- see the note
     in the family's hw-revisions.yaml.  A revision that is a different PCB
     declares its own `board_datecode:`, which wins over the family value; the
-    resolution is `board_designator.board_datecode()`, the same function the
-    build side uses for CONFIG_ALP_SDK_SOM_HW_REV.
-
-    Returns None when neither declares one, in which case the bare revision key
-    is used and nothing changes for that family.
+    resolution is `board_designator.board_designator()`, the same function the
+    build side uses for CONFIG_ALP_SDK_SOM_HW_REV.  With no datecode declared,
+    the bare revision key is used.
     """
-    return board_datecode(_load_family_revisions(family, metadata_root), hw_rev)
-
-
-def _resolve_board_designator(family: str, metadata_root: Path,
-                              hw_rev: str) -> str:
-    """The composed manifest hw_rev (`2626-r2`), via the shared resolver."""
     return board_designator(_load_family_revisions(family, metadata_root), hw_rev)
 
 

@@ -205,6 +205,26 @@ def test_every_in_tree_buildable_revision_without_override_uses_the_family_datec
     assert bd.board_designator(table, key) == f"{table['board_datecode']}-{key}"
 
 
+# The composed strings already provisioned into shipped modules' EEPROMs.
+# Pinned as literals: a change here re-identifies every unit in the field.
+_SHIPPED_DESIGNATORS = {
+    ("aen", "r1"): "2626-r1",
+    ("aen", "r2"): "2626-r2",
+    ("v2n", "r1"): "2625-r1",
+    ("v2n", "r2"): "2625-r2",
+    ("v2n-m1", "r1"): "2625-r1",
+    ("v2n-m1", "r2"): "2625-r2",
+}
+
+
+@pytest.mark.parametrize("family,key", sorted(_SHIPPED_DESIGNATORS))
+def test_shipped_revisions_compose_their_provisioned_designator(family, key):
+    import yaml
+    revs = REPO / "metadata" / "e1m_modules" / family / "hw-revisions.yaml"
+    table = yaml.safe_load(revs.read_text(encoding="utf-8"))
+    assert bd.board_designator(table, key) == _SHIPPED_DESIGNATORS[(family, key)]
+
+
 def test_every_in_tree_family_table_still_validates():
     import yaml
     tables = sorted((REPO / "metadata" / "e1m_modules").glob("*/hw-revisions.yaml"))
