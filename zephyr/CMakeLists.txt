@@ -417,18 +417,18 @@ endif()
 # (TRM §3.17.4), so a master driver is a dead end; the housekeeping trio is
 # Tier-3 (Alif SE services), edge I2C is Tier-1 upstream i2c_dw.
 
-# Alif Ensemble Ethernet (GMAC) platform glue backing upstream eth_dwmac
-# (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
+# Alif Ensemble Ethernet (GMAC) platform glue backing upstream's DWC Ethernet
+# QoS core (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
 # binding: zephyr/dts/bindings/ethernet/alif,ethernet.yaml.  The clock id it
 # enables (ALIF_ETHERNET_CLK) is re-encoded for the upstream alif,clockctrl in
 # zephyr/include/zephyr/dt-bindings/clock/alif-ensemble-clocks-ext.h.
 # BENCH-VERIFIED E8 2026-06-17 (real DHCP lease, server-side REACHABLE).
 zephyr_library_sources_ifdef(CONFIG_ETH_DWMAC_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c)
-# The glue uses the eth_dwmac core's private header (struct dwmac_priv); upstream
-# keeps it co-located in drivers/ethernet/, so expose that dir on the include path.
+# The glue uses the core's private header (struct dwmac_priv); upstream keeps it
+# in drivers/ethernet/dwc_mac/, so expose that dir on the include path.
 if(CONFIG_ETH_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
+    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet/dwc_mac)
 endif()
 
 # Silicon-verified on E1M-AEN803 (bench run 202: DHCP lease + ping, rings/pools
@@ -524,19 +524,6 @@ if(CONFIG_SDHC_DWC_BOUNCE_BUFFER OR CONFIG_SDHC_DESCRIPTOR_USE_SECTION)
             "the `zephyr,sram = &sram0` override -- since #2858 the driver "
             "bounces DTCM buffers itself, so main RAM can stay in DTCM.")
     endif()
-endif()
-
-# Alif Ensemble GMAC embedded Clause-22 MDIO (compatible snps,designware-mdio);
-# driver: zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c, binding:
-# zephyr/dts/bindings/mdio/snps,designware-mdio.yaml.  Reuses eth_dwmac_priv.h's
-# MAC_MDIO_Address/Data field macros, so it needs the same drivers/ethernet
-# include dir as CONFIG_ETH_DWMAC_ALIF above (guarded separately since the mdio
-# node's own DT status doesn't formally imply its parent MAC node is enabled).
-# BUILD-ONLY this batch -- see ADR 0017 Tier-1.5 note in the driver header.
-zephyr_library_sources_ifdef(CONFIG_MDIO_DWMAC_ALIF
-    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c)
-if(CONFIG_MDIO_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
 endif()
 
 # Alif Ensemble DWC_ssi SPI (compatible alif,dwc-ssi-spi), vendored from the

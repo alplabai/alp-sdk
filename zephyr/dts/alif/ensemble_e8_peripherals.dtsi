@@ -430,7 +430,10 @@
 	 * MAC sees a clock is unconfirmed (do NOT invent it).
 	 */
 	ethernet: ethernet@48100000 {
-		compatible = "alif,ethernet", "snps,designware-ethernet";
+		compatible = "alif,ethernet", "snps,dwmac";
+		/* MAC_MDIO_Address CR field (CSR clock range -> MDC divisor); 5 is the
+		 * conservative bracket the former in-tree MDIO driver defaulted to. */
+		snps,clk-csr = <5>;
 		reg = <0x48100000 0x1000>;
 		interrupts = <148 3>;
 		clocks = <&clockctrl ALIF_ETHERNET_CLK>;
@@ -487,7 +490,7 @@
 		 * end-to-end RESULT PASS run used fixed-link.
 		 */
 		mdio: mdio {
-			compatible = "snps,designware-mdio";
+			compatible = "snps,dwmac-mdio";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
