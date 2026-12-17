@@ -273,8 +273,7 @@ config ALP_SDK_MPROC_BOOT_ALIF_SE
 	  se_service_process_toc_entry() (service 500), see
 	  ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC for the choice.
 
-	  se_service_boot_cpu() itself is added to hal_alif by
-	  zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch.
+	  se_service_boot_cpu() itself is provided by hal_alif (v2.4.0+).
 	  Needs the SE mailboxes (ARM_MHUV2 + the se_service DT node).
 	  With this OFF, or on non-E8 AEN SoMs without a matching
 	  silicon_ref registration, alp_mproc_boot_core() returns
@@ -342,9 +341,10 @@ config ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC
 	  cannot do at all -- the SES only auto-boots the HP ATOC entry,
 	  so an HE-master image has no working way to release an HP peer
 	  except this path). See docs/aen-bench-bringup.md for the full
-	  asymmetry table. se_service_process_toc_entry() ships unpatched
-	  in the west-pinned hal_alif v2.3.0 module
-	  (se_services/zephyr/src/se_service.c) -- not every hal_alif tree
+	  asymmetry table. se_service_process_toc_entry() ships in the
+	  west-pinned hal_alif v2.4.0 module
+	  (se_services/zephyr/src/se_service.c; patch 0015 only swaps a
+	  strncpy for a memcpy there) -- not every hal_alif tree
 	  carries it, so this is a property of the pinned revision, not
 	  the API in general.
 

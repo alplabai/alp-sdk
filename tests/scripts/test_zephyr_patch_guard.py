@@ -143,7 +143,7 @@ def test_every_silent_patch_is_covered():
     no_guard_needed = {
         "mcuboot/0003", "mcuboot/0005",  # sim regression tests only
         "zephyr/0002", "zephyr/0003",  # fail at build time when absent
-        "hal_alif/0001", "hal_alif/0002", "hal_alif/0015",  # se-service, link/build
+        "hal_alif/0002", "hal_alif/0015",  # se-service, link/build
     }
     listed = set(re.findall(r"path: (\w+/\d{4})-", PATCHES_YML))
     assert listed - covered - no_guard_needed == set()
