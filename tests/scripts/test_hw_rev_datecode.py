@@ -188,6 +188,23 @@ def test_an_override_that_overflows_the_7_char_field_is_refused(tmp_path):
     assert not out.exists()
 
 
+def _in_tree_buildable_revisions():
+    import yaml
+    for revs in sorted((REPO / "metadata" / "e1m_modules").glob("*/hw-revisions.yaml")):
+        table = yaml.safe_load(revs.read_text(encoding="utf-8"))
+        for key in table["hw_revisions"]:
+            if sdk_compat.revision_buildable(table, key) is True:
+                yield pytest.param(table, key, id=f"{table['family']}-{key}")
+
+
+@pytest.mark.parametrize("table,key", list(_in_tree_buildable_revisions()))
+def test_every_in_tree_buildable_revision_without_override_uses_the_family_datecode(table, key):
+    entry = table["hw_revisions"][key]
+    if "board_datecode" in entry:
+        pytest.skip(f"{key} declares its own board_datecode")
+    assert bd.board_designator(table, key) == f"{table['board_datecode']}-{key}"
+
+
 def test_every_in_tree_family_table_still_validates():
     import yaml
     tables = sorted((REPO / "metadata" / "e1m_modules").glob("*/hw-revisions.yaml"))

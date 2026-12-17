@@ -9,11 +9,13 @@ display_name: "E1M-AEN (Alif Ensemble)"
 # (a different board number) sets its own `board_datecode:` on its
 # `hw_revisions.<rN>` entry, which wins for that revision only (#3155).
 #
-# This is the SINGLE SOURCE for the datecode.  Before it existed, `2626` lived
-# only in prose comments scattered across the SKU YAMLs, so the identity written
-# into a module's EEPROM said `r2` and the datecode was lost -- a provisioned unit
-# could not be tied back to its board number.  scripts/program_eeprom.py now
-# composes `<board_datecode>-<rev key>` into the manifest's hw_rev field.
+# This file is the SINGLE SOURCE for the datecode: this family value plus any
+# per-revision override.  Before it existed, `2626` lived only in prose comments
+# scattered across the SKU YAMLs, so the identity written into a module's EEPROM
+# said `r2` and the datecode was lost -- a provisioned unit could not be tied back
+# to its board number.  scripts/program_eeprom.py now composes
+# `<board_datecode>-<rev key>` into the manifest's hw_rev field, resolving the
+# datecode through scripts/board_designator.py.
 #
 # BUDGET: the manifest's hw_rev field is ALP_HW_INFO_HW_REV_LEN = 8 bytes, so the
 # composed string may be at most 7 characters plus its NUL.  `2626-r2` is exactly

@@ -7,6 +7,9 @@ display_name: "E1M-X-V2N-M1 (Renesas RZ/V2N + DEEPX DX-M1)"
 # PCB (the board reads `2625-R2`). scripts/program_eeprom.py composes
 # `<board_datecode>-<rev key>` into the manifest's 8-byte hw_rev field, so a
 # provisioned unit can be tied back to its board number (see aen/hw-revisions.yaml).
+# A revision that is a different PCB (a different board number) sets its own
+# `board_datecode:` on its `hw_revisions.<rN>` entry, which wins for that
+# revision only (#3155).
 #
 # BUDGET: the manifest's hw_rev field is ALP_HW_INFO_HW_REV_LEN = 8 bytes, so the
 # composed string may be at most 7 characters plus its NUL.  `2625-r2` is exactly
