@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Thu, 17 Dec 2026 10:40:00 +0000
+Subject: [PATCH] brcmfmac: sdio: do not reset the card when removing for
+ system suspend
+
+brcmf_ops_sdio_suspend() without WoWLAN removes the device because the
+host will cut card power, and brcmf_sdio_remove() then calls
+mmc_hw_reset(). With F1 and F2 both bound, mmc_sdio_hw_reset() takes
+the shared-card branch: it marks the card removed and leaves the reset
+to a rescan work that cannot run during suspend. mmc_sdio_resume() then
+re-initialises a card flagged removed, every command fails with
+-ENOMEDIUM, brcmf_ops_sdio_resume() fails with -123, and the card is
+only recovered by the rescan after resume.
+
+Skip the reset when the remove comes from system suspend. The host's
+mmc_power_off() and its mmc-pwrseq reset the chip for suspend anyway.
+Module unload and the other remove paths keep the reset.
+
+Seen on E1M-V2M103 (CYW55500 on SDHI2, mmc-pwrseq-simple): every s2idle
+resume logged "mmc2: error -123 during resume (card was removed?)" and
+brcmfmac re-probed the card after resume, dropping the interface.
+With this change 6 of 6 s2idle cycles resume with no error and no
+re-probe.
+
+Upstream-Status: Pending [murata-wireless/cyw-fmac]
+---
+ .../wireless/broadcom/brcm80211/brcmfmac/bcmsdh.c  |  2 ++
+ .../wireless/broadcom/brcm80211/brcmfmac/sdio.c    | 14 +++++++++++---
+ .../wireless/broadcom/brcm80211/brcmfmac/sdio.h    |  4 ++++
+ 3 files changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/bcmsdh.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/bcmsdh.c
+index bfbd757..de7d940 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/bcmsdh.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/bcmsdh.c
+@@ -1319,7 +1319,9 @@ static int brcmf_ops_sdio_suspend(struct device *dev)
+ 	} else {
+ 		/* power will be cut so remove device, probe again in resume */
+ 		brcmf_sdiod_intr_unregister(sdiodev);
++		sdiodev->suspend_remove = true;
+ 		ret = brcmf_sdiod_remove(sdiodev);
++		sdiodev->suspend_remove = false;
+ 		if (ret)
+ 			brcmf_err("Failed to remove device on suspend\n");
+ 	}
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+index aa26e9a..93543b2 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+@@ -5945,9 +5945,17 @@ void brcmf_sdio_remove(struct brcmf_sdio *bus)
+ 		bus->sdiodev->clm_fw = NULL;
+ 		inf_btsdio_deinit(bus_if);
+ #if IS_BUILTIN(CONFIG_MMC)
+-		sdio_claim_host(bus->sdiodev->func1);
+-		mmc_hw_reset(bus->sdiodev->func1->card);
+-		sdio_release_host(bus->sdiodev->func1);
++		/* Not on a system-suspend remove: with two SDIO functions bound,
++		 * mmc_hw_reset() marks the card removed and defers the reset to a
++		 * rescan that cannot run while suspending, so mmc_sdio_resume()
++		 * then fails every command with -ENOMEDIUM. The host powers the
++		 * card off for suspend anyway, which resets it.
++		 */
++		if (!bus->sdiodev->suspend_remove) {
++			sdio_claim_host(bus->sdiodev->func1);
++			mmc_hw_reset(bus->sdiodev->func1->card);
++			sdio_release_host(bus->sdiodev->func1);
++		}
+ #endif
+ 		kfree(bus->rxbuf);
+ 		kfree(bus->hdrbuf);
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.h
+index 2571846..58f0d53 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.h
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.h
+@@ -259,6 +259,10 @@ struct brcmf_sdio_dev {
+ 	char nvram_name[BRCMF_FW_NAME_LEN];
+ 	char clm_name[BRCMF_FW_NAME_LEN];
+ 	bool wowl_enabled;
++	/* brcmf_sdiod_remove() runs from system suspend: the host cuts card
++	 * power itself, so brcmf_sdio_remove() must not reset the card.
++	 */
++	bool suspend_remove;
+ 	bool func1_power_manageable;
+ 	bool func2_power_manageable;
+ 	enum brcmf_sdiod_state state;
+-- 
+2.53.0
+

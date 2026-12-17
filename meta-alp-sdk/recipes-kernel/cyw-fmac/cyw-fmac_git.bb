@@ -37,11 +37,13 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
 
 # Murata cyw-fmac backports, branch imx-mickledore-jaculus (v6.1.97 base,
 # content-identical to master at this SRCREV). Two kernel-version
-# backport shims layered on top -- see the patch headers.
+# backport shims layered on top, plus a suspend fix (0003, #3094) -- see
+# the patch headers.
 SRC_URI = " \
     git://github.com/murata-wireless/cyw-fmac;protocol=https;branch=imx-mickledore-jaculus \
     file://0001-brcmfmac-sdio-include-uapi-sched-types-for-6.1.patch \
     file://0002-backport-genetlink-genlmsg_multicast_allns-4-arg-shim.patch \
+    file://0003-brcmfmac-sdio-no-card-reset-on-suspend-remove.patch \
 "
 SRCREV = "649b8c15e969ceca698531b1310a9ca563d1c2f9"
 PV     = "6.1.97+git${SRCPV}"
