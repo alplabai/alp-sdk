@@ -54,6 +54,14 @@ import yaml
 
 from strict_loaders import fast_safe_load
 
+# `board_datecode()` / `board_designator()` live in the dependency-free leaf
+# `scripts/board_designator.py`, so the EEPROM programmers (PyYAML only) resolve
+# the datecode through the SAME function as the build-side emitters
+# (`kconfig.py` -> CONFIG_ALP_SDK_SOM_HW_REV, `alp_project_emit/hw_info.py` ->
+# ALP_HW_BUILD_SOM_HW_REV).  Re-exported because those emitters call
+# `sdk_compat.board_designator`.
+from board_designator import board_datecode, board_designator  # noqa: F401
+
 from .models import OrchestratorError
 
 # A revision may bound one side, both, or neither.  `max_sdk_version: ~`
@@ -369,27 +377,17 @@ def check(
     return "; ".join(reasons)
 
 
-def board_designator(table: Any, hw_rev: Optional[str]) -> Optional[str]:
-    """Compose the full board designator for a revision, e.g. `2626-r2`.
+def family_buildable_revisions(metadata_root: Path,
+                               family_dir: Optional[str]) -> list[str]:
+    """The `hw_revisions:` keys of a SoM family a build may target.
 
-    The physical board is `E1M-AEN-2626-R2`: `2626` is a YYWW datecode carried by
-    the Altium board number and declared once, per family, as `board_datecode:`
-    in `hw-revisions.yaml`.  A module whose identity says only `r2` cannot be tied
-    back to its board number, so the identity written into the EEPROM -- and the
-    build-side value the boot banner compares it against -- both carry the
-    composed form.
-
-    IMPORTANT: this is NOT a replacement for the bare revision key.  `hw_rev`
-    stays `r2` everywhere it is used as a LOOKUP KEY (board.yaml, the loader's
-    `family_revision_known()` check, `pad_route_overrides`).  Composing there
-    would break the lookup.  Only the identity/compare surfaces use this.
-
-    Returns the bare `hw_rev` unchanged when the family declares no datecode, so
-    families that have not adopted one are untouched.
+    "Buildable" is exactly `revision_buildable()` answering True: present,
+    and `status:` not `reserved` / `tbd` / missing.  Ordered by revision
+    number (`r2` before `r10`), not lexically.  [] for no family / no table.
     """
-    if not hw_rev:
-        return hw_rev
-    if not isinstance(table, dict):
-        return hw_rev
-    datecode = table.get("board_datecode")
-    return f"{datecode}-{hw_rev}" if datecode else hw_rev
+    if not family_dir:
+        return []
+    table = load_family_table(metadata_root, family_dir)
+    revisions = _hw_revisions(table) or {}
+    keys = [k for k in revisions if revision_buildable(table, k) is True]
+    return sorted(keys, key=lambda k: (len(k), k))

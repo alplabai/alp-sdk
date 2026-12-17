@@ -19,6 +19,7 @@ libraries:
 
 som:
   sku: E1M-AEN801           # E8 -- SRAM headroom for LVGL + AHRS state.
+  hw_rev: r2
 
 preset: e1m-evk             # External chips (GNSS, ST7789) plugged
                             # into the EVK's headers are listed in

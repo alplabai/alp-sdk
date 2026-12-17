@@ -139,7 +139,7 @@ module can fail differently. Fix the pairing first; triage after.
 run an E1M-AEN module below that floor, update it; do not wait for a symptom.
 
 > **Open question — which SERAM floor does this SDK's pin require?** alp-sdk
-> pins `hal_alif v2.3.0` (`west.yml`), the newest `hal_alif` release, which
+> pins `hal_alif v2.4.0` (`west.yml`), the newest `hal_alif` release, which
 > supplies the services library. You cannot read the answer off the pin: that
 > library versions itself independently of SETOOLS — `services_lib_protocol.h`
 > declares `SE_SERVICES_VERSION_STRING "0.50.10"`, which is not a number
@@ -383,7 +383,7 @@ error_code)`, with `OSPI_WRITE_OTP_KEY_OSPI0/1` and
 (`se_services/include/services_lib_api.h`).
 
 That symbol's *body* is not compiled anywhere in the Apache-2.0 hal_alif
-module pinned by this SDK (v2.3.0) -- `se_services/` ships only
+module pinned by this SDK (v2.4.0) -- `se_services/` ships only
 `se_service.c`, and every low-level `SERVICES_*` prototype in
 `services_lib_api.h` (pinmux, pad control, uart_write, ospi_write_key, dmpu,
 verify_image, ...) is declared, never defined, there; only the higher

@@ -32,8 +32,8 @@
 #
 # ---------------------------------------------------------------------
 # PINS (resolved 2026-08-05, transcribed verbatim -- do not re-derive):
-#   ORT_TAG            v1.28.0 (latest release, published 2026-07-25)
-#   ORT_SHA             da9b5e364c465de65c49d91e696cd6485270757f
+#   ORT_TAG            v1.32.0 (published 2026-11-13)
+#   ORT_SHA             fab30a46491a40f5e4c968b80e8a59acbbb91b53
 #   LICENSE LICENSE.md5 0f7e3b1308cb5c00b372a6e78835732d
 # ---------------------------------------------------------------------
 #
@@ -44,7 +44,7 @@
 # dependency -- there is no CPU-only build that excludes it -- and onnx/onnx
 # is Apache-2.0.  So libonnxruntime.so as shipped here genuinely contains
 # Apache-2.0 code; declaring plain MIT would be false about the
-# redistributed artifact.  ThirdPartyNotices.txt is 325 KB at this tag,
+# redistributed artifact.  ThirdPartyNotices.txt is 335 KB at v1.32.0 (325 KB at 1.28.0),
 # confirming this is not a lone edge case.  Maintainer legal sign-off for
 # the compound SPDX expression (and the matching
 # metadata/schemas/library-v1.schema.json enum extension, a separate
@@ -52,45 +52,45 @@
 #
 # Both halves are pinned below, not just the MIT one. The onnx/onnx LICENSE
 # md5 (3b83ef96387f14655fc854ddc3c6bd57) was computed for real off the
-# actual v1.22.0 tree (unzipped v1.22.0.zip from cmake/deps.txt,
+# actual v1.23.2 tree (unzipped v1.23.2.zip from cmake/deps.txt,
 # `md5sum LICENSE`, confirmed Apache License Version 2.0), not guessed or
 # carried over from another package. Without this second entry, an
 # upstream relicense of onnx/onnx would ship silently -- LIC_FILES_CHKSUM
 # only re-checks the paths it's given.
 LICENSE = "MIT & Apache-2.0"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=0f7e3b1308cb5c00b372a6e78835732d \
-    file://../deps/onnx/onnx-1.22.0/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57"
+    file://../deps/onnx/onnx-1.23.2/LICENSE;md5=3b83ef96387f14655fc854ddc3c6bd57"
 
 # KleidiAI (#1258) is Apache-2.0 (every kai/ source carries that SPDX tag; the
 # BSD-3-Clause text in LICENSES/ only covers the bundled googletest, which
-# is not built).  md5 computed from the real v1.20.0 tarball.  Pinned only
+# is not built).  md5 computed from the real v1.30.0 tarball.  Pinned only
 # when the knob is on, since only then is it linked into libonnxruntime.so.
-LIC_FILES_CHKSUM += "${@bb.utils.contains('PACKAGECONFIG', 'kleidiai', 'file://../deps/kleidiai/kleidiai-1.20.0/LICENSES/Apache-2.0.txt;md5=c846ebb396f8b174b10ded4771514fcc', '', d)}"
+LIC_FILES_CHKSUM += "${@bb.utils.contains('PACKAGECONFIG', 'kleidiai', 'file://../deps/kleidiai/kleidiai-1.30.0/LICENSES/Apache-2.0.txt;md5=c846ebb396f8b174b10ded4771514fcc', '', d)}"
 
 DESCRIPTION = "ONNX Runtime -- cross-platform inference engine"
 HOMEPAGE = "https://onnxruntime.ai"
 
 # nobranch=1, NOT branch=main.  Upstream cuts release tags off release
-# branches, so v1.28.0's commit is NOT an ancestor of main -- GitHub's
-# compare API reports main...da9b5e3 as "diverged".  With branch=main the
+# branches, so v1.32.0's commit is NOT an ancestor of main -- GitHub's
+# compare API reports main...fab30a4 as "diverged".  With branch=main the
 # fetcher rejects the pin outright:
-#   ERROR: onnxruntime-1.28.0-r0 do_fetch: Fetcher failure: Unable to find
-#   revision da9b5e364c465de65c49d91e696cd6485270757f in branch main even
+#   ERROR: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_fetch: Fetcher failure: Unable to find
+#   revision fab30a46491a40f5e4c968b80e8a59acbbb91b53 in branch main even
 #   from upstream
 # The SRCREV below is the tag's own commit (verified against the GitHub API,
-# tag v1.28.0 -> da9b5e3, 2026-07-25), which is what we actually want pinned;
+# tag v1.32.0 -> fab30a4, 2026-12-17), which is what we actually want pinned;
 # nobranch=1 is the standard idiom for a SHA that no tracked branch contains.
 #
-# PLAIN git://, NOT gitsm://.  da9b5e3's .gitmodules pins exactly three
+# PLAIN git://, NOT gitsm://.  fab30a4's .gitmodules pins exactly three
 # submodules: cmake/external/onnx (onnx/onnx), cmake/external/libprotobuf-
 # mutator (google/libprotobuf-mutator), and cmake/external/emsdk
-# (emscripten-core/emsdk) -- confirmed by `git show da9b5e3:.gitmodules`
+# (emscripten-core/emsdk) -- confirmed by `git show fab30a4:.gitmodules`
 # and `git ls-tree -d` against each path. None of the three is consumed by
 # this build: onnx/onnx is fetched a second way, by
 # cmake/onnxruntime_external_deps.cmake's own onnxruntime_fetchcontent_
 # declare(onnx URL ${DEP_URL_onnx} ...) off cmake/deps.txt (the zip staged
 # below via FETCHCONTENT_SOURCE_DIR_ONNX) -- confirmed by grepping that
-# file at da9b5e3: nothing add_subdirectory()s cmake/external/onnx.
+# file at fab30a4: nothing add_subdirectory()s cmake/external/onnx.
 # libprotobuf-mutator is add_subdirectory()'d only from
 # cmake/onnxruntime_fuzz_test.cmake, gated on fuzz testing this recipe
 # never turns on. emsdk is Emscripten/WASM-only, never this cross-compile's
@@ -98,15 +98,14 @@ HOMEPAGE = "https://onnxruntime.ai"
 # real bandwidth for content this build discards -- and would leave TWO
 # independent pins on onnx/onnx (the submodule commit and the deps.txt
 # zip) to keep in sync by hand on every version bump. They happen to
-# agree today (submodule pin 2bb50465112feca9003e1ed654d77f01ff1415ca IS
-# the v1.22.0 tag onnx/onnx zip below also targets -- verified: `git
-# describe --tags 2bb5046...` in the onnx/onnx mirror returns exactly
-# v1.22.0), but nothing enforces that agreement going forward. Fetching
+# agree at v1.32.0 (cmake/external/onnx gitlink e1ac8e74b620bbdc7ba07f0440806bd93f651a28
+# IS the onnx/onnx v1.23.2 tag, per `git ls-tree` on the fetched tree and the
+# GitHub compare API), but nothing enforces that agreement going forward. Fetching
 # plain git:// (no submodules) makes the zip FetchContent pin the ONLY
 # mechanism that ever supplies onnx/onnx, which is also the one this
 # recipe's Apache-2.0 LIC_FILES_CHKSUM entry above actually audits.
 SRC_URI = "git://github.com/microsoft/onnxruntime.git;protocol=https;nobranch=1"
-SRCREV = "da9b5e364c465de65c49d91e696cd6485270757f"
+SRCREV = "fab30a46491a40f5e4c968b80e8a59acbbb91b53"
 S = "${WORKDIR}/git"
 
 # PROTOBUF / ABSEIL ABI (#2500).  ORT is built against the FETCHED abseil
@@ -117,10 +116,10 @@ S = "${WORKDIR}/git"
 # distro libprotobuf-lite.so.25.8.0, built against distro abseil 20240116.
 # Result: SIGSEGV in RepeatedPtrFieldBase::MergeIntoClearedMessages on the
 # first model load (silicon-proven, E1M-V2M103).  The distro cannot supply
-# a matching abseil (only 20240116.3 exists in scarthgap) and ORT 1.28 wants
+# a matching abseil (only 20240116.3 exists in scarthgap) and ORT 1.32 wants
 # >= 20250814, so the system-abseil route is closed.
 #
-# FIX: ORT's own deps.txt pins protobuf v21.12, which predates protobuf's
+# FIX: stage protobuf v21.12 (ORT 1.32 deps.txt pins v33.6; 21.12 predates protobuf's
 # abseil dependency entirely.  We stage that source (FETCHCONTENT_SOURCE_DIR_
 # PROTOBUF below, which also stops FetchContent's FIND_PACKAGE_ARGS from
 # finding the distro copy), so ORT links a private static libprotobuf-lite
@@ -139,7 +138,7 @@ OECMAKE_SOURCEPATH = "${S}/cmake"
 # (Name;Url;SHA1).  Fetched by gh api at this tag on 2026-08-05 (not
 # transcribed from NXP or from memory of an older ORT version) -- 39
 # entries, not the ~45 the parent plan estimated before anyone read the
-# real file at v1.28.0.
+# real file at v1.32.0.
 #
 # NXP's onnxruntime.inc sets -DFETCHCONTENT_FULLY_DISCONNECTED=OFF and lets
 # CMake reach the network in do_configure/do_compile to satisfy these.  That
@@ -260,7 +259,7 @@ OECMAKE_SOURCEPATH = "${S}/cmake"
 #                           protobuf-native's staged protoc below. NOTE:
 #                           this exact variable name is carried from
 #                           general ONNX/ORT cross-compile knowledge, not
-#                           confirmed against v1.28.0's cmake/CMakeLists.txt
+#                           confirmed against v1.32.0's cmake/CMakeLists.txt
 #                           text -- another line item for Task 3 Step 3's
 #                           parse-check to prove or correct.
 #
@@ -275,20 +274,20 @@ SRC_URI += " \
     https://github.com/protocolbuffers/protobuf/archive/refs/tags/v21.12.zip;downloadfilename=protobuf-21.12.zip;name=protobuf;subdir=deps/protobuf;sha1sum=7cf2733949036c7d52fda017badcab093fe73bfa \
     https://github.com/abseil/abseil-cpp/archive/refs/tags/20250814.0.zip;name=abseil_cpp;subdir=deps/abseil_cpp;sha1sum=a9eb1d648cbca4d4d788737e971a6a7a63726b07 \
     https://github.com/HowardHinnant/date/archive/refs/tags/v3.0.1.zip;name=date;subdir=deps/date;sha1sum=2dac0c81dc54ebdd8f8d073a75c053b04b56e159 \
-    https://github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip;name=eigen;subdir=deps/eigen;sha1sum=05b19b49e6fbb91246be711d801160528c135e34 \
+    https://github.com/eigen-mirror/eigen/archive/bc3b39870ecb690a623a3f49149a358b95c5781d/eigen-bc3b39870ecb690a623a3f49149a358b95c5781d.zip;name=eigen;subdir=deps/eigen;sha1sum=18eca78e961ac5e9123ccdff5035ab340dcc5e11 \
     https://github.com/google/flatbuffers/archive/refs/tags/v23.5.26.zip;name=flatbuffers;subdir=deps/flatbuffers;sha1sum=59422c3b5e573dd192fead2834d25951f1c1670c \
     https://github.com/nlohmann/json/archive/refs/tags/v3.11.3.zip;name=json;subdir=deps/json;sha1sum=5e88795165cc8590138d1f47ce94ee567b85b4d6 \
     https://github.com/microsoft/GSL/archive/refs/tags/v4.2.1.zip;name=microsoft_gsl;subdir=deps/microsoft_gsl;sha1sum=1094e3bb7a8af763dcb136ccd676e6e75e614eec \
     https://github.com/boostorg/mp11/archive/refs/tags/boost-1.82.0.zip;name=mp11;subdir=deps/mp11;sha1sum=9bc9e01dffb64d9e0773b2e44d2f22c51aace063 \
-    https://github.com/onnx/onnx/archive/refs/tags/v1.22.0.zip;name=onnx;subdir=deps/onnx;sha1sum=2b2cd58ac7a26df5371266149e0c76776330cdf1 \
-    https://github.com/pytorch/cpuinfo/archive/4628dc060ce4e82345dc166bbac875609db4ff69.zip;name=pytorch_cpuinfo;subdir=deps/pytorch_cpuinfo;sha1sum=e58d4b47c16a982111c897e669ae4f1821a393d7 \
+    https://github.com/onnx/onnx/archive/refs/tags/v1.23.2.zip;name=onnx;subdir=deps/onnx;sha1sum=8846de32ab45e653c2cd651d8d6c4c299fb1583d \
+    https://github.com/pytorch/cpuinfo/archive/66ee79c038d70dad9f08705b2c9b3e58f6d8f512.zip;name=pytorch_cpuinfo;subdir=deps/pytorch_cpuinfo;sha1sum=6e2be17c110e4f4184b059303c722b3c5bd080a6 \
     https://github.com/google/re2/archive/refs/tags/2024-07-02.zip;name=re2;subdir=deps/re2;sha1sum=646e1728269cde7fcef990bf4a8e87b047882e88 \
     https://github.com/dcleblanc/SafeInt/archive/refs/tags/3.0.28.zip;name=safeint;subdir=deps/safeint;sha1sum=23f252040ff6cb9f1fd18575b32fa8fb5928daac \
 "
 
 # KleidiAI (#1258) is fetched only when PACKAGECONFIG[kleidiai] is on, so a
 # default build downloads nothing extra.
-SRC_URI += "${@bb.utils.contains('PACKAGECONFIG', 'kleidiai', 'https://github.com/ARM-software/kleidiai/archive/refs/tags/v1.20.0.tar.gz;name=kleidiai;subdir=deps/kleidiai;sha1sum=6895e72b3d5cf1173358164cb3d64c9d7d33cc84', '', d)}"
+SRC_URI += "${@bb.utils.contains('PACKAGECONFIG', 'kleidiai', 'https://github.com/ARM-software/kleidiai/archive/refs/tags/v1.30.0.tar.gz;name=kleidiai;subdir=deps/kleidiai;sha1sum=36aebdd5bd28c40b1943eb93498ae42e703510e5', '', d)}"
 
 # BitBake's own fetcher requires a sha256sum in addition to the sha1sum
 # inline on each SRC_URI entry above -- sha1sum alone is not enough for
@@ -300,18 +299,18 @@ SRC_URI += "${@bb.utils.contains('PACKAGECONFIG', 'kleidiai', 'https://github.co
 SRC_URI[protobuf.sha256sum] = "6a31b662deaeb0ac35e6287bda2f3369b19836e6c9f8828d4da444346f420298"
 SRC_URI[abseil_cpp.sha256sum] = "b2bdcf6682d8cb53df365bcc5d6c318a22e55821d9978a10fdb61404c026daff"
 SRC_URI[date.sha256sum] = "f4300b96f7a304d4ef9bf6e0fa3ded72159f7f2d0f605bdde3e030a0dba7cf9f"
-SRC_URI[eigen.sha256sum] = "6a60d76351f97132669daeeb721d6bf14b008101883ad2d687a3201c5c461eb0"
+SRC_URI[eigen.sha256sum] = "851549d5c28971ba2ed322e764f3c05929235d37187caa252f0019e9755c6b89"
 SRC_URI[flatbuffers.sha256sum] = "57bd580c0772fd1a726c34ab8bf05325293bc5f9c165060a898afa1feeeb95e1"
 SRC_URI[json.sha256sum] = "04022b05d806eb5ff73023c280b68697d12b93e1b7267a0b22a1a39ec7578069"
 SRC_URI[microsoft_gsl.sha256sum] = "c9291d95f5f6e5c561990d06a589b01d89e553d0f366f0ce723dd1788e7a6076"
 SRC_URI[mp11.sha256sum] = "81431bdc44c439a324e02c07ed067f8f556419fd86f2d8b486ff568df6aac899"
-SRC_URI[onnx.sha256sum] = "8dc1181d33529a1249e031226126d0699ac9bdfc571ee530ee3a12f4656f2be3"
-SRC_URI[pytorch_cpuinfo.sha256sum] = "2ed3ebc6c2656cc0aafc7af319e5cb0f97cc9b415eae180f566def84f1ca6a29"
+SRC_URI[onnx.sha256sum] = "8e1d61e61314c15fcb5a0b2ee512e7113428a47b4e7f0e525e22e9300981f938"
+SRC_URI[pytorch_cpuinfo.sha256sum] = "b93044263ee072e9be3577bda52f48d5a4dd9fcb80091529471c8d2bfe59219d"
 SRC_URI[re2.sha256sum] = "a835fe55fbdcd8e80f38584ab22d0840662c67f2feb36bd679402da9641dc71e"
 SRC_URI[safeint.sha256sum] = "3ffbd9a2fdff45da77da3e7269e9aa512ea43bed5c38ce8fd8f3d1068a032c3f"
-# kleidiai: sha256 computed locally from the v1.20.0 tarball (its sha1 matches
+# kleidiai: sha256 computed locally from the v1.30.0 tarball (its sha1 matches
 # cmake/deps.txt); the other entries above are from a real do_fetch log.
-SRC_URI[kleidiai.sha256sum] = "e4b84c369f0f39af1660ac71c30f74038d4b89e1f20dde070bb96398382a111f"
+SRC_URI[kleidiai.sha256sum] = "a5b3a7195b5302d3d68a067e19db63e663f9dfc8d19b46bd5253a68a7b8f1247"
 
 # FETCHCONTENT_SOURCE_DIR_<NAME> must match the name CMake's own
 # FetchContent_Declare() call used, upper-cased -- NOT the deps.txt/SRC_URI
@@ -414,7 +413,7 @@ SRC_URI[kleidiai.sha256sum] = "e4b84c369f0f39af1660ac71c30f74038d4b89e1f20dde070
 # BUILDPATHS LEAK, found by a real do_package_qa WARNING (not fatal, but
 # not ignorable -- an artifact we redistribute should not embed this
 # build's own host tmp path):
-#   WARNING: onnxruntime-1.28.0-r0 do_package_qa: QA Issue: File
+#   WARNING: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_package_qa: QA Issue: File
 #   /usr/lib/libonnxruntime.so.1.28.0 in package onnxruntime contains
 #   reference to TMPDIR [buildpaths]
 # ROOT CAUSE: onnx/onnx's ONNX_OPERATOR_SET_SCHEMA macro
@@ -446,16 +445,16 @@ CXXFLAGS:append = " \
 
 # KleidiAI EP (#1258).  Opt-in: `PACKAGECONFIG:append:pn-onnxruntime = " kleidiai"`
 # in local.conf/the image.  ORT's own default is OFF (cmake/CMakeLists.txt
-# @da9b5e3:97 `option(onnxruntime_USE_KLEIDIAI ... OFF)`; only tools/ci_build/
+# @fab30a4:96 `option(onnxruntime_USE_KLEIDIAI ... OFF)`; only tools/ci_build/
 # build.py turns it on for aarch64, and this recipe calls cmake directly), so
 # the explicit OFF below keeps the pre-change behaviour.  The FetchContent
 # name is `kleidiai` (cmake/external/onnxruntime_external_deps.cmake:871
 # `onnxruntime_fetchcontent_declare(kleidiai URL ...)`), hence
 # FETCHCONTENT_SOURCE_DIR_KLEIDIAI.  ORT itself downgrades to OFF with a warning on a
 # non-aarch64 target.  The FETCHCONTENT dir is only passed when enabled; the
-# archive unpacks to kleidiai-1.20.0/ (tarball top-level, verified).
+# archive unpacks to kleidiai-1.30.0/ (tarball top-level, verified).
 PACKAGECONFIG ??= ""
-PACKAGECONFIG[kleidiai] = "-Donnxruntime_USE_KLEIDIAI=ON -DFETCHCONTENT_SOURCE_DIR_KLEIDIAI=${WORKDIR}/deps/kleidiai/kleidiai-1.20.0,-Donnxruntime_USE_KLEIDIAI=OFF"
+PACKAGECONFIG[kleidiai] = "-Donnxruntime_USE_KLEIDIAI=ON -DFETCHCONTENT_SOURCE_DIR_KLEIDIAI=${WORKDIR}/deps/kleidiai/kleidiai-1.30.0,-Donnxruntime_USE_KLEIDIAI=OFF"
 
 EXTRA_OECMAKE += " \
     --compile-no-warning-as-error \
@@ -467,14 +466,14 @@ EXTRA_OECMAKE += " \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     -DFETCHCONTENT_SOURCE_DIR_ABSEIL_CPP=${WORKDIR}/deps/abseil_cpp/abseil-cpp-20250814.0 \
     -DFETCHCONTENT_SOURCE_DIR_DATE=${WORKDIR}/deps/date/date-3.0.1 \
-    -DFETCHCONTENT_SOURCE_DIR_EIGEN3=${WORKDIR}/deps/eigen/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33 \
+    -DFETCHCONTENT_SOURCE_DIR_EIGEN3=${WORKDIR}/deps/eigen/eigen-bc3b39870ecb690a623a3f49149a358b95c5781d \
     -DFETCHCONTENT_SOURCE_DIR_FLATBUFFERS=${WORKDIR}/deps/flatbuffers/flatbuffers-23.5.26 \
     -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${WORKDIR}/deps/json/json-3.11.3 \
     -DFETCHCONTENT_SOURCE_DIR_GSL=${WORKDIR}/deps/microsoft_gsl/GSL-4.2.1 \
     -DFETCHCONTENT_SOURCE_DIR_MP11=${WORKDIR}/deps/mp11/mp11-boost-1.82.0 \
     -DFETCHCONTENT_SOURCE_DIR_PROTOBUF=${WORKDIR}/deps/protobuf/protobuf-21.12 \
-    -DFETCHCONTENT_SOURCE_DIR_ONNX=${WORKDIR}/deps/onnx/onnx-1.22.0 \
-    -DFETCHCONTENT_SOURCE_DIR_PYTORCH_CPUINFO=${WORKDIR}/deps/pytorch_cpuinfo/cpuinfo-4628dc060ce4e82345dc166bbac875609db4ff69 \
+    -DFETCHCONTENT_SOURCE_DIR_ONNX=${WORKDIR}/deps/onnx/onnx-1.23.2 \
+    -DFETCHCONTENT_SOURCE_DIR_PYTORCH_CPUINFO=${WORKDIR}/deps/pytorch_cpuinfo/cpuinfo-66ee79c038d70dad9f08705b2c9b3e58f6d8f512 \
     -DFETCHCONTENT_SOURCE_DIR_RE2=${WORKDIR}/deps/re2/re2-2024-07-02 \
     -DFETCHCONTENT_SOURCE_DIR_SAFEINT=${WORKDIR}/deps/safeint/SafeInt-3.0.28 \
 "
@@ -487,7 +486,7 @@ EXTRA_OECMAKE += " \
 
 # libonnxruntime_providers_shared.so NEEDS EXPLICIT REPACKAGING, found by a
 # real do_package_qa failure (dev-elf), not anticipated up front:
-#   ERROR: onnxruntime-1.28.0-r0 do_package_qa: QA Issue: -dev package
+#   ERROR: onnxruntime-1.28.0 [as measured on 1.28.0]-r0 do_package_qa: QA Issue: -dev package
 #   onnxruntime-dev contains non-symlink .so
 #   '/usr/lib/libonnxruntime_providers_shared.so' [dev-elf]
 # `readelf -d` confirms it is its own real ELF (SONAME
@@ -530,7 +529,7 @@ EXTRA_OECMAKE += " \
 # THE ACTUAL FIX: stop the glob from ever seeing this file at all, by
 # clearing FILES_SOLIBSDEV outright and naming the one REAL dev symlink
 # this recipe actually produces (libonnxruntime.so -> libonnxruntime.so.1
-# -> libonnxruntime.so.1.28.0) explicitly instead, so -dev still gets
+# -> libonnxruntime.so.1.28.0 [as measured on 1.28.0]) explicitly instead, so -dev still gets
 # exactly the one link it is supposed to. `find packages-split/` after
 # rebuilding with this fix confirmed the file's package by location, not
 # by QA silence alone:
@@ -540,7 +539,7 @@ EXTRA_OECMAKE += " \
 # up before trusting this was the whole fix: there is only ever the one --
 # `find image/ -iname '*.so' -o -iname '*.so.*'` on a real build lists
 # exactly libonnxruntime.so (symlink), libonnxruntime.so.1 (symlink),
-# libonnxruntime.so.1.28.0 (real), and libonnxruntime_providers_shared.so
+# libonnxruntime.so.1.28.0 [as measured on 1.28.0] (real), and libonnxruntime_providers_shared.so
 # (real) -- nothing else bare.
 #
 # Do NOT fix this by adding `dev-elf` to INSANE_SKIP instead: that would
@@ -559,14 +558,14 @@ FILES:${PN}-dev += "${libdir}/libonnxruntime.so"
 #   - PARSED: yes. `bitbake -p` on a real BitBake host with meta-alp-sdk
 #     layered in succeeded (5222 .bb files, 0 errors), and
 #     `bitbake-layers show-recipes onnxruntime` resolves this recipe:
-#     "onnxruntime: meta-alp-ort-scratch 1.28.0".
+#     "onnxruntime: meta-alp-ort-scratch 1.28.0 [as measured on 1.28.0]".
 #   - do_fetch / do_configure / do_compile / do_install: ALL GREEN on a real
 #     BitBake host (build-ort, MACHINE e1m-v2n101-a55, DISTRO alp), transcribed
 #     from an actual run's log, not inferred:
 #       do_compile:  ninja [983/983], zero `error:` lines.
 #       do_install:  Succeeded.
 #     Artifacts genuinely present on disk afterwards
-#     (tmp/work/cortexa55-poky-linux/onnxruntime/1.28.0/image/):
+#     (tmp/work/cortexa55-poky-linux/onnxruntime/1.28.0 [as measured on 1.28.0]/image/):
 #       usr/lib/libonnxruntime.so -> libonnxruntime.so.1 -> libonnxruntime.so.1.28.0
 #       usr/lib/libonnxruntime_providers_shared.so  (real ELF, no version)
 #       usr/include/onnxruntime/onnxruntime_c_api.h

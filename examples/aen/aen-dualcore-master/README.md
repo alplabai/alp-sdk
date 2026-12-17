@@ -10,9 +10,8 @@ one-core finding) is not the only way to bring up both M55 cores. Here the
 SES-booted core starts the **other** M55 at runtime through the portable
 `alp_mproc_boot_core(core, entry_addr)` (`<alp/mproc.h>`). On AEN the backend
 registry routes that to the Secure Enclave's boot service over the `seservice0`
-MHU — `se_service_boot_cpu()` (`SERVICE_BOOT_CPU`), a wrapper added to hal_alif
-by the alp-sdk west patch
-`zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch`. The app itself
+MHU — `se_service_boot_cpu()` (`SERVICE_BOOT_CPU`), provided by hal_alif
+(v2.4.0+). The app itself
 carries **no vendor include**.
 
 On the E8 the SES boots the **HP** entry from a dual ATOC, so the **HP build is the
