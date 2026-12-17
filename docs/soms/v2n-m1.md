@@ -269,9 +269,24 @@ needs 2.7.6 or later. Stock DEEPX firmware 2.8.1, M.2 build
 (`m1/2.8.1/mdot2/fw.bin` in DEEPX's `dx_fw` repository), is verified on
 E1M-V2M103.
 
-Update it from Linux with `dxrt-cli -u <fw.bin>`. Keep the driver, the
-runtime and the firmware in step: the pins in `e1m-v2m-deepx.inc` move
-only together with a firmware change.
+The image brings the matching firmware with it. The `dx-m1-fw` package
+installs DEEPX's `fw.bin` (fetched from `dx_fw` tag `v2.8.1`, Apache-2.0)
+at `/lib/firmware/deepx/dx-m1/mdot2/fw.bin`, and
+`dxm1-fw-update.service` runs `/usr/libexec/alp/dxm1-fw-update` at boot,
+before `dxrt.service`. When the DX-M1 reports an older firmware version
+than that file, the script writes it with `dxrt-cli -u`. A failed write is
+recorded in `/var/lib/alp/dxm1-fw-update.failed` and is not retried on
+later boots for the same image; remove that file to retry. The boot log
+shows the outcome:
+
+```
+journalctl -u dxm1-fw-update
+```
+
+To update by hand, stop `dxrt.service` and run `dxrt-cli -u <fw.bin>`.
+Keep the driver, the runtime and the firmware in step: the pins in
+`e1m-v2m-deepx.inc` and the `dx-m1-fw` recipe version move only
+together.
 
 The image does not block DX-M1 firmware or configuration commands. The
 shipped `dxrt-cli` prints a warning to stderr before `-u` (firmware

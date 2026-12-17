@@ -40,7 +40,7 @@ ALP_ENABLE_DEEPX_DXM1 ?= "${@'1' if 'meta-deepx-m1' in (d.getVar('BBFILE_COLLECT
 # parse_model, run_model, dxtop, dxbenchmark), so it must be installed
 # explicitly. dx-rt_3.5.1 also builds with -DUSE_ORT=ON and
 # DEPENDS += "libonnxruntime", so the opt-in pulls ONNX Runtime in too.
-IMAGE_INSTALL:append = "${@' dx-driver dx-rt dx-rt-cli' if d.getVar('ALP_ENABLE_DEEPX_DXM1') == '1' else ''}"
+IMAGE_INSTALL:append = "${@' dx-driver dx-rt dx-rt-cli dx-m1-fw' if d.getVar('ALP_ENABLE_DEEPX_DXM1') == '1' else ''}"
 KERNEL_MODULE_AUTOLOAD:append = "${@' dx_dma dxrt_driver' if d.getVar('ALP_ENABLE_DEEPX_DXM1') == '1' else ''}"
 # dx-rt 3.5.1 installs its dxrt.service (dxrtd, service mode) only when
 # DXRT_USE_SYSTEMD = "1"; upstream enables that for smarc-rzg3e alone. The
