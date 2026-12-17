@@ -68,7 +68,7 @@ void viewer_ui_apply(const viewer_state_t *s)
 			const viewer_box_t *b = &s->boxes[i];
 			lv_obj_set_pos(s_box_widgets[i], b->x, b->y);
 			lv_obj_set_size(s_box_widgets[i], b->w, b->h);
-			lv_obj_clear_flag(s_box_widgets[i], LV_OBJ_FLAG_HIDDEN);
+			lv_obj_set_hidden(s_box_widgets[i], false);
 		} else {
 			lv_obj_set_hidden(s_box_widgets[i], true);
 		}
