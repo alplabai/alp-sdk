@@ -358,6 +358,22 @@ def test_soc_linux_dt_pinmux_resolves_against_peripheral_map(tmp_path):
     assert validate_metadata._check_soc_linux_dt([p])
 
 
+def test_linux_only_skips_the_label_check_but_not_the_signal_check(tmp_path):
+    soc = META / "socs/renesas/rzv2n/n44.json"
+    bad = json.loads(soc.read_text(encoding="utf-8"))
+    p = tmp_path / "bad.json"
+    # linux_only: a Linux-only label is accepted ...
+    assert bad["linux_dt"]["RSPI0"]["linux_only"] is True
+    # ... a bad signal on it still fails ...
+    bad["linux_dt"]["RSPI0"]["pinmux"] = {"NOT_A_SIGNAL": 1}
+    p.write_text(json.dumps(bad), encoding="utf-8")
+    assert validate_metadata._check_soc_linux_dt([p])
+    # ... and the same unknown label without linux_only fails.
+    bad["linux_dt"]["RSPI0"] = {"label": "rspi0", "pinmux": {"RSPI0_MOSIA": 1}}
+    p.write_text(json.dumps(bad), encoding="utf-8")
+    assert validate_metadata._check_soc_linux_dt([p])
+
+
 def test_linux_kernel_drivers_file_valid():
     doc = _load(META / "os" / "linux-kernel-drivers.yaml")
     assert not _errors(_validator("linux-kernel-drivers-v1.schema.json"), doc)
