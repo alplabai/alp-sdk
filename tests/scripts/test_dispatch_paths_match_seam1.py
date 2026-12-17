@@ -76,6 +76,7 @@ EXPECTED_HAND_PORT_PATHS = {
     "scripts/sentinels.py",
     "scripts/whole_device_alias.py",
     "scripts/strict_loaders.py",
+    "scripts/board_designator.py",
 }
 
 

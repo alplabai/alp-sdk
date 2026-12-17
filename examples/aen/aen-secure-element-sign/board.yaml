@@ -11,6 +11,7 @@
 
 som:
   sku: E1M-AEN801          # Alif Ensemble E8 (the lead AEN part).
+  hw_rev: r2
 
 preset: e1m-evk            # The Alp E1M-EVK carrier preset.
 
