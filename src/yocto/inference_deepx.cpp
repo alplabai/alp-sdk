@@ -562,7 +562,9 @@ extern "C" alp_status_t alp_inference_deepx_get_status(struct alp_inference     
 	 * multi-DX-M1 carrier ever ships. */
 	const int dev = 0;
 
-	/* The C API, not dxrt::DeviceStatus: in dx_rt 3.5 DeviceStatus's
+	/* ponytail: each call below is its own device query (10 per status), so
+	 * the readings are not one snapshot; batch them if that ever matters.
+	 * The C API, not dxrt::DeviceStatus: in dx_rt 3.5 DeviceStatus's
 	 * getters drop the dxrt_device_get_*() status and return 0 on a
 	 * device error, which would report a dead link as ALP_OK with zero
 	 * telemetry.  Fill a local copy so a failure leaves *out untouched. */

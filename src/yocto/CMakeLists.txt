@@ -876,9 +876,10 @@ endif()
 # ------------------------------------------------------------------ #
 # [vendor-ext] DEEPX DX-M1 backend (proprietary dx_rt runtime).       #
 #                                                                     #
-# inference_deepx.cpp is written against the real DEEPX dx_rt C++ API #
-# (#include "dxrt/dxrt_api.h", namespace dxrt).  dx_rt is PROPRIETARY  #
-# (DEEPX EULA) and is NOT vendored in this repo; the headers + libdxrt #
+# inference_deepx.cpp is written against the real DEEPX dx_rt 3.5 API #
+# (#include "dxrt/dxrt_cxx_api.h", namespace dxrt).  dx_rt is         #
+# PROPRIETARY (DEEPX EULA) and is NOT vendored in this repo; the      #
+# headers + libdxrt                                                   #
 # come from the Yocto sysroot (the meta-deepx-m1 dx-rt recipe), or    #
 # from ALP_DEEPX_DXRT_HOME (<root>/lib/include + <root>/lib).  That    #
 # include dir must be the INSTALLED header set (dx-rt-dev): a dx_rt    #
@@ -893,7 +894,7 @@ if(ALP_SDK_USE_DEEPX_DXM1)
     # libalp_sdk tolerated undefined symbols -- the break surfaced later, in
     # a downstream consumer's link.  #1145 adds LINKER:--no-undefined to
     # this library's own link, which turns that warning into a hard failure
-    # of the SDK build itself.  There is no in-tree dxrt/dxrt_api.h stub, so
+    # of the SDK build itself.  There is no in-tree dxrt/dxrt_cxx_api.h stub, so
     # a sysroot carrying dx-rt-dev headers WITHOUT libdxrt compiles the
     # translation unit fine and then fails at link.  Same find-first shape
     # as the DRP-AI block below.
@@ -904,7 +905,7 @@ if(ALP_SDK_USE_DEEPX_DXM1)
         # from re-rooting it into the sysroot, where it never exists (#1262).
         find_library(DXRT_LIB dxrt PATHS $ENV{ALP_DEEPX_DXRT_HOME}/lib NO_CMAKE_FIND_ROOT_PATH)
     else()
-        find_path(DXRT_INCLUDE_DIR dxrt/dxrt_api.h)
+        find_path(DXRT_INCLUDE_DIR dxrt/dxrt_cxx_api.h)
         set(_alp_deepx_inc ${DXRT_INCLUDE_DIR})
         find_library(DXRT_LIB dxrt)
     endif()

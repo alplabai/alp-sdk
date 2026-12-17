@@ -320,7 +320,10 @@ probe, no UART and no strap change.
   image updates the DX-M1 on its first boot, as above.
 
 * **Current image, firmware only.** The firmware can also be updated on
-  its own; DX-RT 3.2.0 runs with firmware 2.8.1. On the EVK:
+  its own; DX-RT 3.2.0 runs with firmware 2.8.1. On an image with DX-RT
+  3.2.0, `dxrt-cli -u` first prints a warning that stock DEEPX firmware
+  does not work on this module. That warning predates firmware 2.7.3 and
+  does not apply to 2.8.1. On the EVK:
 
   ```
   curl -LO https://raw.githubusercontent.com/DEEPX-AI/dx_fw/v2.8.1/m1/2.8.1/mdot2/fw.bin

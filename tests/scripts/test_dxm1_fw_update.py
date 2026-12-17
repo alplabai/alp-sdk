@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+# The updater runs on the Linux target image; it needs a POSIX sh and coreutils.
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="target-side POSIX shell script")
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = (ROOT / "meta-alp-sdk/dynamic-layers/meta-deepx-m1/recipes-firmware/"
           "dx-m1-fw/files/dxm1-fw-update")
@@ -35,25 +38,25 @@ def run(tmp_path, running, image="2.8.1", fail=False):
     """Run the updater once; return (rc, output, number of -u writes)."""
     fake = tmp_path / "dxrt-cli"
     if not fake.exists():
-        fake.write_text(FAKE_CLI)
+        fake.write_text(FAKE_CLI, encoding="utf-8")
         fake.chmod(0o755)
         (tmp_path / "fw.bin").write_bytes(b"firmware " + image.encode())
-    (tmp_path / "image").write_text(image)
+    (tmp_path / "image").write_text(image, encoding="utf-8")
     if running is None:
         (tmp_path / "running").unlink(missing_ok=True)
     elif not (tmp_path / "running").exists() or running != "keep":
-        (tmp_path / "running").write_text(running)
+        (tmp_path / "running").write_text(running, encoding="utf-8")
     (tmp_path / "fail").unlink(missing_ok=True)
     if fail:
-        (tmp_path / "fail").write_text("1")
+        (tmp_path / "fail").write_text("1", encoding="utf-8")
     (tmp_path / "dxrt0").touch()
     env = dict(os.environ, FAKE_DIR=str(tmp_path), DXM1_FW_CLI=str(fake),
                DXM1_FW_DEV=str(tmp_path / "dxrt0"), DXM1_FW_WAIT_S="1",
                DXM1_FW_IMAGE=str(tmp_path / "fw.bin"),
                DXM1_FW_STATE=str(tmp_path / "state" / "dxm1-fw-update"))
-    p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+    p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, encoding="utf-8")
     writes = tmp_path / "writes"
-    n = len(writes.read_text().split()) if writes.exists() else 0
+    n = len(writes.read_text(encoding="utf-8").split()) if writes.exists() else 0
     return p.returncode, p.stdout + p.stderr, n
 
 
@@ -67,7 +70,7 @@ def test_current_or_newer_firmware_is_left_alone(tmp_path, running):
 def test_older_firmware_is_updated(tmp_path, running):
     rc, out, writes = run(tmp_path, running)
     assert (rc, writes) == (0, 1), out
-    assert (tmp_path / "running").read_text() == "2.8.1"
+    assert (tmp_path / "running").read_text(encoding="utf-8") == "2.8.1"
 
 
 def test_unreadable_running_version_is_not_written(tmp_path):
@@ -97,7 +100,7 @@ def test_missing_device_node_fails_instead_of_skipping(tmp_path):
     env = dict(os.environ, FAKE_DIR=str(tmp_path), DXM1_FW_CLI=str(tmp_path / "dxrt-cli"),
                DXM1_FW_IMAGE=str(tmp_path / "fw.bin"), DXM1_FW_DEV=str(tmp_path / "dxrt0"),
                DXM1_FW_WAIT_S="1", DXM1_FW_STATE=str(tmp_path / "state" / "x"))
-    p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+    p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, encoding="utf-8")
     assert p.returncode == 1 and "not updating" in p.stdout
 
 
@@ -105,6 +108,6 @@ def test_current_firmware_clears_a_stale_failure_marker(tmp_path):
     run(tmp_path, "2.4.0", fail=True)
     marker = tmp_path / "state" / "dxm1-fw-update.failed"
     assert marker.exists()
-    (tmp_path / "running").write_text("2.8.1")
+    (tmp_path / "running").write_text("2.8.1", encoding="utf-8")
     rc, out, _ = run(tmp_path, "keep")
     assert rc == 0 and not marker.exists(), out

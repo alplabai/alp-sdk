@@ -2180,7 +2180,7 @@ class Dxm1NpuFlash(Step):
         if _ver_key(running) > _ver_key(version):
             raise Refused(f"the DX-M1 runs firmware {running}, newer than bundle {version}: "
                           "provisioning never downgrades a unit")
-        force = _norm_ver(running) == _norm_ver(version)    # same version, different NAND content (md5)
+        force = _ver_key(running) == _ver_key(version)      # same version, different NAND content (md5)
         remote = dxm1.REMOTE[dxm1.ROLE_FW]
         ev = {**self._evidence(ctx, version), "dxm1_update_path": "pcie"}
         store = ctx.open_payload_store(t) if ctx.execute else None
@@ -2209,8 +2209,8 @@ class Dxm1NpuFlash(Step):
             ctx.mutate("verify the dxrt-cli -s firmware version equals the bundle's", verify)
         finally:
             ctx.mutate("systemctl start dxrt", lambda: t.run("systemctl start dxrt", check=False))
-        if store is not None:
-            ev.update(store.evidence())
+        if ctx.execute:
+            ev.update(payload_store.evidence(store))
         return self.result(ctx, f"DX-M1 firmware {running} -> {version} updated over PCIe and verified"
                            if ctx.execute else f"would update the DX-M1 firmware {running} -> {version} over PCIe", ev)
 
@@ -2220,6 +2220,12 @@ class Dxm1NpuFlash(Step):
         version = self._expected_version(ctx)
         t0 = ctx.need_linux()
         if t0 is not None and lt.dxm1_pcie_device(t0) == lt.DXM1_PCIE_FW_RUNNING:
+            # An image with dx-m1-fw writes the DX-M1 firmware itself at boot
+            # (dxm1-fw-update.service, a oneshot). Starting it blocks until a
+            # running instance finishes and is a no-op once it has, so the NAND
+            # is never written by two updaters at once; a missing unit is fine.
+            ctx.mutate("wait for the image's own DX-M1 firmware update (systemctl start dxm1-fw-update.service)",
+                       lambda: t0.run("systemctl start dxm1-fw-update.service", timeout=700.0, check=False))
             if (running := lt.dxm1_fw_version(t0)) is not None:
                 return self._pcie_update(ctx, t0, version, running)
         try:

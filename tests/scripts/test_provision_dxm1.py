@@ -101,7 +101,7 @@ class DxBoard(Board):
             if self.upd_rc == 0 and self.upd_lands and (m[2] or self.fw != VERSION):
                 self.fw = VERSION
             return self.upd_rc, "Device 0: Update firmware: SUCCESS\n" if self.upd_rc == 0 else "update failed\n"
-        if cmd in ("systemctl stop dxrt", "systemctl start dxrt"):
+        if cmd in ("systemctl stop dxrt", "systemctl start dxrt", "systemctl start dxm1-fw-update.service"):
             self.events.append(cmd)
             return 0, ""
         if m := re.match(r"test -e (\S+)$", cmd):
@@ -236,7 +236,7 @@ def test_same_version_but_a_different_recorded_md5_rewrites_over_pcie_with_force
     assert isinstance(probe, steps.Unsatisfied) and OLD_FW_MD5 in probe.reason and _md5(FW) in probe.reason
     r = _run(ctx)
     assert r.status == "done", r.detail
-    assert board.events == ["put /tmp/dx_fw.bin", "systemctl stop dxrt", "dxrt-cli -u force", "systemctl start dxrt"]
+    assert board.events == ["systemctl start dxm1-fw-update.service", "put /tmp/dx_fw.bin", "systemctl stop dxrt", "dxrt-cli -u force", "systemctl start dxrt"]
     assert r.evidence["dxm1_fw_md5"] == _md5(FW) and r.evidence["dxm1_update_path"] == "pcie"
     assert isinstance(steps.Dxm1NpuFlash().probe(ctx), steps.Satisfied)      # idempotent after the update
 
@@ -261,7 +261,7 @@ def test_older_running_firmware_updates_over_pcie_without_force(tmp_path, fake_b
     r = _run(ctx)
     assert r.status == "done", r.detail
     assert r.evidence["dxm1_update_path"] == "pcie" and r.evidence["dxm1_pcie_device"] == "0x0000"
-    assert board.events == ["put /tmp/dx_fw.bin", "systemctl stop dxrt", "dxrt-cli -u", "systemctl start dxrt"]
+    assert board.events == ["systemctl start dxm1-fw-update.service", "put /tmp/dx_fw.bin", "systemctl stop dxrt", "dxrt-cli -u", "systemctl start dxrt"]
     assert "dxrt-cli -u /tmp/dx_fw.bin" in board.commands and "warm reboot" not in board.events
     assert board.files[LIVE] == RELEASE_DTB and not board.gpio
     assert isinstance(steps.Dxm1NpuFlash().probe(ctx), steps.Satisfied)
@@ -271,7 +271,8 @@ def test_newer_running_firmware_is_refused_never_downgraded(tmp_path, fake_boot)
     ctx, board = _setup(tmp_path, fake_boot, DxBoard(pcie="0x0000", fw="2.8.1"))
     r = _run(ctx)
     assert r.status == "failed" and "never downgrades" in r.detail
-    assert board.events == [] and not any(c.startswith("dxrt-cli -u") for c in board.commands)
+    assert board.events == ["systemctl start dxm1-fw-update.service"]     # waited for the boot updater only
+    assert not any(c.startswith("dxrt-cli -u") for c in board.commands)
 
 
 def test_update_that_leaves_the_version_unchanged_fails_and_dxrt_is_restarted(tmp_path, fake_boot):
@@ -420,7 +421,7 @@ def test_reflash_of_a_running_unit_erases_the_nand_first(tmp_path, fake_boot):
     ctx, board = _setup(tmp_path, fake_boot, DxBoard(pcie="0x0000", fw=None, erase_out="sf_erase ok\n40000000: ffffffff\n"), cli=True)
     r = _run(ctx)
     assert r.status == "done", r.detail
-    assert board.events == ["put /tmp/dxuart2.dtb", "warm reboot", "put /tmp/dx_fw.bin",
+    assert board.events == ["systemctl start dxm1-fw-update.service", "put /tmp/dxuart2.dtb", "warm reboot", "put /tmp/dx_fw.bin",
                             "put /tmp/dx_uart_boot.bin", "put /tmp/dxflash.py", "put /tmp/dxcli.py",
                             "sf_erase", "dxflash started", "poweroff + cold cycle"]    # dxcli pushed before its use
     assert r.evidence["dxm1_nand_erase"] == "NAND erased, RTOS slot blank (sf_erase 0 1000000)"
