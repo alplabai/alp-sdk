@@ -2066,8 +2066,20 @@ def _norm_ver(v: str) -> str:
     return v.strip().lstrip("vV")
 
 
+def _ver_key(v: str) -> tuple[int, ...]:
+    """Numeric ordering key of a firmware version ("2.8.1", "2.8.1-2.e869969")."""
+    m = re.match(r"\d+(?:\.\d+)*", _norm_ver(v))
+    if not m:
+        raise Refused(f"cannot order firmware version {v!r}")
+    return tuple(int(x) for x in m[0].split("."))
+
+
 class Dxm1NpuFlash(Step):
-    """DX-M1 NPU firmware into its SPI-NAND over the ROM's UART path (V2M / v2n-m1).
+    """DX-M1 NPU firmware into its SPI-NAND (V2M / v2n-m1).
+
+    Firmware already running (PCIe device 0x0000, version readable): `dxrt-cli -u` over
+    PCIe, ``,force`` only on an equal version, never a downgrade (_pcie_update). Otherwise
+    the ROM's UART path:
 
     Needs the BOOT_CFG straps in mode 0 (E1M IO17/IO19/IO20 low; the X-EVK needs a
     carrier rework) and the license-gated firmware files from the release bundle
@@ -2163,10 +2175,53 @@ class Dxm1NpuFlash(Step):
         except (BenchError, AttributeError) as e:
             return note + f"; ALSO could not restore the release DTB: {e}"
 
+    def _pcie_update(self, ctx, t, version: str, running: str):
+        """Firmware already runs: update it in place with `dxrt-cli -u` over PCIe. Never downgrades."""
+        if _ver_key(running) > _ver_key(version):
+            raise Refused(f"the DX-M1 runs firmware {running}, newer than bundle {version}: "
+                          "provisioning never downgrades a unit")
+        force = _norm_ver(running) == _norm_ver(version)    # same version, different NAND content (md5)
+        remote = dxm1.REMOTE[dxm1.ROLE_FW]
+        ev = {**self._evidence(ctx, version), "dxm1_update_path": "pcie"}
+        store = ctx.open_payload_store(t) if ctx.execute else None
+
+        def update():
+            r = t.run(f"dxrt-cli -u {remote}{',force' if force else ''}", timeout=300.0, check=False)
+            ev["dxm1_update_out"] = (r.stdout + r.stderr).strip()[-300:]
+            if r.rc != 0:
+                raise BenchError(f"dxrt-cli -u rc={r.rc}: {ev['dxm1_update_out']}")
+
+        def verify():
+            got = lt.dxm1_fw_version(t)
+            if got is None or _norm_ver(got) != version:
+                raise BenchError(f"dxrt-cli -s firmware {got or 'unreadable'} != bundle {version} after "
+                                 f"dxrt-cli -u ({ev.get('dxm1_update_out', '')})")
+            ev["dxm1_pcie_device"] = lt.dxm1_pcie_device(t) or ""
+            ctx._cache["dxm1_flashed_md5"] = ev["dxm1_fw_md5"]
+
+        ctx.mutate(f"push {dxm1.ROLE_FW} to {remote}, md5-checked on the target",
+                   lambda: dxm1.push(t, ctx.artefact(dxm1.ROLE_FW), remote, store))
+        ctx.mutate("systemctl stop dxrt (a missing unit is ignored)",
+                   lambda: t.run("systemctl stop dxrt", check=False))
+        try:
+            ctx.mutate(f"dxrt-cli -u {remote}{',force (same version, other firmware build)' if force else ''}",
+                       update)
+            ctx.mutate("verify the dxrt-cli -s firmware version equals the bundle's", verify)
+        finally:
+            ctx.mutate("systemctl start dxrt", lambda: t.run("systemctl start dxrt", check=False))
+        if store is not None:
+            ev.update(store.evidence())
+        return self.result(ctx, f"DX-M1 firmware {running} -> {version} updated over PCIe and verified"
+                           if ctx.execute else f"would update the DX-M1 firmware {running} -> {version} over PCIe", ev)
+
     def run(self, ctx):
         if why := self._inapplicable(ctx):
             return self.result(ctx, why, status="skipped")
         version = self._expected_version(ctx)
+        t0 = ctx.need_linux()
+        if t0 is not None and lt.dxm1_pcie_device(t0) == lt.DXM1_PCIE_FW_RUNNING:
+            if (running := lt.dxm1_fw_version(t0)) is not None:
+                return self._pcie_update(ctx, t0, version, running)
         try:
             chip, mux, rst = dxm1.gpio_config(ctx.need_bench().raw, ctx.preset)
         except ValueError as e:
@@ -2182,7 +2237,7 @@ class Dxm1NpuFlash(Step):
         # /tmp is tmpfs: the warm reboot wipes it. Only the DTB (copied into /boot before
         # the reboot) is pushed first; every flash payload is pushed after the reboot.
         payload = [r for r in dxm1.REQUIRED_ROLES if r != dxm1.ROLE_DTB] + ([dxm1.ROLE_DXCLI] if erase else [])
-        ev = self._evidence(ctx, version)
+        ev = {**self._evidence(ctx, version), "dxm1_update_path": "uart"}
         st: dict = {}
 
         stores: list = []     # one per boot

@@ -290,10 +290,51 @@ DX-RT 3.5.1 installed, the script updated the DX-M1 to 2.8.1 and the next
 run reported it current. `dxrt-cli -u` refuses to install an older
 firmware unless the `force` sub-option is given (`-u <fw.bin>,force`).
 
-To update by hand, stop `dxrt.service` and run `dxrt-cli -u <fw.bin>`.
 Keep the driver, the runtime and the firmware in step: the pins in
 `e1m-v2m-deepx.inc` and the `dx-m1-fw` recipe version move only
 together.
+
+### Updating the DX-M1 firmware on an EVK
+
+The update runs on the EVK, over PCIe, from Linux. It needs no debug
+probe, no UART and no strap change.
+
+> **Warning:** never install stock DEEPX firmware older than 2.7.3 on
+> this module, and never use the `force` sub-option of `dxrt-cli -u`.
+> Older stock firmware leaves the NPU dead, and that cannot be recovered
+> in the field.
+
+* **New Alp Lab image.** Install the image as usual. On its first boot
+  `dxm1-fw-update.service` writes the firmware the image carries when the
+  DX-M1 runs an older one, before `dxrt.service` starts. Nothing else to
+  do. Check the result:
+
+  ```
+  journalctl -u dxm1-fw-update
+  dxrt-cli -s        # FW version : v2.8.1, NPU voltage 750 mV
+  ```
+
+* **Own Yocto image.** Build it with the current `meta-alp-sdk` and
+  `meta-deepx-m1` at the commit in the `meta-alp-sdk` README. The machine
+  configuration installs `dx-m1-fw` together with `dx-rt` 3.5.1, so the
+  image updates the DX-M1 on its first boot, as above.
+
+* **Current image, firmware only.** The firmware can also be updated on
+  its own; DX-RT 3.2.0 runs with firmware 2.8.1. On the EVK:
+
+  ```
+  curl -LO https://raw.githubusercontent.com/DEEPX-AI/dx_fw/v2.8.1/m1/2.8.1/mdot2/fw.bin
+  dxrt-cli -g fw.bin   # Board Type : M.2, Firmware Ver: 2.8.1-2.e869969
+  systemctl stop dxrt
+  dxrt-cli -u fw.bin
+  dxrt-cli -s          # FW version : v2.8.1
+  systemctl start dxrt
+  ```
+
+Applications built against DX-RT 3.2 must be rebuilt against the 3.5.1
+headers before they run on the new image: DX-RT 3.5 declares its C++ API
+in `dxrt/dxrt_cxx_api.h`, and `dxrt::DefaultInferenceOption` is gone.
+`.dxnn` models compiled for firmware 2.4.0 keep working.
 
 The image does not block DX-M1 firmware or configuration commands. The
 shipped `dxrt-cli` prints a warning to stderr before `-u` (firmware
