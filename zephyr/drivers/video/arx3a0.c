@@ -36,7 +36,7 @@
 
 #include <zephyr/sys/byteorder.h>
 
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/video/controls.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/gpio.h>

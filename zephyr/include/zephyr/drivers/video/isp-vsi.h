@@ -23,7 +23,7 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/drivers/video/isp_ctrl_params.h>
 
 #ifndef __ZEPHYR_INCLUDE_DRIVERS_ISP_VSI_H__

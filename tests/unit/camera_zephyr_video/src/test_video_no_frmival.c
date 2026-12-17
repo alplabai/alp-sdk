@@ -19,7 +19,7 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 
 /* Fixed 64x64 RGB565 -- inside video_bits_per_pixel()'s known table, and
  * big enough for zephyr_video.c's z_open() to size a real (non-dummy)

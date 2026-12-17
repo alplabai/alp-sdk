@@ -25,7 +25,7 @@
 
 #include <stdint.h>
 
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/drivers/video/video_alif.h>
 
 #ifdef __cplusplus

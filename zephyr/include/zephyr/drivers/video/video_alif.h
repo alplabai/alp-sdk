@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <zephyr/types.h>
 #include <zephyr/video/controls.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -86,7 +86,7 @@ extern "C" {
 #define VIDEO_PIX_FMT_GRBG16                 (VIDEO_FOURCC('G', 'R', '1', '6'))
 #define VIDEO_PIX_FMT_RGGB16                 (VIDEO_FOURCC('R', 'G', '1', '6'))
 /*
- * v4.4 video-API shim (Alp Lab AB): v4.4 core <zephyr/video/video.h> now
+ * v4.4 video-API shim (Alp Lab AB): v4.4 core <zephyr/drivers/video.h> now
  * defines most of these greyscale / YUV-packed / NV-planar FOURCCs natively
  * (with byte-identical values).  Guard each with #ifndef so the vendored header
  * only supplies the names v4.4 still lacks (e.g. YUV422P) and never re-defines a

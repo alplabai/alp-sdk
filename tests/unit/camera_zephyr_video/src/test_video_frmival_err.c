@@ -19,7 +19,7 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 
 static int test_video_frmival_err_set_frmival(const struct device  *dev,
                                               struct video_frmival *frmival)

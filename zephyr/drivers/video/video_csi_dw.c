@@ -39,16 +39,15 @@
 #include <zephyr/sys/device_mmio.h>
 #include <stdlib.h>
 #include <zephyr/kernel.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include "video_csi_dw.h"
 #include <zephyr/drivers/mipi_dphy/dphy_dw.h>
 #include <zephyr/drivers/video/video_alif.h>
-/* Upstream's private drivers/video/video_device.h (put on the include path by
- * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir) -- needed for
- * VIDEO_DEVICE_DEFINE, below, so v4.4's control-registry walk
- * (video_find_ctrl(), drivers/video/video_ctrls.c) can chain from this
- * device to its upstream sensor. */
-#include "video_device.h"
+/* Upstream's private drivers/video/video_common.h (on the include path via
+ * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir): VIDEO_DEVICE_DEFINE,
+ * video_init_ctrl() and friends, which 4.5 folded in from video_ctrls.h and
+ * video_device.h. */
+#include "video_common.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(csi2_dw, CONFIG_VIDEO_LOG_LEVEL);

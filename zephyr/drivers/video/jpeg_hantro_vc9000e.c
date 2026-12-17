@@ -84,8 +84,7 @@
 #include <zephyr/cache.h>
 #include <string.h>
 
-#include "video_ctrls.h"
-#include "video_device.h"
+#include "video_common.h"
 
 #include <jpeg_hantro_vc9000e_sw.h>
 #include "jpeg_hantro_vc9000e_regs.h"
@@ -1065,7 +1064,7 @@ static int jpeg_hantro_vc9000e_init(const struct device *dev)
 	 * and VOLATILE so video_get_ctrl() always calls
 	 * jpeg_hantro_vc9000e_get_volatile_ctrl() for the live SWREG5 bit
 	 * instead of serving a cached `.val` -- video_init_ctrl() has no flags
-	 * parameter (see video_ctrls.h), so the two flags are ORed in directly
+	 * parameter (see video_common.h), so the two flags are ORed in directly
 	 * on the struct video_ctrl this driver owns.
 	 */
 	ret = video_init_ctrl(&data->busy_ctrl, dev, VIDEO_CID_JPEG_ENC_BUSY,

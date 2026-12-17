@@ -11,13 +11,9 @@
  * (Apache-2.0) to unblock the Raspberry Pi Camera Module 1 shield.
  *
  * Kept byte-for-byte apart from what alp-sdk's out-of-tree module build
- * requires (this file header, and three extra includes
- * (<zephyr/video/controls.h>, "video_ctrls.h", "video_device.h")
- * the PR's target tree apparently pulls in transitively through
- * "video_common.h" but the pinned Zephyr v4.4.1 here does not --
- * struct video_ctrl_range / video_ctrl / VIDEO_DEVICE_DEFINE live in
- * those headers on this pin, see zephyr/drivers/video/imx219.c, which
- * includes all three explicitly) and apart from the three AUTHORIZED LOCAL
+ * requires (this file header, and extra include
+ * (<zephyr/video/controls.h>, which the PR's target tree pulls in
+ * transitively) and apart from the three AUTHORIZED LOCAL
  * DIVERGENCES below. See zephyr/CMakeLists.txt / zephyr/kconfigs/ for the
  * build hookup, mirroring how arx3a0.c is wired. The upstream
  * symbol VIDEO_OV5647 and compatible "ovti,ov5647" are used as-is (not
@@ -245,15 +241,13 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/video/controls.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/dt-bindings/video/video-interfaces.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 
 #include "video_common.h"
-#include "video_ctrls.h"
-#include "video_device.h"
 
 LOG_MODULE_REGISTER(video_ov5647, CONFIG_VIDEO_LOG_LEVEL);
 

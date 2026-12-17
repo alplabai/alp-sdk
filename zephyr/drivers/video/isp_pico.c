@@ -80,7 +80,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 
-#include <zephyr/video/video.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/video/controls.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
@@ -91,12 +91,11 @@ LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 #include <zephyr/drivers/video/video_alif.h>
 #include <soc_memory_map.h>
 #include <zephyr/cache.h>
-/* Upstream's private drivers/video/video_device.h (put on the include path by
- * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir) -- needed for
- * VIDEO_DEVICE_DEFINE, below, so v4.4's control-registry walk
- * (video_find_ctrl(), drivers/video/video_ctrls.c) can chain from this
- * device to its upstream controller. */
-#include "video_device.h"
+/* Upstream's private drivers/video/video_common.h (on the include path via
+ * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir): VIDEO_DEVICE_DEFINE,
+ * video_init_ctrl() and friends, which 4.5 folded in from video_ctrls.h and
+ * video_device.h. */
+#include "video_common.h"
 #include "isp_sns_gain_conv.h"
 
 /*
