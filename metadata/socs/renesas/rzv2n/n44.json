@@ -290,7 +290,7 @@
     "UART1": {"label": "sci1", "cpg_clocks": ["rsci_1_pclk", "rsci_1_tclk", "rsci_1_ps_ps3_n", "rsci_1_ps_ps2_n", "rsci_1_ps_ps1_n"]},
     "SCI7":  {"label": "sci7", "cpg_clocks": ["rsci_7_pclk", "rsci_7_tclk", "rsci_7_ps_ps3_n", "rsci_7_ps_ps2_n", "rsci_7_ps_ps1_n"]},
     "RSPI0": {"label": "rspi0", "linux_only": true, "pinmux": {"RSPI0_MOSIA": 1, "RSPI0_MISOA": 1, "RSPI0_RSPCKA": 1, "RSPI0_SSLA0": 1, "RSPI0_SSLA1": 1}, "cpg_clocks": ["rspi_0_pclk", "rspi_0_pclk_sfr", "rspi_0_tclk"]},
-    "I3C":   {"label": "i3c", "linux_only": true, "pinmux": {"I3C_SDA30": 1, "I3C_SCL30": 1}},
+    "I3C":   {"label": "i3c", "linux_only": true, "pinmux": {"I3C_SDA30": 1, "I3C_SCL30": 1}, "cpg_clocks": ["i3c_0_pclkrw", "i3c_0_pclk", "i3c_0_tclk"]},
     "RSCI2": {"label": "rsci_spi2", "linux_only": true, "pinctrl_state": "master", "pinmux": {"RSCI2_MOSI2": 1, "RSCI2_MISO2": 1, "RSCI2_SCK2": 2}},
     "RSCI3": {"label": "rsci_spi3", "linux_only": true, "pinctrl_state": "master", "pinmux": {"RSCI3_MOSI3": 6, "RSCI3_MISO3": 6, "RSCI3_SCK3": 1}},
     "CANFD2": {"label": "canfd", "channel": 2, "cpg_clocks": ["canfd_0_pclk", "canfd_0_clk_ram", "canfd_0_clkc"]},

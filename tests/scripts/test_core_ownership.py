@@ -132,6 +132,20 @@ def test_validate_assignable_catches_bad_metadata():
     assert "also a FIXED" in msgs
 
 
+def test_validate_assignable_checks_cs_gpio_pads():
+    row = lambda pad: [{"peripheral": f"S_{pad}", "pad": pad}]
+    def ent(pad, cs):
+        return {"default": "a55", "candidates": ["a55"], "rows": row(pad), "linux_cs_gpios": cs}
+    pm = {("S_P1", "P1"), ("S_P2", "P2")}
+    doc = {"core_ownership": [{"peripheral": "F", "pad": "P9"}],
+           "assignable": {"a": ent("P1", ["P9", "P2"]), "b": ent("P2", ["P2"])}}
+    msgs = "\n".join(validate_assignable(doc, pm, {"cortex-a55"}))
+    assert "linux_cs_gpios pad P9 is also a FIXED" in msgs
+    assert "pad P2 already used by a" in msgs or "row pad P2 already used by a" in msgs
+    assert "linux_cs_gpios" not in "\n".join(validate_assignable(
+        {"assignable": {"a": ent("P1", ["P3"])}}, pm, {"cortex-a55"}))
+
+
 # --- Zephyr emit: assignable nodes disabled on the board, enabled per project ---
 
 def _meta_with_m33_uart0(tmp_path):

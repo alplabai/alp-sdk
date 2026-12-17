@@ -50,7 +50,7 @@ actually drives them; see
 GD32 SPI link is always the CM33, RIIC8/BRD_I2C always the A55, ...).  A
 resource whose owner is a per-product choice is never a fixed row: it sits
 under `assignable:`, keyed by E1M instance (`e1m_uart0`, `e1m_uart1`,
-`e1m_spi0`, `e1m_can0`, `e1m_can1`), with a `default` (Linux/`a55`),
+`e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`), with a `default` (Linux/`a55`),
 `candidates` (only cores that have a real backend today) and `rows` that
 reference existing `(peripheral, pad)` pairs of `metadata/pinmux/v2n.yaml`.
 A project may name an instance in `board.yaml`:
@@ -85,7 +85,7 @@ Linux node `label`, the PFC function codes (`pinmux`, by row peripheral name;
 the pad's port/pin is parsed from the row) and the CPG clock names
 (`cpg_clocks`).  A function code absent there is never guessed: the generators
 report a gap.  `hw_blocked: {reason}` keeps an instance disabled on EVERY core
-(no entry today; `e1m_spi0` was blocked until #3096).  `linux_cs_gpios:` lists
+(no entry today).  `linux_cs_gpios:` lists
 the pads driven as `cs-gpios` (SCI-B SPI masters have no hardware slave-select).
 
 Zephyr side: an entry may carry an `m33:` block (`dt_label`, `alias`,

@@ -228,7 +228,7 @@ a per-product choice with a Linux/A55 default: `e1m_uart0`, `e1m_uart1`,
 
 ```yaml
 ownership:
-  e1m_spi0: m33   # allowed: the entry's `candidates`
+  e1m_spi0: a55   # any core in the entry's `candidates` (every instance is a55-only today)
 ```
 
 A core outside `candidates` is rejected at load time, and the resolved map

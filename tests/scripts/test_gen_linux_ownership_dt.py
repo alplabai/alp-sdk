@@ -280,3 +280,10 @@ def test_can_unused_channels_are_forced_disabled_so_rank_is_enabled_order():
     for c in (0, 1, 2, 4, 5):
         assert f'channel{c} {{\n\t\tstatus = "disabled";' in text
     assert 'channel3 {\n\t\tstatus = "okay";' in text and 'channel3 {\n\t\tstatus = "disabled"' not in text
+
+
+def test_cs_gpio_pad_must_be_a_digit_port_pad():
+    doc = copy.deepcopy(DOC)
+    doc["assignable"]["e1m_spi1"]["linux_cs_gpios"] = ["PA7"]
+    with pytest.raises(lo.GenError, match="not P<digit port><pin>"):
+        lo.render(doc, SOC, LINKS)

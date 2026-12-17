@@ -405,12 +405,11 @@ assignable:
     note: "Audit IO-M3 / CM33-01."
   e1m_spi0:
     soc_instance: "RSPI0"
-    # Released (#3096): P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120
-    # 4.2.3.1.1 Note 1), so the node was hw_blocked until the carrier parts on
-    # E1M SPI0 were known to be 1.8 V I/O.  Maintainer confirmation 2026-12-17:
-    # the E1M-X EVK carrier (2641-R3) parts on this bus are 1.8 V, and driving
-    # them from the current 2641-R2 carriers is safe too.  A custom carrier
-    # must still keep 3.3 V off P90-P92 (docs/v2n-custom-carrier.md).
+    # P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1).
+    # Maintainer confirmation 2026-12-17 (#3096): the E1M-X EVK carrier
+    # (2641-R3) parts on this bus are 1.8 V I/O, and driving them from the
+    # current 2641-R2 carriers is safe too.  A custom carrier must keep 3.3 V
+    # off P90-P92 (docs/v2n-custom-carrier.md).
     linux_enable: true
     linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P90-P94 = MOSIA/MISOA/RSPCKA/SSLA0/SSLA1 at function 1; kernel spi-rzv2h-rspi (CONFIG_SPI_RZV2H_RSPI) binds &rspi0. BENCH-PENDING: source-verified, not yet run on silicon (#3096)."
     default: "a55"
@@ -427,8 +426,9 @@ assignable:
     note: "P90-P92 are NOT 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1); the E1M-X EVK 2641-R3 parts on E1M SPI0 are 1.8 V I/O (maintainer 2026-12-17, #3096)."
   e1m_i3c0:
     soc_instance: "I3C"
-    # Released (#3096): P20/P21 are not 3.3 V tolerant (same Note); carrier parts
-    # on E1M I3C confirmed 1.8 V I/O by the maintainer 2026-12-17 (2641-R3; R2 driven safely).
+    # P20/P21 are not 3.3 V tolerant (same Note); the E1M-X EVK carrier parts on
+    # E1M I3C are 1.8 V I/O (maintainer 2026-12-17, #3096; 2641-R3, R2 driven
+    # safely).  A custom carrier must keep 3.3 V off P20/P21.
     linux_enable: true
     linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P20 = SDA30, P21 = SCL30 at function 1 (the vendor EVK dts uses the same codes); kernel CONFIG_RENESAS_I3C binds &i3c. BENCH-PENDING: source-verified, not yet run on silicon (#3096)."
     default: "a55"
