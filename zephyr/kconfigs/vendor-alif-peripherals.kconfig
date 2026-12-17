@@ -10,9 +10,9 @@
 
 # Alif Ensemble ARM MHUv2 inter-core mailbox driver -- vendor-ext,
 # BENCH-UNVERIFIED.  Carried here (not upstream Zephyr) so it survives a
-# `west update`.  Mainline Zephyr v4.4 ships no `arm,mhuv2` binding; the
-# opt-in alifsemi/zephyr_alif fork does, so a DISTINCT compatible
-# `alif,mhuv2-mbox` is used to stay collision-free and let the stack build on
+# `west update`.  Mainline Zephyr 4.5's `arm,mhuv2` is an mbox driver with a
+# different reg shape, so the IPM-API nodes use `alif,mhuv2-ipm` and a DISTINCT
+# compatible `alif,mhuv2-mbox` is used to stay collision-free and let the stack build on
 # the default upstream-Zephyr + hal_alif base.  Backs alp_rpc_open (OpenAMP
 # static-vrings) on AEN801 (E8); rollout to AEN301..701 follows after AEN801
 # bench-passes.  Driver: zephyr/drivers/mbox/mbox_alif_mhuv2.c;
@@ -392,11 +392,11 @@ config SPI_DW_ALIF_DMA_TIMEOUT_MS
 config ARM_MHUV2
 	bool "Arm MHUv2 mailbox (IPM) -- SE service transport (vendor-ext, BENCH-UNVERIFIED)"
 	default y
-	depends on DT_HAS_ARM_MHUV2_ENABLED
+	depends on DT_HAS_ALIF_MHUV2_IPM_ENABLED
 	select IPM
 	help
 	  Arm Message Handling Unit v2 (MHUv2) mailbox driver, exposed through
-	  Zephyr's IPM API (compatible "arm,mhuv2"), vendored from the Apache-2.0
+	  Zephyr's IPM API (compatible "alif,mhuv2-ipm"), vendored from the Apache-2.0
 	  zephyr_alif fork (drivers/ipm/ipm_arm_mhuv2.c).  Upstream Zephyr v4.4
 	  ships only the MHUv1 ipm_mhu.c; this is the v2 mailbox the Ensemble SE
 	  service channel uses.  Drives the RTSS <-> SE seservice0r/seservice0s

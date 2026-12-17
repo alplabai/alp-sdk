@@ -278,7 +278,7 @@ patches:
     comments: |
       hal_alif's SE client (se_services/zephyr/src/se_service.c) calls
       ipm_poll_out()/ipm_poll_in() on its pre-scheduler path, and the Alif
-      arm,mhuv2 IPM driver assigns .poll_out/.poll_in. Both are a zephyr_alif
+      alif,mhuv2-ipm IPM driver assigns .poll_out/.poll_in. Both are a zephyr_alif
       FORK extension to Zephyr's IPM API; upstream v4.4 ipm.h lacks the two
       ipm_driver_api fields + the matching syscalls, so the SE transport will
       not compile without them. Add ipm_poll_out/ipm_poll_in (struct fields +

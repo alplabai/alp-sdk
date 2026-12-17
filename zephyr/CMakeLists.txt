@@ -575,7 +575,7 @@ endif()
 zephyr_library_sources_ifdef(CONFIG_OSPI_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/flash/flash_ospi_alif.c)
 
-# Arm MHUv2 mailbox IPM driver (compatible "arm,mhuv2"), vendored from the
+# Arm MHUv2 mailbox IPM driver (compatible "alif,mhuv2-ipm"), vendored from the
 # Apache-2.0 zephyr_alif fork (drivers/ipm/ipm_arm_mhuv2.c + ipm_arm_mhuv2.h).
 # Upstream Zephyr v4.4 ships only the MHUv1 ipm_mhu.c.  This is the v2 mailbox
 # the Ensemble Secure-Enclave service channel rides on: the Apache-2.0 hal_alif

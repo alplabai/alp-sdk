@@ -5,7 +5,7 @@
 # mailboxes.  The Apache-2.0 hal_alif SE client
 # (se_services/zephyr/src/se_service.c) DEVICE_DT_GET_OR_NULLs the two phandle
 # properties below at SYS_INIT and drives them through Zephyr's IPM API (the
-# alp-sdk in-tree "arm,mhuv2" driver).  Property shape matches Alif's
+# alp-sdk in-tree "alif,mhuv2-ipm" driver).  Property shape matches Alif's
 # zephyr_alif fork binding (the same hal_alif consumer); upstream Zephyr v4.4
 # ships no such binding, so the alp-sdk carries this clean re-author.
 # ADR 0017 Tier-2 (INTERIM).

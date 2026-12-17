@@ -40,7 +40,7 @@ glue — upstream Zephyr ships none of it:
 
 ```ini
 CONFIG_ALP_SDK=y
-CONFIG_ARM_MHUV2=y            # the in-tree arm,mhuv2 IPM driver
+CONFIG_ARM_MHUV2=y            # the in-tree alif,mhuv2-ipm IPM driver
 CONFIG_HAS_ALIF_SE_SERVICES=y # compiles hal_alif se_service.c
 ```
 

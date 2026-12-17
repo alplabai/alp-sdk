@@ -87,7 +87,7 @@
 	 * MHU_M55HP_SECPU_0_TX (0x40050000, IRQn 38).
 	 */
 	seservice0r: mhu@40040000 {
-		compatible = "arm,mhuv2";
+		compatible = "alif,mhuv2-ipm";
 		reg = <0x40040000 0x1000>;
 		interrupts = <37 3>;
 		interrupt-names = "rx";
@@ -95,7 +95,7 @@
 	};
 
 	seservice0s: mhu@40050000 {
-		compatible = "arm,mhuv2";
+		compatible = "alif,mhuv2-ipm";
 		reg = <0x40050000 0x1000>;
 		interrupts = <38 3>;
 		interrupt-names = "tx";

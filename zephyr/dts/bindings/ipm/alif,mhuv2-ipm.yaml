@@ -4,16 +4,17 @@
 # ARM Message Handling Unit v2 (MHUv2), exposed through Zephyr's IPM API.
 #
 # Re-authored for the alp-sdk in-tree IPM driver (zephyr/drivers/ipm/
-# ipm_arm_mhuv2.c).  Property shape is identical to Alif's Apache-2.0
-# zephyr_alif fork binding (dts/bindings/mhu/arm,mhuv2.yaml) -- the same SoC
-# MHUv2 IP -- so the fork DT nodes bind unchanged.  Upstream Zephyr v4.4 ships
-# no MHUv2 IPM driver/binding; this is the alp-sdk vendor-ext that lets the
-# Secure-Enclave service client (hal_alif se_services/) reach the SE over the
-# RTSS<->SE mailboxes.  ADR 0017 Tier-2 (INTERIM).
+# ipm_arm_mhuv2.c).  Same SoC MHUv2 IP and property shape as Alif's Apache-2.0
+# zephyr_alif fork binding (dts/bindings/mhu/arm,mhuv2.yaml), under its own
+# compatible: upstream Zephyr 4.5 now owns "arm,mhuv2" for an mbox driver whose
+# binding needs send/recv reg-names, which these nodes do not have.  This is
+# the alp-sdk vendor-ext that lets the Secure-Enclave service client (hal_alif
+# se_services/, which uses the IPM API) reach the SE over the RTSS<->SE
+# mailboxes.  ADR 0017 Tier-2 (INTERIM).
 
 description: ARM MHUv2 (Message Handling Unit v2), exposed via the Zephyr IPM API
 
-compatible: "arm,mhuv2"
+compatible: "alif,mhuv2-ipm"
 
 include: [base.yaml]
 

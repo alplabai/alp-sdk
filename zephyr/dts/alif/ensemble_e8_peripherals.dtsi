@@ -1614,7 +1614,7 @@
 	 * Secure-Enclave (SE) SERVICE mailboxes -- the RTSS <-> SE Arm MHUv2 pair.
 	 * The Apache-2.0 hal_alif SE client (se_services/zephyr/src/se_service.c,
 	 * compiled under CONFIG_HAS_ALIF_SE_SERVICES) talks to the SE over these two
-	 * mailboxes via Zephyr's IPM API, driven by the alp-sdk in-tree "arm,mhuv2"
+	 * mailboxes via Zephyr's IPM API, driven by the alp-sdk in-tree "alif,mhuv2-ipm"
 	 * IPM driver (zephyr/drivers/ipm/ipm_arm_mhuv2.c, CONFIG_ARM_MHUV2).  The
 	 * driver keys its sender/receiver role off interrupt-names "tx"/"rx".
 	 *
@@ -1633,7 +1633,7 @@
 	 * is declared here.)
 	 */
 	seservice0r: mhu@40040000 {
-		compatible = "arm,mhuv2";
+		compatible = "alif,mhuv2-ipm";
 		reg = <0x40040000 0x1000>;
 		interrupts = <37 3>;
 		interrupt-names = "rx";
@@ -1641,7 +1641,7 @@
 	};
 
 	seservice0s: mhu@40050000 {
-		compatible = "arm,mhuv2";
+		compatible = "alif,mhuv2-ipm";
 		reg = <0x40050000 0x1000>;
 		interrupts = <38 3>;
 		interrupt-names = "tx";
