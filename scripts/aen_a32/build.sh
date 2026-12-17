@@ -134,10 +134,22 @@ build_kernel() {
 	(cd "$o" && "$dir/scripts/kconfig/merge_config.sh" -m -O "$o" .config \
 		"$FW/linux/alp-aen-a32.cfg" >/dev/null)
 	"${mk[@]}" olddefconfig
-	# Build identity pinned to the proven image's banner.
-	KBUILD_BUILD_USER=alp KBUILD_BUILD_HOST=alp KBUILD_BUILD_VERSION=1 \
-		KBUILD_BUILD_TIMESTAMP='Thu Dec 17 00:00:00 UTC 2026' \
+	# Reproducibility. linux_banner is compiled with a temporary UTS_VERSION
+	# ("# PREEMPT ", no number, no date), so KBUILD_BUILD_VERSION/_TIMESTAMP
+	# must NOT be set or the banner grows and the whole XIP image shifts.
+	# The final UTS_VERSION ("#3 PREEMPT <date>") comes from .version and
+	# `date`: pin both ($o/.version = 2 gives #3; a `date` shim on PATH for
+	# this make only). Build identity defaults to alp@alp; export
+	# KBUILD_BUILD_USER/KBUILD_BUILD_HOST to match another banner.
+	local shim
+	shim="$(mktemp -d)"
+	printf '#!/bin/sh\necho "Sat Sep  5 14:50:58 UTC 2026"\n' >"$shim/date"
+	chmod +x "$shim/date"
+	echo 2 >"$o/.version"
+	PATH="$shim:$PATH" KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-alp}" \
+		KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-alp}" \
 		"${mk[@]}" -j"$JOBS" xipImage dtbs
+	rm -rf "$shim"
 	mkdir -p "$IMG"
 	cp "$o/arch/arm/boot/xipImage" "$IMG/xipImage.bin"
 	cp "$o/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dtb" \
@@ -172,10 +184,11 @@ build_rootfs() {
 	install -m 0664 "$FW/rootfs/etc/inittab" "$root/etc/inittab"
 	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$root/etc/init.d/rcS"
 	find "$root" -type d -exec chmod 0775 {} +
-	# cramfs records the builder's uid/gid; the proven image was built as
-	# uid/gid 1000, so the bytes only match when built as 1000:1000. The
-	# ownership is irrelevant to boot (init runs as root).
-	mkfs.cramfs -N little "$root" "$IMG/aen-rootfs.bin" 2>/dev/null
+	# cramfs records uid/gid; fix them to 1000:1000 (the proven image's
+	# values) so the bytes do not depend on who builds. Irrelevant to boot
+	# (init runs as root).
+	fakeroot sh -c 'chown -R 1000:1000 "$1" && mkfs.cramfs -N little "$1" "$2"' \
+		sh "$root" "$IMG/aen-rootfs.bin" 2>/dev/null
 	local sz
 	sz="$(stat -c %s "$IMG/aen-rootfs.bin")"
 	[ "$sz" -le "$ROOTFS_SIZE" ] || die "rootfs is $sz bytes, over the $ROOTFS_SIZE-byte slot"

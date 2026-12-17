@@ -106,14 +106,21 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-Reproducibility against the bench-proven images (2026-12-15):
+Reproducibility against the bench-proven images (2026-12-15), built with
+`KBUILD_BUILD_USER=caner KBUILD_BUILD_HOST=alplab-gw` (the proven banner; the
+default identity is `alp@alp`, which only changes the banner text):
 
-- `aen-rootfs.bin`, `aen-evk-hr-dtb.bin` (to its last byte; SETOOLS pads it)
-  and the ATOC JSON are byte-identical. The rootfs matches when built as
-  uid/gid 1000 (cramfs stores the builder's ids; irrelevant to boot).
-- `bl32-hr.bin` matches except the `Built: <time>, <date>` banner.
-- `xipImage.bin`: same config, same `vmlinux` size, same banner; the
-  deflated XIP data differs, so the file is not byte-identical.
+- `aen-rootfs.bin` (sha256 `b346190a...`), `aen-evk-hr-dtb.bin` (to its last
+  byte; SETOOLS pads it to 36464) and the ATOC JSON are byte-identical.
+  cramfs ownership is fixed to 1000:1000 with `fakeroot`, so it does not
+  depend on the builder.
+- `xipImage.bin` is byte-identical (the proven file is it plus 3 zero bytes of
+  SETOOLS padding). The kernel banner is compiled with an empty build number
+  and date, so `KBUILD_BUILD_VERSION`/`_TIMESTAMP` must stay unset; `build.sh`
+  pins the final `#3 ... Sat Sep  5 14:50:58 UTC 2026` through `.version` and
+  a `date` shim instead.
+- `bl32-hr.bin` matches except the `Built: <time>, <date>` banner (and
+  `BUILD_STRING`).
 
 ## Flash
 
