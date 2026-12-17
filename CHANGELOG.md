@@ -7,14 +7,6 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
-### Added — per-revision `board_datecode` in `hw-revisions.yaml` (Refs #3155)
-
-A `hw_revisions.<rN>` entry in `metadata/e1m_modules/<family>/hw-revisions.yaml` may now carry its own `board_datecode:` (same `^[0-9]{4}$` string as the family-level field, `metadata/schemas/hw-revisions-v1.schema.json`). It wins over the family value for that revision only, so a revision that is a different PCB (E1M-AEN R3 is board 2641-R3, R2 is 2626-R2) composes its own `<board_datecode>-<rev key>`. The resolver lives in one place, `scripts/board_designator.py`; `scripts/program_eeprom.py`, `scripts/program_eeprom_secure_page.py`, `CONFIG_ALP_SDK_SOM_HW_REV` (`alp_orchestrate/kconfig.py`) and `ALP_HW_BUILD_SOM_HW_REV` (`alp_project_emit/hw_info.py`) all call it, and `program_eeprom.py` still refuses a composed hw_rev over 7 characters. No metadata value changed: no revision declares an override yet (aen `r3` stays `status: reserved`), and every in-tree composed string (`2626-r1`, `2626-r2`, `2625-r1`, `2625-r2`) is unchanged. `tan build` composes `CONFIG_ALP_SDK_SOM_HW_REV` in its own planner copy, which reads only the family value, so tan-cli needs the same resolver before any revision declares an override (tracked in alplabai/tan-cli#1600); `scripts/board_designator.py` is now on the `dispatch-tan-parity.yml` hand-port watch list.
-
-### Changed — the loader warns when `som.hw_rev` is omitted and the family has more than one buildable revision (Refs #3155)
-
-New warning on stderr: when `board.yaml` names no `som.hw_rev:` and the SKU's family has two or more buildable revisions (status not `reserved`/`tbd`), `load_board_yaml` prints `alp-sdk: WARNING: board.yaml does not set som.hw_rev, ...` naming the SKU's `default_hw_rev` the build resolved to and the buildable revisions, and asks for an explicit `som.hw_rev:`. Every family has `r1` and `r2` buildable today, so any `board.yaml` without `som.hw_rev:` now prints it (once per process). The 100 in-tree example `board.yaml` files that omitted it, and `metadata/templates/board.yaml`, now pin `hw_rev: r2` (the default every SKU preset already resolved to, so their builds are unchanged), and the `--emit scaffold` goldens gain the same line. It is a warning only: the build, its exit code and every emitted artefact are unchanged, and nothing goes to stdout. It exists so that a later release moving `default_hw_rev` (r2 to r3) cannot silently retarget an R2 owner's build. `tan build` uses its own planner copy and does not print it until tan-cli takes the same change (tracked in alplabai/tan-cli#1600).
-
 ## [v0.18.0] - 2026-11-05
 
 ### Added — E1M EVK 2641-R3 on-board RP2040 debug probe docs (Refs #405)
