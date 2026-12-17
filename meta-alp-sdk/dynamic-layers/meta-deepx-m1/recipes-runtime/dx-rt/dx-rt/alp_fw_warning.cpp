@@ -15,10 +15,10 @@ void AlpWarnFwWrite(int kind)
 {
     if (kind == 0) {
         std::cerr
-            << "WARNING: this module ships with an Alp Lab specific DX-M1 firmware build.\n"
-               "Stock DEEPX firmware does not work on this module and leaves the NPU\n"
-               "unusable. Recovery is not possible in the field. Continue only with\n"
-               "firmware supplied by Alp Lab for this module."
+            << "WARNING: this module has no PMIC on the DX-M1 I2C bus. DX-M1 firmware\n"
+               "older than 2.7.3 leaves the NPU unusable on it, and recovery is not\n"
+               "possible in the field. This runtime needs firmware 2.7.6 or later;\n"
+               "use the DEEPX M.2 (mdot2) image of that version or newer."
             << std::endl;
     } else {
         std::cerr

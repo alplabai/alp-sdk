@@ -450,7 +450,7 @@ optional components, `flash_target` `dxm1`
 
 | role | file | notes |
 |---|---|---|
-| `dxm1_fw` | application firmware (`fw_no_pmic_gpio.bin`) | carries the expected firmware `version` (e.g. `2.4.0`), required |
+| `dxm1_fw` | application firmware (`fw_no_pmic_gpio.bin`) | carries the expected firmware `version`, required; DX-RT 3.5.1 needs `2.7.6` or later |
 | `dxm1_fw_uart_boot` | UART bootloader stage (`fw_uart_boot_no_pmic_gpio.bin`) | |
 | `dxm1_dxflash` | the `dxflash.py` helper | |
 | `dxm1_dtb` | dxuart2 device tree (pinctrl `sci1-dx`, `serial@12801000` okay, `pcie@13400000` disabled, alias `serial1`) | |

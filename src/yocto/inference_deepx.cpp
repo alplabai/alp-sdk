@@ -57,16 +57,21 @@
 #include <shared_mutex>
 #include <vector>
 
-/* Pull the specific dx_rt headers this backend uses rather than the
- * `dxrt/dxrt_api.h` umbrella: the umbrella also drags in dxrt/cli.h (and
- * its third-party cxxopts dependency), which the inference path does not
- * need.  These four are the real DEEPX headers and declare every dxrt
- * symbol referenced below. */
+/* dx_rt 3.5 declares its whole C++ API in dxrt/dxrt_cxx_api.h; the older
+ * per-class headers below survive there only as empty "obsolete" shells.
+ * dx_rt 3.2 (and the host-test fakes in tests/yocto/fakes/dxrt) have no
+ * dxrt_cxx_api.h, so fall back to the specific headers this backend uses
+ * rather than the dxrt/dxrt_api.h umbrella, which also drags in
+ * dxrt/cli.h and its third-party cxxopts dependency. */
+#if __has_include("dxrt/dxrt_cxx_api.h")
+#include "dxrt/dxrt_cxx_api.h"
+#else
 #include "dxrt/datatype.h"
 #include "dxrt/tensor.h"
 #include "dxrt/inference_option.h"
 #include "dxrt/inference_engine.h"
 #include "dxrt/device_info_status.h"
+#endif
 
 extern "C" {
 #include "alp/ext/deepx/inference.h"
@@ -333,7 +338,7 @@ extern "C" alp_status_t alp_inference_deepx_open(struct alp_inference         *h
      * we translate to ALP_ERR_IO so the portable surface stays
      * exception-free for C callers. */
 	try {
-		dxrt::InferenceOption opt = dxrt::DefaultInferenceOption;
+		dxrt::InferenceOption opt{};
 		opt.boundOption           = bound;
 		st->engine                = new (std::nothrow) dxrt::InferenceEngine(
 		    static_cast<const uint8_t *>(cfg->model_data), cfg->model_size, opt);
@@ -528,7 +533,7 @@ extern "C" alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h_,
 	if (adm != ALP_OK) {
 		return adm;
 	}
-	dxrt::InferenceOption opt = dxrt::DefaultInferenceOption;
+	dxrt::InferenceOption opt{};
 	opt.boundOption           = bound;
 
 	/* Build the new engine first: on failure the old one keeps serving. */

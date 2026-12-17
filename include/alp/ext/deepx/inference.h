@@ -80,7 +80,7 @@ typedef struct {
  *          dx-rt abort the process or kill `dxrtd`.  This process refuses
  *          it with @ref ALP_ERR_BUSY; across processes nothing guards it.
  *          This call holds the old and new set while it swaps: prefer
- *          @ref alp_inference_config_t::accel_unit_mask at open.  Two processes on dx-rt 3.2.0
+ *          @ref alp_inference_config_t::accel_unit_mask at open.  Two processes
  *          need the `dxrtd` service (#2398).
  *
  * @par Supported silicon: deepx:dx:m1
@@ -112,9 +112,10 @@ alp_status_t alp_deepx_inference_bind_cores(alp_inference_t *inf, uint32_t mask)
  *
  * Reads the device @p inf runs on through libdxrt's `DeviceStatus`.
  * Safe to call while another thread is invoking on @p inf.  Values are
- * libdxrt's own: on DX-M1 FW v2.4.0 NPU 0's voltage reads 2779096 mV,
- * the same figure `dxrt-cli -s` prints, so treat a value far outside the
- * 0.75 V rail as a firmware reading, not a fault.
+ * libdxrt's own, the same figures `dxrt-cli -s` prints.  On a module
+ * without a PMIC on the DX-M1 I2C, firmware before v2.7.3 reports a
+ * meaningless NPU voltage (v2.4.0: 2779096 mV), so treat a value far
+ * outside the 0.75 V rail as a firmware reading, not a fault.
  *
  * @param[in]  inf         Handle from @ref alp_inference_open
  *                         opened against DEEPX silicon.

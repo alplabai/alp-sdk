@@ -111,14 +111,16 @@ Integration cross-link: [`vendors/deepx-dxm1/README.md`](../../vendors/deepx-dxm
 
 ## DEEPX DX-M1 bring-up (Yocto image, bench-verified)
 
-**Bench-verified 2026-09-26 on E1M-V2M103**, after a DEEPX-supplied
-DX-M1 firmware update, with a V2M103 image carrying `dx-driver` 1.8.0
-+ `dx-rt` 3.2.0 installed from `meta-deepx-m1` (the pins in
-`conf/machine/include/e1m-v2m-deepx.inc`).
+**Bench-verified 2026-12-17 on E1M-V2M103** with stock DEEPX DX-M1
+firmware 2.8.1 and `dx-driver` 2.7.1 + `dx-rt` 3.5.1 from
+`meta-deepx-m1` (the pins in `conf/machine/include/e1m-v2m-deepx.inc`).
+The first bring-up, 2026-09-26, ran the Alp-specific firmware 2.4.0 with
+`dx-driver` 1.8.0 + `dx-rt` 3.2.0; the driver, the runtime and the
+firmware move together (see "DX-M1 firmware" below).
 
 ### What the image provides
 
-* The DX-M1 flash-boots firmware 2.4.0 and enumerates as PCIe
+* The DX-M1 flash-boots firmware 2.8.1 and enumerates as PCIe
   `1ff4:0000` Gen3 x2.
 * `dx_dma` + `dxrt_driver` autoload at boot
   (`dx_dma_pcie ... Probe Done!!`, `dxrt_driver_cdev_init: 1 devices`).
@@ -126,7 +128,9 @@ DX-M1 firmware update, with a V2M103 image carrying `dx-driver` 1.8.0
   rule this layer's `dx-driver_%.bbappend` tightens (see "What's
   different from V2N base" above).
 * `/usr/bin/{dxrt-cli,dxrtd,dxtop,run_model,parse_model,dxbenchmark}`
-  come from the `dx-rt-cli` sub-package, which the image installs.
+  come from the `dx-rt-cli` sub-package, which the image installs. In
+  dx-rt 3.5.1 `dxrt-cli`, `run_model` and `parse_model` are symlinks to
+  `dxcli`, `dxrun` and `dxparse`, which ship in the same package.
 
 ### Verifying the bring-up
 
@@ -134,9 +138,10 @@ DX-M1 firmware update, with a V2M103 image carrying `dx-driver` 1.8.0
 dxrt-cli -s
 ```
 
-should return rc `0` and report: `DXRT v3.2.0`, `RT driver v1.8.0`,
-`PCIe driver v1.6.0`, `FW v2.4.0`, LPDDR5x `6000` Mbps / `3.92` GiB,
-Board `M.2 Rev 0.2`, NPU0-2 at `1000` MHz. Any mismatch here (wrong
+should return rc `0` and report: `DXRT v3.5.1`, `RT driver v2.7.1`,
+`PCIe driver v2.7.1`, `FW v2.8.1`, LPDDR5x `6000` Mbps / `3.92` GiB,
+Board `M.2, Rev 0.0`, `Chip Offset 1`, NPU0-2 at `750` mV and `1000`
+MHz. Any mismatch here (wrong
 firmware version, a device stuck in reset, an unprogrammed NAND)
 surfaces before an inference is ever attempted.
 
@@ -144,8 +149,9 @@ surfaces before an inference is ever attempted.
 
 DEEPX's public model zoo publishes `.dxnn` models compiled per firmware
 release (`https://sdk.deepx.ai/modelzoo/dxnn/2_4_0/<model>.dxnn` for FW
-2.4.0). They are licensed for evaluation and development only. Run them with
-`run_model`:
+2.4.0). They are licensed for evaluation and development only. Models
+compiled for 2.4.0 still load and run on firmware 2.8.1 with DX-RT 3.5.1.
+Run them with `run_model`:
 
 ```
 run_model -m mobilenetv2_224x224.dxnn -s -l 50 -v   # single request, per-inference timing
@@ -162,29 +168,38 @@ Measured on E1M-V2M103 (FW 2.4.0, DX-RT 3.2.0, PCIe Gen3 x2):
 
 YOLOv5s end-to-end latency is dominated by host-side output handling, not by
 the NPU. Use a loop count (`-l`): the time-bounded mode (`-t <s>`) stalled
-after its warm-up runs on this setup. `dxrt-cli -s` reports NPU voltage as
-`0 mV` with the no-PMIC firmware, because there is no PMIC read-out.
+after its warm-up runs on this setup.
+
+Throughput (`run_model -l 300`, 3 NPUs) of two models compiled for FW 2.4.0,
+measured 2026-12-17 on the same module:
+
+| Model | FW 2.8.1 + DX-RT 3.2.0 | FW 2.8.1 + DX-RT 3.5.1 |
+|---|---|---|
+| `face_landmark` | 1353.78 FPS | 1326.67 FPS |
+| `yolo11n-pose` | 291.27 FPS | 485.91 FPS |
+
+With firmware 2.4.0 `dxrt-cli -s` printed a meaningless NPU voltage
+(`2779096 mV`), because that firmware read a PMIC the module does not
+have. Firmware 2.8.1 reports the fixed core rail, `750` mV.
 
 ### DX-RT service mode (`dxrtd`) -- enabled (#2398)
 
 DX-RT 3.x has an optional, CMake-time "service mode"
 (`USE_SERVICE`) where `dxrtd` runs as a background daemon so more
-than one process can share the DX-M1 concurrently. The `dx-rt_3.2.0`
-recipe this layer pins (`PREFERRED_VERSION_dx-rt = "3.2.0"`, which
-selects `dx-rt_3.2.0.bb`, not the `-1` suffix) built with
-`USE_SERVICE=OFF` -- upstream's own default -- and shipped no `dxrtd`
-unit at all: two processes using the DX-M1 at once hung, and a client
-killed mid-request wedged the NPU until reboot.
+than one process can share the DX-M1 concurrently. Without it two
+processes using the DX-M1 at once hang, and a client killed
+mid-request wedges the NPU until reboot.
 
-`meta-alp-sdk`'s `dx-rt_%.bbappend`
-(`meta-alp-sdk/dynamic-layers/meta-deepx-m1/recipes-runtime/dx-rt/`)
-now flips `EXTRA_OECMAKE` to `-DUSE_SERVICE=ON` and installs upstream's
-`dxrt.service` as an enabled systemd unit in `dx-rt-cli` (`inherit
-systemd`; upstream's own `dx-rt_3.2.0-1.bb` variant ships the same
-unit but commented out, and this image runs systemd rather than
-SysVinit, so the bbappend stages it directly rather than re-pinning).
-The `PREFERRED_VERSION_dx-rt = "3.2.0"` pin is unchanged (firmware
-lockstep). `run_model` and `dxrt-cli` still open the device directly
+The `dx-rt_3.5.1` recipe this layer pins
+(`PREFERRED_VERSION_dx-rt = "3.5.1"`) already builds with
+`-DUSE_SERVICE=ON` and ships upstream's `dxrt.service`, but installs
+the systemd unit only when `DXRT_USE_SYSTEMD = "1"` (upstream sets that
+for `smarc-rzg3e` alone; other machines get a SysV script).
+`conf/machine/include/e1m-v2m-deepx.inc` sets
+`DXRT_USE_SYSTEMD:pn-dx-rt = "1"`, so the unit ships enabled. It is
+set in the machine configuration, not in `dx-rt_%.bbappend`, because
+the recipe reads it in an `inherit` line, which is expanded before any
+bbappend applies. `run_model` and `dxrt-cli` still open the device directly
 and work unchanged against the running `dxrtd`. The real limit is
 **at most 3 distinct NPU core sets live on one DX-M1 at a time**: the
 kernel driver keeps one hardware queue per distinct core set
@@ -237,25 +252,32 @@ The bring-up above depends on these being true of the SoM:
 
 * the DX-M1's boot straps select mode 0 (flash boot);
 * the DX-M1's crystal oscillator has its bias resistor populated;
-* SoMs without the DEEPX reference PMIC run DEEPX's no-PMIC firmware
-  variant on the DX-M1;
-* the DX-M1's NAND carries the factory-provisioned Alp firmware (see
-  "DX-M1 firmware is factory-provisioned" below).
+* the DX-M1's NAND carries firmware 2.7.6 or later (see "DX-M1
+  firmware" below).
 
-## DX-M1 firmware is factory-provisioned
+## DX-M1 firmware
 
 The DX-M1's application firmware lives on its own SPI NAND, separate
-from the Yocto image. Alp Lab provisions it at the factory with an
-Alp-specific build for this SoM (DEEPX's no-PMIC variant, fw 2.4.0).
-**Do not update it with stock DEEPX firmware**: that leaves the NPUs
+from the Yocto image. This module has no PMIC on the DX-M1's I2C bus.
+DEEPX firmware before 2.7.3 needs one: on this module it leaves the NPUs
 dead (`dxrt_polling_ack: timeout`), and recovering needs the ROM-UART
 path with the boot straps changed, which is not a field operation.
+Firmware 2.7.3 and later runs without the PMIC and keeps the NPU core at
+the fixed voltage the module sets (`0.75` V); there is no dynamic voltage
+scaling. DX-RT 3.5.1 refuses firmware older than 2.7.6, so this image
+needs 2.7.6 or later. Stock DEEPX firmware 2.8.1, M.2 build
+(`m1/2.8.1/mdot2/fw.bin` in DEEPX's `dx_fw` repository), is verified on
+E1M-V2M103.
+
+Update it from Linux with `dxrt-cli -u <fw.bin>`. Keep the driver, the
+runtime and the firmware in step: the pins in `e1m-v2m-deepx.inc` move
+only together with a firmware change.
 
 The image does not block DX-M1 firmware or configuration commands. The
 shipped `dxrt-cli` prints a warning to stderr before `-u` (firmware
 update), `-w` (firmware upload) and `-C` (firmware config JSON), and then
-runs exactly as upstream: continue only with firmware supplied by Alp Lab
-for this module. The `-C` warning says the firmware configuration (including
+runs exactly as upstream: it names the firmware this module needs
+(2.7.3 or later, 2.7.6 or later for DX-RT 3.5.1, the M.2 `mdot2` image). The `-C` warning says the firmware configuration (including
 thermal throttling) is being changed and a wrong configuration can make the
 NPU unusable. The library calls (`Configuration::SetFWConfigWithJson`, the
 Python package, so voltage-monitor profiling) and the kernel driver are
