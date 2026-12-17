@@ -977,6 +977,31 @@ zephyr_library_sources_ifdef(CONFIG_MBEDTLS
 
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_SECURITY_SW_FALLBACK
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/security/sw_fallback.c)
+
+# Refuse the silent MBEDTLS drop (alp-sdk#2995).  Zephyr 4.5's `menuconfig
+# MBEDTLS` depends on PSA_CRYPTO, so a conf fragment that says CONFIG_MBEDTLS=y
+# without CONFIG_PSA_CRYPTO=y is dropped by Kconfig with only a warning, the
+# build still links, and every <alp/security.h> open then fails with "no
+# backend".  If any conf file this build read asks for CONFIG_MBEDTLS=y and the
+# resolved .config has no MBEDTLS, say so here.
+if(NOT CONFIG_MBEDTLS)
+    set(_alp_mbedtls_confs ${CONF_FILE} ${EXTRA_CONF_FILE})
+    foreach(_alp_conf IN LISTS _alp_mbedtls_confs)
+        if(NOT IS_ABSOLUTE "${_alp_conf}")
+            set(_alp_conf "${APPLICATION_SOURCE_DIR}/${_alp_conf}")
+        endif()
+        if(EXISTS "${_alp_conf}")
+            file(STRINGS "${_alp_conf}" _alp_mbedtls_req REGEX "^CONFIG_MBEDTLS=y")
+            if(_alp_mbedtls_req)
+                message(FATAL_ERROR
+                    "${_alp_conf} sets CONFIG_MBEDTLS=y but the resolved "
+                    "configuration has no MBEDTLS: since Zephyr 4.5 MBEDTLS "
+                    "depends on PSA_CRYPTO and Kconfig drops it silently.  Add "
+                    "CONFIG_PSA_CRYPTO=y (its Mbed TLS provider selects MBEDTLS).")
+            endif()
+        endif()
+    endforeach()
+endif()
 # SE-CryptoCell hardware-crypto backend (silicon_ref alif:ensemble:e8,
 # priority 110 -- outranks the priority-100 "*" PSA zephyr_drv).  Rides the
 # hal_alif SE-service MHUv2 -> SE mailbox the read-only se_service client

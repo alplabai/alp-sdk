@@ -101,3 +101,8 @@ the embedded `alp.conf` contents of `multicore_heterogeneous-offload`,
 Kconfig no longer defines those per-group symbols (every group is built when
 `CONFIG_CMSIS_DSP=y`), so assigning them is a Kconfig error. No other field
 was touched.
+
+Hand-reviewed field correction (alp-sdk#2995, Zephyr 4.5): `CONFIG_PSA_CRYPTO=y`
+was added ahead of `CONFIG_MBEDTLS=y` in the embedded `alp.conf` contents of
+`connectivity_iot-fleet-ota`. Zephyr 4.5's `MBEDTLS` depends on `PSA_CRYPTO`, so
+a bare `CONFIG_MBEDTLS=y` is silently dropped. No other field was touched.
