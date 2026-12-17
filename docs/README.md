@@ -89,6 +89,9 @@ into the topic-specific docs.
 - [aen-bench-bringup.md](aen-bench-bringup.md) — E1M-AEN801 (E8)
   on-silicon bench bring-up: Flow A/C/D flashing, the validated
   peripheral matrix, and the NPU-from-MRAM path.
+- [aen-a32-linux.md](aen-a32-linux.md) — E1M-AEN803 A32 Linux boot chain
+  (TF-A BL32 + XIP kernel + cramfs, HyperRAM as RAM; needs the R17/R18
+  OSPI0 rework or R3).
 - [aen-power-domains.md](aen-power-domains.md) — AEN SoM power domains:
   quiesce / restore of the Wi-Fi, PHY, flash, sensor and backlight around STOP.
 - [aen-provisioning.md](aen-provisioning.md) — provisioning an

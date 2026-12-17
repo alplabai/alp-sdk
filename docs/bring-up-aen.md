@@ -469,7 +469,8 @@ top of the per-subsystem checks.
 > toolchain + silicon before switching to the carrier board.  (Alif's
 > own `sdk-alif` / `zephyr_alif` fork -- board `alif_e8_dk` -- and the
 > CMSIS-Pack DFP (`alif_ensemble-cmsis-dfp`, device `AE822FA0E5597`)
-> are opt-in alternatives; Yocto/A32 is intended to ride
+> are opt-in alternatives; the A32 Linux boot chain (reworked E1M-AEN803
+> only) is `docs/aen-a32-linux.md`; Yocto/A32 is intended to ride
 > `meta-alif-ensemble`, but that path does not build today -- there is
 > no `scarthgap` branch, no `devkit-e8.conf` on the one branch that
 > exists, and the layer is Yocto-series-incompatible with this repo's
