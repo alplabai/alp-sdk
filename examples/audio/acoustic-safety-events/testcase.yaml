@@ -8,7 +8,7 @@ sample:
     a deterministic fallback.  native_sim runs synthetic audio cycling the
     four event types.
 common:
-  tags: ai inference audio safety security marketing showcase
+  tags: [ai, inference, audio, safety, security, marketing, showcase]
 tests:
   alp_sdk.example.acoustic_safety_events.native_sim:
     platform_allow:

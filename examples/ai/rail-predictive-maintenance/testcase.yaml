@@ -8,7 +8,7 @@ sample:
     GNSS lat/lon + chainage -> one CSV record per 25 m segment.
     native_sim replays a canned NMEA track + synthetic vibration.
 common:
-  tags: ai inference industrial predictive-maintenance gnss marketing showcase
+  tags: [ai, inference, industrial, predictive-maintenance, gnss, marketing, showcase]
 tests:
   # native_sim runs the full canned pipeline to completion (console-matched).
   alp_sdk.example.rail_predictive_maintenance.e1m_evk:

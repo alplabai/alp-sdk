@@ -9,7 +9,7 @@ sample:
     exits cleanly (no peer core to talk to).  Real silicon
     waits for the peer firmware to echo the payload back.
 common:
-  tags: mproc shmem
+  tags: [mproc, shmem]
   harness: console
   harness_config:
     type: one_line

@@ -9,7 +9,7 @@ sample:
     runs the UI + the threading model against simulated chip
     NOSUPPORT contracts.
 common:
-  tags: lvgl demo example marketing showcase drone uav
+  tags: [lvgl, demo, example, marketing, showcase, drone, uav]
 tests:
   alp_sdk.examples.drone_hud.native_sim:
     platform_allow: native_sim/native/64

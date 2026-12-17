@@ -9,7 +9,7 @@ sample:
     / UNCORROBORATED) + a confidence-weighted health score.  native_sim runs
     synthetic per-modality data covering every scenario.
 common:
-  tags: ai inference industrial predictive-maintenance fusion marketing showcase
+  tags: [ai, inference, industrial, predictive-maintenance, fusion, marketing, showcase]
 tests:
   alp_sdk.example.multimodal_fusion_pdm.e1m_evk:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf
