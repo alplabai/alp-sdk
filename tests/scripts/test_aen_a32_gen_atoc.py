@@ -78,7 +78,10 @@ def test_build_sh_uses_pins_not_literals():
     assert "0x80002000" not in text and "0x80380000" not in text
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# build.sh is a Linux host script; on Windows "bash" may resolve to the
+# WSL launcher, which does not see this checkout's paths.
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32",
+                    reason="needs a POSIX bash")
 def test_build_sh_refuses_without_hw_gate():
     env = {k: v for k, v in os.environ.items() if k != "ALP_AEN_A32_HW"}
     r = subprocess.run(["bash", str(BUILD), "atoc"], capture_output=True,

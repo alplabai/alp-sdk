@@ -49,7 +49,7 @@ OUT_DIR="${OUT_DIR:-$REPO/build/aen-a32-linux}"
 WORK_DIR="${WORK_DIR:-$OUT_DIR/src}"
 TFA_CROSS="${TFA_CROSS:-arm-zephyr-eabi-}"
 LINUX_CROSS="${LINUX_CROSS:-arm-none-linux-gnueabihf-}"
-JOBS="${JOBS:-$(nproc)}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 IMG="$OUT_DIR/images"
 
 SHIM=""
