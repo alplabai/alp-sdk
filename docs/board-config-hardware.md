@@ -128,8 +128,14 @@ metadata/
 the [`som` block](board-config-schema.md#som-block)) and the
 `board.hw_rev` field (described under
 [Board declaration -- Inline mode](board-config-schema.md#inline-mode-the-customer-path))
-of the schema reference.  Omit them on stock builds -- the preset's
-`default_hw_rev` is picked up automatically.
+of the schema reference.  When `som.hw_rev` is omitted the SKU
+preset's `default_hw_rev` is picked up automatically, and the build
+prints an `alp-sdk: WARNING:` whenever the SoM family has more than
+one buildable revision (every family has `r1` and `r2` today),
+naming the revision it resolved to.  The build and its output are
+the same either way; set `som.hw_rev:` to the revision of your
+module so a later SDK that moves `default_hw_rev` cannot retarget
+your build.
 
 ## Modular SoM: optional chip populations
 
