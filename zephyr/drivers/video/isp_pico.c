@@ -2897,7 +2897,7 @@ int video_isp_init(const struct device *dev)
 	k_work_queue_init(&data->cb_workq);
 	k_work_queue_start(&data->cb_workq, isp_cb_workq, K_KERNEL_STACK_SIZEOF(isp_cb_workq),
 			   K_PRIO_COOP(WORKQ_PRIORITY), NULL);
-	k_thread_name_set(&data->cb_workq.thread, "isp_work_helper");
+	k_thread_name_set(k_work_queue_thread_get(&data->cb_workq), "isp_work_helper");
 
 	/*
 	 * Setup FIFO for ISP driver.

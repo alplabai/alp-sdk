@@ -1872,7 +1872,7 @@ static int __maybe_unused alif_video_cam_init(const struct device *dev)
 	k_work_queue_start(&data->cb_workq, alif_isr_cb_workq,
 			   K_KERNEL_STACK_SIZEOF(alif_isr_cb_workq),
 			   K_PRIO_COOP(WORKQ_PRIORITY), NULL);
-	k_thread_name_set(&data->cb_workq.thread, "alif_cam_work_helper");
+	k_thread_name_set(k_work_queue_thread_get(&data->cb_workq), "alif_cam_work_helper");
 
 	/* Setup interrupts. */
 	config->irq_config_func(dev);
