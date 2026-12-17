@@ -610,6 +610,11 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actions:read lets the verdict step list this run's python-smoke legs,
+    # to tell a macOS leg GitHub never gave a runner from a real failure.
+    permissions:
+      actions: read
+      contents: read
     steps:
       # Verdict logic mirrors pr-bootstrap-distro-install.yml's own
       # `summary` job step, adapted to this workflow's job/output names --
@@ -622,6 +627,10 @@ jobs:
           DETECT_RESULT: ${{ needs.detect.result }}
           DETECT_RELEVANT: ${{ needs.detect.outputs.relevant }}
           MATRIX_RESULT: ${{ needs.python-smoke.result }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           echo "event=${EVENT_NAME} detect.result=${DETECT_RESULT} detect.relevant=${DETECT_RELEVANT} python-smoke.result=${MATRIX_RESULT}"
@@ -640,6 +649,38 @@ jobs:
                 exit 0
               fi
               echo "::error::python-smoke reported 'skipped' but event=${EVENT_NAME} detect.result=${DETECT_RESULT} detect.relevant=${DETECT_RELEVANT} does not match the one legitimate-skip condition -- treating this as a broken gate, not a pass"
+              exit 1
+              ;;
+            failure|cancelled)
+              # A macOS leg that GitHub cancelled without ever assigning a
+              # runner (runner_name empty: hosted macOS capacity, not our
+              # code) does not block, as long as every other leg passed.
+              # Any leg that ran and failed, or any non-macOS leg that did
+              # not succeed, still fails the gate.
+              legs="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name | startswith("python-smoke (")) | [.name, .conclusion, (.runner_name // "")] | @tsv')"
+              echo "${legs}"
+              bad=0; waived=0
+              while IFS=$'\t' read -r name conclusion runner; do
+                [ -n "${name}" ] || continue
+                case "${conclusion}" in
+                  success) ;;
+                  cancelled)
+                    if [[ "${name}" == *macos* ]] && [ -z "${runner}" ]; then
+                      echo "::warning::${name} was cancelled before GitHub assigned a runner -- hosted macOS capacity, not a test failure; not blocking"
+                      waived=$((waived + 1))
+                    else
+                      echo "::error::${name} was cancelled after it started (runner '${runner}')"
+                      bad=1
+                    fi ;;
+                  *) echo "::error::${name} concluded '${conclusion}'"; bad=1 ;;
+                esac
+              done <<< "${legs}"
+              if [ "${bad}" -eq 0 ] && [ "${waived}" -gt 0 ]; then
+                echo "PASS: every leg that got a runner succeeded; ${waived} macOS leg(s) never got one"
+                exit 0
+              fi
+              echo "::error::python-smoke concluded '${MATRIX_RESULT}' -- at least one leg did not run and pass"
               exit 1
               ;;
             *)
