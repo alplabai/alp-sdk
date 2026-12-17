@@ -58,8 +58,11 @@ class TestAenDtsCoreOwnership(unittest.TestCase):
         shared = (DTS / "ensemble_e8_peripherals.dtsi").read_text(encoding="utf-8")
         he = (DTS / "ensemble_e8_he_peripherals.dtsi").read_text(encoding="utf-8")
         for n in HE_NODES:
-            self.assertIsNone(re.search(rf"^\t{n}: ", shared, re.M), n)
-            self.assertIsNotNone(re.search(rf"^\t{n}: ", he, re.M), n)
+            # Zephyr 4.5 declares lptimer0..3 itself, so the HE file re-binds
+            # those by label (`&lptimerN {`) instead of defining the node.
+            pat = rf"^(\t{n}: |&{n} \{{)"
+            self.assertIsNone(re.search(pat, shared, re.M), n)
+            self.assertIsNotNone(re.search(pat, he, re.M), n)
 
     def test_metadata_storage_is_he_only(self) -> None:
         for f in sorted((REPO / "metadata" / "e1m_modules").glob("E1M-AEN*.yaml")):

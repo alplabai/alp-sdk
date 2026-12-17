@@ -27,11 +27,11 @@ manifest-driven **top-level** `libraries:` selection.
 | `cmsis-nn`  | A    | (west pin) | Apache-2.0 | zephyr    | Cortex-M |
 | `nanopb`    | A    | 0.4.9.1    | Zlib       | zephyr    | — |
 | `zcbor`     | A    | 0.9.1      | Apache-2.0 | zephyr    | — |
-| `modbus`    | A    | 4.4.1      | Apache-2.0 | zephyr    | Cortex-M; Zephyr in-tree subsys |
+| `modbus`    | A    | 4.5.0      | Apache-2.0 | zephyr    | Cortex-M; Zephyr in-tree subsys |
 | `micro-ros` | B    | humble     | Apache-2.0 | zephyr    | Cortex-M; west pin + CONFIG_MICROROS ‡ |
 | `ros2`      | B    | jazzy      | Apache-2.0 | yocto     | Cortex-A; meta-ros2-jazzy layer ‡ |
-| `lwm2m`     | B    | 4.4.1      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
-| `coap`      | B    | 4.4.1      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
+| `lwm2m`     | B    | 4.5.0      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
+| `coap`      | B    | 4.5.0      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
 | `aws-iot`   | B    | 202412.00     | MIT | zephyr    | Zephyr; west project pin § |
 | `azure-iot` | B    | 1.5.0      | MIT        | zephyr    | Zephyr; west project pin § |
 | `canopennode` | B  | dec12fa3f0d790cafa8414a4c2930ea71ab72ffd | Apache-2.0 | zephyr | Cortex-M; own west pin; CAN controller |
@@ -39,7 +39,7 @@ manifest-driven **top-level** `libraries:` selection.
 | `cmsis-stream` | B | v3.2.0     | Apache-2.0 | zephyr    | west module `cmsisstream`; app must override `CONFIG_CMSISSTREAM_POOL_SECTION` off-AEN; app must also set `CONFIG_CPP=y` + a C++ stdlib choice |
 | `cmsis-cv`  | B    | (SHA pin, no upstream tags) | Apache-2.0 | zephyr | no upstream Zephyr module glue yet; recipe-only |
 | `arm-2d`    | B    | v1.2.6     | Apache-2.0 | zephyr    | no upstream Zephyr module glue yet; recipe-only |
-| `onnxruntime` | B  | 1.28.0     | MIT & Apache-2.0 | yocto | Cortex-A; own `meta-alp-sdk` recipe, upstream (not a vendor fork) |
+| `onnxruntime` | B  | 1.32.0     | MIT & Apache-2.0 | yocto | Cortex-A; own `meta-alp-sdk` recipe, upstream (not a vendor fork) |
 | `fatfs`     | B    | 0.16       | BSD-1-Clause | zephyr | Zephyr fs subsystem; exFAT cards need `CONFIG_FS_FATFS_EXFAT=y` + `CONFIG_FS_FATFS_LFN=y` in the app |
 
 `tan doctor` reports the selection for the project in scope (tier + licence +
@@ -70,7 +70,7 @@ device-to-cloud story; all Tier B (recipe-only), split by grounding:
 - `lwm2m` / `coap` are **upstream Zephyr in-tree subsystems** — real enable
   symbols transcribed from the pinned v4.4.0 tree (`CONFIG_LWM2M`,
   `subsys/net/lib/lwm2m/Kconfig`; `CONFIG_COAP`, `subsys/net/lib/coap/Kconfig`),
-  version `4.4.1` (the Zephyr release the subsystem ships with),
+  version `4.5.0` (the Zephyr release the subsystem ships with),
   `integration.zephyr.module: null` (no separate west module — the `zephyr`
   project carries them). LwM2M `select COAP`, so `libraries: [lwm2m]` pulls its
   transport in. LwM2M could merit Tier A on strength, but the ADR groups
@@ -95,7 +95,7 @@ device-to-cloud story; all Tier B (recipe-only), split by grounding:
 remaining curation set without inventing capabilities or symbols:
 
 - `modbus` is a **Tier A Zephyr in-tree subsystem** (`CONFIG_MODBUS` from
-  `subsys/modbus/Kconfig`, version `4.4.1`, Apache-2.0).  The native_sim CI
+  `subsys/modbus/Kconfig`, version `4.5.0`, Apache-2.0).  The native_sim CI
   lane uses `CONFIG_MODBUS_RAW_ADU`; serial RTU/ASCII deployments need a UART
   plus a devicetree `zephyr,modbus-serial` node.
 - `canopennode` is **Tier B CAN**.  On Zephyr v4.4.x the integration glue
@@ -251,7 +251,7 @@ artifact contains an inseparable Apache-2.0 component pulled in as a
 required build input. `onnxruntime` is the first case — its `onnx/onnx`
 model-format parser (Apache-2.0) is both a required git submodule
 (`cmake/external/onnx`) and a `cmake/deps.txt` entry, with no CPU-only build
-that excludes it, and its 325 KB `ThirdPartyNotices.txt` at v1.28.0 confirms
+that excludes it, and its 335 KB `ThirdPartyNotices.txt` at v1.32.0 confirms
 this is not a lone edge case. Writing `license: MIT` alone would be untrue
 about the redistributed `libonnxruntime.so`, and the manifest is what
 customers read to build their own compliance bill of materials for images

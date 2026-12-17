@@ -187,9 +187,19 @@ endmenu  # "Alp SDK per-library wiring"
 # ----------------------------------------------------------------------
 # mbedTLS PSA-crypto floor (issue #2173)
 # ----------------------------------------------------------------------
-# `libraries: [mbedtls]` emits CONFIG_MBEDTLS=y + CONFIG_MBEDTLS_BUILTIN=y
-# (metadata/libraries/mbedtls.yaml's integration.zephyr.kconfig) and nothing
-# else, which builds the SSL sources with PSA crypto OFF.  That does not
+# Zephyr 4.5 made `menuconfig MBEDTLS` depend on PSA_CRYPTO
+# ($ZEPHYR_BASE/modules/mbedtls/Kconfig), so a bare CONFIG_MBEDTLS=y is
+# DROPPED without a build error and the app links with no crypto backend
+# ("open FAILED (no backend)", alp-sdk#2995).  `libraries: [mbedtls]` therefore
+# emits CONFIG_PSA_CRYPTO=y ahead of CONFIG_MBEDTLS=y + CONFIG_MBEDTLS_BUILTIN=y
+# (metadata/libraries/mbedtls.yaml's integration.zephyr.kconfig): PSA_CRYPTO's
+# Mbed TLS provider (PSA_CRYPTO_PROVIDER_MBEDTLS, the default off TF-M) selects
+# MBEDTLS and MBEDTLS_PSA_CRYPTO_C.  zephyr/CMakeLists.txt refuses a build whose
+# conf files ask for CONFIG_MBEDTLS=y but whose .config lost it.  Zephyr 4.5 also
+# removed CONFIG_PSA_CRYPTO_CLIENT (a duplicate of PSA_CRYPTO); nothing here set it.
+#
+# Before 4.5 the manifest emitted only CONFIG_MBEDTLS=y + CONFIG_MBEDTLS_BUILTIN=y,
+# which builds the SSL sources with PSA crypto OFF.  That does not
 # compile: the pinned mbedtls' own internal header uses a PSA type
 # unconditionally --
 #
@@ -206,7 +216,10 @@ endmenu  # "Alp SDK per-library wiring"
 # MBEDTLS_PSA_CRYPTO_CLIENT (the symbol the header actually tests) is not
 # directly assignable: it is a non-prompt bool that defaults y on
 # `BUILD_WITH_TFM || MBEDTLS_PSA_CRYPTO_C`
-# ($ZEPHYR_BASE/modules/mbedtls/Kconfig.tf-psa-crypto).  So a TF-M build
+# ($ZEPHYR_BASE/modules/mbedtls/Kconfig.tf-psa-crypto; the Mbed TLS PSA
+# provider above selects MBEDTLS_PSA_CRYPTO_C on 4.5, and this symbol keeps the
+# SDK's own dependants -- the main-stack default, the weak-RNG policy -- true
+# for the same builds).  So a TF-M build
 # already has it and must NOT select MBEDTLS_PSA_CRYPTO_C (which itself
 # `depends on !BUILD_WITH_TFM` -- TF-M owns the crypto partition); every
 # other build has to turn PSA crypto on itself.  Hence the condition on the

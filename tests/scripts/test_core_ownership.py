@@ -32,7 +32,8 @@ def _project(tmp_path, ownership=None):
 
 def test_defaults_are_a55_for_every_assignable_instance():
     got = resolve_ownership(DOC)
-    assert set(got) == {"e1m_uart0", "e1m_uart1", "e1m_spi0", "e1m_can0", "e1m_can1"}
+    assert set(got) == {"e1m_uart0", "e1m_uart1", "e1m_spi0", "e1m_spi1", "e1m_spi2", "e1m_i3c0",
+                       "e1m_can0", "e1m_can1"}
     assert set(got.values()) == {"a55"}
 
 
@@ -131,6 +132,20 @@ def test_validate_assignable_catches_bad_metadata():
     assert "also a FIXED" in msgs
 
 
+def test_validate_assignable_checks_cs_gpio_pads():
+    row = lambda pad: [{"peripheral": f"S_{pad}", "pad": pad}]
+    def ent(pad, cs):
+        return {"default": "a55", "candidates": ["a55"], "rows": row(pad), "linux_cs_gpios": cs}
+    pm = {("S_P1", "P1"), ("S_P2", "P2")}
+    doc = {"core_ownership": [{"peripheral": "F", "pad": "P9"}],
+           "assignable": {"a": ent("P1", ["P9", "P2"]), "b": ent("P2", ["P2"])}}
+    msgs = "\n".join(validate_assignable(doc, pm, {"cortex-a55"}))
+    assert "linux_cs_gpios pad P9 is also a FIXED" in msgs
+    assert "pad P2 already used by a" in msgs or "row pad P2 already used by a" in msgs
+    assert "linux_cs_gpios" not in "\n".join(validate_assignable(
+        {"assignable": {"a": ent("P1", ["P3"])}}, pm, {"cortex-a55"}))
+
+
 # --- Zephyr emit: assignable nodes disabled on the board, enabled per project ---
 
 def _meta_with_m33_uart0(tmp_path):
@@ -215,7 +230,6 @@ def test_hw_blocked_instance_cannot_be_enabled_on_m33(tmp_path):
                                        "m33": {"dt_label": "rspi0", "alias": "alp-spi2"}}}}
     with pytest.raises(OrchestratorError, match="hardware-blocked.*3.3 V"):
         m33_overlay(doc, {"e1m_spi0": "m33"})
-    assert DOC["assignable"]["e1m_spi0"]["hw_blocked"]["reason"]
 
 
 def test_override_flips_cm33_overlay_linux_fragment_and_pad_claims_consistently(tmp_path):

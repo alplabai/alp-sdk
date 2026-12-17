@@ -76,7 +76,7 @@ Multi-domain sysbuild refusal (#2274)
 --------------------------------------
 Zephyr's own sysbuild flash plumbing runs this runner's ``do_run`` ONCE PER
 DOMAIN, not once per ``west flash`` invocation (facts below cited against
-Zephyr v4.4.1, this repo's pinned revision -- ``west.yml``'s ``zephyr:``
+Zephyr v4.5.0, this repo's pinned revision -- ``west.yml``'s ``zephyr:``
 entry): ``scripts/west_commands/flash.py`` hands ``do_run_common`` the
 sysbuild's top-level ``domains.yaml`` (``share/sysbuild/cmake/
 domains.cmake`` generates it at ``${CMAKE_BINARY_DIR}/domains.yaml``, the
@@ -388,7 +388,7 @@ def _build_atoc_config(name, app_shape):
 
 # Multi-domain sysbuild refusal (#2274) -- see the module docstring section
 # of the same name for the upstream Zephyr facts this relies on. Every
-# `path:line` citation below is against Zephyr v4.4.1, this repo's pinned
+# `path:line` citation below is against Zephyr v4.5.0, this repo's pinned
 # revision (west.yml's `zephyr:` entry) -- a stable citation, not a moving
 # target, since alp-sdk pins one Zephyr base and bumps it deliberately.
 

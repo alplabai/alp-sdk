@@ -58,6 +58,7 @@ integration:
   zephyr:
     module: mbedtls
     kconfig:
+      - CONFIG_PSA_CRYPTO=y
       - CONFIG_MBEDTLS=y
       - CONFIG_MBEDTLS_BUILTIN=y
       - CONFIG_ALP_MBEDTLS_PURE_C=y

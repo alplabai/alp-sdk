@@ -5,7 +5,7 @@
 
 /*
  * ARM MHUv2 mailbox, exposed through Zephyr's IPM API (compatible
- * "arm,mhuv2").  Vendored from the Apache-2.0 zephyr_alif fork
+ * "alif,mhuv2-ipm").  Vendored from the Apache-2.0 zephyr_alif fork
  * (drivers/ipm/ipm_arm_mhuv2.c) -- same SoC IP, register access unchanged.
  *
  * Why alp-sdk carries it: the Secure-Enclave service client lives in the
@@ -34,7 +34,7 @@
 #include <errno.h>
 #include "ipm_arm_mhuv2.h"
 
-#define DT_DRV_COMPAT	arm_mhuv2
+#define DT_DRV_COMPAT	alif_mhuv2_ipm
 
 #define TIMEOUT_TICKS		0xFFFF00
 #define CPU_LOOPS_PER_USEC	(Z_HZ_cyc / Z_HZ_us)

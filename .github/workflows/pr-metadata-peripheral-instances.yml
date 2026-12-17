@@ -5,7 +5,7 @@
 #
 # This used to be a step in pr-twister.yml's `matrix.shard == 1` leg,
 # reusing that job's already-bootstrapped Zephyr workspace. Moved out on
-# purpose: that job pins Zephyr via `west init -m ... --mr v4.4.1` as the
+# purpose: that job pins Zephyr via `west init -m ... --mr v4.5.0` as the
 # FULL twister oracle, so any future version bump that happens to touch
 # dts/arm/renesas/rz/rzv/r9a09g056.dtsi would make `--check` return STALE,
 # failing `twister-shard 1/8`, which fails the required aggregator

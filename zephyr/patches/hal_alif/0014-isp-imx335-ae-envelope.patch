@@ -1,123 +1,3 @@
-diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index e8f2e8b..cd9b4d8 100644
---- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-+++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -33,6 +33,14 @@
- #include "imx296_ae_envelope.h"
- #endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
- 
-+/*
-+ * alp-sdk fix (Alp Lab AB, #2327 Stage B): same reasoning as the two
-+ * includes above, for IMX335's IMX335_AE_* macros (imx335_ae_envelope.h).
-+ */
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
-+#include "imx335_ae_envelope.h"
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) */
-+
- #ifdef __cplusplus
- extern "C"{
- #endif
-@@ -170,6 +178,37 @@ static ISP_CALIB_DATA_S isp_calib_param = {
- 				.aeRunInterval = 1,
- 				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
- 				.dampOver = 0x40,
-+#elif defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
-+			/*
-+			 * alp-sdk fix (Alp Lab AB, #2327 Stage B): same mechanism as the
-+			 * IMX296 arm above, IMX335's own envelope instead
-+			 * (imx335_ae_envelope.h's IMX335_AE_* macros -- see that header's
-+			 * comment). AWB/CCM stay on the ARX3A0 #else arm for IMX335 below
-+			 * (this #elif only replaces the .ae block) -- there is no
-+			 * IMX335-fitted colour calibration; BUILD-ONLY, no bench run
-+			 * backs any figure this arm uses.
-+			 */
-+			.manualAttr = {
-+				.intTime = IMX335_AE_EXP_TIME_MAX_US / 2,
-+				.again = IMX335_AE_MIN_AGAIN,
-+				.dgain = IMX335_AE_MIN_DGAIN,
-+			},
-+			.autoAttr = {
-+				.expTimeRange = {
-+					.min =  32,
-+					.max =  IMX335_AE_EXP_TIME_MAX_US,
-+				},
-+				.againRange = {
-+					.min = IMX335_AE_MIN_AGAIN,
-+					.max = IMX335_AE_MAX_AGAIN,
-+				},
-+				.dgainRange = {
-+					.min = IMX335_AE_MIN_DGAIN,
-+					.max = IMX335_AE_MAX_DGAIN,
-+				},
-+				.aeRunInterval = 1,
-+				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
-+				.dampOver = 0x40,
- #else /* ARX3A0 (Alif's stock calibration, unchanged) */
- 			.manualAttr = {
- 				.intTime = 100000,
-diff --git a/drivers/isp/isp_wrapper/inc/sensor_attributes.h b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-index e7343f6..4c19c4c 100644
---- a/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-+++ b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-@@ -89,7 +89,33 @@ extern "C"{
-  * comments -- so an OV5647 (or any non-IMX296) build's sensor_attributes
-  * stays bit-identical to before this patch.
-  */
--#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
-+static AE_SNS_DEFAULT_S sensor_attributes = {
-+	.fullLinesMax = 0xFFFF,
-+	.fullLinesStd = 4500,
-+	.fullLines = 4500,
-+	.fps = 30 * ISP_SNS_FPS_ACCU, /* upstream driver default, not bench-measured -- see imx335_ae_envelope.h */
-+	.maxIntLine = 4483,
-+	.minIntLine = 0x1,
-+	.intLineStep = 1,
-+	.maxAgain = 32382, /* 30.0 dB analog-only ceiling (Sony flyer) -- see imx335_ae_envelope.h */
-+	.minAgain = 1024,
-+	.againStep = 1,
-+	.maxDgain = 1024,
-+	.minDgain = 1024,
-+	.dgainStep = 1,
-+	.aeRunInterval = 1,
-+	.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
-+
-+	.dampOver = 0x40,
-+	.dampUnder = 0x40,
-+	.tolerance = 1,
-+
-+	.initExposure = 80,
-+	.aeMode = AE_MODE_FIX_FRAME_RATE,
-+	.gainThreshold = 1024,
-+};
-+#elif defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
- static AE_SNS_DEFAULT_S sensor_attributes = {
- 	.fullLinesMax = 0xFFFF,
- 	.fullLinesStd = 1118,
-@@ -141,7 +167,7 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
- 	.aeMode = AE_MODE_FIX_FRAME_RATE,
- 	.gainThreshold = 1024,
- };
--#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) / defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
- 
- /*
-  * alp-sdk fix (Alp Lab AB, #2271): isp_param_conf.h's OV5647 .ae calibration
-@@ -168,6 +194,14 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
-  */
- #include "imx296_ae_envelope.h"
- #endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
-+/*
-+ * alp-sdk fix (Alp Lab AB, #2327 Stage B): same by-hand-invariant status as
-+ * the includes above -- isp_param_conf.h's IMX335 .ae calibration block
-+ * needs these SAME facts as the AE_SNS_DEFAULT_S #if arm above.
-+ */
-+#include "imx335_ae_envelope.h"
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) */
- 
- #ifdef __cplusplus
- }
 diff --git a/drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h b/drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h
 new file mode 100644
 index 0000000..bfb7bce
@@ -235,3 +115,123 @@ index 0000000..bfb7bce
 +	       "1 ctrl unit per line for IMX335) overflows the 20-bit video-ctrl exposure field");
 +
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H */
+diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
+index a71977f..436e1e9 100644
+--- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
++++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
+@@ -38,6 +38,14 @@
+ #include "imx296_ae_envelope.h"
+ #endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
+ 
++/*
++ * alp-sdk fix (Alp Lab AB, #2327 Stage B): same reasoning as the two
++ * includes above, for IMX335's IMX335_AE_* macros (imx335_ae_envelope.h).
++ */
++#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
++#include "imx335_ae_envelope.h"
++#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) */
++
+ #ifdef __cplusplus
+ extern "C"{
+ #endif
+@@ -175,6 +183,37 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+ 				.aeRunInterval = 1,
+ 				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
+ 				.dampOver = 0x40,
++#elif defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
++			/*
++			 * alp-sdk fix (Alp Lab AB, #2327 Stage B): same mechanism as the
++			 * IMX296 arm above, IMX335's own envelope instead
++			 * (imx335_ae_envelope.h's IMX335_AE_* macros -- see that header's
++			 * comment). AWB/CCM stay on the ARX3A0 #else arm for IMX335 below
++			 * (this #elif only replaces the .ae block) -- there is no
++			 * IMX335-fitted colour calibration; BUILD-ONLY, no bench run
++			 * backs any figure this arm uses.
++			 */
++			.manualAttr = {
++				.intTime = IMX335_AE_EXP_TIME_MAX_US / 2,
++				.again = IMX335_AE_MIN_AGAIN,
++				.dgain = IMX335_AE_MIN_DGAIN,
++			},
++			.autoAttr = {
++				.expTimeRange = {
++					.min =  32,
++					.max =  IMX335_AE_EXP_TIME_MAX_US,
++				},
++				.againRange = {
++					.min = IMX335_AE_MIN_AGAIN,
++					.max = IMX335_AE_MAX_AGAIN,
++				},
++				.dgainRange = {
++					.min = IMX335_AE_MIN_DGAIN,
++					.max = IMX335_AE_MAX_DGAIN,
++				},
++				.aeRunInterval = 1,
++				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
++				.dampOver = 0x40,
+ #else /* ARX3A0 (Alif's stock calibration, unchanged) */
+ 			.manualAttr = {
+ 				.intTime = 100000,
+diff --git a/drivers/isp/isp_wrapper/inc/sensor_attributes.h b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
+index e7343f6..4c19c4c 100644
+--- a/drivers/isp/isp_wrapper/inc/sensor_attributes.h
++++ b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
+@@ -89,7 +89,33 @@ extern "C"{
+  * comments -- so an OV5647 (or any non-IMX296) build's sensor_attributes
+  * stays bit-identical to before this patch.
+  */
+-#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
++#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
++static AE_SNS_DEFAULT_S sensor_attributes = {
++	.fullLinesMax = 0xFFFF,
++	.fullLinesStd = 4500,
++	.fullLines = 4500,
++	.fps = 30 * ISP_SNS_FPS_ACCU, /* upstream driver default, not bench-measured -- see imx335_ae_envelope.h */
++	.maxIntLine = 4483,
++	.minIntLine = 0x1,
++	.intLineStep = 1,
++	.maxAgain = 32382, /* 30.0 dB analog-only ceiling (Sony flyer) -- see imx335_ae_envelope.h */
++	.minAgain = 1024,
++	.againStep = 1,
++	.maxDgain = 1024,
++	.minDgain = 1024,
++	.dgainStep = 1,
++	.aeRunInterval = 1,
++	.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
++
++	.dampOver = 0x40,
++	.dampUnder = 0x40,
++	.tolerance = 1,
++
++	.initExposure = 80,
++	.aeMode = AE_MODE_FIX_FRAME_RATE,
++	.gainThreshold = 1024,
++};
++#elif defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
+ static AE_SNS_DEFAULT_S sensor_attributes = {
+ 	.fullLinesMax = 0xFFFF,
+ 	.fullLinesStd = 1118,
+@@ -141,7 +167,7 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
+ 	.aeMode = AE_MODE_FIX_FRAME_RATE,
+ 	.gainThreshold = 1024,
+ };
+-#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
++#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) / defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
+ 
+ /*
+  * alp-sdk fix (Alp Lab AB, #2271): isp_param_conf.h's OV5647 .ae calibration
+@@ -168,6 +194,14 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
+  */
+ #include "imx296_ae_envelope.h"
+ #endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
++#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
++/*
++ * alp-sdk fix (Alp Lab AB, #2327 Stage B): same by-hand-invariant status as
++ * the includes above -- isp_param_conf.h's IMX335 .ae calibration block
++ * needs these SAME facts as the AE_SNS_DEFAULT_S #if arm above.
++ */
++#include "imx335_ae_envelope.h"
++#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX335) */
+ 
+ #ifdef __cplusplus
+ }
