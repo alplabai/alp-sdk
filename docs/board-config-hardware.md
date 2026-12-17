@@ -49,6 +49,13 @@ for this hardware" two ways:
   factory-fresh module's NOT_PROVISIONED read never reaches this check.
   A production build that would rather halt than risk driving a pad on
   the wrong chip opts in via `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL`.
+  That halt happens at `APPLICATION` init level: it stops `main()` and
+  every pad the application dispatches, but device pinctrl defaults and
+  earlier `SYS_INIT`s (camera enable, the som_power boot restore) have
+  already configured their pads, and it does not fire on an unreadable
+  or unprovisioned manifest
+  ([#3162](https://github.com/alplabai/alp-sdk/issues/3162) tracks
+  runtime `hw_rev` selection).
   On an AEN target with the CC3501E GPIO proxy enabled
   (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 get a STRONGER,
   per-pin runtime guard on top of this boot-banner warning:

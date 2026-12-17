@@ -284,7 +284,9 @@ static void alp_print_unit_identity(const alp_hw_info_t *info)
  *     yet), and bricking a developer's board over a revision string is a
  *     worse failure mode than a possibly-wrong pin.  A production build
  *     that wants to fail closed instead opts in via
- *     CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL.
+ *     CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL -- which stops the
+ *     application, not the pads already configured before it (see the
+ *     last point below).
  *   - This check lives entirely inside the boot banner (compiled only
  *     under CONFIG_ALP_SDK_BANNER); a build that turns the banner off for
  *     footprint gets neither this warning nor CONFIG_ALP_SDK_HW_REV_
@@ -299,8 +301,19 @@ static void alp_print_unit_identity(const alp_hw_info_t *info)
  *     dispatcher (I2C/SPI/PWM/...) consults a pad-route table at
  *     runtime, so a hardcoded pin-to-chip assumption in application code
  *     outside GPIO is still only caught by this boot-banner warning, or
- *     by opting into CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL to halt before
- *     any pad is dispatched at all.
+ *     by opting into CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL.
+ *   - What CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL halts: this check runs
+ *     from alp_sdk_banner() at APPLICATION level, so k_panic() stops
+ *     main() and the later APPLICATION inits -- every pad the application
+ *     dispatches through an alp handle.  It does NOT undo what ran
+ *     before it: each enabled devicetree peripheral has already applied
+ *     its PINCTRL_STATE_DEFAULT, alp_camera_enable_init() (POST_KERNEL)
+ *     has already driven its enable pad active, and the som_power boot
+ *     restore (POST_KERNEL) may already have driven power-domain pads.
+ *     It also never fires when the manifest read is not ALP_OK
+ *     (unprovisioned or unreadable).  Issue #3162 tracks runtime hw_rev
+ *     selection, which configures revision-dependent pads only after the
+ *     EEPROM read.
  */
 static void alp_check_hw_rev_match(const alp_hw_info_t *info)
 {
