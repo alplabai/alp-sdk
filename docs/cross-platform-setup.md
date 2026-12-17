@@ -93,7 +93,7 @@ Every host workflow needs Python. Three contracts matter:
   the single source; every CI workflow's `actions/setup-python`
   reads it via `python-version-file`, so CI always runs exactly
   the pinned version.
-- **Zephyr's own build floor: 3.12.** Zephyr v4.4.1's
+- **Zephyr's own build floor: 3.12.** Zephyr v4.5.0's
   `cmake/modules/python.cmake` hardcodes
   `set(PYTHON_MINIMUM_REQUIRED 3.12)` and
   `find_package(Python3 3.12 REQUIRED)`, so a `west build`/CMake

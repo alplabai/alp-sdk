@@ -82,7 +82,7 @@ typedef struct st_mhu_b_ns_instance_ctrl
     mhu_callback_args_t * p_callback_memory;
 
     /* Pointer to context to be passed into callback function */
-    void const * p_context;
+    void * p_context;
 } mhu_b_ns_instance_ctrl_t;
 
 /** R_MHU_B_NS extended configuration.  Unlike r_mhu_ns_extended_cfg_t (whose
@@ -117,7 +117,7 @@ fsp_err_t R_MHU_B_NS_Close(mhu_ctrl_t * const p_ctrl);
 
 fsp_err_t R_MHU_B_NS_CallbackSet(mhu_ctrl_t * const          p_api_ctrl,
                                  void (                    * p_callback)(mhu_callback_args_t *),
-                                 void const * const          p_context,
+                                 void * const                p_context,
                                  mhu_callback_args_t * const p_callback_memory);
 
 void R_MHU_B_NS_IsrSub(uint32_t irq);

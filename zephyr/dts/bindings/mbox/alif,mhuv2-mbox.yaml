@@ -13,14 +13,14 @@
 # through the MHU itself; the OpenAMP static-vrings carry data in shared SRAM
 # and the MHU only rings a per-bit doorbell.
 #
-# A DISTINCT compatible `alif,mhuv2-mbox` is used deliberately (NOT `arm,mhuv2`)
-# so this binding never collides with the `arm,mhuv2` mhu-class binding shipped
+# A DISTINCT compatible `alif,mhuv2-mbox` is used deliberately (NOT `alif,mhuv2-ipm`)
+# so this binding never collides with the `alif,mhuv2-ipm` mhu-class binding shipped
 # by the opt-in alifsemi/zephyr_alif fork; the whole stack works on the DEFAULT
 # upstream-Zephyr + hal_alif base with no fork.
 #
 # The single mbox cell is the doorbell BIT INDEX (0..31) inside channel-window 0
 # of the frame. We use window 0 only. This is intentionally NOT the Linux
-# 2-cell `arm,mhuv2` form (Linux encodes <channel-window doorbell>); Zephyr's
+# 2-cell `alif,mhuv2-ipm` form (Linux encodes <channel-window doorbell>); Zephyr's
 # MBOX API addresses a single uint32_t channel id, which here maps to the bit.
 #
 # Register offsets and the AEN dual-M55 node addresses/IRQs were transcribed

@@ -97,7 +97,7 @@ firmware -- got os: '<os>'.
 
 **"Determined by the core class" is how the SDK reports it, not why it
 is true.**  Zephyr runs on Cortex-A: upstream Zephyr at the pinned
-[v4.4.1](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
+[v4.5.0](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
 `include/zephyr/arch/arm/cortex_a_r/`.  So `zephyr` on an A-class core
 is not physically impossible — **alp-sdk has chosen not to support that
 combination**.  We carry exactly two OSes, Yocto for Linux and Zephyr
@@ -790,7 +790,7 @@ the wrong peer and emit fails naming the `os` / `core_class` constraint.
 Two honest limits are recorded in the manifest headers rather than
 hidden:
 
-- **micro-ROS is not yet pinned** in the Zephyr v4.4.1 `west.yml`. Its
+- **micro-ROS is not yet pinned** in the Zephyr v4.5.0 `west.yml`. Its
   manifest names the upstream `micro_ros_zephyr_module` (branch
   `humble`) as a west prerequisite and enables **by module presence**
   (no invented Kconfig); emit renders the selection tag with no

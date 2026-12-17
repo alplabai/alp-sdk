@@ -95,7 +95,7 @@ static int mock_set_enabled(const struct device *dev, mbox_channel_id_t ch, bool
 	return 0;
 }
 
-static const struct mbox_driver_api mock_api = {
+static DEVICE_API(mbox, mock_api) = {
 	.send              = mock_send,
 	.register_callback = mock_register,
 	.mtu_get           = mock_mtu,

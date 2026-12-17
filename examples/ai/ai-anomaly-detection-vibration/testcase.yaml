@@ -10,7 +10,7 @@ sample:
     native_sim exercises the framing path against the CPU reference
     kernels.  The ICM-42670 is populated on BOTH EVK variants.
 common:
-  tags: ai inference industrial predictive-maintenance marketing showcase
+  tags: [ai, inference, industrial, predictive-maintenance, marketing, showcase]
 tests:
   alp_sdk.example.ai_anomaly_detection_vibration.e1m_evk:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf

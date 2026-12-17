@@ -66,10 +66,10 @@ swap_size_erased_collision`.
 Signed-off-by: Alp Lab AB <contact@alplab.ai>
 ---
 diff --git a/sim/mcuboot-sys/csupport/run.c b/sim/mcuboot-sys/csupport/run.c
-index 3e360ee..fd4c347 100644
+index 665f5e7..09ef866 100644
 --- a/sim/mcuboot-sys/csupport/run.c
 +++ b/sim/mcuboot-sys/csupport/run.c
-@@ -416,6 +416,75 @@ int flash_area_write(const struct flash_area *area, uint32_t off, const void *sr
+@@ -422,6 +422,75 @@ int flash_area_write(const struct flash_area *area, uint32_t off, const void *sr
      return sim_flash_write(area->fa_device_id, area->fa_off + off, src, len);
  }
  
@@ -146,10 +146,10 @@ index 3e360ee..fd4c347 100644
  {
      BOOT_LOG_SIM("%s: area=%d, off=%x, len=%x", __func__,
 diff --git a/sim/mcuboot-sys/src/c.rs b/sim/mcuboot-sys/src/c.rs
-index 015d91c..e45f741 100644
+index c492385..c9329c7 100644
 --- a/sim/mcuboot-sys/src/c.rs
 +++ b/sim/mcuboot-sys/src/c.rs
-@@ -137,6 +137,35 @@ pub fn boot_load_image_from_flash_to_sram(multiflash: &mut SimMultiFlash, areade
+@@ -149,6 +149,35 @@ pub fn boot_load_image_from_flash_to_sram(multiflash: &mut SimMultiFlash, areade
      result == 0
  }
  
@@ -185,7 +185,7 @@ index 015d91c..e45f741 100644
  pub fn boot_trailer_sz(align: u32) -> u32 {
      unsafe { raw::boot_trailer_sz(align) }
  }
-@@ -206,6 +235,9 @@ mod raw {
+@@ -225,6 +254,9 @@ mod raw {
          pub fn invoke_boot_load_image_from_flash_to_sram(sim_ctx: *mut CSimContext,
              areadesc: *const CAreaDesc) -> libc::c_int;
  
@@ -194,12 +194,12 @@ index 015d91c..e45f741 100644
 +
          pub fn boot_trailer_sz(min_write_sz: u32) -> u32;
          pub fn boot_status_sz(min_write_sz: u32) -> u32;
- 
+         pub fn boot_scratch_trailer_sz(min_write_sz: u32) -> u32;
 diff --git a/sim/src/image.rs b/sim/src/image.rs
-index 286c1c3..97cddc6 100644
+index 19754b7..2a99e0f 100644
 --- a/sim/src/image.rs
 +++ b/sim/src/image.rs
-@@ -1263,6 +1263,132 @@ impl Images {
+@@ -1507,6 +1507,132 @@ impl Images {
          }
      }
  
@@ -333,7 +333,7 @@ index 286c1c3..97cddc6 100644
      /// bootloader merely selects which partition is the proper one to boot.
      pub fn run_direct_xip(&self) -> bool {
 diff --git a/sim/tests/core.rs b/sim/tests/core.rs
-index b7be753..1cc7faf 100644
+index 516ce61..d9a8985 100644
 --- a/sim/tests/core.rs
 +++ b/sim/tests/core.rs
 @@ -65,6 +65,7 @@ sim_test!(wrong_load_addr, make_bad_secondary_slot_image(ImageManipulation::Wron

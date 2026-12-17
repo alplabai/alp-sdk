@@ -32,13 +32,13 @@ Claim the bus in target (slave) mode using the portable
 
 ## Availability
 
-This example's `prj.conf` sets `CONFIG_SPI_SLAVE=y` -- an
+This example's `prj.conf` sets `CONFIG_SPI_PERIPHERAL=y` -- an
 app-level upstream-Zephyr toggle the `board.yaml` derivation does
 not cover; every in-tree SPI driver compiles its slave/target
 path only when it is set.
 
 Zephyr's SPI slave support is patchy -- some SoC controller
-drivers reject `SPI_OP_MODE_SLAVE`.  Backends or drivers without
+drivers reject `SPI_OP_MODE_PERIPHERAL`.  Backends or drivers without
 slave mode fail with `ALP_ERR_NOSUPPORT` (or `ALP_ERR_NOT_READY`
 when the bus alias is unset), which the example handles by
 printing the diagnostic and exiting -- that is the expected
@@ -94,5 +94,5 @@ tan flash
   "SPI -- target (slave) mode" section documents the full contract.
 - [`examples/peripheral-io/spi-loopback/`](../spi-loopback/) -- single-chip self-test.
 - [`examples/peripheral-io/spi-master/`](../spi-master/) -- discrete master companion.
-- Zephyr `spi_transceive` with `SPI_OP_MODE_SLAVE` -- the upstream
+- Zephyr `spi_transceive` with `SPI_OP_MODE_PERIPHERAL` -- the upstream
   mechanism the Zephyr backend dispatches through.

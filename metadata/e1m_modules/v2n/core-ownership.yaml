@@ -414,8 +414,8 @@ assignable:
     linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P90-P94 = MOSIA/MISOA/RSPCKA/SSLA0/SSLA1 at function 1; kernel spi-rzv2h-rspi (CONFIG_SPI_RZV2H_RSPI) binds &rspi0. Bench 2026-12-17, E1M-V2M103 2026W38-000A on E1M-X EVK 2641-R2, kernel 6.1.141-cip43, DTB from 55632fdb1: rzv2h_rspi 12800000.spi probed (DMA available), spi0 in /sys/class/spi_master. Probe and pinmux verified on silicon; no pinctrl conflicts or probe errors in dmesg. Transfers not yet exercised (no client device on the EVK bus) (#3096)."
     default: "a55"
     # "m33" is added once the `m33:` devicetree block exists (the driver is
-    # zephyr/drivers/spi/spi_renesas_rz_spi_b.c + hal_renesas rzv r_spi_b, but
-    # the SPI_B CM33 interrupt routing and the Zephyr node are not in metadata).
+      # upstream Zephyr's drivers/spi/spi_renesas_rz.c + hal_renesas rzv r_spi_b, but
+      # the SPI_B CM33 interrupt routing and the Zephyr node are not in metadata).
     candidates: ["a55"]
     rows:
       - { peripheral: "RSPI0_MISOA", pad: "P91" }
