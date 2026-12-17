@@ -222,7 +222,11 @@ som:
                             # is the app's call, not automatic.
                             # There is no SoM-side ADC cross-check; a
                             # carrier BOARD_ID divider is a separate
-                            # path.
+                            # path.  Omitting it while the family has
+                            # more than one buildable revision prints
+                            # an `alp-sdk: WARNING:` naming the
+                            # resolved default; set it to the revision
+                            # of your module.
 
   overrides:                # rare -- only for custom SoM variants
     secure_element: none    # custom AEN without the OPTIGA Trust M

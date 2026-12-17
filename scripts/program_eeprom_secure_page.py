@@ -157,8 +157,8 @@ def main() -> int:
     hw_rev = _manifest._resolve_hw_rev(project, args.metadata_root)
     mfg = _manifest._parse_date(args.mfg_date)
 
-    datecode = _manifest._resolve_board_datecode(family, args.metadata_root)
-    hw_rev_field = f"{datecode}-{hw_rev}" if datecode else hw_rev
+    hw_rev_field = _manifest._resolve_board_designator(
+        family, args.metadata_root, hw_rev)
 
     blob = _build_mirror(sku, hw_rev_field, args.serial, mfg)
     if len(blob) != MIRROR_SIZE:
