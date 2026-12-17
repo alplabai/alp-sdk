@@ -79,13 +79,13 @@ ZTEST(alp_peripheral, test_uart_open_rejects_xon_xoff_flow_control)
 ZTEST(alp_peripheral, test_uart_open_rejects_rts_cts_when_controller_cannot_configure)
 {
 	/* Skip when uart0's controller CAN configure flow control at runtime. */
-	const struct device *dev = DEVICE_DT_GET(DT_ALIAS(alp_uart0));
-	struct uart_config  probe = {
-	    .baudrate  = 115200,
-	    .parity    = UART_CFG_PARITY_NONE,
-	    .stop_bits = UART_CFG_STOP_BITS_1,
-	    .data_bits = UART_CFG_DATA_BITS_8,
-	    .flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS,
+	const struct device *dev   = DEVICE_DT_GET(DT_ALIAS(alp_uart0));
+	struct uart_config   probe = {
+		.baudrate  = 115200,
+		.parity    = UART_CFG_PARITY_NONE,
+		.stop_bits = UART_CFG_STOP_BITS_1,
+		.data_bits = UART_CFG_DATA_BITS_8,
+		.flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS,
 	};
 	int probe_rc = uart_configure(dev, &probe);
 

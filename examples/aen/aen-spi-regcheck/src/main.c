@@ -95,8 +95,8 @@ int main(void)
 	/* No .cs: no cs-gpios, controller SER drives SS (HW SS0 on P5_2); the
 	 * field zero-initializes to that already. */
 	struct spi_config cfg = {
-		.frequency = TEST_FREQ_HZ,
-		.operation = SPI_OP_MODE_CONTROLLER | SPI_TRANSFER_MSB | SPI_WORD_SET(8) | SPI_MODE_LOOP,
+		.frequency  = TEST_FREQ_HZ,
+		.operation  = SPI_OP_MODE_CONTROLLER | SPI_TRANSFER_MSB | SPI_WORD_SET(8) | SPI_MODE_LOOP,
 		.peripheral = 0, /* HW SS0 (SS0_B on P5_2) */
 	};
 
