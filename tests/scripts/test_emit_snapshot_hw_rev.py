@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -69,9 +71,10 @@ def test_every_aen_sku_has_an_r2_routing_golden(sku):
         f"scripts/check_emit_snapshots.py, then run it with --update")
 
 
-@pytest.mark.parametrize("snap_id,board", sorted(_hwrev_cases().items()))
+@pytest.mark.parametrize("snap_id,board", sorted(
+    (k, v) for k, v in _hwrev_cases().items() if k.startswith("hwrev-aen")))
 def test_fixture_pins_its_revision_explicitly(snap_id, board):
-    """The rev comes from the fixture, never from `default_hw_rev`."""
+    """The SoM rev comes from the fixture, never from `default_hw_rev`."""
     rev = snap_id.split(".")[0].rsplit("-", 1)[1]
     doc = yaml.safe_load((REPO / board).read_text(encoding="utf-8"))
     assert doc["som"].get("hw_rev") == rev, (
@@ -115,3 +118,98 @@ def test_r2_routing_is_identical_across_aen_skus():
     for sku, routes in tables.items():
         assert routes == reference, (
             f"{sku} R2 routing differs from {reference_sku}")
+
+
+# ---------------------------------------------------------------------
+# Carrier revision (#3163): board.yaml top-level `hw_rev:` on e1m-evk
+# ---------------------------------------------------------------------
+
+EVK_PRESET = REPO / "metadata" / "boards" / "e1m-evk.yaml"
+EVK_R3_BOARD = SNAP_DIR / "boards" / "evk-r3" / "board.yaml"
+EVK_R2_BOARD = SNAP_DIR / "boards" / "aen801-r2" / "board.yaml"
+
+
+def _evk_r3_changes() -> tuple[dict[str, str], set[str]]:
+    """({macro: e1m} from r3 `route_overrides:`, r3 `route_removals:`)."""
+    rev = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))["hw_revisions"]["r3"]
+    overrides = {e["macro"]: e["e1m"]
+                 for entries in (rev.get("route_overrides") or {}).values()
+                 for e in entries}
+    return overrides, set(rev.get("route_removals") or [])
+
+
+def _board_rows(table: dict) -> dict[str, dict]:
+    return {r["board_macro"]: r for r in table["routes"] if r.get("board_macro")}
+
+
+def test_evk_r3_routes_differ_from_r2_at_exactly_the_r3_macros():
+    overrides, removals = _evk_r3_changes()
+    assert overrides or removals, "e1m-evk r3 declares no route changes"
+
+    r2 = _board_rows(_golden("aen801-r2"))
+    r3 = _board_rows(json.loads(
+        (SNAP_DIR / "hwrev-evk-r3.composed-route-table.snap").read_text(encoding="utf-8")))
+
+    assert set(r2) - set(r3) == removals
+    assert set(r3) - set(r2) == set()
+    changed = {m for m in r3 if r3[m] != r2[m]}
+    assert changed == set(overrides), (
+        f"r2/r3 differ at {sorted(changed)}, e1m-evk.yaml r3 overrides "
+        f"{sorted(overrides)}")
+    for macro, e1m in overrides.items():
+        assert r3[macro]["e1m"] == e1m
+
+
+def _load(path: Path):
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate import load_board_yaml
+    return load_board_yaml(path)
+
+
+def test_carrier_r3_build_defines_the_revision_selector(tmp_path):
+    """Declaring `hw_rev: r3` is enough: the Zephyr alp.conf, the plain-CMake
+    args and the Yocto local.conf all carry ALP_E1M_EVK_HW_REV_R3, the macro
+    include/alp/boards/alp_e1m_evk_routes.h keys its r3 block on."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.kconfig import (_slice_alp_conf, _slice_cmake_args,
+                                         _slice_local_conf)
+    define = "ALP_E1M_EVK_HW_REV_R3"
+    header = (REPO / "include" / "alp" / "boards" / "alp_e1m_evk_routes.h")
+    assert f"#ifdef {define}" in header.read_text(encoding="utf-8")
+
+    r3 = _load(EVK_R3_BOARD)
+    assert r3.board_hw_rev == "r3"
+    slice_ = r3.cores["m55_hp"]
+    assert f"-D{define}" in _slice_alp_conf(r3, slice_)
+    assert f"-D{define}" in _slice_cmake_args(r3, slice_).splitlines()
+
+    r2 = _load(EVK_R2_BOARD)
+    assert "HW_REV_" not in _slice_cmake_args(r2, r2.cores["m55_hp"])
+    assert "_HW_REV_R" not in _slice_alp_conf(r2, r2.cores["m55_hp"])
+
+    yocto = tmp_path / "board.yaml"
+    yocto.write_text(
+        "som:\n  sku: E1M-AEN801\n  hw_rev: r2\npreset: e1m-evk\nhw_rev: r3\n"
+        "cores:\n  a32_cluster:\n    os: yocto\n    image: alp-image-edge\n",
+        encoding="utf-8")
+    project = _load(yocto)
+    out = _slice_local_conf(project, project.cores["a32_cluster"])
+    assert f'ALP_SDK_BOARD_HW_REV_DEFINE ?= "{define}"' in out
+
+
+def test_composed_route_table_refuses_an_unknown_carrier_revision(tmp_path):
+    """The route-table emit resolves the board on its own, so it must refuse
+    an undeclared carrier hw_rev rather than emit the base routes."""
+    import subprocess
+    board = tmp_path / "board.yaml"
+    board.write_text(
+        "som:\n  sku: E1M-AEN801\n  hw_rev: r2\npreset: e1m-evk\nhw_rev: r9\n"
+        "cores:\n  m55_hp:\n    app: ./src\n    peripherals: []\n",
+        encoding="utf-8")
+    rv = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "alp_project.py"),
+         "--input", str(board), "--emit", "composed-route-table"],
+        capture_output=True, text=True, encoding="utf-8", cwd=REPO, check=False,
+        env={**os.environ, "PYTHONPATH": str(REPO / "scripts")})
+    assert rv.returncode != 0
+    assert "'r9'" in rv.stderr

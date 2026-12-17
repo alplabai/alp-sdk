@@ -22,6 +22,30 @@ from alp_project_loader import (
     _resolve_pad_routes,
     _resolve_silicon_variant,
 )
+from gen_board_header import board_rev_routes
+
+
+def _check_carrier_hw_rev(board_preset: dict[str, Any],
+                          hw_rev: str | None) -> None:
+    """Refuse a carrier hw_rev the board's `hw_revisions:` table does not
+    declare, or declares unbuildable -- the same two refusals
+    `alp_orchestrate.loader` applies, needed here because this emit path
+    resolves the board on its own (the SoM side has the matching gate in
+    `_hwrev_pad_route_overrides`).  A board with no table is not judged."""
+    from alp_orchestrate import sdk_compat
+    from alp_orchestrate.models import (SdkRevisionNotBuildable,
+                                        SdkRevisionUnknown)
+    name = board_preset.get("name")
+    if sdk_compat.revision_known(board_preset, hw_rev) is False:
+        available = sorted((board_preset.get("hw_revisions") or {}).keys())
+        raise SdkRevisionUnknown(
+            f"board {name} hw_rev {hw_rev!r} is not a known hardware "
+            f"revision. Available hw_rev(s) for {name}: {available}.")
+    if sdk_compat.revision_buildable(board_preset, hw_rev) is False:
+        status = sdk_compat.board_revision(board_preset, hw_rev).get("status")
+        raise SdkRevisionNotBuildable(
+            f"board {name} hw_rev {hw_rev!r} exists but is not buildable "
+            f"(status: {status!r}).")
 
 
 # ---------------------------------------------------------------------
@@ -69,7 +93,13 @@ def _composed_route_rows(
     board_entries: list[tuple[str, dict[str, Any]]] = []
     seen_from_board: set[str] = set()
     if board_preset is not None:
-        e1m_routes = board_preset.get("e1m_routes") or {}
+        # The carrier revision (board.yaml top-level `hw_rev:`, else the
+        # preset's `default_hw_rev`) applies its `route_overrides:` /
+        # `route_removals:` exactly as the generated board header does
+        # (#3163); before, every carrier revision emitted the base routes.
+        board_hw_rev = project.get("hw_rev") or board_preset.get("default_hw_rev")
+        _check_carrier_hw_rev(board_preset, board_hw_rev)
+        e1m_routes = board_rev_routes(board_preset, board_hw_rev)
         for category, entries in e1m_routes.items():
             if not isinstance(entries, list):
                 continue

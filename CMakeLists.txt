@@ -178,6 +178,21 @@ if(ALP_SOC)
     target_compile_definitions(alp_sdk_headers INTERFACE CONFIG_${ALP_SOC}=1)
 endif()
 
+# Carrier hardware-revision selector for the generated board routes header
+# (include/alp/boards/alp_<board>_routes.h `#ifdef ALP_<BOARD>_HW_REV_<REV>`),
+# e.g. ALP_E1M_EVK_HW_REV_R3 (#3163).  The Yocto recipe passes it from
+# local.conf; a baremetal slice gets the same macro as a bare compile guard.
+set(ALP_BOARD_HW_REV_DEFINE "" CACHE STRING
+    "Carrier hw_rev selector, e.g. ALP_E1M_EVK_HW_REV_R3 (empty = default revision routes)")
+if(ALP_BOARD_HW_REV_DEFINE)
+    if(NOT ALP_BOARD_HW_REV_DEFINE MATCHES "^ALP_[A-Z0-9_]+_HW_REV_[A-Z0-9]+$")
+        message(FATAL_ERROR
+            "ALP_BOARD_HW_REV_DEFINE='${ALP_BOARD_HW_REV_DEFINE}' must look like "
+            "ALP_<BOARD>_HW_REV_<REV>, e.g. ALP_E1M_EVK_HW_REV_R3")
+    endif()
+    target_compile_definitions(alp_sdk_headers INTERFACE ${ALP_BOARD_HW_REV_DEFINE})
+endif()
+
 # Convenience alias for downstream users (add_subdirectory() / build-tree
 # consumers).  EXPORT_NAME makes the INSTALLED package's namespaced target
 # match this alias too: install(EXPORT ... NAMESPACE alp::) would otherwise

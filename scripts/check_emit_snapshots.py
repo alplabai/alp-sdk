@@ -133,6 +133,16 @@ for _bid in _HWREV_BOARDS:
         f"tests/fixtures/emit-snapshots/boards/{_bid}/board.yaml",
         "composed-route-table",
     ))
+# Carrier revision (#3163): the 2641-R3 E1M EVK on an r2 SoM.  Pins that the
+# board.yaml top-level `hw_rev: r3` reaches the route table, the DTS overlay
+# and the alp.conf selector define; tests/scripts/test_emit_snapshot_hw_rev.py
+# checks the r3 table differs from boards/aen801-r2's at exactly the macros
+# e1m-evk.yaml lists under r3 `route_overrides:` / `route_removals:`.
+for _mode in ("composed-route-table", "dts-overlay", "zephyr-conf"):
+    CASES.append((
+        f"hwrev-evk-r3.{_mode}", PROJ,
+        "tests/fixtures/emit-snapshots/boards/evk-r3/board.yaml", _mode,
+    ))
 
 # --emit scaffold (issue #864): a render_to_envelope(template, sku) render is
 # a pure function of --template/--sku, not of a board.yaml -- `board` below
