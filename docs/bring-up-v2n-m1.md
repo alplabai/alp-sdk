@@ -171,11 +171,12 @@ If the kernel comes up but `dxrt::InferenceEngine` construction fails, see the
 upstream DEEPX troubleshooting docs at
 [`github.com/DEEPX-AI/dx_rt`](https://github.com/DEEPX-AI/dx_rt).
 
-> **Firmware must already be present on the DX-M1.** The SoM-specific
-> DEEPX-built firmware image is factory-provisioned by Alp Lab onto the
-> DX-M1 (not distributed with the SDK) and must not be replaced with stock
-> DEEPX firmware (the shipped `dxrt-cli` warns before `-u`, `-w` and `-C`; it does not
-> block them). Verify the
+> **Firmware must already be present on the DX-M1.** The DX-M1 needs
+> DEEPX firmware 2.7.6 or later (the M.2 `mdot2` image). The image installs
+> 2.8.1 and updates an older DX-M1 at boot. Stock DEEPX firmware before 2.7.3 needs a PMIC this module does not
+> have and leaves the NPUs dead, so never install an older image (the shipped
+> `dxrt-cli` warns before `-u`, `-w` and `-C`; it does not block them). See
+> [`docs/soms/v2n-m1.md`](soms/v2n-m1.md#dx-m1-firmware). Verify the
 > on-module firmware matches the pinned runtime stack with
 > `dxrt-cli -s` and check the reported firmware version against
 > `PREFERRED_VERSION_dx-rt` / `PREFERRED_VERSION_dx-driver` in

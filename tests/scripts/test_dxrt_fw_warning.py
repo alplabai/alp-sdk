@@ -9,8 +9,11 @@ RT = Path(__file__).resolve().parents[2] / "meta-alp-sdk" / "dynamic-layers" / "
 
 def test_warning_text_names_the_facts():
     src = (RT / "dx-rt" / "dx-rt" / "alp_fw_warning.cpp").read_text(encoding="utf-8")
-    assert "Alp Lab specific DX-M1 firmware" in src
-    assert "unusable" in src and "Recovery is not possible in the field" in src
+    # The module has no PMIC on the DX-M1 I2C: firmware before 2.7.3 bricks
+    # the NPU in the field, and DX-RT 3.5.1 needs 2.7.6 or later (#3141).
+    assert "no PMIC on the DX-M1 I2C bus" in src
+    assert "Stock DEEPX DX-M1" in src and "older than 2.7.3" in src and "recovery is" in src
+    assert "2.7.6 or later" in src and "mdot2" in src
     assert "thermal throttling" in src
 
 

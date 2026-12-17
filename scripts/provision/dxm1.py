@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """DX-M1 NPU firmware programming over the ROM's UART (XMODEM) path (V2M only).
 
+This module is the UART path only; a DX-M1 that already runs firmware is updated in
+place with ``dxrt-cli -u`` over PCIe by the step itself (steps.Dxm1NpuFlash).
+
 On-target orchestration for the ``dxm1_npu_flash`` step (steps.Dxm1NpuFlash):
 bundle artefacts, the release-DTB swap that lets the DX-M1 UART0 appear on
 the SoC, the background ``dxflash.py`` run with the PA6 reset pulse, and the
@@ -26,8 +29,8 @@ from provision import payload_store
 from provision.bench import BenchError
 
 # bundle component roles (all optional; the step is skipped without them)
-ROLE_FW = "dxm1_fw"                   # fw_no_pmic_gpio.bin
-ROLE_UART_BOOT = "dxm1_fw_uart_boot"  # fw_uart_boot_no_pmic_gpio.bin
+ROLE_FW = "dxm1_fw"                   # DEEPX M.2 application firmware fw.bin (dx_fw m1/<ver>/mdot2/)
+ROLE_UART_BOOT = "dxm1_fw_uart_boot"  # DEEPX UART boot stage fw_uart_boot.bin (dx_fw uart_boot/m1/<ver>/)
 ROLE_DXFLASH = "dxm1_dxflash"         # dxflash.py
 ROLE_DTB = "dxm1_dtb"                 # dxuart2 DTB: sci1-dx pinctrl, serial@12801000 okay, pcie@13400000 disabled
 ROLE_DXCLI = "dxm1_dxcli"             # dxcli.py, only needed to erase a NAND that already holds boot2nd

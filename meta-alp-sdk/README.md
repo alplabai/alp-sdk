@@ -258,7 +258,7 @@ bitbake-layers add-layer ../alp-sdk/meta-alp-sdk
 # 6. For V2N-M1 / V2M, also add DEEPX's own official meta-deepx-m1
 #    layer, pinned to the verified commit:
 git clone -b scarthgap https://github.com/DEEPX-AI/meta-deepx-m1.git ../meta-deepx-m1
-git -C ../meta-deepx-m1 checkout 8d09b25f20f81104c16c7de90928ff8920eb482d
+git -C ../meta-deepx-m1 checkout a2864d9f9756d0e9f87ad7d52dc48fcb211dc883
 bitbake-layers add-layer ../meta-deepx-m1
 
 # 7. Pick the MACHINE in conf/local.conf:
