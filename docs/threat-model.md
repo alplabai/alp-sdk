@@ -192,8 +192,8 @@ keys, or insert a backdoored vendor library.
   to L3 in Â§C.27).
 - `keys/.gitignore` excludes every `*.pem` file except
   `*.pub.pem`; only the generator script, the README, and the
-  release-signing PUBLIC key
-  (`alp_release_signing_ecdsa_p256.pub.pem`) live in the keys
+  release-signing PUBLIC keys
+  (`alp_release_signing_ecdsa_p256*.pub.pem`) live in the keys
   dir.
 - Production signing key never leaves the OPTIGA secure NVM;
   the SDK ships only the pub-key bytes compiled into MCUboot.

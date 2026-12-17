@@ -397,7 +397,7 @@ is the flashing guide for both routes above (external SWD probe, and
 host-driven SWD, for which this repository carries a CM33 Zephyr
 master, `examples/v2n/v2n-gd32-swd-flash/`; it is not an A55/Linux tool) and the `GET_VERSION`
 check over BRD_I2C at `0x70`. Verify a signed release (`openssl dgst -sha256 -verify <key> -signature
-SHA256SUMS.sig SHA256SUMS`, then `sha256sum -c SHA256SUMS`) against
+SHA256SUMS.sig SHA256SUMS`, then `sha256sum -c SHA256SUMS`) against the previous release-signing key (`8be383f850354f40`),
 [`keys/alp_release_signing_ecdsa_p256.pub.pem`](../keys/alp_release_signing_ecdsa_p256.pub.pem);
 see [`som-release-signing.md`](som-release-signing.md) for the key model.
 The binaries are published by the firmware repository, never committed
