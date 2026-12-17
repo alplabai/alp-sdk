@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Host protoc 21.12 for onnxruntime_1.28.0.bb -- and ONLY for it.
+# Host protoc 21.12 for onnxruntime_1.32.0.bb -- and ONLY for it.
 #
-# ORT 1.28.0's cmake/deps.txt pins protobuf v21.12, which predates
-# protobuf's abseil dependency, so ORT builds a self-contained static
+# ORT 1.32.0's cmake/deps.txt pins protobuf v33.6 (abseil-based); this
+# recipe instead stages v21.12, which predates protobuf's abseil
+# dependency, so ORT builds a self-contained static
 # libprotobuf-lite from that source (see the ABI note in the onnxruntime
 # recipe).  protobuf's generated *.pb.h/.pb.cc embed a version check
 # against the runtime headers, so the protoc that generates ORT's and

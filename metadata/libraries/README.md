@@ -39,7 +39,7 @@ manifest-driven **top-level** `libraries:` selection.
 | `cmsis-stream` | B | v3.2.0     | Apache-2.0 | zephyr    | west module `cmsisstream`; app must override `CONFIG_CMSISSTREAM_POOL_SECTION` off-AEN; app must also set `CONFIG_CPP=y` + a C++ stdlib choice |
 | `cmsis-cv`  | B    | (SHA pin, no upstream tags) | Apache-2.0 | zephyr | no upstream Zephyr module glue yet; recipe-only |
 | `arm-2d`    | B    | v1.2.6     | Apache-2.0 | zephyr    | no upstream Zephyr module glue yet; recipe-only |
-| `onnxruntime` | B  | 1.28.0     | MIT & Apache-2.0 | yocto | Cortex-A; own `meta-alp-sdk` recipe, upstream (not a vendor fork) |
+| `onnxruntime` | B  | 1.32.0     | MIT & Apache-2.0 | yocto | Cortex-A; own `meta-alp-sdk` recipe, upstream (not a vendor fork) |
 | `fatfs`     | B    | 0.16       | BSD-1-Clause | zephyr | Zephyr fs subsystem; exFAT cards need `CONFIG_FS_FATFS_EXFAT=y` + `CONFIG_FS_FATFS_LFN=y` in the app |
 
 `tan doctor` reports the selection for the project in scope (tier + licence +
@@ -251,7 +251,7 @@ artifact contains an inseparable Apache-2.0 component pulled in as a
 required build input. `onnxruntime` is the first case — its `onnx/onnx`
 model-format parser (Apache-2.0) is both a required git submodule
 (`cmake/external/onnx`) and a `cmake/deps.txt` entry, with no CPU-only build
-that excludes it, and its 325 KB `ThirdPartyNotices.txt` at v1.28.0 confirms
+that excludes it, and its 335 KB `ThirdPartyNotices.txt` at v1.32.0 confirms
 this is not a lone edge case. Writing `license: MIT` alone would be untrue
 about the redistributed `libonnxruntime.so`, and the manifest is what
 customers read to build their own compliance bill of materials for images
