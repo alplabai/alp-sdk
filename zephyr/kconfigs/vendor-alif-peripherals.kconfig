@@ -59,6 +59,12 @@ config HWSEM_ALIF
 # (snps,designware-i2c).  The former alif,lpi2c TX-only driver was removed.
 #
 
+# Zephyr 4.5: boards with Ethernet enable ETH_DRIVER by default (it gates every
+# Ethernet driver, and enables NET_L2_ETHERNET).  The Alif GMAC node lives in
+# the SoC dtsi, so do it here when an `alif,ethernet` node is enabled.
+configdefault ETH_DRIVER
+	default y if DT_HAS_ALIF_ETHERNET_ENABLED
+
 config ETH_DWMAC_ALIF
 	bool "Alif Ensemble DesignWare MAC glue (ADR 0017 Tier-1.5, BENCH-VERIFIED E8 2026-06-17)"
 	default y
