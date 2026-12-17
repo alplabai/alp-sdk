@@ -234,7 +234,7 @@ patches:
       `... --test core -- scramble_region_backwards_boundary`. Upstream
       to mcu-tools/mcuboot then drop alongside 0004.
   - path: zephyr/0001-clock_control_alif-master-source-expmst-i2s-setrate.patch
-    sha256sum: def003a05f9c3d34f2ed62cb72e2100d4065d31c8889250f6ae2877a7713a1bc
+    sha256sum: d15406a6953ca6e3bc77470a61df2d465ddb31e984c2a53add46516f3c730a7d
     module: zephyr
     author: Alp Lab AB
     email: contact@alplab.ai
