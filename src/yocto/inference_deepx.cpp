@@ -9,23 +9,26 @@
  * file under both DEEPX_DXM1 and AUTO, and close() against an in-flight
  * invoke() drains cleanly.  Outputs match ONNX Runtime CPU on the same
  * model (box correlation 0.9997, class-score correlation 0.9946).
+ * Moved to dx-rt 3.5.1 and FW 2.8.1 in #3141.
  *
  * ----------------------------------------------------------------------
  * Real vendor API
- *   This file is written against DEEPX's *real* dx_rt C++ runtime
- *   (`#include "dxrt/dxrt_api.h"`, namespace `dxrt`), NOT the fictional
- *   C `dxnn_*` surface the v0.3 scaffold used.  The dx_rt umbrella
- *   header pulls in `dxrt::InferenceEngine`, `dxrt::Tensor`,
- *   `dxrt::InferenceOption` and the `dxrt::DataType` enum.  Surface used
- *   here (all present in dx_rt/lib/include/dxrt/):
+ *   This file is written against DEEPX's *real* dx_rt runtime (dx_rt
+ *   3.5: `#include "dxrt/dxrt_cxx_api.h"`, namespace `dxrt`), NOT the
+ *   fictional C `dxnn_*` surface the v0.3 scaffold used.  In dx_rt 3.5
+ *   the C++ classes are thin header-only wrappers over the C API in
+ *   dxrt/dxrt_c_api.h.  Surface used here (all in dxrt_cxx_api.h):
  *     - InferenceEngine(const uint8_t* buf, size_t size,
- *                       InferenceOption& opt)            inference_engine.h
- *     - Tensors GetInputs()  / Tensors GetOutputs()      inference_engine.h
- *     - TensorPtrs Run(void* inputPtr, ...)              inference_engine.h
- *     - Tensor::data() / size_in_bytes() / type() / shape()   tensor.h
- *     - enum DataType { FLOAT, UINT8, INT8, ... }        datatype.h
+ *                       InferenceOption& opt)
+ *     - Tensors GetInputs()  / Tensors GetOutputs()
+ *     - TensorPtrs Run(void* inputPtr, ...)
+ *     - Tensor::data() / size_in_bytes() / type() / shape()
+ *     - enum DataType { FLOAT, UINT8, INT8, ... }
+ *     - dxrt_device_get_temperature / _npu_clock / _voltage /
+ *       _memory_size_bytes (C API, for alp_deepx_inference_get_status)
  *   `Tensors` is `std::vector<Tensor>`; `Run()` blocks until the NPU
- *   returns and yields the output `TensorPtrs`.
+ *   returns and yields the output `TensorPtrs`, which in dx_rt 3.5 own
+ *   copies of the output data.
  *
  * Vendor-artifact handling (classifying-public-vs-internal)
  *   dx_rt is DEEPX's own runtime, published by DEEPX on GitHub for the
@@ -57,21 +60,11 @@
 #include <shared_mutex>
 #include <vector>
 
-/* dx_rt 3.5 declares its whole C++ API in dxrt/dxrt_cxx_api.h; the older
- * per-class headers below survive there only as empty "obsolete" shells.
- * dx_rt 3.2 (and the host-test fakes in tests/yocto/fakes/dxrt) have no
- * dxrt_cxx_api.h, so fall back to the specific headers this backend uses
- * rather than the dxrt/dxrt_api.h umbrella, which also drags in
- * dxrt/cli.h and its third-party cxxopts dependency. */
-#if __has_include("dxrt/dxrt_cxx_api.h")
+/* dx_rt 3.5 declares its whole C++ API in dxrt/dxrt_cxx_api.h (which also
+ * pulls in the C API, dxrt/dxrt_c_api.h).  Include it rather than the
+ * dxrt/dxrt_api.h umbrella, which also drags in dxrt/cli.h and its
+ * third-party cxxopts dependency. */
 #include "dxrt/dxrt_cxx_api.h"
-#else
-#include "dxrt/datatype.h"
-#include "dxrt/tensor.h"
-#include "dxrt/inference_option.h"
-#include "dxrt/inference_engine.h"
-#include "dxrt/device_info_status.h"
-#endif
 
 extern "C" {
 #include "alp/ext/deepx/inference.h"
@@ -339,8 +332,8 @@ extern "C" alp_status_t alp_inference_deepx_open(struct alp_inference         *h
      * exception-free for C callers. */
 	try {
 		dxrt::InferenceOption opt{};
-		opt.boundOption           = bound;
-		st->engine                = new (std::nothrow) dxrt::InferenceEngine(
+		opt.boundOption = bound;
+		st->engine      = new (std::nothrow) dxrt::InferenceEngine(
 		    static_cast<const uint8_t *>(cfg->model_data), cfg->model_size, opt);
 		if (st->engine == nullptr) {
 			destroy_state(st);
@@ -534,7 +527,7 @@ extern "C" alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h_,
 		return adm;
 	}
 	dxrt::InferenceOption opt{};
-	opt.boundOption           = bound;
+	opt.boundOption = bound;
 
 	/* Build the new engine first: on failure the old one keeps serving. */
 	dxrt::InferenceEngine *fresh = nullptr;
@@ -554,7 +547,7 @@ extern "C" alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h_,
 	cores_release(st->bound.exchange(bound)); /* under engine_mtx */
 	st->engine  = fresh;
 	st->outputs = fresh->GetOutputs();
-	st->last_outputs.clear(); /* pointed into the old engine */
+	st->last_outputs.clear(); /* results of the old engine */
 	return ALP_OK;
 }
 
@@ -564,20 +557,35 @@ extern "C" alp_status_t alp_inference_deepx_get_status(struct alp_inference     
 	if (h_->be_state == nullptr) {
 		return ALP_ERR_NOT_READY;
 	}
-	try {
-		/* ponytail: device 0 -- a V2N-M1 carries exactly one DX-M1 and
-		 * InferenceEngine exposes no device id; map per handle if a
-		 * multi-DX-M1 carrier ever ships. */
-		dxrt::DeviceStatus ds = dxrt::DeviceStatus::GetCurrentStatus(0);
-		for (unsigned ch = 0; ch < ALP_DEEPX_NPU_CORE_COUNT; ++ch) {
-			out->temperature_c[ch]  = static_cast<int32_t>(ds.Temperature(static_cast<int>(ch)));
-			out->npu_clock_mhz[ch]  = ds.NpuClock(static_cast<int>(ch));
-			out->npu_voltage_mv[ch] = ds.Voltage(static_cast<int>(ch));
+	/* ponytail: device 0 -- a V2N-M1 carries exactly one DX-M1 and
+	 * InferenceEngine exposes no device id; map per handle if a
+	 * multi-DX-M1 carrier ever ships. */
+	const int dev = 0;
+
+	/* The C API, not dxrt::DeviceStatus: in dx_rt 3.5 DeviceStatus's
+	 * getters drop the dxrt_device_get_*() status and return 0 on a
+	 * device error, which would report a dead link as ALP_OK with zero
+	 * telemetry.  Fill a local copy so a failure leaves *out untouched. */
+	alp_deepx_device_status_t s = {};
+	for (unsigned ch = 0; ch < ALP_DEEPX_NPU_CORE_COUNT; ++ch) {
+		int      temp_c = 0;
+		uint32_t clk    = 0;
+		uint32_t mv     = 0;
+		if (dxrt_device_get_temperature(dev, static_cast<int>(ch), &temp_c) != DXRT_OK ||
+		    dxrt_device_get_npu_clock(dev, static_cast<int>(ch), &clk) != DXRT_OK ||
+		    dxrt_device_get_voltage(dev, static_cast<int>(ch), &mv) != DXRT_OK) {
+			return ALP_ERR_IO;
 		}
-		out->memory_bytes = static_cast<uint64_t>(ds.MemorySize());
-	} catch (...) {
+		s.temperature_c[ch]  = static_cast<int32_t>(temp_c);
+		s.npu_clock_mhz[ch]  = clk;
+		s.npu_voltage_mv[ch] = mv;
+	}
+	int64_t mem = 0;
+	if (dxrt_device_get_memory_size_bytes(dev, &mem) != DXRT_OK || mem < 0) {
 		return ALP_ERR_IO;
 	}
+	s.memory_bytes = static_cast<uint64_t>(mem);
+	*out           = s;
 	return ALP_OK;
 }
 

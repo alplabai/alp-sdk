@@ -47,6 +47,10 @@ KERNEL_MODULE_AUTOLOAD:append = "${@' dx_dma dxrt_driver' if d.getVar('ALP_ENABL
 # recipe reads it in an `inherit ${@...}` line, so it must be set here, in
 # the machine config, not in a bbappend (see dx-rt_%.bbappend, #2398).
 DXRT_USE_SYSTEMD:pn-dx-rt = "1"
+# DXRT_USE_SYSTEMD changes what dx-rt installs, so this machine's dx-rt is
+# not the same package as another cortexa55 machine's: keep it out of the
+# shared tune-arch feed.
+PACKAGE_ARCH:pn-dx-rt = "${MACHINE_ARCH}"
 
 # SECURITY: upstream dx-driver ships /etc/udev/rules.d/99-dx-dma.rules
 # with `KERNEL=="dxrt*", MODE="0666"` (world-writable device node).

@@ -2,13 +2,12 @@
 Description=Update the DEEPX DX-M1 firmware to the version in the image
 After=systemd-modules-load.service
 Before=dxrt.service
-ConditionPathExists=/dev/dxrt0
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/alp/dxm1-fw-update
-TimeoutStartSec=600
+TimeoutStartSec=660
 
 [Install]
 WantedBy=multi-user.target

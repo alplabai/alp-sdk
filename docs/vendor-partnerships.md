@@ -273,6 +273,14 @@ did, and the real layer is fetched by the licensed customer at build
 time -- so the redistribution question below is now moot for our own
 layer; it remains an open question only for a customer who wants to
 redistribute `meta-deepx-m1` itself, which is between them and DEEPX.
+
+**Update 2026-12-17 (#3141)**: the verified `meta-deepx-m1` commit is now
+`a2864d9f9756d0e9f87ad7d52dc48fcb211dc883` (`dx-rt` 3.5.1, `dx-driver`
+2.7.1). V2M images also carry DEEPX's DX-M1 firmware `fw.bin` 2.8.1. The
+`dx-m1-fw` recipe fetches it at build time from DEEPX's public `dx_fw`
+repository (tag `v2.8.1`), which is licensed Apache-2.0, so images built
+from meta-alp-sdk may redistribute it; the layer itself still contains no
+DEEPX file.
 Refs alp-sdk issue #482 -- partially addresses it (the layer swap +
 PACKAGECONFIG wiring); #482's build-check-lane, vendor-extension
 NOSUPPORT knobs, and V2M HIL acceptance items remain open.

@@ -15,11 +15,15 @@
 #   DXM1_FW_CLI    dxrt-cli binary
 #   DXM1_FW_IMAGE  firmware image
 #   DXM1_FW_STATE  path prefix of the failure marker
+#   DXM1_FW_DEV    device node to wait for
+#   DXM1_FW_WAIT_S seconds to wait for it
 set -u
 
 CLI=${DXM1_FW_CLI:-/usr/bin/dxrt-cli}
 FW=${DXM1_FW_IMAGE:-/lib/firmware/deepx/dx-m1/mdot2/fw.bin}
 STATE=${DXM1_FW_STATE:-/var/lib/alp/dxm1-fw-update}
+DEV=${DXM1_FW_DEV:-/dev/dxrt0}
+WAIT_S=${DXM1_FW_WAIT_S:-60}
 
 log() {
 	echo "dxm1-fw-update: $*"
@@ -46,6 +50,19 @@ if [ ! -f "$FW" ]; then
 	exit 0
 fi
 
+# dxrt_driver may probe after this unit starts. Wait for its node rather
+# than skipping: a skipped update leaves an old-firmware DX-M1 that the
+# runtime refuses.
+waited=0
+while [ ! -e "$DEV" ]; do
+	if [ "$waited" -ge "$WAIT_S" ]; then
+		log "no $DEV after ${WAIT_S} s (DX-M1 driver not loaded?), not updating"
+		exit 1
+	fi
+	sleep 1
+	waited=$((waited + 1))
+done
+
 want=$("$CLI" -g "$FW" 2>/dev/null | sed -n 's/^Firmware Ver: *\([0-9][0-9.]*\).*/\1/p' | sed -n 1p)
 if [ -z "$want" ]; then
 	log "cannot read the firmware version of $FW"
@@ -59,6 +76,7 @@ if [ -z "$have" ]; then
 fi
 
 if ! older "$have" "$want"; then
+	rm -f "$STATE.failed"
 	log "DX-M1 firmware $have is current (image carries $want)"
 	exit 0
 fi

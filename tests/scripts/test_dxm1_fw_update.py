@@ -46,7 +46,9 @@ def run(tmp_path, running, image="2.8.1", fail=False):
     (tmp_path / "fail").unlink(missing_ok=True)
     if fail:
         (tmp_path / "fail").write_text("1")
+    (tmp_path / "dxrt0").touch()
     env = dict(os.environ, FAKE_DIR=str(tmp_path), DXM1_FW_CLI=str(fake),
+               DXM1_FW_DEV=str(tmp_path / "dxrt0"), DXM1_FW_WAIT_S="1",
                DXM1_FW_IMAGE=str(tmp_path / "fw.bin"),
                DXM1_FW_STATE=str(tmp_path / "state" / "dxm1-fw-update"))
     p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
@@ -87,3 +89,22 @@ def test_new_image_after_a_failure_is_tried_again(tmp_path):
     (tmp_path / "fw.bin").write_bytes(b"a newer firmware image")
     rc, out, writes = run(tmp_path, "keep", image="2.9.0")
     assert (rc, writes) == (0, 2), out
+
+
+def test_missing_device_node_fails_instead_of_skipping(tmp_path):
+    run(tmp_path, "2.8.1")
+    (tmp_path / "dxrt0").unlink()
+    env = dict(os.environ, FAKE_DIR=str(tmp_path), DXM1_FW_CLI=str(tmp_path / "dxrt-cli"),
+               DXM1_FW_IMAGE=str(tmp_path / "fw.bin"), DXM1_FW_DEV=str(tmp_path / "dxrt0"),
+               DXM1_FW_WAIT_S="1", DXM1_FW_STATE=str(tmp_path / "state" / "x"))
+    p = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+    assert p.returncode == 1 and "not updating" in p.stdout
+
+
+def test_current_firmware_clears_a_stale_failure_marker(tmp_path):
+    run(tmp_path, "2.4.0", fail=True)
+    marker = tmp_path / "state" / "dxm1-fw-update.failed"
+    assert marker.exists()
+    (tmp_path / "running").write_text("2.8.1")
+    rc, out, _ = run(tmp_path, "keep")
+    assert rc == 0 and not marker.exists(), out

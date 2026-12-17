@@ -29,10 +29,29 @@ FILES:${PN}-cli += "${bindir}/dxcli ${bindir}/dxrun ${bindir}/dxparse"
 # smarc-rzg3e alone; other machines get a SysV script). This image runs
 # systemd, so e1m-v2m-deepx.inc sets DXRT_USE_SYSTEMD:pn-dx-rt = "1". It is
 # set there, not here: the recipe reads it in an `inherit ${@...}` line,
-# which is expanded before any bbappend is applied. Limit, even with dxrtd: at most 3 DISTINCT
-# NPU core sets live on one DX-M1 at a time (kernel driver
-# DX_NORMAL_QUEUE_MAX = 3; a 4th makes dx-rt abort / kill dxrtd). See
-# <alp/ext/deepx/inference.h>.
+# which is expanded before any bbappend is applied. Limit, even with
+# dxrtd: at most 3 DISTINCT NPU core sets live on one DX-M1 at a time
+# (kernel driver DX_NORMAL_QUEUE_MAX = 3; a 4th makes dx-rt abort / kill
+# dxrtd). See <alp/ext/deepx/inference.h>.
+#
+# Upstream packages dxrt.service in ${PN}, but dxrtd (its ExecStart) is in
+# ${PN}-cli once the ${bindir} glob above is removed. An image that pulled
+# only dx-rt would get an enabled unit with no daemon, restarting every
+# 2 s. Ship the unit with the daemon.
+SYSTEMD_PACKAGES = "${PN}-cli"
+SYSTEMD_SERVICE:${PN}-cli = "dxrt.service"
+SYSTEMD_AUTO_ENABLE:${PN}-cli = "enable"
+FILES:${PN}:remove = "${systemd_system_unitdir}/dxrt.service"
+FILES:${PN}-cli += "${systemd_system_unitdir}/dxrt.service"
+
+# Upstream's systemd branch (written for smarc-rzg3e) also makes
+# /etc/profile.d/dxrt_env.sh force TERM=xterm-256color for vt100/vt220/
+# dumb login shells, image-wide. Keep only the TERMINFO export that every
+# other machine gets, so a serial console keeps the TERM it negotiated.
+do_install:append() {
+    printf '#!/bin/sh\nexport TERMINFO=/etc/terminfo\n' > ${D}${sysconfdir}/profile.d/dxrt_env.sh
+    chmod 0644 ${D}${sysconfdir}/profile.d/dxrt_env.sh
+}
 
 # Alp Lab E1M-V2M modules have no PMIC on the DX-M1's I2C. DEEPX firmware
 # before 2.7.3 needs one: stock builds of it leave the NPUs dead on these modules
