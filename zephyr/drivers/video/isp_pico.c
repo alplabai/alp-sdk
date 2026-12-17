@@ -80,8 +80,8 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 
-#include <zephyr/drivers/video.h>
-#include <zephyr/drivers/video-controls.h>
+#include <zephyr/video/video.h>
+#include <zephyr/video/controls.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/drivers/pinctrl.h>

@@ -82,8 +82,8 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/i2c.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 #include <zephyr/dt-bindings/video/video-interfaces.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>

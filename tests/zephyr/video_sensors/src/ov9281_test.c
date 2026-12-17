@@ -8,8 +8,8 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/emul.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 #include <zephyr/ztest.h>
 
 #include "ov9281_emul.h"

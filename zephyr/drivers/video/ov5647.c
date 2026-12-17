@@ -12,7 +12,7 @@
  *
  * Kept byte-for-byte apart from what alp-sdk's out-of-tree module build
  * requires (this file header, and three extra includes
- * (<zephyr/drivers/video-controls.h>, "video_ctrls.h", "video_device.h")
+ * (<zephyr/video/controls.h>, "video_ctrls.h", "video_device.h")
  * the PR's target tree apparently pulls in transitively through
  * "video_common.h" but the pinned Zephyr v4.4.1 here does not --
  * struct video_ctrl_range / video_ctrl / VIDEO_DEVICE_DEFINE live in
@@ -244,8 +244,8 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 #include <zephyr/dt-bindings/video/video-interfaces.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>

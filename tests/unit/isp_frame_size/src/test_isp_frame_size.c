@@ -17,7 +17,7 @@
  * formula -- so reverting either helper's body here is what a reverted
  * driver/backend call site would actually run.
  */
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 #include <zephyr/drivers/video/isp_frame_size.h>
 #include <zephyr/ztest.h>
 

@@ -53,7 +53,7 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -571,7 +571,7 @@ static int32_t fourcc_to_csi_data_type(uint32_t fourcc)
 	 * Deliberately NOT mapped (no matching Zephyr v4.4.1 fourcc, or a
 	 * layout mismatch that would misconfigure the IPI bit width):
 	 *   - CSI2_DT_RGB444 (12 bpp), CSI2_DT_RGB555 (15 bpp), CSI2_DT_RGB666
-	 *     (18 bpp): Zephyr v4.4.1 <zephyr/drivers/video.h> defines no
+	 *     (18 bpp): Zephyr v4.4.1 <zephyr/video/video.h> defines no
 	 *     packed fourcc at these widths.
 	 *   - VIDEO_PIX_FMT_RGB565X (16 bpp, big-endian byte order): the
 	 *     table's RGB565 entry documents little-endian only; nothing here

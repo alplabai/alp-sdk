@@ -59,7 +59,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 #include <zephyr/drivers/video/video_alif.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
