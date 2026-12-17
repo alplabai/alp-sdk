@@ -15,9 +15,9 @@ void AlpWarnFwWrite(int kind)
 {
     if (kind == 0) {
         std::cerr
-            << "WARNING: this module has no PMIC on the DX-M1 I2C bus. DX-M1 firmware\n"
-               "older than 2.7.3 leaves the NPU unusable on it, and recovery is not\n"
-               "possible in the field. This runtime needs firmware 2.7.6 or later;\n"
+            << "WARNING: this module has no PMIC on the DX-M1 I2C bus. Stock DEEPX DX-M1\n"
+               "firmware older than 2.7.3 leaves the NPU unusable on it, and recovery is\n"
+               "not possible in the field. This runtime needs firmware 2.7.6 or later;\n"
                "use the DEEPX M.2 (mdot2) image of that version or newer."
             << std::endl;
     } else {

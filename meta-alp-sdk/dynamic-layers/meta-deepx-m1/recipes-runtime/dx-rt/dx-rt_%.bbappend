@@ -35,7 +35,7 @@ FILES:${PN}-cli += "${bindir}/dxcli ${bindir}/dxrun ${bindir}/dxparse"
 # <alp/ext/deepx/inference.h>.
 
 # Alp Lab E1M-V2M modules have no PMIC on the DX-M1's I2C. DEEPX firmware
-# before 2.7.3 needs one and leaves the NPUs dead on these modules
+# before 2.7.3 needs one: stock builds of it leave the NPUs dead on these modules
 # (dxrt_polling_ack: timeout), and recovery then needs the ROM-UART path.
 # Firmware 2.7.3 and later works (2.8.1 verified on E1M-V2M103), and this
 # runtime needs 2.7.6 or later. So `dxrt-cli -u` (fwupdate), `-w`

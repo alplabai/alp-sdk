@@ -259,7 +259,7 @@ The bring-up above depends on these being true of the SoM:
 
 The DX-M1's application firmware lives on its own SPI NAND, separate
 from the Yocto image. This module has no PMIC on the DX-M1's I2C bus.
-DEEPX firmware before 2.7.3 needs one: on this module it leaves the NPUs
+DEEPX firmware before 2.7.3 needs one: stock builds of it leave the NPUs
 dead (`dxrt_polling_ack: timeout`), and recovering needs the ROM-UART
 path with the boot straps changed, which is not a field operation.
 Firmware 2.7.3 and later runs without the PMIC and keeps the NPU core at
@@ -267,7 +267,9 @@ the fixed voltage the module sets (`0.75` V); there is no dynamic voltage
 scaling. DX-RT 3.5.1 refuses firmware older than 2.7.6, so this image
 needs 2.7.6 or later. Stock DEEPX firmware 2.8.1, M.2 build
 (`m1/2.8.1/mdot2/fw.bin` in DEEPX's `dx_fw` repository), is verified on
-E1M-V2M103.
+E1M-V2M103. Units provisioned before December 2026 carry Alp Lab's
+factory no-PMIC build of 2.4.0, which works on the module but is too old
+for DX-RT 3.5.1.
 
 The image brings the matching firmware with it. The `dx-m1-fw` package
 installs DEEPX's `fw.bin` (fetched from `dx_fw` tag `v2.8.1`, Apache-2.0)
@@ -282,6 +284,11 @@ shows the outcome:
 ```
 journalctl -u dxm1-fw-update
 ```
+
+Verified on E1M-V2M103: with the factory 2.4.0 build on the DX-M1 and
+DX-RT 3.5.1 installed, the script updated the DX-M1 to 2.8.1 and the next
+run reported it current. `dxrt-cli -u` refuses to install an older
+firmware unless the `force` sub-option is given (`-u <fw.bin>,force`).
 
 To update by hand, stop `dxrt.service` and run `dxrt-cli -u <fw.bin>`.
 Keep the driver, the runtime and the firmware in step: the pins in

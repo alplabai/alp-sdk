@@ -12,7 +12,7 @@ def test_warning_text_names_the_facts():
     # The module has no PMIC on the DX-M1 I2C: firmware before 2.7.3 bricks
     # the NPU in the field, and DX-RT 3.5.1 needs 2.7.6 or later (#3141).
     assert "no PMIC on the DX-M1 I2C bus" in src
-    assert "older than 2.7.3" in src and "recovery is not" in src
+    assert "Stock DEEPX DX-M1" in src and "older than 2.7.3" in src and "recovery is" in src
     assert "2.7.6 or later" in src and "mdot2" in src
     assert "thermal throttling" in src
 
