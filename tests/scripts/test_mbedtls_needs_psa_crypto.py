@@ -14,7 +14,7 @@ PSA = re.compile(r"^CONFIG_PSA_CRYPTO=y", re.M)
 
 def test_conf_files_that_enable_mbedtls_also_enable_psa_crypto():
     files = subprocess.check_output(
-        ["git", "ls-files", "*.conf"], cwd=REPO, text=True).split()
+        ["git", "ls-files", "*.conf"], cwd=REPO, encoding="utf-8").split()
     bad = []
     for f in files:
         if f.startswith("tests/fixtures/") or f.startswith("tests/parity/"):
@@ -26,6 +26,6 @@ def test_conf_files_that_enable_mbedtls_also_enable_psa_crypto():
 
 
 def test_mbedtls_manifest_emits_psa_crypto_before_mbedtls():
-    doc = yaml.safe_load((REPO / "metadata/libraries/mbedtls.yaml").read_text())
+    doc = yaml.safe_load((REPO / "metadata/libraries/mbedtls.yaml").read_text(encoding="utf-8"))
     lines = doc["integration"]["zephyr"]["kconfig"]
     assert lines.index("CONFIG_PSA_CRYPTO=y") < lines.index("CONFIG_MBEDTLS=y")
