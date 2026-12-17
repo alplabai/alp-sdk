@@ -10,9 +10,13 @@ bootable firmware images with a different, device-scoped key).
 
 - The release-signing key is an ECDSA P-256 key. Alp holds the **private** half (in the
   pilot phase a restricted key file; in production a hardware-backed signer). The
-  **public** half is published in this repo at
+  **public** halves are published in this repo as
+  `keys/alp_release_signing_ecdsa_p256*.pub.pem` so anyone can verify. Two keys are
+  trusted since the 2026-12 rotation (see "Key rotation" below):
   [`keys/alp_release_signing_ecdsa_p256.pub.pem`](../keys/alp_release_signing_ecdsa_p256.pub.pem)
-  so anyone can verify.
+  (key_id `8be383f850354f40`, signed releases up to `som-0.2.3`) and
+  [`keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem`](../keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem)
+  (key_id `cf89832811e94574`, signs new releases).
 - A signature is computed over the bundle manifest serialized in a canonical form (the
   document with its `signature` field set to `null`, sorted keys, compact separators),
   digested with SHA-256. The bundle manifest already records the SHA-256 of every
@@ -62,9 +66,16 @@ assert som_signing.verify_signature(bundle_dict, pub)
 ## Key rotation
 
 `scripts/som_signing.py` exposes `verify_with_keys(doc, [pub1, pub2, …])`, which accepts a
-bundle signed by **any** trusted public key. A rotation is therefore: publish the new
-public key, sign new releases with the new key, and retire the old public key after the
-overlap window. Already-shipped bundles stay verifiable against the retained old key.
+bundle signed by **any** trusted public key, and `scripts/check_som_bundle.py` trusts every
+`keys/alp_release_signing_ecdsa_p256*.pub.pem` by default (`--pubkey`, repeatable, narrows
+it). A rotation is therefore: publish the new public key beside the old one, sign new
+releases with the new key, and retire the old public key after the overlap window.
+Already-shipped bundles stay verifiable against the retained old key.
+
+**Rotation 2026-12-17.** New SoM releases are signed with key
+`cf89832811e94574` (`keys/alp_release_signing_ecdsa_p256_2026-12.pub.pem`). The old public
+key stays trusted: bundles up to `som-0.2.3` and the GD32 bridge firmware releases below,
+whose workflow still signs with the old key, keep verifying.
 
 ## GD32 bridge firmware releases
 

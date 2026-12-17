@@ -28,7 +28,9 @@ REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "metadata" / "schemas" / "som-release-bundle-v1.schema.json"
 EXAMPLE = REPO / "metadata" / "templates" / "som-release-bundle.example.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-DEFAULT_PUBKEY = REPO / "keys" / "alp_release_signing_ecdsa_p256.pub.pem"
+# Every published release-signing public key is trusted, so a key rotation keeps
+# bundles signed with the previous key verifiable (docs/som-release-signing.md).
+DEFAULT_PUBKEYS = sorted((REPO / "keys").glob("alp_release_signing_ecdsa_p256*.pub.pem"))
 
 
 def _bmap_problem(bundle_dir: Path, doc: dict) -> str | None:
@@ -63,7 +65,7 @@ def _cm33_problem(bundle_dir: Path, doc: dict) -> str | None:
     return "; ".join(gates.cm33_problems((bundle_dir / c["file"]).read_bytes())) or None
 
 
-def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_path=None, require_signature=False) -> int:
+def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_paths=None, require_signature=False) -> int:
     rel = path.name
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -95,17 +97,23 @@ def _validate(path: Path, validator: jsonschema.Draft202012Validator, pubkey_pat
     sig = doc.get("signature")
     if sig:
         import som_signing  # lazy: only the verify path needs cryptography
-        pub_path = pubkey_path or DEFAULT_PUBKEY
-        if not pub_path.exists():
-            print(f"FAIL {rel}: signature present but no public key at {pub_path}")
+        pub_paths = list(pubkey_paths or DEFAULT_PUBKEYS)
+        if not pub_paths:
+            print(f"FAIL {rel}: signature present but no release-signing public key under keys/")
             return 1
-        try:
-            pub = som_signing.load_public_key_file(pub_path)
-        except Exception as e:
-            print(f"FAIL {rel}: cannot load public key {pub_path}: {e}")
-            return 1
-        if not som_signing.verify_signature(doc, pub):
-            print(f"FAIL {rel}: signature verification failed")
+        pubs = []
+        for pub_path in pub_paths:
+            if not pub_path.exists():
+                print(f"FAIL {rel}: signature present but no public key at {pub_path}")
+                return 1
+            try:
+                pubs.append(som_signing.load_public_key_file(pub_path))
+            except Exception as e:
+                print(f"FAIL {rel}: cannot load public key {pub_path}: {e}")
+                return 1
+        if not som_signing.verify_with_keys(doc, pubs):
+            print(f"FAIL {rel}: signature verification failed against "
+                  f"{', '.join(p.name for p in pub_paths)}")
             return 1
         print(f"OK   {rel}  (release_version={doc.get('release_version', '?')}, "
               f"status={doc.get('status', '?')}, signature verified key_id={sig.get('key_id')})")
@@ -122,9 +130,10 @@ def main() -> int:
     ap.add_argument("--bundle", type=Path, action="append", default=[],
                     help="bundle.json to validate (repeatable). Default: the shipped example.")
     ap.add_argument("--schema", type=Path, default=SCHEMA)
-    ap.add_argument("--pubkey", type=Path, default=None,
-                    help="public key PEM to verify signatures against "
-                         "(default: keys/alp_release_signing_ecdsa_p256.pub.pem)")
+    ap.add_argument("--pubkey", type=Path, action="append", default=None,
+                    help="public key PEM to verify signatures against (repeatable; a bundle "
+                         "passes when any of them verifies it). Default: every "
+                         "keys/alp_release_signing_ecdsa_p256*.pub.pem")
     ap.add_argument("--require-signature", action="store_true",
                     help="fail if a bundle is unsigned")
     args = ap.parse_args()
