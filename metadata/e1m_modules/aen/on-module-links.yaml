@@ -586,7 +586,7 @@ power_domains:
   rtc:
     chip: rv3028c7
     presence: { on_module_key: rtc_external }
-    device_label: rv3028_rtc
+    device_label: rv3028
     controls:
       # RV-3028 /INT -> RTC_ALARM -> P15_0 (LPGPIO0): the wake INPUT.
       - signal: RTC_ALARM

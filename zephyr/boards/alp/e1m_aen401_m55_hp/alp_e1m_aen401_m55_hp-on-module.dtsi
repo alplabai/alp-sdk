@@ -265,7 +265,7 @@
 			alp,role = "rtc";
 			wake-gpios = <&lpgpio 0 GPIO_ACTIVE_LOW>; /* RTC_ALARM P15_0 */
 			alp,primary-rtc;
-			alp,device = <&rv3028_rtc>;
+			alp,device = <&rv3028>;
 			alp,chip = "rv3028c7";
 			alp,default-action = "keep_alive";
 			alp,default-modes = "stop", "standby";
