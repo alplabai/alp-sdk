@@ -20,6 +20,21 @@ All pins above move together when we bump.  Drift between them fails
 [`scripts/check_bootstrap_manifest.py`](../scripts/check_bootstrap_manifest.py)
 locally and CI on the next PR -- by design.
 
+> **Migration note (2026-12, v0.19.0).**  Zephyr **v4.5.0** with
+> `hal_alif` v2.4.0 (the latest tag; Zephyr's own manifest does not carry it).
+> The Zephyr SDK stays at 1.0.1 (`SDK_VERSION` at v4.5.0), the CMake floor
+> 3.28 is unchanged, and the module revisions (mcuboot 2.5, Mbed TLS,
+> tf-psa-crypto, LVGL 9.6, CMSIS, TF-M) come from Zephyr's own manifest through
+> the name-allowlist in `west.yml`.  CANopenNode left Zephyr's manifest in 4.5
+> and rides the SDK's own pin.  What 4.5 changed for the SDK: upstream now owns
+> the `lptimer0..3` devicetree nodes (re-bound in place to `alif,lptimer`), the
+> `arm,mhuv2` compatible (the SE-service IPM nodes are `alif,mhuv2-ipm`), the
+> `renesas,rz-spi-b` SPI driver (our copy is deleted), the SPI
+> controller/peripheral names, the LVGL colour-format Kconfig, and twister's
+> list-only `tags:`.  `zephyr/patches/mcuboot/0001` (slot base) and
+> `zephyr/patches/zephyr/0005` (TINT status clear) are upstream and dropped;
+> the other mcuboot and Zephyr patches are re-ported.
+
 > **Migration note (2026-05).**  v0.5 bumps from Zephyr **v3.7.0
 > LTS** to **v4.4.0** stable.  The trade is mainline-feature access
 > (the LVGL v9 widget set, the new I2S `_CONTROLLER` enum spelling,
