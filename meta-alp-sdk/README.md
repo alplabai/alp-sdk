@@ -2,7 +2,8 @@
 
 # meta-alp-sdk
 
-> **Build-validated (partial), 2026-05-26.** The BSP v6.30
+> **Build-validated (partial), 2026-05-26 (on AI SDK v6.30; the layer now
+> targets v8.00, see below).** The BSP v6.30
 > `bitbake-layers` flow below was exercised on WSL: the carrier DT
 > patches apply to linux-renesas 6.1.141-cip43 and `core-image-minimal`
 > produces the kernel `Image` + carrier dtb + `.wic.gz`.  A `drpai`-OFF
@@ -80,7 +81,7 @@ meta-alp-sdk/
 │       └── alp-drpai-inference_0.6.bb   # DRP-AI3 still-frame inference exhibition demo.
 ├── recipes-renesas/
 │   └── mera2-drpai-tvm/
-│       └── mera2-drpai-tvm_2.7.0.bb     # Stages + compiles the MERA2/TVM runtime from a builder-supplied RUHMI checkout.
+│       └── mera2-drpai-tvm_2.8.0+hotfix2.bb  # Stages + compiles the MERA2/TVM runtime from a builder-supplied RUHMI checkout.
 ├── recipes-images/
 │   ├── alp-image-common.inc            # Shared runtime for both images below.
 │   ├── alp-image-edge.bb                # Dev image: common + debug-tweaks + bench tooling.
@@ -117,22 +118,24 @@ to emit a `bitbake` command for either MACHINE for the same reason
 
 ## How customers consume it
 
-### V2N / V2N-M1 — via the Renesas RZ/V2N AI SDK (platform 7.1 / BSP v6.30)
+### V2N / V2N-M1 — via the Renesas RZ/V2N AI SDK (v8.00)
 
 Renesas distributes the **RZ/V2N AI SDK** through their own portal
 (start at the public [RZ/V2N product
 page](https://www.renesas.com/en/products/rz-v2n) under *Software &
-Tools*).  Mind the two version axes: the **AI SDK platform is 7.1**,
-while the **BSP it rides on is v6.30** (= linux-renesas
-`6.1.141-cip43`) -- v6.30 is the revision this carrier was
-bring-up-tested against.
+Tools*).  The layer targets **AI SDK v8.00** (released 2026-08-20; Yocto
+5.0.11 Scarthgap, linux-renesas `6.1.141-cip43`, DRP-AI driver V1.50,
+RUHMI Release-2026-06-30 = `v2.8.0-hotfix2`).  The kernel is the same
+`6.1.141-cip43` the carrier was bring-up-tested on under AI SDK v6.30
+(platform 7.1), so the carrier DT patches are unchanged; the DRP-AI
+driver is not -- see below.
 
 The AI SDK comes as two downloads -- an apps/binary package and a
 **Source Code** package.  To *build* an image you need the Source
 Code package, because that is the one carrying the
 `rzv2n_ai-sdk_yocto_recipe_*.tar.gz` tarball.  Extracting it gives
 the pre-arranged set of meta-layers below (each a git checkout
-pinned to the BSP v6.30 release; the tarball model is canonical
+pinned to the AI SDK v8.00 release; the tarball model is canonical
 because V2N silicon support may not yet be on the corresponding
 `meta-renesas` upstream branch):
 
@@ -147,7 +150,7 @@ because V2N silicon support may not yet be on the corresponding
 | `meta-openembedded`                            | <https://github.com/openembedded/meta-openembedded>                            | Standard OE recipe collection.                             |
 | `meta-renesas`                                 | <https://github.com/renesas-rz/meta-renesas>                                   | Renesas RZ base BSP — provides `rzv2n-evk` MACHINE.        |
 | `meta-rz-features/meta-rz-graphics`            | (bundled in `meta-rz-features` under Renesas)                                  | Mali GPU drivers + Weston compositor wiring.               |
-| `meta-rz-features/meta-rz-drpai`               | (bundled in `meta-rz-features`)                                                | **DRP-AI kernel driver + `drpai0` DT label + `<linux/drpai.h>`** (NOT the whole runtime — see below). |
+| `meta-rz-features/meta-rz-drpai`               | (bundled in `meta-rz-features`; the same layer is public at <https://github.com/renesas-rz/rzv2n_drp-ai_driver>, tag `V1.50`) | **DRP-AI kernel driver module (`kernel-module-drpai`) + `drpai0` DT label + `<linux/drpai.h>`** (NOT the whole runtime — see below). |
 | `meta-rz-features/meta-rz-opencva`             | (bundled in `meta-rz-features`)                                                | OpenCV acceleration via DRP.                               |
 | `meta-rz-features/meta-rz-codecs`              | (bundled in `meta-rz-features`)                                                | Hardware video codec recipes.                              |
 | `meta-econsys`                                 | (bundled; vendored from e-con Systems)                                         | Camera drivers.  Contact e-con Systems for `e-CAM22_CURZH` patch. |
@@ -155,11 +158,16 @@ because V2N silicon support may not yet be on the corresponding
 `meta-rz-drpai` does **not** cover all of DRP-AI.  It supplies three
 things:
 
-1. the DRP-AI kernel driver (its `0002-*` patch),
-2. the `drpai0` DT node + label in `r9a09g056.dtsi` (its
-   `0001-add-drpai-property-to-devicetree.patch`) — the label does
-   **not** exist in the pristine linux-renesas tree,
-3. the `<linux/drpai.h>` UAPI header (recipe `drpai`, 1.4.0).
+1. the DRP-AI kernel driver, V1.50, as the out-of-tree module recipe
+   `kernel-module-drpai` (`drpai.ko`, autoloaded).  Through AI SDK v6.30
+   it was instead a kernel patch (`0002-enable-drpai-driver.patch`) and
+   there was no `.ko`,
+2. the `drpai0` DT node + label (its
+   `0001-add-drpai-property-to-devicetree-RZV2N.patch`, now in
+   `r9a09g056-drpai.dtsi` included from `r9a09g056.dtsi`) — the label
+   does **not** exist in the pristine linux-renesas tree,
+3. the `<linux/drpai.h>` UAPI header (the `-dev` package of
+   `kernel-module-drpai`; the header-only `drpai` 1.4.0 recipe is gone).
 
 Everything else the alp-sdk DRP-AI3 backend compiles and links against
 — `MeraDrpRuntimeWrapper.h`, `mera2_runtime`, `mera2_plan_io`,
@@ -273,6 +281,7 @@ MACHINE = "e1m-v2m101-a55"     # V2N + DEEPX
 #     RUHMI checkout; point at one and PACKAGECONFIG[drpai] turns on by
 #     itself (see "Model compilation toolchain (RUHMI / DRP-AI TVM)"
 #     below and docs/bring-up-drpai-v2n.md section 4).  BENCH-UNVERIFIED.
+#     The checkout must be rzv_drp-ai_tvm branch v2.8.0-hotfix2.
 RUHMI_DRPAI_TVM_DIR = "/path/to/built/rzv_drp-ai_tvm"
 
 # 8. The DEEPX runtime (dx-driver + dx-rt + dx-rt-cli) is installed
@@ -496,7 +505,7 @@ install it on their workstation and ship the compiled output
 as a model asset.
 
 The image build needs more than `meta-rz-drpai` alone.  That layer
-supplies `<linux/drpai.h>` (recipe `drpai`), but the rest of the MERA2 runtime closure is
+supplies the driver and `<linux/drpai.h>` (recipe `kernel-module-drpai`), but the rest of the MERA2 runtime closure is
 staged by `recipes-renesas/mera2-drpai-tvm`, which reads it out of a
 BUILT `rzv_drp-ai_tvm` (RUHMI) checkout the builder points at with
 `RUHMI_DRPAI_TVM_DIR`.  That recipe fetches and vendors nothing.  All
@@ -504,6 +513,14 @@ three are pulled in together by the `alp-sdk` recipe's
 `PACKAGECONFIG[drpai]`; see `docs/bring-up-drpai-v2n.md` section 4 for
 the full procedure and section 3 for the separate `ALP_ENABLE_DRPAI`
 switch that enables the kernel-side node.
+
+> **Known issue — RUHMI end-of-life.** Renesas retires "RUHMI for RZ/V
+> R2026-06-30 release (DRP-AI TVM)" — the line `v2.8.0-hotfix2` belongs to
+> — effective **2026-11-27**, and names **RUHMI MPU DRP-AI3** as the tool
+> for future development.  No public release of that successor was found as
+> of 2026-12-17, so the layer stays on `v2.8.0-hotfix2`.  See
+> [`docs/bring-up-drpai-v2n.md`](../docs/bring-up-drpai-v2n.md) "Known
+> issues".
 
 ## OTA via Mender (opt-in)
 
@@ -653,7 +670,7 @@ DEEPX section for the full licensing detail.
 - The DRP-AI3 backend (`PACKAGECONFIG[drpai]`) is auto-enabled by
   `alp-sdk_git.bb` on an `rzv2n-family` MACHINE when `ALP_ENABLE_DRPAI` is
   `"1"` and `RUHMI_DRPAI_TVM_DIR` is set;
-  `mera2-drpai-tvm_2.7.0.bb`'s `do_compile` and packaging have run in a
+  `mera2-drpai-tvm_2.8.0+hotfix2.bb`'s `do_compile` and packaging have run in a
   `drpai`-enabled `alp-image-edge` bake (#2400, which found and fixed the
   missing `-lfmt` link gap there).  See
   [`docs/bring-up-drpai-v2n.md`](../docs/bring-up-drpai-v2n.md) section 4

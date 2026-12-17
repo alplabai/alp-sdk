@@ -113,7 +113,14 @@ LICENSE = "CLOSED"
 # No SRC_URI: this recipe never fetches the gated payload, only stages /
 # compiles it from a directory the builder already has locally.
 SRC_URI = ""
-PV = "2.7.0"
+
+# The RUHMI release this recipe is written against: rzv_drp-ai_tvm branch
+# v2.8.0-hotfix2 (RUHMI for RZ/V Release-2026-06-30, the one RZ/V2N AI SDK
+# v8.00 supports).  Point RUHMI_DRPAI_TVM_DIR at a checkout of exactly that
+# branch -- the prebuilt obj/build_runtime/v2h libraries are matched to the
+# apps/ headers, so mixing releases is unsupported.  PV carries the hotfix
+# as `+hotfix2` because RPM versions cannot contain a hyphen.
+PV = "2.8.0+hotfix2"
 
 S = "${WORKDIR}"
 
@@ -473,7 +480,11 @@ INSANE_SKIP:${PN} += "ldflags"
 # because meta-rz-drpai only hooks core-image-% images) -- listing it
 # here too is a harmless duplicate for that image and makes this recipe
 # runtime-correct standalone, for any other image that pulls it in.
-RDEPENDS:${PN} += "mmngr-user-module mmngrbuf-user-module kernel-module-mmngr"
+#
+# kernel-module-drpai (DRP-AI driver V1.50, an out-of-tree module since AI SDK
+# v8.00) provides /dev/drpai0, which libdrp_rt.so opens.  Same reasoning as
+# kernel-module-mmngr: never a DT_NEEDED entry, so it must be named here.
+RDEPENDS:${PN} += "mmngr-user-module mmngrbuf-user-module kernel-module-mmngr kernel-module-drpai"
 
 # Excluded from `bitbake world`: this recipe only builds successfully
 # once a builder has pointed RUHMI_DRPAI_TVM_DIR at a real checkout --

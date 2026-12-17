@@ -38,9 +38,10 @@ the V2N-specific BSP, deploy, and on-board verification detail.
 - The usual Yocto host deps
   (`gawk wget git diffstat unzip build-essential chrpath cpio …`).
 - **The Renesas RZ/V2N AI SDK BSP** (license-gated) — **AI SDK
-  platform 7.1 on BSP v6.30 (`RTK0EF0189F06300SJ`, linux-renesas
-  6.1.141-cip43)**.  Fetch the **Source Code** package
-  (`RTK0EF0189F06300SJ_linux-src.zip`) from your Renesas account and
+  v8.00 (linux-renesas 6.1.141-cip43, the same kernel as v6.30)**.  Fetch
+  the **Source Code** package (by Renesas's naming pattern
+  `RTK0EF0189F08000SJ_linux-src.zip`; check the file name you actually
+  download) from your Renesas account and
   extract it; it carries `meta-renesas` + `meta-rz-features/*`.  alp-sdk
   does **not** redistribute it.
 
@@ -122,7 +123,7 @@ not the distro.
 
 > **Kernel version pin:** the VLP-v5 `local.conf` template defaults to
 > `PREFERRED_VERSION_linux-renesas = "6.12%"` — you **must** override this
-> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30.  Leaving it at
+> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30 and AI SDK v8.00.  Leaving it at
 > the template default causes a recipe mismatch and build failure.
 
 > **Core ownership (kernel `do_configure`):** the linux-renesas bbappend needs
@@ -387,7 +388,7 @@ internal `devkit-feed` workflow uploads the result to the release.
 - Audio is currently **disabled** in the DT (no DA7212 on the carrier);
   it returns once the TAS2563 routing lands (see the integration doc,
   gap 3).
-- **Validation:** `core-image-minimal` baked clean on WSL (BSP v6.30,
+- **Validation (AI SDK v6.30; v8.00 not yet baked from this tree):** `core-image-minimal` baked clean on WSL (BSP v6.30,
   bitbake-layers) 2026-05-26 — DT patches apply, carrier dtb + `.wic.gz`
   produced.  A `drpai`-OFF `alp-image-edge` bake has since completed too
   — see [`docs/bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)'s status

@@ -235,8 +235,10 @@ measured.
 **Symptom:** none observed. The DRP-AI probe and inference ran on silicon
 (#1268) with the driver unmodified.
 
-**Root cause:** the vendor DRP-AI driver we inherit (`meta-rz-drpai`
-`0002-enable-drpai-driver.patch`) initialises its clocks and bus-stop bits
+**Root cause:** the vendor DRP-AI driver we inherit (`meta-rz-drpai`:
+`0002-enable-drpai-driver.patch` through driver V1.40, the `kernel-module-drpai`
+module from V1.50, whose `drpai-core.c` still carries the same MSTOP writes)
+initialises its clocks and bus-stop bits
 with a V2H-derived routine. It writes bits the RZ/V2N manual lists as
 reserved: `CPG_CLKON_1` bits 8-15, `CPG_CLKON_17` bits 0-2,
 `CPG_BUS_8_MSTOP` bits 10 and 12-15, `CPG_BUS_9_MSTOP` bits 0-3 and
@@ -247,7 +249,7 @@ reserved: `CPG_CLKON_1` bits 8-15, `CPG_CLKON_17` bits 0-2,
 
 **Software workaround:** none for the reserved-bit writes in the clock-init
 routine; they are left unpatched. Ask Renesas whether they are safe on V2N.
-Kernel patch 0018 does gate the register ioctls on `CAP_SYS_RAWIO`.
+Driver patch 0018 does gate the register ioctls on `CAP_SYS_RAWIO`.
 
 **Confidence:** high for the register list (read from the patch and the
 manual); safety of the writes is unconfirmed.
