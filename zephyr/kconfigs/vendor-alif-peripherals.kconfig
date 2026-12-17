@@ -63,6 +63,7 @@ config ETH_DWMAC_ALIF
 	bool "Alif Ensemble DesignWare MAC glue (ADR 0017 Tier-1.5, BENCH-VERIFIED E8 2026-06-17)"
 	default y
 	depends on DT_HAS_ALIF_ETHERNET_ENABLED
+	depends on ETH_DRIVER
 	depends on NET_BUF_FIXED_DATA_SIZE
 	select ETH_DWC_ETHER_QOS_CORE
 	select PINCTRL
