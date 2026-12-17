@@ -29,7 +29,7 @@ manifest-driven **top-level** `libraries:` selection.
 | `zcbor`     | A    | 0.9.1      | Apache-2.0 | zephyr    | — |
 | `modbus`    | A    | 4.4.1      | Apache-2.0 | zephyr    | Cortex-M; Zephyr in-tree subsys |
 | `micro-ros` | B    | humble     | Apache-2.0 | zephyr    | Cortex-M; west pin + CONFIG_MICROROS ‡ |
-| `ros2`      | B    | humble     | Apache-2.0 | yocto     | Cortex-A; meta-ros2-humble layer ‡ |
+| `ros2`      | B    | jazzy      | Apache-2.0 | yocto     | Cortex-A; meta-ros2-jazzy layer ‡ |
 | `lwm2m`     | B    | 4.4.1      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
 | `coap`      | B    | 4.4.1      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
 | `aws-iot`   | B    | 202412.00     | MIT | zephyr    | Zephyr; west project pin § |
@@ -58,8 +58,8 @@ headers rather than papered over:
   `modules/libmicroros/Kconfig`: `CONFIG_MICROROS=y`.
 - `ros2` is **Tier B (recipe-only)**: its wiring is grounded in-tree
   (`rclcpp` in `meta-alp-sdk/recipes-images/alp-image-common.inc`,
-  `meta-ros2-humble` as a `LAYERRECOMMENDS`), but alp-sdk CI does not build it.
-  A build adds `meta-ros2-humble` to `bblayers.conf` (`meta-alp-sdk/README.md` step 4b).
+  `meta-ros2-jazzy` as a `LAYERRECOMMENDS`), but alp-sdk CI does not build it.
+  A build adds `meta-ros2-jazzy` to `bblayers.conf` (`meta-alp-sdk/README.md` step 4b).
 - The **cross-core RMW bridge** (micro-ROS↔ROS 2 over UDP-on-virtio or a custom
   RMW over the existing RPMsg transport, ADR 0016) is **bench-gated** and out of
   scope here — likely its own ADR.
