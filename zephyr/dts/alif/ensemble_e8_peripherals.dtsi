@@ -410,10 +410,9 @@
 	 *
 	 * First bring-up (BENCH-VERIFIED, see below) uses a FIXED-LINK PHY: the
 	 * on-SoM TI DP83825 (exact order code TBD, RMII, 100/full) runs
-	 * unmanaged, since upstream Zephyr v4.4 ships no snps,designware-mdio
-	 * driver for the GMAC's register layout.  alp-sdk now carries one
-	 * (mdio_dwmac_alif.c, BUILD-ONLY this batch -- see the disabled `mdio`
-	 * child node below and its header for the ADR 0017 tier note); a board
+	 * unmanaged.  Zephyr 4.5's upstream snps,dwmac-mdio driver (mdio_dwmac.c)
+	 * serves the GMAC's embedded MDIO through the disabled `mdio` child node
+	 * below (it replaced the in-tree mdio_dwmac_alif.c); a board
 	 * overlay can switch to it by enabling `mdio` + `eth_phy_managed` and
 	 * repointing phy-handle.
 	 * A board enables this node (status="okay") + supplies pinctrl_eth (the
@@ -473,18 +472,19 @@
 
 		/*
 		 * Managed-MDIO alternative to the fixed-link eth_phy above.
-		 * compatible "snps,designware-mdio" -- the GMAC's OWN embedded
+		 * compatible "snps,dwmac-mdio" -- the GMAC's OWN embedded
 		 * Clause-22 MDIO controller (MAC_MDIO_Address/Data, MAC-relative
 		 * offsets 0x200/0x204), NOT a separate IP, so this node carries no
-		 * `reg` of its own (driver: mdio_dwmac_alif.c, resolves the base
-		 * from this node's parent). Disabled by default: fixed-link
+		 * `reg` of its own (the upstream mdio_dwmac.c driver resolves the
+		 * base from this node's parent, and the CSR clock range from the
+		 * parent's `snps,clk-csr`). Disabled by default: fixed-link
 		 * (eth_phy above) stays the bring-up default, matching
 		 * &ethernet's phy-handle. An enabling overlay flips BOTH this node
 		 * and eth_phy_managed to "okay" and repoints &ethernet's
 		 * phy-handle to eth_phy_managed -- see the aen-ethernet-link
-		 * mdio-managed twister scenario. ADR 0017 Tier-1.5 (see
-		 * mdio_dwmac_alif.c header). The MDIO LAYER is now exercised on
-		 * real E8 silicon (#1244): this controller returned the PHY
+		 * mdio-managed twister scenario. Tier-1 (upstream driver). The MDIO
+		 * LAYER was exercised on real E8 silicon (#1244) with the former
+		 * in-tree driver, which returned the PHY
 		 * identifier and register reads -- see the child node below.
 		 * Link/traffic on the managed path is still unproven; the
 		 * end-to-end RESULT PASS run used fixed-link.
