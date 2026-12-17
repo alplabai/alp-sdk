@@ -393,6 +393,14 @@ config HAS_ALIF_SE_SERVICES
 # Alif Ensemble Secure-Enclave TRNG as a Zephyr entropy source (#2192).
 # Driver: zephyr/drivers/entropy/entropy_alif_se.c; binding:
 # zephyr/dts/bindings/entropy/alif,se-trng.yaml.
+# Zephyr 4.5 no longer enables ENTROPY_GENERATOR on its own when a
+# `zephyr,entropy` node exists (only CSPRNG_NEEDED selects it), so a build that
+# never asks for the CSPRNG would drop the SE TRNG driver and fail to link
+# against DEVICE_DT_GET(zephyr,entropy).  Keep the earlier behaviour for the
+# Alif SE TRNG node.
+configdefault ENTROPY_GENERATOR
+	default y if DT_HAS_ALIF_SE_TRNG_ENABLED && HAS_ALIF_SE_SERVICES
+
 config ENTROPY_ALIF_SE
 	bool "Alif Ensemble Secure-Enclave TRNG entropy driver"
 	default y
