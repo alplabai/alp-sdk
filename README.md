@@ -39,23 +39,53 @@ Next: flashing, other SoMs, your own project (`tan init`), VS Code in
 [`docs/getting-started.md`](docs/getting-started.md). All `tan` commands:
 [`docs/cli.md`](docs/cli.md).
 
-## What's in it
+## The stack
 
-- **Peripherals:** GPIO, I²C, SPI, UART, PWM, ADC, CAN, RTC, WDT, USB.
-- **Audio, camera, display:** PDM mics, I²S out + TAS2563 amp; OV5640 camera;
-  SSD1306/1331, LVGL and GPU2D/Dave2D.
-- **On-device AI:** `tan model build` compiles a `.tflite`/`.onnx` into one
-  `.alpmodel`; `alp_inference_open_alpmodel()` runs it on Ethos-U, DRP-AI3,
-  DEEPX DX-M1 or CPU/TFLM, picking the right blob for the SoM.
-- **Connectivity:** Wi-Fi 6, MQTT, BLE 5.4.
-- **Security and storage:** MbedTLS PSA Crypto, OPTIGA Trust M, LittleFS.
-- **Multi-core:** `<alp/rpc.h>`, `<alp/system_ipc.h>`, `<alp/mproc.h>` for
-  RPMsg/OpenAMP, mailbox and shared memory between cores.
-- **Chip drivers and libraries:** 80+ Tier-1 chip drivers, plus LVGL, ETL,
-  CMSIS-DSP and more via `board.yaml` `libraries:`.
-- **OS targets:** Zephyr (M-class), Yocto (A-class), bare-metal, per core.
+From model to silicon; swap the SoM or the OS slice without rewriting the layer above.
 
-The full layered diagram is in [`docs/architecture.md`](docs/architecture.md).
+```text
+  ┌────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ E1M™ — Scalable AI Smarter Edge                                                  ⚡ Alp Lab │
+  └────────────────────────────────────────────────────────────────────────────────────────────┘
+
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ AI Models &   │    │ Train: TensorFlow · PyTorch  →  .tflite / .onnx                      │
+  │ Pipeline      │    │ Compile: tan model build  →  one .alpmodel package                   │
+  │               │ ─► │    blobs: Vela (Ethos-U) · DRP-AI · dxcom · CPU/TFLM                 │
+  │               │    │ Runs on-device via the SDK's Inference block ↓                       │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+          │
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ Dev Tooling   │    │ board.yaml → tan (planner + executor)                                │
+  │               │ ─► │ tan build / flash / image · tan model build · VS Code extension      │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+          │
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ Alp SDK       │    │ Peripherals · Audio · Camera · Display/GUI (LVGL, GPU2D)             │
+  │ <alp/*.h>     │    │ Inference: .alpmodel → Ethos-U · DRP-AI3 · DEEPX DX-M1 · CPU/TFLM    │
+  │               │ ─► │ IoT/BLE · Security · Storage · HW Info · DSP/Power                   │
+  │               │    │ IPC: <alp/rpc.h> · <alp/system_ipc.h> · <alp/mproc.h>                │
+  │               │    │ 80+ chip drivers · vendor escape hatches <alp/ext/*>                 │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+          │
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ OS            │    │ Zephyr (M-class) · Yocto (A-class) · Bare-metal                      │
+  │ (per-core     │ ─► │ heterogeneous = peers on the same SoM (cores:)                       │
+  │  slice)       │    │                                                                      │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+          │
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ Vendor SDK    │    │ Alif Ensemble (AEN) · Renesas RZ/V2N · DEEPX DX-M1                   │
+  │               │ ─► │ NPU runtimes: Ethos-U/Vela · DRP-AI · DEEPX dx_rt                    │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+          │
+  ┌───────────────┐    ┌──────────────────────────────────────────────────────────────────────┐
+  │ HW + HAL      │    │ E1M (35×35 mm) + E1M-X (45×65 mm) SoMs · NPU silicon                 │
+  │               │ ─► │ E1M-EVK / E1M-X-EVK reference boards + vendor HALs                   │
+  └───────────────┘    └──────────────────────────────────────────────────────────────────────┘
+```
+
+Full diagram: [`docs/architecture.md`](docs/architecture.md#capability-map-full-diagram).
 
 ## Supported hardware
 
