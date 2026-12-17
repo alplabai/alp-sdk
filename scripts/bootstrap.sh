@@ -720,11 +720,11 @@ fi
 #   FATAL ERROR: failed to apply patch zephyr/0001-clock_control_alif-...patch
 #
 # -- measured on PR #1426's `getting-started` job, whose
-# `actions/cache@v5` key (`getting-started-aen801-zephyr-v4.4.1-${runner.os}`)
+# `actions/cache@v5` key (`getting-started-aen801-zephyr-v4.4.2-${runner.os}`)
 # carries no commit component, so it restored a `zephyr/`+`modules/` tree an
 # earlier run had already patched. `scripts/bootstrap.sh`'s own `REUSE_WS=1`
 # path reaches the same state for a developer re-running it. All three
-# zephyr/patches.yml patches DO apply to a pristine v4.4.1 (`git apply --check`
+# zephyr/patches.yml patches DO apply to a pristine v4.4.2 (`git apply --check`
 # rc=0 each), so the tree being non-pristine is the whole story.
 if [ "${DO_WEST}" -eq 1 ] && [ "${DO_PATCHES}" -eq 1 ]; then
     # No `set +e`/`set -e` guard around either call: this script runs under

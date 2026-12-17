@@ -15,7 +15,7 @@
  * the E8 SoC overlay, IRQs 367 "isp" / 368 "mi-isp") are in-tree.
  *
  * An EARLIER build-only proof (superseded by this file) established that
- * isp_pico.c COMPILES + LINKS against hal_alif v2.3.0.  This stage goes
+ * isp_pico.c COMPILES + LINKS against hal_alif v2.4.0.  This stage goes
  * further: no camera sensor is wired on this hardware batch, so it exercises
  * the ISP's self-contained Test-Pattern Generator (TPG) instead -- the board
  * overlay sets DT tpg-image-idx = "3x3-Color-Block", tpg-pix-width = <1>
@@ -141,7 +141,7 @@ extern volatile uint32_t isp_mi_frame_end_count;
 
 /*
  * The driver TU (isp_pico.c) is built only under CONFIG_VIDEO_ISP_VSI, which
- * this app's prj.conf sets to y (compiles + links against hal_alif v2.3.0 --
+ * this app's prj.conf sets to y (compiles + links against hal_alif v2.4.0 --
  * see the header).  ISP_DEV stays gated on the Kconfig (not a bare
  * DEVICE_DT_GET_OR_NULL) so this file keeps building cleanly for anyone who
  * copies it with CONFIG_VIDEO_ISP_VSI=n.
