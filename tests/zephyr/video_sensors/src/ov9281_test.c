@@ -191,7 +191,7 @@ ZTEST(ov9281, test_exposure_above_ceiling_is_rejected)
 {
 	/* 1280x800's vts = 910, so the exposure ceiling (vts - OV9281_EXP_MAX_OFFSET) is 885 --
 	 * see ov9281_init_ctrls()/ov9281_set_fmt() in ov9281.c. video_set_ctrl() range-checks
-	 * against that ceiling and rejects out-of-range values with -EINVAL before the driver's
+	 * against that ceiling and rejects out-of-range values with -ERANGE before the driver's
 	 * own defensive CLAMP() ever runs (video_ctrls.c:video_set_ctrl()). */
 	struct video_control over       = { .id = VIDEO_CID_EXPOSURE, .val = 886 };
 	struct video_control at_ceiling = { .id = VIDEO_CID_EXPOSURE, .val = 885 };
@@ -203,7 +203,7 @@ ZTEST(ov9281, test_exposure_above_ceiling_is_rejected)
 	set_format_ok(1280, 800);
 
 	zassert_equal(video_set_ctrl(ov9281_dev(), &over),
-	              -EINVAL,
+	              -ERANGE,
 	              "exposure 1 row past the ceiling should be rejected");
 	zassert_ok(video_set_ctrl(ov9281_dev(), &at_ceiling),
 	           "exposure at the ceiling should be accepted");

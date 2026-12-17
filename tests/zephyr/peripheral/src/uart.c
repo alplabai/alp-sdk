@@ -26,14 +26,11 @@
 #define HAVE_UART1_NODE DT_NODE_HAS_STATUS(DT_ALIAS(alp_uart1), okay)
 
 /* alp-uart0 is mandatory on every target this suite builds for, but
- * WHICH driver backs it is not: native_sim's uart0 is
- * "zephyr,native-pty-uart" (drivers/serial/uart_native_pty.c), which
- * implements neither .configure nor .config_get -- forcing
- * uart_configure() to -ENOSYS regardless of what was asked for. A real
- * board's uart0 (e.g. the in-tree AEN overlay's alp-uart0 = &uart0, a
- * real Alif UART) implements both, so that -ENOSYS premise does not
- * generalise off native_sim. */
-#define HAVE_NATIVE_PTY_UART0 DT_NODE_HAS_COMPAT(DT_ALIAS(alp_uart0), zephyr_native_pty_uart)
+ * WHICH driver backs it is not: before Zephyr 4.5 native_sim's uart0
+ * ("zephyr,native-pty-uart") implemented neither .configure nor
+ * .config_get, so uart_configure() returned -ENOSYS; 4.5 added a
+ * .configure that accepts anything. The RTS/CTS refusal test below
+ * therefore probes the live driver instead of assuming which one it is. */
 
 ZTEST(alp_peripheral, test_uart_open_close_roundtrip)
 {
@@ -73,19 +70,29 @@ ZTEST(alp_peripheral, test_uart_open_rejects_xon_xoff_flow_control)
 	zassert_equal(alp_last_error(), ALP_ERR_NOSUPPORT, NULL);
 }
 
-/* #1639 (review follow-up): native_sim's uart0 (zephyr,native-pty-uart)
- * implements neither .configure nor .config_get, so uart_configure()
- * on port_id=0 always returns -ENOSYS -- deterministically forcing the
- * "controller can't attempt runtime configuration at all" arm of
- * z_open() without any fake ops table.  A caller that asked for real
- * flow control must still be refused here rather than silently getting
- * ALP_OK for devicetree-only params the driver never saw.  Gated on
- * HAVE_NATIVE_PTY_UART0 -- see its definition above -- because the
- * -ENOSYS premise is specific to that driver, not to port_id=0 in
- * general. */
-#if HAVE_NATIVE_PTY_UART0
+/* #1639 (review follow-up): when the controller cannot attempt runtime
+ * configuration at all (uart_configure() -> -ENOSYS/-ENOTSUP; native_sim's
+ * uart0 did this before Zephyr 4.5), a caller that asked for real flow
+ * control must be refused rather than silently getting ALP_OK for
+ * devicetree-only params the driver never saw.  Skipped when the controller
+ * can configure flow control. */
 ZTEST(alp_peripheral, test_uart_open_rejects_rts_cts_when_controller_cannot_configure)
 {
+	/* Skip when uart0's controller CAN configure flow control at runtime. */
+	const struct device *dev = DEVICE_DT_GET(DT_ALIAS(alp_uart0));
+	struct uart_config  probe = {
+	    .baudrate  = 115200,
+	    .parity    = UART_CFG_PARITY_NONE,
+	    .stop_bits = UART_CFG_STOP_BITS_1,
+	    .data_bits = UART_CFG_DATA_BITS_8,
+	    .flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS,
+	};
+	int probe_rc = uart_configure(dev, &probe);
+
+	if (probe_rc != -ENOSYS && probe_rc != -ENOTSUP) {
+		ztest_test_skip();
+	}
+
 	alp_uart_t *u = alp_uart_open(&(alp_uart_config_t){
 	    .port_id      = 0,
 	    .baudrate     = 115200,
@@ -97,7 +104,6 @@ ZTEST(alp_peripheral, test_uart_open_rejects_rts_cts_when_controller_cannot_conf
 	zassert_is_null(u, "uart0 cannot configure flow control at runtime");
 	zassert_equal(alp_last_error(), ALP_ERR_NOSUPPORT, NULL);
 }
-#endif /* HAVE_NATIVE_PTY_UART0 */
 
 /* ------------------------------------------------------------------ */
 /* #626: alp_uart_read() timeout_ms contract.                          */

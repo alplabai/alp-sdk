@@ -261,7 +261,7 @@ def test_emit_cmsis_dsp_zephyr_kconfig(tmp_path: Path) -> None:
     project = load_board_yaml(_write_board(tmp_path, _V2N_DSP))
     out = _slice_alp_conf(project, project.cores["m33_sm"])
     assert "CONFIG_CMSIS_DSP=y" in out
-    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" in out
+    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" not in out  # per-group switches are gone in Zephyr 4.5
 
 
 def test_emit_cmsis_stream_zephyr_kconfig(tmp_path: Path) -> None:
