@@ -156,24 +156,24 @@ def test_schema_missing_required_key_fails(tmp_path, monkeypatch, capsys):
 
 def test_west_yml_revision_disagreement_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
-    _replace(tmp_path / "west.yml", "revision: v4.4.1", "revision: v4.5.0")
+    _replace(tmp_path / "west.yml", "revision: v4.5.0", "revision: v4.5.1")
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
     err = capsys.readouterr().err
     assert rv == 1
     assert "west.yml pins zephyr revision" in err
-    assert "v4.5.0" in err
+    assert "v4.5.1" in err
 
 
 def test_hal_alif_revision_disagreement_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
-    _replace(tmp_path / "west.yml", "revision: v2.3.0", "revision: v2.4.0")
+    _replace(tmp_path / "west.yml", "revision: v2.4.0", "revision: v2.5.0")
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
     err = capsys.readouterr().err
     assert rv == 1
-    assert "west.yml pins hal_alif revision 'v2.4.0'" in err
-    assert "halAlif.version 'v2.3.0'" in err
+    assert "west.yml pins hal_alif revision 'v2.5.0'" in err
+    assert "halAlif.version 'v2.4.0'" in err
 
 
 def test_hal_alif_pin_site_missing_fails(tmp_path, monkeypatch, capsys):
@@ -192,10 +192,10 @@ def test_fix_rewrites_hal_alif_revision_without_touching_zephyr(tmp_path, monkey
     monkeypatch.setattr(sys, "argv", ["check_bootstrap_manifest.py", "--fix"])
     assert gate.main() == 0
     out = capsys.readouterr().out
-    assert "v2.3.0 -> v2.10.0" in out
+    assert "v2.4.0 -> v2.10.0" in out
     west = (tmp_path / "west.yml").read_text(encoding="utf-8")
     assert gate._WEST_YML_HAL_ALIF_RE.search(west).group(1) == "v2.10.0"
-    assert "revision: v4.4.1" in west
+    assert "revision: v4.5.0" in west
     monkeypatch.setattr(sys, "argv", ["check_bootstrap_manifest.py"])
     assert gate.main() == 0, capsys.readouterr().err
 
@@ -240,7 +240,7 @@ def test_hardcoded_literal_in_bootstrap_sh_fails(tmp_path, monkeypatch, capsys):
     text = sh.read_text(encoding="utf-8")
     # Inject a literal (non-comment) hardcode of the pinned version -- the
     # exact "read from JSON, not baked in" regression this check exists for.
-    sh.write_text(text + '\nZEPHYR_VERSION_SHADOW="v4.4.1"\n', encoding="utf-8")
+    sh.write_text(text + '\nZEPHYR_VERSION_SHADOW="v4.5.0"\n', encoding="utf-8")
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
     err = capsys.readouterr().err
@@ -273,7 +273,7 @@ def test_hardcoded_literal_inside_heredoc_body_fails(tmp_path, monkeypatch, caps
     _replace(
         tmp_path / "scripts/bootstrap.sh",
         "  # Run the local test suite:",
-        "  # Zephyr v4.4.1 is required for this suite:",
+        "  # Zephyr v4.5.0 is required for this suite:",
     )
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
@@ -309,7 +309,7 @@ def test_ci_workflow_mr_pin_disagreement_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
     _replace(
         tmp_path / ".github/workflows/pr-tier-a-libraries.yml",
-        "--mr v4.4.1", "--mr v4.5.0",
+        "--mr v4.5.0", "--mr v4.5.1",
     )
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
@@ -323,8 +323,8 @@ def test_ci_cache_key_disagreement_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
     _replace(
         tmp_path / ".github/workflows/pr-twister.yml",
-        "key: zephyr-v4.4.1-host-${{ runner.os }}",
         "key: zephyr-v4.5.0-host-${{ runner.os }}",
+        "key: zephyr-v4.5.1-host-${{ runner.os }}",
     )
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
@@ -364,8 +364,8 @@ def test_readme_badge_disagreement_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
     _replace(
         tmp_path / "README.md",
-        "Zephyr-v4.4.1-blue",
         "Zephyr-v4.5.0-blue",
+        "Zephyr-v4.5.1-blue",
     )
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
@@ -387,7 +387,7 @@ def test_containerfile_arg_zephyr_rev_disagreement_fails(tmp_path, monkeypatch, 
     _scaffold(tmp_path)
     _replace(
         tmp_path / "tools/native-sim-container/Containerfile",
-        "ARG ZEPHYR_REV=v4.4.1",
+        "ARG ZEPHYR_REV=v4.5.0",
         "ARG ZEPHYR_REV=v4.4.0",
     )
     _point_gate_at(tmp_path, monkeypatch)
@@ -402,8 +402,8 @@ def test_containerfile_missing_arg_fails(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
     _replace(
         tmp_path / "tools/native-sim-container/Containerfile",
-        "ARG ZEPHYR_REV=v4.4.1",
-        "ARG ZEPHYR_REV_RENAMED=v4.4.1",
+        "ARG ZEPHYR_REV=v4.5.0",
+        "ARG ZEPHYR_REV_RENAMED=v4.5.0",
     )
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
@@ -720,10 +720,10 @@ def test_bootstrap_sh_refuses_unknown_schema_version(tmp_path):
 
 
 def test_fix_propagates_bumped_version_to_every_site(tmp_path, monkeypatch, capsys):
-    """Targets v4.10.0 -- a different STRING LENGTH than v4.4.1 -- so the
+    """Targets v4.10.0 -- a different STRING LENGTH than v4.5.0 -- so the
     back-to-front `reversed(matches)` walk in `_apply_version_fix` (which
     exists solely to survive a length-changing target) is actually
-    exercised; a same-length target like v4.5.0 would pass even with a
+    exercised; a same-length target like v4.5.1 would pass even with a
     broken offset-bookkeeping implementation."""
     _scaffold(tmp_path)
     _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.10.0"))
@@ -735,7 +735,7 @@ def test_fix_propagates_bumped_version_to_every_site(tmp_path, monkeypatch, caps
 
     # A change report line per rewritten site, plus the summary line.
     assert "west.yml:" in out
-    assert "v4.4.1 -> v4.10.0" in out
+    assert "v4.5.0 -> v4.10.0" in out
 
     # The ordinary (no --fix) verify pass must now agree -- this IS the
     # point: --fix output is provable by the same gate that flagged drift.
@@ -767,7 +767,7 @@ def test_fix_propagates_bumped_version_to_every_site(tmp_path, monkeypatch, caps
 
 def test_fix_is_idempotent(tmp_path, monkeypatch, capsys):
     _scaffold(tmp_path)
-    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.0"))
+    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.1"))
     _point_gate_at(tmp_path, monkeypatch)
     monkeypatch.setattr(sys, "argv", ["check_bootstrap_manifest.py", "--fix"])
 
@@ -806,14 +806,14 @@ def test_fix_does_not_touch_zephyr_sdk_cache_key(tmp_path, monkeypatch, capsys):
         + "          key: zephyr-sdk-arm-zephyr-eabi-v4.4.0-${{ runner.os }}\n",
         encoding="utf-8",
     )
-    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.0"))
+    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.1"))
     _point_gate_at(tmp_path, monkeypatch)
     monkeypatch.setattr(sys, "argv", ["check_bootstrap_manifest.py", "--fix"])
     assert gate.main() == 0
 
     twister = twister_path.read_text(encoding="utf-8")
     assert "zephyr-sdk-arm-zephyr-eabi-v4.4.0" in twister
-    assert "zephyr-sdk-arm-zephyr-eabi-v4.5.0" not in twister
+    assert "zephyr-sdk-arm-zephyr-eabi-v4.5.1" not in twister
 
 
 def test_fix_fails_loudly_on_unmatchable_site(tmp_path, monkeypatch, capsys):
@@ -821,7 +821,7 @@ def test_fix_fails_loudly_on_unmatchable_site(tmp_path, monkeypatch, capsys):
     break the one west.yml site's shape and --fix must name it and fail,
     not quietly leave west.yml unrewritten and exit 0."""
     _scaffold(tmp_path)
-    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.0"))
+    _edit_manifest(tmp_path, lambda d: d["zephyr"].__setitem__("version", "v4.5.1"))
     _replace(
         tmp_path / "west.yml",
         "- name: zephyr\n      revision:",
@@ -894,7 +894,7 @@ def _scaffold_with_libraries(tmp_path: Path) -> None:
 
 def test_library_manifest_version_drift_fails(tmp_path, monkeypatch, capsys):
     _scaffold_with_libraries(tmp_path)
-    _replace(tmp_path / "metadata/libraries/coap.yaml", 'version: "4.4.1"', 'version: "4.4.0"')
+    _replace(tmp_path / "metadata/libraries/coap.yaml", 'version: "4.5.0"', 'version: "4.4.0"')
     _point_gate_at(tmp_path, monkeypatch)
     rv = gate.main()
     err = capsys.readouterr().err
@@ -907,7 +907,7 @@ def test_library_manifest_with_own_upstream_pin_is_not_checked(tmp_path, monkeyp
     """nlohmann-json.yaml also has `integration.zephyr.module: null`, but it
     pins its OWN upstream release (3.11.3) and does not declare
     `requires.os: [zephyr]` -- it must never be compared against
-    zephyr.version. Mutating it far away from 4.4.1 must NOT fail the gate."""
+    zephyr.version. Mutating it far away from 4.5.0 must NOT fail the gate."""
     _scaffold_with_libraries(tmp_path)
     text = (tmp_path / "metadata/libraries/nlohmann-json.yaml").read_text(encoding="utf-8")
     assert 'version: "3.11.3"' in text
@@ -1777,8 +1777,8 @@ def _make_fake_zephyr_repo(tmp_path: Path, python_min_at_tag: str, tag: str) -> 
 
 
 def test_zephyr_python_min_version_matches_real_pin_passes(tmp_path, monkeypatch):
-    manifest = {"zephyr": {"version": "v4.4.1", "pythonMinVersion": "3.12"}}
-    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.4.1")
+    manifest = {"zephyr": {"version": "v4.5.0", "pythonMinVersion": "3.12"}}
+    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.5.0")
     monkeypatch.setattr(gate, "_resolve_zephyr_dir", lambda: fake_zephyr)
     monkeypatch.delenv("ALP_REQUIRE_ZEPHYR_ORACLE", raising=False)
     problems, skip_reason = gate._check_zephyr_python_min_version(manifest)
@@ -1790,8 +1790,8 @@ def test_zephyr_python_min_version_disagreement_with_real_pin_fails(tmp_path, mo
     """The exact regression issue #1078 exists for: a manifest
     zephyr.pythonMinVersion that disagrees with the real
     PYTHON_MINIMUM_REQUIRED at the pinned Zephyr revision."""
-    manifest = {"zephyr": {"version": "v4.4.1", "pythonMinVersion": "3.10"}}
-    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.4.1")
+    manifest = {"zephyr": {"version": "v4.5.0", "pythonMinVersion": "3.10"}}
+    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.5.0")
     monkeypatch.setattr(gate, "_resolve_zephyr_dir", lambda: fake_zephyr)
     monkeypatch.delenv("ALP_REQUIRE_ZEPHYR_ORACLE", raising=False)
     problems, skip_reason = gate._check_zephyr_python_min_version(manifest)
@@ -1803,7 +1803,7 @@ def test_zephyr_python_min_version_disagreement_with_real_pin_fails(tmp_path, mo
 
 
 def test_zephyr_python_min_version_check_skips_with_no_zephyr_checkout(tmp_path, monkeypatch):
-    manifest = {"zephyr": {"version": "v4.4.1", "pythonMinVersion": "3.12"}}
+    manifest = {"zephyr": {"version": "v4.5.0", "pythonMinVersion": "3.12"}}
     monkeypatch.setattr(gate, "_resolve_zephyr_dir", lambda: tmp_path / "does-not-exist")
     monkeypatch.delenv("ALP_REQUIRE_ZEPHYR_ORACLE", raising=False)
     problems, skip_reason = gate._check_zephyr_python_min_version(manifest)
@@ -1815,7 +1815,7 @@ def test_zephyr_python_min_version_check_skips_with_no_zephyr_checkout(tmp_path,
 def test_zephyr_python_min_version_check_hard_fails_when_oracle_required_but_absent(
     tmp_path, monkeypatch,
 ):
-    manifest = {"zephyr": {"version": "v4.4.1", "pythonMinVersion": "3.12"}}
+    manifest = {"zephyr": {"version": "v4.5.0", "pythonMinVersion": "3.12"}}
     monkeypatch.setattr(gate, "_resolve_zephyr_dir", lambda: tmp_path / "does-not-exist")
     monkeypatch.setenv("ALP_REQUIRE_ZEPHYR_ORACLE", "1")
     problems, skip_reason = gate._check_zephyr_python_min_version(manifest)
@@ -1832,10 +1832,10 @@ def test_zephyr_python_min_version_check_uses_git_show_not_working_tree_checkout
     the working tree's currently-checked-out ref -- a checkout currently
     sitting on a different tag must still resolve correctly as long as the
     pinned tag exists as a git object."""
-    manifest = {"zephyr": {"version": "v4.4.1", "pythonMinVersion": "3.12"}}
-    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.4.1")
+    manifest = {"zephyr": {"version": "v4.5.0", "pythonMinVersion": "3.12"}}
+    fake_zephyr = _make_fake_zephyr_repo(tmp_path, "3.12", "v4.5.0")
     # Move HEAD to a second commit/tag so the working tree is NOT checked
-    # out at v4.4.1 any more, mirroring a stale local dev clone.
+    # out at v4.5.0 any more, mirroring a stale local dev clone.
     cmake_file = fake_zephyr / "cmake" / "modules" / "python.cmake"
     cmake_file.write_text(
         "include_guard(GLOBAL)\n\nset(PYTHON_MINIMUM_REQUIRED 3.13)\n", encoding="utf-8",
@@ -1847,7 +1847,7 @@ def test_zephyr_python_min_version_check_uses_git_show_not_working_tree_checkout
     subprocess.run(
         ["git", "commit", "-q", "-m", "later"], cwd=fake_zephyr, check=True, capture_output=True,
     )
-    subprocess.run(["git", "tag", "v4.5.0"], cwd=fake_zephyr, check=True, capture_output=True)
+    subprocess.run(["git", "tag", "v4.5.1"], cwd=fake_zephyr, check=True, capture_output=True)
     monkeypatch.setattr(gate, "_resolve_zephyr_dir", lambda: fake_zephyr)
     monkeypatch.delenv("ALP_REQUIRE_ZEPHYR_ORACLE", raising=False)
     problems, skip_reason = gate._check_zephyr_python_min_version(manifest)

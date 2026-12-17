@@ -49,7 +49,7 @@ never hangs.
 ## How it reaches the hardware
 
 - `prj.conf` sets `CONFIG_ALP_SDK=y` and enables
-  `CONFIG_ARM_MHUV2=y` (the in-tree `arm,mhuv2` IPM driver) +
+  `CONFIG_ARM_MHUV2=y` (the in-tree `alif,mhuv2-ipm` IPM driver) +
   `CONFIG_HAS_ALIF_SE_SERVICES=y` (the hal_alif SE client the
   backend consumes).  With those on,
   `CONFIG_ALP_SDK_POWER_PROFILE_ALIF_SE` and

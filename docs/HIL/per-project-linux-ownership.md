@@ -6,8 +6,8 @@ NOT RUN. The per-project Linux fragment and the DT-driven CM33 clock hold
 tests only. Run these in order on an E1M-V2N101 / V2M101 on the X-EVK, after an
 instance has `m33` in `candidates` and an `m33:` block in
 `metadata/e1m_modules/v2n/core-ownership.yaml` (none does today). Use the
-instance whose hardware is cleared (not `e1m_spi0`: `hw_blocked`, P90-P92 not
-3.3 V tolerant; `e1m_uart0` waits for the P51 RX pull-up proof).
+instance whose hardware is cleared (`e1m_uart0` waits for the P51 RX pull-up
+proof).
 
 1. Baseline, SoM default: build the generic SoM image (`alp-image-edge`) with
    no system-manifest (`ALP_SYSTEM_MANIFEST_PATH` unset, no

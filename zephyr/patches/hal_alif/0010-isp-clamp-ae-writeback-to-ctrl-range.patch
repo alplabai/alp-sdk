@@ -1,6 +1,8 @@
+diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+index f83d229..43dfe2b 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-@@ -106,6 +106,59 @@
+@@ -111,6 +111,59 @@ static struct sensor_config {
   */
  static bool gain_write_err_logged;
  static bool exposure_write_err_logged;
@@ -59,8 +61,8 @@
 +static bool exposure_clamp_logged;
  #endif /* defined(CONFIG_ISP_LIB_AE_MODULE) */
  
- extern int log_level(void);
-@@ -732,12 +785,39 @@
+ /* Default for apps that do not supply one. Samples may override this. */
+@@ -761,12 +814,39 @@ void isp_vsi_bottom_half(const struct device *dev,
  		 * (0x350a) uses register value 0x10 = 1x -- scale by 16/1024.
  		 */
  		struct video_control ctrl;
@@ -100,7 +102,7 @@
  		ret = video_set_ctrl(dev, &ctrl);
  		if (ret) {
  			if (!gain_write_err_logged) {
-@@ -759,9 +839,30 @@
+@@ -788,9 +868,30 @@ void isp_vsi_bottom_half(const struct device *dev,
  		 * exposure convention) -- scale by 16.
  		 */
  		struct video_control ctrl;

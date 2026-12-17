@@ -221,7 +221,7 @@ jobs:
           path: |
             zephyr
             modules
-          key: tan-build-zephyr-v4.4.1-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml', '*/west.yml') }}
+          key: tan-build-zephyr-v4.5.0-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml', '*/west.yml') }}
 
       - name: Cache Zephyr SDK
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

@@ -103,7 +103,7 @@ static int sn65dsi83_agent_init(const struct device *dev)
 	                   K_THREAD_STACK_SIZEOF(sn65dsi83_agent_stack),
 	                   K_LOWEST_APPLICATION_THREAD_PRIO,
 	                   NULL);
-	k_thread_name_set(&sn65dsi83_agent_q.thread, "sn65dsi83");
+	k_thread_name_set(k_work_queue_thread_get(&sn65dsi83_agent_q), "sn65dsi83");
 
 	/* Late enough that the display core published its recipe before it released the bus
 	 * (the bus is ours only after that), and the camera has had its first transfers. */

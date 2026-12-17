@@ -11,7 +11,7 @@
 
 **Architecture:** Follows the established portable-peripheral pattern (camera/i2c precedent): public header → class dispatcher (`ALP_BACKEND_DEFINE_CLASS`) → per-silicon backends chosen at runtime by `alp_backend_select(class, ALP_SOC_REF_STR)`. The Alif backend wraps the Apache-2.0 Zephyr video driver `jpeg_hantro_vc9000e.c` (vendored from `alifsemi/zephyr_alif`, exactly as `video_alif.c`/`isp_pico.c` already were) which links hal_alif's prebuilt SW-helper blob. The SW fallback vendors a compact public-domain baseline encoder.
 
-**Tech Stack:** C (C11), Zephyr `<zephyr/drivers/video.h>` device API, alp backend-registry, hal_alif west module (`modules/hal/alif`, Apache-2.0), Zephyr `ztest` + native_sim, clang-format-22 house style.
+**Tech Stack:** C (C11), Zephyr `<zephyr/video/video.h>` device API, alp backend-registry, hal_alif west module (`modules/hal/alif`, Apache-2.0), Zephyr `ztest` + native_sim, clang-format-22 house style.
 
 ## Global Constraints
 

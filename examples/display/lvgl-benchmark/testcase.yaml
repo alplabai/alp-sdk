@@ -8,7 +8,7 @@ sample:
     (capabilities:'s gpu2d / dave2d / dma2d wiring) without
     writing benchmark code themselves.
 common:
-  tags: lvgl benchmark demo example performance
+  tags: [lvgl, benchmark, demo, example, performance]
 tests:
   alp_sdk.examples.lvgl_benchmark.native_sim:
     platform_allow: native_sim/native/64
