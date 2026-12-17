@@ -2395,7 +2395,7 @@ static int isp_get_caps(const struct device *dev,
 }
 
 /* v4.4 video-API shim (Alp Lab AB): dropped the `enum video_endpoint_id ep`
- * param; the forwarded video_flush() also loses its `ep` arg.
+ * param; the forwarded video_driver_flush() also loses its `ep` arg.
  *
  * Zephyr v4.4's video_stream_stop() helper (drivers/video.h) is
  * set_stream(dev, false) THEN video_flush(dev, true), two SEPARATE
@@ -2545,7 +2545,7 @@ static int isp_flush(const struct device *dev, bool cancel)
 	data->curr_vid_buf = 0;
 	data->is_streaming = false;
 
-	video_flush(config->controller, cancel);
+	video_driver_flush(config->controller, cancel);
 
 	return 0;
 }

@@ -1069,3 +1069,18 @@ patches:
       cycle: without the poll every cold boot failed sensor init; with it the
       sensor answered after 4 NACKed attempts (~40 ms) and open succeeded.
       Upstream to Zephyr then drop.
+  - path: hal_alif/0017-isp-wrapper-zephyr-4.5-video-controls-header.patch
+    sha256sum: bf6a9700d0d848ae6f427345eb13d926f8facf926623c5c368222e0b6b259a8b
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-17
+    upstreamable: false
+    comments: |
+      Zephyr 4.5 moved the application video API to <zephyr/video/> and
+      removed <zephyr/drivers/video-controls.h> (controls now live in
+      <zephyr/video/controls.h>). hal_alif v2.4.0 (and its main branch) still
+      includes the old path in isp_wrapper/src/isp_api_wrapper.c, so the ISP
+      wrapper stops compiling on 4.5. Fails at build time when absent, so it
+      needs no alp_patch_guard entry. Drop when hal_alif targets Zephyr 4.5.
