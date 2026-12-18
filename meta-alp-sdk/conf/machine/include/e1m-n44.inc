@@ -8,7 +8,7 @@
 # This tune keeps the Cortex-A55 scheduling and drops +crypto.
 #
 # N44 packages therefore carry package arch "cortexa55-nocrypto" and never
-# share a feed or sstate with N48 ("cortexa55", e1m-n48.inc).
+# share a feed or sstate with the N48 machines (stock "cortexa55" tune).
 AVAILTUNES += "cortexa55-nocrypto"
 ARMPKGARCH:tune-cortexa55-nocrypto         = "cortexa55-nocrypto"
 TUNE_FEATURES:tune-cortexa55-nocrypto      = "aarch64 cortexa55"
