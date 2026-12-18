@@ -97,10 +97,11 @@ A squash-merged back-merge is a single new commit on `dev`; neither
 branches last shared *real* ancestry at, so `git log <that
 merge-base>..dev` (or any diff that assumes `main` is reachable from
 `dev`) walks back through releases that already shipped and reports their
-contents as new. That was every back-merge while the `dev merge queue`
-ruleset forced `SQUASH`. The ruleset is now disabled (#3184) and the merge
-method is a PR-time choice: land the back-merge with a merge commit, as
-#3182 did. `main`'s tag-to-tag range is right either way, so keep using it.
+contents as new. That happened to the back-merges that went through the
+`dev merge queue`, which forced `SQUASH` (#1462, #1651, #2830). The
+ruleset is now disabled (#3184) and the merge method is a PR-time choice:
+land the back-merge with a merge commit, as #3182 did. `main`'s tag-to-tag
+range is right either way, so keep using it.
 See `docs/release-policy.md`'s "Back-merge `main` -> `dev`" section and
 `docs/adr/0029-cross-repo-pins-are-typed-lock-entries-with-a-property-gate.md`
 (observation 9 / clause 4) for the fuller record of this behaviour.

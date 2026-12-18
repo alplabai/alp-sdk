@@ -184,12 +184,14 @@ the pre-release number for the whole next cycle.
 **Land this PR with a merge commit (`gh pr merge --merge`), not a
 squash.** The merge method is a PR-time choice: the repository allows
 merge, squash and rebase, and the `dev merge queue` ruleset, whose
-`merge_method` was `SQUASH` for everything that merged into `dev`, is
-disabled (#3184). The v0.19.0-rc1 back-merge (#3182) landed as a real
-two-parent merge commit, which makes `main` and every earlier release
-tag an ancestor of `dev` again. While the queue was active, back-merges
-were squashed (v0.16.0, #1651: a single-parent commit), so `main` was
-not an ancestor of `dev`.
+`merge_method` was `SQUASH`, is disabled (#3184). Both shapes are in
+`dev`'s history. The back-merges that went through the queue were
+squashed into single-parent commits (#1462, #1651, #2830), which left
+`main` out of `dev`'s ancestry at that point. The v0.17.0-rc1, v0.17.0,
+v0.18.0-rc1 and v0.18.0 back-merges (030de105d, 72abb3337, e5621bc03,
+2409a36a7) are two-parent merge commits pushed to `dev` directly, and the
+v0.19.0-rc1 one (#3182) landed as a merge commit through its PR, so `main`
+up to that release is an ancestor of `dev`.
 
 **Do not depend on that ancestry when drafting release notes.** One
 squashed back-merge breaks it without any warning: `git merge-base main

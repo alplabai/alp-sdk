@@ -42,9 +42,10 @@ procedure, release-policy wins (it's the version-bearing source).
    they're enforced.
 
 These rules apply uniformly to maintainers, contributors, and
-admins.  The repo's branch-protection settings are configured so
-the GitHub UI's "merge" button is disabled until all gates pass —
-there is no "force merge" path available to any human role.
+admins.  Branch protection enforces only some of them today: the PR,
+the required CI checks and the force-push ban.  Approvals, CODEOWNERS
+review and resolved conversations are followed by convention; see
+"PR requirements" below.
 
 ## Branch topology
 
@@ -137,32 +138,35 @@ release gate.
 
 ## Merge rules
 
-### PR requirements (gated by branch protection)
+### PR requirements
 
-The table below is gated server-side by branch protection on `main`
-and `release/*`.  The same review + CI gates also apply to PRs that
-merge a feature branch into `dev` (enforced by convention, since
-that is where work first lands); the `dev` → `main` promotion is a
-PR like any other and is held to the full `main` gate set.
+The table below is the intended policy for `main` and `release/*`.  The
+last column says what branch protection on `main` enforces today
+(measured 2026-12-18); the rest is followed by convention.  The same
+review + CI gates also apply to PRs that merge a feature branch into
+`dev`; the `dev` → `main` promotion is a PR like any other and is held to
+the full `main` gate set.
 
-For both `main` and `release/*` branches:
+| Gate                              | Policy for `main`   | Policy for `release/*`       | Enforced by the server on `main` today |
+|-----------------------------------|---------------------|------------------------------|-----------------------------------------|
+| At least 1 approving review       | Yes                 | Yes (LTS owner or maintainer). | **No**: a PR is required, with 0 approvals. |
+| CODEOWNERS approval               | Yes (auto-requested) | Yes.                        | **No**.                                 |
+| All required CI checks pass       | Yes (see list below) | Yes.                        | Yes.                                    |
+| Branch is up-to-date with target  | Yes                 | Yes.                         | Yes.                                    |
+| Conversations resolved            | Yes                 | Yes.                         | **No**.                                 |
+| Signed commits                    | Recommended; required for `release/*`. | Required. | **No** (only recommended on `main`).    |
+| Force-push to the protected branch | **Forbidden** (admins included). | **Forbidden**.  | Yes.                                    |
+| Direct push (non-PR) bypass        | **Forbidden** (admins included). | **Forbidden**.  | Yes.                                    |
 
-| Gate                              | Required for `main` | Required for `release/*`    |
-|-----------------------------------|---------------------|------------------------------|
-| At least 1 approving review       | Yes                 | Yes (LTS owner or maintainer). |
-| CODEOWNERS approval               | Yes (auto-requested) | Yes.                        |
-| All required CI checks pass       | Yes (see list below) | Yes.                        |
-| Branch is up-to-date with target  | Yes                 | Yes.                         |
-| Conversations resolved            | Yes                 | Yes.                         |
-| Signed commits                    | Recommended; required for `release/*`. | Required.        |
-| Force-push to the protected branch | **Forbidden** (admins included). | **Forbidden**.            |
-| Direct push (non-PR) bypass        | **Forbidden** (admins included). | **Forbidden**.            |
+No `release/*` branch exists yet, and neither does a protection rule for
+that pattern; it has to be created with the first one.
 
-`dev` differs in one of these gates: a PR into `dev` does **not** have to be
-up to date with `dev` (`required_status_checks.strict` is `false`), so it can
-merge as soon as its required checks are green.  There is no merge queue
-either: the `dev merge queue` ruleset is disabled (#3184).  The trade-off is
-that two PRs which are green on their own can still break `dev` together; the
+`dev` has the same server settings as `main` with two differences.  It
+requires fewer CI contexts (see below), and a PR into `dev` does **not**
+have to be up to date with `dev` (`required_status_checks.strict` is
+`false`), so it can merge as soon as its required checks are green.
+There is no merge queue either: the `dev merge queue` ruleset is
+disabled (#3184).  The trade-off is that two PRs which are green on their own can still break `dev` together; the
 nightly full `pr-twister` run on `dev` is the backstop.
 
 ### Required CI checks
@@ -192,9 +196,17 @@ contexts* (job names), not workflows.  `dev` requires nine:
 `metadata-validate · all`, `doc-drift · all`, `generated-files · all`,
 `doxygen · all` and `tan-build · all`.  `main` requires the same nine plus
 `plain-cmake · all` and `abi-snapshot · all`.  `strict` (the PR must be up
-to date with its target) is `false` on `dev` and `true` on `main`.  Every
-context runs its real check on the PR, or skips it only when the changed
-files cannot affect it.  Changing this set is a repository-settings change,
+to date with its target) is `false` on `dev` and `true` on `main`.
+
+`clang-format · diff-only` and `doc-drift · all` run on every PR.  Each
+other context passes without its full check when its own filter finds no
+relevant changed file: a path list in the workflow's `detect` job, or
+`scripts/select_checks.py` for twister.  Such a skip is only as good as that
+filter, so a new input to a check must be added to it.  One more exception:
+`python-smoke · all` does not block on a macOS leg that was cancelled before
+GitHub gave it a runner, as long as every other leg passed (#3158).
+
+Changing this set is a repository-settings change,
 not a workflow edit; read the live value with
 `gh api repos/alplabai/alp-sdk/branches/<branch>/protection/required_status_checks`.
 

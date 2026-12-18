@@ -19,8 +19,9 @@
 # and its twister step is skipped; the aggregator still reports, so the
 # required context goes green instead of blocking the PR.  Any
 # doubt means the full 8-shard run.  push to main, the nightly schedule
-# and workflow_dispatch are always full, so nothing reaches `main` without
-# a full twister run on `dev`.
+# (on `dev`) and workflow_dispatch are always full.  The push run happens
+# AFTER the merge into `main`: a PR into `main` is itself change-aware, so
+# its required context alone does not prove a full run.
 #
 # PRs into `dev` and into `main` behave the same: the real run happens on
 # pull_request, against the PR merged into its base branch.  The `dev merge

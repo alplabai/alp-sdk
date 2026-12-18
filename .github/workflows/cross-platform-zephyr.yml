@@ -93,28 +93,21 @@
 #     ubuntu-latest ones, is a separate follow-up requiring the
 #     maintainer's decision (alp-sdk#1528 leaves this open). `dev`'s
 #     merge-queue ruleset ("dev merge queue") is disabled (#3184), but
-#     for it to be re-enabled the workflow ALSO needs `merge_group` in its
-#     own trigger list -- otherwise a queued PR would wait on a check
+#     the `merge_group` trigger below must stay: if the queue is
+#     re-enabled without it, a queued PR would wait on a check
 #     this workflow can never raise on a `merge_group` ref (#1415),
 #     exactly the trap `pr-twister.yml` and `pr-static-analysis.yml`
-#     already document for their own required contexts. Added below,
-#     but capped to the ubuntu-latest leg on `merge_group` (see the
+#     already document for their own required contexts. It is
+#     capped to the ubuntu-latest leg on `merge_group` (see the
 #     trigger comment) to avoid billing the full 3-OS matrix on every
 #     queue entry -- that cap PRESUMES the ubuntu-latest-only
 #     promotion. If the maintainer instead requires the macOS/Windows
 #     contexts too, this cap must be widened to run those legs on
 #     `merge_group` FIRST, or the queue will hang in AWAITING_CHECKS
 #     on the four contexts that can then never report on a queue ref
-#     -- the same #1415 trap, reintroduced by the cap itself. This cap
-#     has never actually been exercised by a `merge_group` run of this
-#     workflow (none exists yet in this repo's Actions history, and
-#     `grep -rn fromJSON .github/workflows/*.yml` shows no other
-#     precedent to cross-check against) -- do not read the reasoning
-#     above as proof it works, only as the intended behaviour. Its
-#     failure mode if wrong is fail-OPEN (the full 3-OS matrix bills
-#     on `merge_group` after all), not a hang -- the queue-hang class
-#     this whole trigger addition exists to avoid stays avoided either
-#     way, so a wrong cap costs money, not correctness.
+#     -- the same #1415 trap, reintroduced by the cap itself. The cap
+#     works: merge_group run 50066002307 (2026-12-17) ran only
+#     `python-smoke (ubuntu-latest)` and skipped `loader-smoke`.
 #
 #     What #1528 previously left unfixed -- `pull_request`/`push`
 #     `paths:`-filtering this workflow so a PR touching none of those
@@ -196,10 +189,8 @@ on:
   # requires the macOS/Windows contexts, widen this cap to include those
   # legs FIRST -- promoting them as required while they're capped out of
   # `merge_group` reproduces the #1415 AWAITING_CHECKS hang this trigger
-  # exists to avoid. UNVERIFIED: no `merge_group` run of this workflow
-  # exists in this repo's Actions history yet, so this cap's runtime
-  # behaviour has never actually been observed -- its failure mode if
-  # wrong is fail-OPEN (bills the full 3-OS matrix), not a hang.
+  # exists to avoid. Verified on merge_group run 50066002307 (2026-12-17):
+  # only the ubuntu-latest leg ran.
   merge_group:
   workflow_dispatch:
 
@@ -260,17 +251,12 @@ jobs:
               - 'tests/scripts/**'
               - 'docs/**/*.md'
               - 'README.md'
-              # `pytest tests/scripts/` also runs in
-              # pr-metadata-validate.yml's `validate` job, but that
-              # workflow's `pull_request` `paths:` list has exactly one
-              # '.github/workflows/' entry -- its own file -- and its
-              # `push` `paths:` list has none at all, not even its own
-              # file. This is the only workflow where an edit to ANY
-              # workflow file reaches test_workflows_are_loadable.py,
-              # which lives under tests/scripts/ and is exercised by
-              # python-smoke's pytest step. Narrowing this back to a
+              # An edit to ANY workflow file must reach
+              # test_workflows_are_loadable.py, which python-smoke's
+              # `pytest tests/scripts/` step runs. Narrowing this to a
               # single filename is how two unparseable workflows reached
-              # `dev` unnoticed before.
+              # `dev` unnoticed before. pr-metadata-validate.yml's filter
+              # lists the same glob for the same reason (#3184).
               - '.github/workflows/**'
 
   # ---------------------------------------------------------------

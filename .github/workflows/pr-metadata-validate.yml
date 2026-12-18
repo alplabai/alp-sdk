@@ -107,7 +107,11 @@ jobs:
             - 'scripts/check_chip_subsystems_parity.py'
             - 'chips/**'
             - 'scripts/check_delay_us_literal.py'
-            - '.github/workflows/pr-metadata-validate.yml'
+            # check_workflow_expressions.py and check_apt_bounded.py scan every
+            # workflow, not only this one (#3184).
+            - '.github/workflows/**'
+            - 'scripts/check_workflow_expressions.py'
+            - 'scripts/check_apt_bounded.py'
             - 'scripts/validate_metadata.py'
             - 'scripts/validate_board_yaml.py'
             - 'scripts/check_board_target_tree_parity.py'
