@@ -91,9 +91,9 @@ def _detect_filter(name: str) -> list[str]:
     return list(yaml.safe_load(step["with"]["filters"])["relevant"])
 
 
-def test_metadata_validate_covers_every_workflow_file() -> None:
+def test_metadata_validate_covers_every_workflow_and_gate_script() -> None:
     """#3184: the job hosts two gates that scan every workflow, so an edit to
-    any of them must run it."""
+    any of them must run it, and so must an edit to any gate script it runs."""
     runs = " ".join(
         s.get("run", "")
         for s in _load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"]
@@ -101,7 +101,8 @@ def test_metadata_validate_covers_every_workflow_file() -> None:
     patterns = _detect_filter("pr-metadata-validate.yml")
     for gate in ("scripts/check_workflow_expressions.py", "scripts/check_apt_bounded.py"):
         assert gate in runs, f"{gate} moved; update this test"
-        assert _covered(gate, patterns), gate
+    gates = sorted(set(re.findall(r"scripts/check_\w+\.py", runs)))
+    assert [g for g in gates if not _covered(g, patterns)] == []
     workflows = [p.relative_to(_REPO_ROOT).as_posix() for p in _WF.glob("*.y*ml")]
     assert workflows
     assert [w for w in workflows if not _covered(w, patterns)] == []

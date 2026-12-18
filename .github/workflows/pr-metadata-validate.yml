@@ -110,8 +110,8 @@ jobs:
             # check_workflow_expressions.py and check_apt_bounded.py scan every
             # workflow, not only this one (#3184).
             - '.github/workflows/**'
-            - 'scripts/check_workflow_expressions.py'
-            - 'scripts/check_apt_bounded.py'
+            # Every gate script this job runs, so a new one cannot be missed.
+            - 'scripts/check_*.py'
             - 'scripts/validate_metadata.py'
             - 'scripts/validate_board_yaml.py'
             - 'scripts/check_board_target_tree_parity.py'
