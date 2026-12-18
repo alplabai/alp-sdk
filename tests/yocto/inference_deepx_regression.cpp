@@ -34,10 +34,11 @@
 #include <utility>
 #include <vector>
 
-#include "dxrt/inference_engine.h" /* pulls in dxrt_test:: + dxrt::Tensor/Tensors */
+#include "dxrt/dxrt_cxx_api.h" /* pulls in dxrt_test:: + dxrt::Tensor/Tensors */
 
 extern "C" {
 #include "alp/inference.h"
+#include "alp/ext/deepx/inference.h"
 }
 
 #include "inference_handle_internal.h"
@@ -54,6 +55,8 @@ alp_status_t
 alp_inference_deepx_get_output(struct alp_inference *h, size_t index, alp_inference_tensor_t *out);
 alp_status_t alp_inference_deepx_invoke(struct alp_inference *h);
 void         alp_inference_deepx_close(struct alp_inference *h);
+alp_status_t alp_inference_deepx_get_status(struct alp_inference      *h,
+                                            alp_deepx_device_status_t *out);
 }
 
 namespace
@@ -78,6 +81,7 @@ void reset_fakes()
 	dxrt_test::g_run_outputs.clear();
 	dxrt_test::g_run_should_throw = false;
 	dxrt_test::g_ctor_bounds.clear();
+	dxrt_test::g_device_rc = DXRT_OK;
 }
 
 const uint8_t          k_dummy_model[4] = { 'D', 'X', 'N', 'N' };
@@ -375,6 +379,33 @@ void test_default_and_all_cores_share_a_set()
 	alp_inference_deepx_close(&m);
 }
 
+/* Test 10: device telemetry comes through, and a libdxrt device error is
+ * ALP_ERR_IO with the caller's struct left untouched -- never ALP_OK with
+ * zeroed readings (dx_rt 3.5's DeviceStatus getters would return 0). */
+void test_get_status_maps_device_error_to_io()
+{
+	reset_fakes();
+	dxrt_test::g_declared_inputs.push_back(make_tensor({ 1, 4 }));
+	dxrt_test::g_declared_outputs.push_back(make_tensor({ 1, 1 }));
+	struct alp_inference   h   = {};
+	alp_inference_config_t cfg = base_cfg();
+	ALP_ASSERT_EQ_INT(open_mask(&h, cfg, 0x0u), ALP_OK);
+
+	alp_deepx_device_status_t st = {};
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_status(&h, &st), ALP_OK);
+	ALP_ASSERT_EQ_INT(st.temperature_c[2], dxrt_test::g_temperature_c);
+	ALP_ASSERT_EQ_INT((int)st.npu_clock_mhz[1], (int)dxrt_test::g_npu_clock_mhz);
+	ALP_ASSERT_EQ_INT((int)st.npu_voltage_mv[0], (int)dxrt_test::g_npu_voltage_mv);
+	ALP_ASSERT_TRUE(st.memory_bytes == (uint64_t)dxrt_test::g_memory_bytes);
+
+	dxrt_test::g_device_rc         = DXRT_ERR_DEVICE;
+	alp_deepx_device_status_t keep = {};
+	keep.npu_voltage_mv[0]         = 12345u;
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_status(&h, &keep), ALP_ERR_IO);
+	ALP_ASSERT_EQ_INT((int)keep.npu_voltage_mv[0], 12345);
+	alp_inference_deepx_close(&h);
+}
+
 } /* namespace */
 
 int main(void)
@@ -391,6 +422,7 @@ int main(void)
 	test_bind_cores_moves_the_slot();
 	test_mask_maps_to_bound_option();
 	test_default_and_all_cores_share_a_set();
+	test_get_status_maps_device_error_to_io();
 
 	ALP_TEST_SUMMARY();
 }

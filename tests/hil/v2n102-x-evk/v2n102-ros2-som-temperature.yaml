@@ -5,7 +5,7 @@
 # NOT BENCH-VERIFIED. E1M-V2N102 ROS 2 smoke for the alp_som_temperature
 # node (examples/v2n/v2n-ros2-som-temperature, meta-alp-sdk recipe
 # alp-ros2-temperature). Needs an image built with ALP_ENABLE_ROS2 = "1"
-# (docs/bring-up-ros2.md), e.g. alp-image-edge with meta-ros2-humble.
+# (docs/bring-up-ros2.md), e.g. alp-image-edge with meta-ros2-jazzy.
 #
 # What this proves, in order:
 #   1. The node starts and registers on the ROS 2 graph (HIL_ROS2_NODE_OK).
@@ -18,7 +18,7 @@
 #      on-module backend lands a sample is published instead
 #      (HIL_ROS2_SOM_TEMP_OK); tighten expect_contains then.
 #
-# Fixtures: ssh to the unit, ROS 2 Humble at /opt/ros/humble.
+# Fixtures: ssh to the unit, ROS 2 Jazzy at /opt/ros/jazzy.
 
 schema_version: 1
 name: v2n102-ros2-som-temperature
@@ -29,7 +29,7 @@ description: |
 
 flash_method: ssh-run
 ssh_command: |-
-  . /opt/ros/humble/setup.sh
+  . /opt/ros/jazzy/setup.sh
   ros2 run alp_som_temperature som_temperature_node >/tmp/alp_som_temp.log 2>&1 &
   pid=$!
   sleep 4
@@ -40,7 +40,7 @@ ssh_command: |-
   elif grep -q ALP_ERR_NOSUPPORT /tmp/alp_som_temp.log; then
     echo HIL_ROS2_SOM_TEMP_NOSUPPORT
   fi
-  kill $pid 2>/dev/null
+  kill $pid 2>/dev/null || true
 
 serial:
   duration_s: 25

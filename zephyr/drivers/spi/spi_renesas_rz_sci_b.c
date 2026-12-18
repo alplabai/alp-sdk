@@ -363,7 +363,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 
 	switch (p_args->event) {
 	case SPI_EVENT_TRANSFER_COMPLETE:
-		if (!spi_context_is_slave(&data->ctx)) {
+		if (!spi_context_is_peripheral(&data->ctx)) {
 			if (data->fsp_ctrl.rx_count == data->fsp_ctrl.count ||
 			    data->fsp_ctrl.tx_count == data->fsp_ctrl.count) {
 				data_receive_len = (!!(data->fsp_ctrl.rx_count))
@@ -381,7 +381,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 				return;
 			}
 		}
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 		else {
 			if (data->fsp_ctrl.rx_count == data->fsp_ctrl.count) {
 				if (data->ctx.rx_buf != NULL && data->ctx.tx_buf != NULL) {
@@ -393,7 +393,7 @@ static void rz_sci_b_spi_callback(spi_callback_args_t *p_args)
 				}
 			}
 		}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 		rz_sci_b_spi_cs_set(data, false);
 		spi_context_complete(&data->ctx, dev, 0);
 		break;
@@ -466,12 +466,12 @@ static int rz_sci_b_spi_configure(const struct device *dev, const struct spi_con
 		return -ENOTSUP;
 	}
 
-	if ((config->operation & SPI_OP_MODE_SLAVE) && !IS_ENABLED(CONFIG_SPI_SLAVE)) {
-		LOG_ERR("CONFIG_SPI_SLAVE not enabled");
+	if ((config->operation & SPI_OP_MODE_PERIPHERAL) && !IS_ENABLED(CONFIG_SPI_PERIPHERAL)) {
+		LOG_ERR("CONFIG_SPI_PERIPHERAL not enabled");
 		return -ENOTSUP;
 	}
 
-	if (config->operation & SPI_OP_MODE_SLAVE) {
+	if (config->operation & SPI_OP_MODE_PERIPHERAL) {
 		data->fsp_cfg.operating_mode = SPI_MODE_SLAVE;
 	} else {
 		if (config->frequency == 0) {
@@ -505,7 +505,7 @@ static int rz_sci_b_spi_configure(const struct device *dev, const struct spi_con
 	 * (e.g. the 10 MHz the example asks for) is simply clamped to the SCI
 	 * ceiling rather than rejected -- no artificial cap here.
 	 */
-	if (!(config->operation & SPI_OP_MODE_SLAVE)) {
+	if (!(config->operation & SPI_OP_MODE_PERIPHERAL)) {
 		fsp_err = R_SCI_B_SPI_CalculateBitrate(config->frequency,
 						       data->fsp_ext_cfg.clock_source,
 						       &data->fsp_ext_cfg.clk_div);
@@ -893,11 +893,11 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	}
 #endif /* ALP_V2N_SCI7_DMAC */
 
-#ifdef CONFIG_SPI_SLAVE
-	if (spi_context_is_slave(&data->ctx) && !ret) {
+#ifdef CONFIG_SPI_PERIPHERAL
+	if (spi_context_is_peripheral(&data->ctx) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 end:
 	spi_context_release(&data->ctx, ret);

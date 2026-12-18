@@ -10,7 +10,7 @@ sample:
     edge-AI story; the same source compiles for V2N /
     V2N-M1 by flipping `som.sku` in board.yaml.
 common:
-  tags: ai inference object-detection vision marketing showcase
+  tags: [ai, inference, object-detection, vision, marketing, showcase]
 tests:
   alp_sdk.examples.ai_object_detection.native_sim:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf

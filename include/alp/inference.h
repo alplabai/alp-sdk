@@ -78,14 +78,12 @@ extern "C" {
  *
  *  The `ETHOS_U` token is a single customer-facing handle that
  *  covers every Arm Ethos NPU variant the SDK targets:
- *  - Ethos-U85 on Alif Ensemble E4 / E6 / E8 (Transformer-capable;
- *    the loader picks this first on those SKUs via the
- *    `CONFIG_ALP_TFLM_ETHOS_U85=y` per-NPU driver gate).
- *  - Ethos-U55 on every Alif Ensemble SKU (two per SoC;
- *    `CONFIG_ALP_TFLM_ETHOS_U55=y`).
+ *  - Ethos-U85 on Alif Ensemble E4 / E6 / E8 (Transformer-capable).
+ *  - Ethos-U55 on every Alif Ensemble SKU (two per SoC).
  *  Customers don't have to know which variant the silicon carries;
  *  Vela picks at model-compile time and the runtime dispatches via
- *  the matching driver shim emitted by `scripts/alp_project.py`. */
+ *  the matching driver shim, picked from the SoM's capabilities
+ *  (`CONFIG_ALP_SDK_INFERENCE_*`). */
 typedef enum {
 	ALP_INFERENCE_BACKEND_AUTO    = 0, /**< Whichever backend loads cfg->format on this SoM
 					 *   (a DRP-AI model goes to DRP-AI, a DXNN model to
@@ -248,27 +246,34 @@ typedef struct {
  *         ALP_ERR_NOT_IMPLEMENTED (registered backend has no open
  *         hook), ALP_ERR_NOSUPPORT (a pinned @c backend the selected
  *         backend can't serve, e.g. ETHOS_U pinned on a CPU-only
- *         build; OR, on the ONNX Runtime / DEEPX DX-M1 / TFLM backends,
- *         any model tensor whose rank exceeds 4 -- @ref
+ *         build; on the ONNX Runtime / DEEPX DX-M1 / TFLM backends, any
+ *         model tensor whose rank exceeds 4 -- @ref
  *         alp_inference_tensor_t's @c shape has exactly 4 slots, and
  *         a model that doesn't fit is refused rather than opened with
- *         a silently-truncated shape), ALP_ERR_NOMEM (handle-pool or
- *         arena allocation failure), or ALP_ERR_IO (backend's
- *         tensor-arena allocation failed).
+ *         a silently-truncated shape; on the ONNX Runtime / TFLM
+ *         backends, a tensor dim too large for the @c shape slots'
+ *         @c uint16_t type; or, on the DEEPX DX-M1 backend, a model
+ *         with more input tensors than the backend can stage),
+ *         ALP_ERR_NOMEM (handle-pool or arena allocation failure), or
+ *         ALP_ERR_IO (backend's tensor-arena allocation failed).
  */
 alp_inference_t *alp_inference_open(const alp_inference_config_t *cfg);
 
 /** Options for loading a `.alpmodel` package (the fat multi-backend
  *  container).  Provide the bytes in-memory (@c data/@c size, MCU embed)
  *  or a storage @c path (Linux).  @c backend = AUTO lets the loader pick
- *  the best blob for the active SoM; pin a specific backend to force it. */
+ *  the best blob for the active SoM; pin a specific backend to force it.
+ *  A caller-owned @c arena (non-NULL) must come with a non-zero
+ *  @c arena_bytes: the manifest never sizes a caller's buffer, and a
+ *  zero size there is rejected with ALP_ERR_INVAL. */
 typedef struct {
-	const void             *data;        /**< Package bytes, or NULL to use @c path. */
-	size_t                  size;        /**< Byte count when @c data is set. */
-	const char             *path;        /**< Storage path (Linux), or NULL. */
-	alp_inference_backend_t backend;     /**< AUTO, or a forced backend. */
-	size_t                  arena_bytes; /**< 0 = size from the manifest. */
-	void                   *arena;       /**< Caller arena, or NULL for backend default. */
+	const void             *data;    /**< Package bytes, or NULL to use @c path. */
+	size_t                  size;    /**< Byte count when @c data is set. */
+	const char             *path;    /**< Storage path (Linux), or NULL. */
+	alp_inference_backend_t backend; /**< AUTO, or a forced backend. */
+	size_t
+	    arena_bytes; /**< 0 = size from the manifest (only when @c arena is NULL; INVAL with a caller arena). */
+	void *arena; /**< Caller arena, or NULL for backend default. */
 } alp_model_open_opts_t;
 
 /**
@@ -283,7 +288,8 @@ typedef struct {
  *
  * @param[in] opts  Load options; @c data (with @c size) or @c path required.
  * @return Open handle, or NULL — read @ref alp_last_error for the cause:
- *         ALP_ERR_INVAL (bad opts / bad magic / corrupt),
+ *         ALP_ERR_INVAL (bad opts / bad magic / corrupt / caller arena
+ *         with arena_bytes == 0),
  *         ALP_ERR_VERSION (package newer than this loader),
  *         ALP_ERR_NO_BACKEND / ALP_ERR_NO_FIT / ALP_ERR_NOT_FOUND (selection),
  *         or any @ref alp_inference_open error from the chosen backend.
@@ -367,10 +373,18 @@ alp_inference_get_output(alp_inference_t *inf, size_t index, alp_inference_tenso
  * @par DRP-AI3 is one process per board
  * DRP-AI3-only; see ext/renesas/inference.h.  The DX-M1 has no such limit.
  *
- * @par DRP-AI3 failures are not reported
- * The DRP-AI3 runtime's `Run()` returns void, so a job the driver
- * rejected or that timed out still returns @ref ALP_OK here.  Check the
- * output tensors if that matters to the application.
+ * @par DRP-AI3 failures
+ * The DRP-AI3 runtime's `Run()` returns void, so when this process still
+ * holds `/dev/drpai0` open the backend queries the driver
+ * (`DRPAI_GET_STATUS`, one extra open and close; the driver's open count
+ * is above 1, so that open/close do not reset the device): a job still
+ * running maps to @ref ALP_ERR_TIMEOUT, a recorded hardware error, reset or
+ * suspend to @ref ALP_ERR_IO.  A failed query (driver semaphore or
+ * shared-memory lock wait) returns @ref ALP_ERR_TIMEOUT, @ref ALP_ERR_BUSY
+ * or @ref ALP_ERR_IO.  If the runtime holds no fd the extra open would be
+ * the driver's first (init and device resets), so the query is skipped and
+ * the result is @ref ALP_OK.  A start the driver rejects before running is
+ * not seen and also returns @ref ALP_OK.
  *
  * @param[in] inf  Handle from @ref alp_inference_open.
  *

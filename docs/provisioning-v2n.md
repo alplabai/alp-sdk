@@ -77,7 +77,8 @@ overrides `bench.yaml` `linux.host`; an EEPROM MAC change still forces rediscove
 `--only` run that starts past `boot_sd_linux` has no console login to discover a host from, so it
 needs `--linux-host` or `linux.host`. `--build-dir` builds an unsigned bundle from a deploy
 directory for bench work; such a unit is recorded `bench-only` and the ship
-check refuses it.
+check refuses it. A `bundle.json` with no `signature` gets the same treatment
+(`rootfs_bundle_version` is recorded as `unsigned:<release_version>`).
 
 `run --hw-rev <key>` sets this unit's hardware revision when it differs from
 the bundle/preset default (a batch can mix revisions). The key must be
@@ -439,23 +440,49 @@ boot console was captured), `clkgen_fixup_source` (`default (...)` or
 
 ### `dxm1_npu_flash`: the DX-M1 NPU firmware (V2M only)
 
-Programs the DX-M1's SPI-NAND through the ROM's UART (XMODEM) path, so no
-manual procedure is left. It applies to a `v2n-m1` bundle that carries the
-DX-M1 programming set; without it (or on another family) the step is
-`skipped` with the reason. The firmware is license-gated and is **never in
-this repository**: the files ride in the alp-sdk-internal release bundle as
-optional components, `flash_target` `dxm1`
-(`metadata/schemas/som-release-bundle-v1.schema.json`):
+Programs the DX-M1's SPI-NAND, by one of two paths chosen from the unit's
+state. A DX-M1 that already runs firmware (PCIe device `0x0000` and `dxrt-cli -s`
+prints a firmware version) is updated in place over PCIe with `dxrt-cli -u`. A
+blank NAND (PCIe device `0x0001`, device absent, or no readable version) is
+programmed through the ROM's UART (XMODEM) path, which needs the carrier strap
+rework below. The step applies to a `v2n-m1` bundle that carries the DX-M1
+programming set; without it (or on another family) it is `skipped` with the
+reason. The firmware is license-gated and is **never in this repository**: the
+files ride in the alp-sdk-internal release bundle as optional components,
+`flash_target` `dxm1` (`metadata/schemas/som-release-bundle-v1.schema.json`):
 
 | role | file | notes |
 |---|---|---|
-| `dxm1_fw` | application firmware (`fw_no_pmic_gpio.bin`) | carries the expected firmware `version` (e.g. `2.4.0`), required |
-| `dxm1_fw_uart_boot` | UART bootloader stage (`fw_uart_boot_no_pmic_gpio.bin`) | |
+| `dxm1_fw` | DEEPX M.2 application firmware `fw.bin` | carries the expected firmware `version`, required; DX-RT 3.5.1 needs `2.7.6` or later. The bundle for DX-RT 3.5.1 carries `2.8.1` from DEEPX's dx_fw `m1/2.8.1/mdot2/fw.bin` |
+| `dxm1_fw_uart_boot` | DEEPX UART boot stage `fw_uart_boot.bin` | `uart_boot/m1/2.8.1/fw_uart_boot.bin` from dx_fw for that bundle; UART path only |
 | `dxm1_dxflash` | the `dxflash.py` helper | |
 | `dxm1_dtb` | dxuart2 device tree (pinctrl `sci1-dx`, `serial@12801000` okay, `pcie@13400000` disabled, alias `serial1`) | |
 | `dxm1_dxcli` | `dxcli.py` | only needed to erase a NAND that already holds boot2nd |
 
-**Precondition (hardware, not measurable by the tool):** the DX-M1
+**Path 1, PCIe update (firmware running).** No reboot, DTB swap or strap
+rework. Serial, over the unit's network target:
+
+1. refuse when the running version is **newer** than the bundle's: provisioning
+   never downgrades a unit;
+2. push `dxm1_fw` to `/tmp/dx_fw.bin` (md5 checked on the target);
+3. `systemctl stop dxrt` (a missing unit is ignored);
+4. `dxrt-cli -u /tmp/dx_fw.bin`. When the running version **equals** the bundle's
+   (same version, different NAND content per the recorded md5) the form is
+   `dxrt-cli -u /tmp/dx_fw.bin,force`, because `dxrt-cli -u` otherwise prints
+   `A higher or equal version of the firmware has been downloaded.` and exits 0
+   without writing;
+5. `systemctl start dxrt`, always, also when 4 or 6 failed;
+6. verify that `dxrt-cli -s` reports the bundle's version. An update that
+   returns 0 but leaves the version unchanged is a failure.
+
+The ledger evidence carries `dxm1_update_path: pcie`. After a successful update
+the probe is satisfied (the new md5 is recorded). A unit whose NAND was updated
+outside provisioning (for example by the image's boot service) keeps an old
+recorded md5, so the first run rewrites it once and records the new md5.
+
+**Path 2, ROM UART (blank NAND, evidence `dxm1_update_path: uart`).**
+
+**Precondition (hardware, not measurable by the tool; UART path only):** the DX-M1
 BOOT_CFG straps must be mode 0, i.e. E1M `IO17`, `IO19` and `IO20` low. The
 X-EVK pulls them up, so the carrier needs a rework (1k to GND on each). A
 wrong strap is recognised from the ROM output (`pcie boot(1/3) .. (3/3) failed
@@ -468,10 +495,10 @@ strap rework.
 bundle's firmware version. **And** the `dxm1_fw_md5` last recorded for this unit (state file, else ledger
 `unit.yaml`) equals the bundle's `dxm1_fw` md5: two firmware variants can report the
 same version. No record, or a different md5, runs the step (a NAND that already
-holds firmware takes the `sf_erase` path first, the proven `dx_update.sh` step 1).
+runs firmware takes the PCIe update path; the `sf_erase` first step of the UART path, the proven `dx_update.sh` step 1, is left for a unit whose version cannot be read).
 `--force-step dxm1_npu_flash` forces a run.
 
-**Run**, serial, over the unit's network target:
+**UART path run**, serial, over the unit's network target:
 
 1. push only the dxuart2 DTB to `/tmp` (md5 checked on the target); remember
    whether the NAND already runs boot2nd (PCIe device `0x0000`). `/tmp` is

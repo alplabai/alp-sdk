@@ -23,8 +23,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/emul.h>
 #include <zephyr/drivers/i2c_emul.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 

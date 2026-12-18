@@ -82,7 +82,7 @@ jobs:
           fetch-depth: 1
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         timeout-minutes: 5
         with:
           python-version-file: alp-sdk/.python-version
@@ -127,7 +127,7 @@ jobs:
           fetch-depth: 1
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         timeout-minutes: 5
         with:
           python-version-file: alp-sdk/.python-version
@@ -162,7 +162,12 @@ jobs:
         # 20min: generous for a slow package mirror, finite so a
         # HUNG fetch fails here and names this step (#1549).
         timeout-minutes: 20
-        run: pip3 install west
+        # jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+        # (end of the next step) imports scripts/pylib/build_helpers/domains.py,
+        # which imports jsonschema -- the requirements install further down
+        # comes too late and every matrix leg died with
+        # `ModuleNotFoundError: No module named 'jsonschema'`.
+        run: pip3 install west jsonschema
 
       # #1274: `west update` fetches every Zephyr module over the network,
       # so a slow mirror can hang here the same way. Cap it well short of
@@ -184,7 +189,7 @@ jobs:
           git config --global http.lowSpeedTime 30
           mkdir -p zephyrproject
           cd zephyrproject
-          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 .
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 .
           # `west init` stays OUTSIDE the loop -- it refuses on an
           # already-initialised workspace, so retrying it would fail
           # attempt 2 at `init` instead of at whatever stalled.
@@ -211,7 +216,7 @@ jobs:
           path: |
             ${{ github.workspace }}/zephyrproject/modules
             ${{ github.workspace }}/zephyrproject/zephyr
-          key: zephyr-v4.4.1-tier-a-${{ runner.os }}
+          key: zephyr-v4.5.0-tier-a-${{ runner.os }}
 
       - name: Cache ccache objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -309,7 +314,7 @@ jobs:
           fetch-depth: 1
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         timeout-minutes: 5
         with:
           python-version-file: alp-sdk/.python-version

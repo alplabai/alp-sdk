@@ -979,7 +979,13 @@ class Preflight(Step):
             c = next((c for c in ctx.bundle.get("components", []) if c.get("role") == role), None)
             if c:
                 ev[key] = c.get("sha256", "")
-        ev["rootfs_bundle_version"] = str(ctx.bundle.get("release_version", ""))
+        version = str(ctx.bundle.get("release_version", ""))
+        if ((ctx.bundle_dir / "bundle.json").is_file() and not ctx.bundle.get("signature")
+                and not ledger_out.is_unsigned_bundle(version)):
+            # check_som_bundle.py only verifies a signature that is present; a bundle.json with
+            # none would otherwise pass with self-declared sha256s and could be recorded SHIPPABLE.
+            version = f"unsigned:{version}"
+        ev["rootfs_bundle_version"] = version
         try:
             for op in gates.IdentityOp:
                 gates.identity_frame(op, b"\xff" * gates.SECURE_PAGE_LEN
@@ -1693,6 +1699,12 @@ class EepromManifest(Step):
         ev = {"manifest_staged_crc32": _crc(blob[:0x7C]),
               "manifest_staged_sha256": hashlib.sha256(blob).hexdigest()}
         bus = ctx.i2c("eeprom")
+        committed = ctx.unit_dir / f"{ctx.serial}.manifest.bin"
+        if committed.exists() and not ctx.replace_identity:
+            # promote_manifest would refuse this AFTER the EEPROM was rewritten, leaving the array
+            # and the committed manifest.bin out of step; refuse before touching the unit.
+            raise Refused(f"refused: {committed.name} is already committed in the ledger; changing "
+                          "the identity needs --replace-identity (with --reprovision-from)")
         _archive_old_identity(ctx, "manifest", blob)
         ctx.mutate(f"stage {ctx.serial}.manifest.staged.bin in the ledger",
                    lambda: _stage(ctx, f"{ctx.serial}.manifest.staged.bin", blob))
@@ -2054,8 +2066,20 @@ def _norm_ver(v: str) -> str:
     return v.strip().lstrip("vV")
 
 
+def _ver_key(v: str) -> tuple[int, ...]:
+    """Numeric ordering key of a firmware version ("2.8.1", "2.8.1-2.e869969")."""
+    m = re.match(r"\d+(?:\.\d+)*", _norm_ver(v))
+    if not m:
+        raise Refused(f"cannot order firmware version {v!r}")
+    return tuple(int(x) for x in m[0].split("."))
+
+
 class Dxm1NpuFlash(Step):
-    """DX-M1 NPU firmware into its SPI-NAND over the ROM's UART path (V2M / v2n-m1).
+    """DX-M1 NPU firmware into its SPI-NAND (V2M / v2n-m1).
+
+    Firmware already running (PCIe device 0x0000, version readable): `dxrt-cli -u` over
+    PCIe, ``,force`` only on an equal version, never a downgrade (_pcie_update). Otherwise
+    the ROM's UART path:
 
     Needs the BOOT_CFG straps in mode 0 (E1M IO17/IO19/IO20 low; the X-EVK needs a
     carrier rework) and the license-gated firmware files from the release bundle
@@ -2151,10 +2175,59 @@ class Dxm1NpuFlash(Step):
         except (BenchError, AttributeError) as e:
             return note + f"; ALSO could not restore the release DTB: {e}"
 
+    def _pcie_update(self, ctx, t, version: str, running: str):
+        """Firmware already runs: update it in place with `dxrt-cli -u` over PCIe. Never downgrades."""
+        if _ver_key(running) > _ver_key(version):
+            raise Refused(f"the DX-M1 runs firmware {running}, newer than bundle {version}: "
+                          "provisioning never downgrades a unit")
+        force = _ver_key(running) == _ver_key(version)      # same version, different NAND content (md5)
+        remote = dxm1.REMOTE[dxm1.ROLE_FW]
+        ev = {**self._evidence(ctx, version), "dxm1_update_path": "pcie"}
+        store = ctx.open_payload_store(t) if ctx.execute else None
+
+        def update():
+            r = t.run(f"dxrt-cli -u {remote}{',force' if force else ''}", timeout=300.0, check=False)
+            ev["dxm1_update_out"] = (r.stdout + r.stderr).strip()[-300:]
+            if r.rc != 0:
+                raise BenchError(f"dxrt-cli -u rc={r.rc}: {ev['dxm1_update_out']}")
+
+        def verify():
+            got = lt.dxm1_fw_version(t)
+            if got is None or _norm_ver(got) != version:
+                raise BenchError(f"dxrt-cli -s firmware {got or 'unreadable'} != bundle {version} after "
+                                 f"dxrt-cli -u ({ev.get('dxm1_update_out', '')})")
+            ev["dxm1_pcie_device"] = lt.dxm1_pcie_device(t) or ""
+            ctx._cache["dxm1_flashed_md5"] = ev["dxm1_fw_md5"]
+
+        ctx.mutate(f"push {dxm1.ROLE_FW} to {remote}, md5-checked on the target",
+                   lambda: dxm1.push(t, ctx.artefact(dxm1.ROLE_FW), remote, store))
+        ctx.mutate("systemctl stop dxrt (a missing unit is ignored)",
+                   lambda: t.run("systemctl stop dxrt", check=False))
+        try:
+            ctx.mutate(f"dxrt-cli -u {remote}{',force (same version, other firmware build)' if force else ''}",
+                       update)
+            ctx.mutate("verify the dxrt-cli -s firmware version equals the bundle's", verify)
+        finally:
+            ctx.mutate("systemctl start dxrt", lambda: t.run("systemctl start dxrt", check=False))
+        if ctx.execute:
+            ev.update(payload_store.evidence(store))
+        return self.result(ctx, f"DX-M1 firmware {running} -> {version} updated over PCIe and verified"
+                           if ctx.execute else f"would update the DX-M1 firmware {running} -> {version} over PCIe", ev)
+
     def run(self, ctx):
         if why := self._inapplicable(ctx):
             return self.result(ctx, why, status="skipped")
         version = self._expected_version(ctx)
+        t0 = ctx.need_linux()
+        if t0 is not None and lt.dxm1_pcie_device(t0) == lt.DXM1_PCIE_FW_RUNNING:
+            # An image with dx-m1-fw writes the DX-M1 firmware itself at boot
+            # (dxm1-fw-update.service, a oneshot). Starting it blocks until a
+            # running instance finishes and is a no-op once it has, so the NAND
+            # is never written by two updaters at once; a missing unit is fine.
+            ctx.mutate("wait for the image's own DX-M1 firmware update (systemctl start dxm1-fw-update.service)",
+                       lambda: t0.run("systemctl start dxm1-fw-update.service", timeout=700.0, check=False))
+            if (running := lt.dxm1_fw_version(t0)) is not None:
+                return self._pcie_update(ctx, t0, version, running)
         try:
             chip, mux, rst = dxm1.gpio_config(ctx.need_bench().raw, ctx.preset)
         except ValueError as e:
@@ -2170,7 +2243,7 @@ class Dxm1NpuFlash(Step):
         # /tmp is tmpfs: the warm reboot wipes it. Only the DTB (copied into /boot before
         # the reboot) is pushed first; every flash payload is pushed after the reboot.
         payload = [r for r in dxm1.REQUIRED_ROLES if r != dxm1.ROLE_DTB] + ([dxm1.ROLE_DXCLI] if erase else [])
-        ev = self._evidence(ctx, version)
+        ev = {**self._evidence(ctx, version), "dxm1_update_path": "uart"}
         st: dict = {}
 
         stores: list = []     # one per boot
@@ -2806,7 +2879,7 @@ class Record(Step):
         # only, noted below.
         legacy_defect = before.get("act88760_gpio4_defect", "").strip().lower() == "yes"
         merged = {**before, **auto}
-        bench_only = merged.get("rootfs_bundle_version", "").startswith("build-dir:")
+        bench_only = ledger_out.is_unsigned_bundle(merged.get("rootfs_bundle_version", ""))
         defaults = {"disposition": "bench-only"} if bench_only else {}
         would = [k for k, v in auto.items() if before.get(k) != str(v)] + [k for k in defaults if k not in before]
         changed = ctx.mutate(f"merge {len(would)} key(s) into {unit_yaml.name}: {', '.join(would)}",

@@ -261,7 +261,7 @@ def test_emit_cmsis_dsp_zephyr_kconfig(tmp_path: Path) -> None:
     project = load_board_yaml(_write_board(tmp_path, _V2N_DSP))
     out = _slice_alp_conf(project, project.cores["m33_sm"])
     assert "CONFIG_CMSIS_DSP=y" in out
-    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" in out
+    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" not in out  # per-group switches are gone in Zephyr 4.5
 
 
 def test_emit_cmsis_stream_zephyr_kconfig(tmp_path: Path) -> None:
@@ -424,7 +424,7 @@ def test_emit_lvgl_yocto_image_install(tmp_path: Path) -> None:
 # (2026-07-03): micro-ROS is NOT pinned in the Zephyr v4.4.0 west.yml, so its
 # manifest documents the west prerequisite and declares an enable-by-presence
 # module with NO fabricated Kconfig; ROS 2 IS grounded via meta-alp-sdk
-# (rclcpp in alp-image-common.inc, meta-ros2-humble LAYERRECOMMENDS).
+# (rclcpp in alp-image-common.inc, meta-ros2-jazzy LAYERRECOMMENDS).
 # ---------------------------------------------------------------------
 
 FLAGSHIP_LIBS = {"micro-ros", "ros2"}
@@ -576,7 +576,7 @@ def test_ros2_on_non_yocto_target_errors(tmp_path: Path) -> None:
 
 def test_ros2_edge_image_pulls_rclcpp_and_alp_perception() -> None:
     """#372: the README's exact documented command (MACHINE=e1m-v2n101-a55 /
-    e1m-v2m101-a55, `bitbake alp-image-edge`, meta-ros2-humble added to
+    e1m-v2m101-a55, `bitbake alp-image-edge`, meta-ros2-jazzy added to
     bblayers.conf) must actually reach both rclcpp and alp-perception -- not
     just document that it does. Pins the whole in-tree chain so a change to
     any link (IMAGE_FEATURES, the feature->packagegroup map, or the
@@ -592,7 +592,7 @@ def test_ros2_edge_image_pulls_rclcpp_and_alp_perception() -> None:
     assert 'FEATURE_PACKAGES_alp-ros     = "packagegroup-alp-ros"' in common_inc
 
     packagegroup = (
-        meta / "dynamic-layers" / "ros2-humble-layer" / "recipes-core" / "packagegroups" / "packagegroup-alp-ros.bb"
+        meta / "dynamic-layers" / "ros2-jazzy-layer" / "recipes-core" / "packagegroups" / "packagegroup-alp-ros.bb"
     ).read_text(encoding="utf-8")
     rdepends = packagegroup.split('RDEPENDS:${PN} = "', 1)[1].split('"', 1)[0]
     assert "rclcpp" in rdepends
@@ -603,26 +603,26 @@ def test_ros2_edge_image_pulls_rclcpp_and_alp_perception() -> None:
 
 
 def test_ros2_is_opt_in_by_layer_presence() -> None:
-    """ROS recipes parse only with upstream meta-ros2-humble present, and
+    """ROS recipes parse only with upstream meta-ros2-jazzy present, and
     ALP_ENABLE_ROS2 defaults from that, so ROS-free builds stay ROS-free."""
     meta = REPO / "meta-alp-sdk"
     layer_conf = (meta / "conf" / "layer.conf").read_text(encoding="utf-8")
-    assert "ros2-humble-layer:${LAYERDIR}/dynamic-layers/ros2-humble-layer/" in layer_conf
+    assert "ros2-jazzy-layer:${LAYERDIR}/dynamic-layers/ros2-jazzy-layer/" in layer_conf
     # No static BBFILES glob may reach the dynamic layer (it would parse without meta-ros).
     for line in layer_conf.splitlines():
         if line.lstrip().startswith("#"):
             continue
         if "BBFILES" in line and "BBFILES_DYNAMIC" not in line:
-            assert "dynamic-layers/ros2-humble-layer" not in line
+            assert "dynamic-layers/ros2-jazzy-layer" not in line
     assert not any(
-        "dynamic-layers" in ln and "BBFILES +=" in ln and "ros2-humble-layer" in ln
+        "dynamic-layers" in ln and "BBFILES +=" in ln and "ros2-jazzy-layer" in ln
         for ln in layer_conf.splitlines()
         if not ln.lstrip().startswith("#")
     )
 
     common_inc = (meta / "recipes-images" / "alp-image-common.inc").read_text(encoding="utf-8")
     assert "ALP_ENABLE_ROS2 ?=" in common_inc
-    assert "'ros2-humble-layer' in" in common_inc
+    assert "'ros2-jazzy-layer' in" in common_inc
     assert "${ALP_ROS2_FEATURE_OFF}" in common_inc.split("IMAGE_FEATURES:remove", 1)[1].splitlines()[0]
 
 
@@ -698,7 +698,7 @@ def test_emit_lwm2m_coap_zephyr_kconfig(tmp_path: Path) -> None:
     assert "CONFIG_LWM2M=y" in out
     assert "CONFIG_COAP=y" in out
     assert "ADR 0018" in out
-    assert "lwm2m v4.4.1" in out  # version transcribed from the manifest
+    assert "lwm2m v4.5.0" in out  # version transcribed from the manifest
 
 
 # --- emit: aws-iot lands its alp-owned CONFIG alongside the selection tag ---
@@ -775,7 +775,7 @@ def test_industrial_scripting_manifests_present() -> None:
 def test_modbus_manifest_is_tier_a_in_tree() -> None:
     doc = yaml.safe_load((LIBRARIES_DIR / "modbus.yaml").read_text(encoding="utf-8"))
     assert doc["tier"] == "A"
-    assert doc["version"] == "4.4.1"
+    assert doc["version"] == "4.5.0"
     assert doc["license"] == "Apache-2.0"
     zephyr = doc["integration"]["zephyr"]
     assert zephyr.get("module") is None
@@ -826,7 +826,7 @@ def test_emit_modbus_canopennode_zephyr_kconfig(tmp_path: Path) -> None:
     out = _slice_alp_conf(project, project.cores["m33_sm"])
     assert "CONFIG_MODBUS=y" in out
     assert "CONFIG_CANOPENNODE=y" in out
-    assert "modbus v4.4.1" in out
+    assert "modbus v4.5.0" in out
     assert "canopennode vdec12fa3f0d790cafa8414a4c2930ea71ab72ffd" in out
 
 
@@ -1195,8 +1195,6 @@ def test_declaration_form_does_not_change_emitted_kconfig(tmp_path: Path) -> Non
     # project-wide form, so a future regression names exactly what broke.
     for symbol in (
         "CONFIG_ALP_CMSIS_DSP_SCALAR=y",
-        "CONFIG_ALP_CMSIS_DSP_HELIUM=y",
-        "CONFIG_ALP_CMSIS_DSP_ADC_DMA=y",
     ):
         assert symbol in bare_lines, f"missing {symbol} from project-wide form"
 

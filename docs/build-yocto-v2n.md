@@ -57,7 +57,8 @@ from the extracted BSP, not a public clone.
 ```bash
 MACHINE=e1m-v2n101-a55 bitbake alp-image-edge
 # (V2N102: MACHINE=e1m-v2n102-a55;  V2N103: e1m-v2n103-a55;
-#  V2N-M1: e1m-v2m101-a55 / e1m-v2m102-a55 / e1m-v2m103-a55)
+#  V2N-M1: e1m-v2m101-a55 / e1m-v2m102-a55 / e1m-v2m103-a55;
+#  N48 (security option) twins: e1m-v2n104..106-a55 / e1m-v2m104..106-a55)
 ```
 
 Each `e1m-*` machine conf defaults `ALP_SDK_SOC ?= "ALP_SOC_..."` (V2N and
@@ -251,37 +252,53 @@ To raise the cap to 1.8 GHz, flip one line in the SoM dtsi
 V2N-family SKUs. Validate your own silicon + thermals before enabling it
 fleet-wide.
 
-## Kernel FIT signing (opt-in scaffolding)
+## Verified kernel boot: signed FIT (opt-in)
+
+> **BENCH-UNVERIFIED.** The U-Boot and the signed kernel FIT build, and the
+> FIT, `bootcmd` and control-dtb key were inspected, but a unit has never
+> booted this way. The failure mode is a **reset loop** (no U-Boot shell, a
+> failed boot resets) that only an external eMMC / FIP reflash recovers: try
+> it on a unit you can reflash from outside.
 
 By default U-Boot loads a **raw** `Image` + dtb from `/boot` and boots them
-with no integrity check. An opt-in builds the kernel instead as a **signed
-`fitImage`** — kernel + dtb in one FIT with an **RSA-2048 / SHA-256**
-signature over the configuration (so the kernel and its dtb are bound
-together). Enable it in `conf/local.conf`:
+with no integrity check. The opt-in builds the kernel as a **signed
+`fitImage`** (kernel + dtb in one FIT, **RSA-2048 / SHA-256** over the
+configuration so the two are bound together) and builds U-Boot to boot and
+verify it. Enable it in `conf/local.conf`:
 
 ```bash
 ALP_FIT_SIGNED = "1"
 require conf/include/alp-fit-signing.inc
 ```
 
-When off (the default) the build is unchanged. When on, the kernel deploys
-`fitImage` signed with a **generated dev key** under `build/alp-fit-keys/`
-(gitignored build dir; dev-only — never ship it).
+When off (the default) the build is unchanged. When on:
 
-> **This is build-side scaffolding only — it is not yet enforced.** Making
-> U-Boot *verify* the FIT before boot (`CONFIG_FIT_SIGNATURE` + the
-> production public key in the FIP's U-Boot dtb + `bootcmd` → `bootm`) means
-> rebuilding and reflashing the bootloader, and choosing the production key
-> custody — a separate, brick-class step tracked in `alp-sdk-internal`. The
-> dev-key fitImage here lets you exercise the signed-image build path now.
->
-> **Caveat — not bootable as-is.** With the flag on the kernel deploys
-> **only** the signed `fitImage` (the raw `Image` is no longer produced), and
-> the current (phase-1) bootloader still `ext4load`s `/boot/Image` + `booti`s
-> it — it does **not** `bootm` a FIT. So the flag validates the signed-*build*
-> path, not a bootable board, and the §4 "Fast dev iteration" copy-`Image`
-> recipe does not apply while it is on. Booting the FIT comes with the
-> phase-2 U-Boot work.
+- the kernel deploys `/boot/fitImage` signed with a **generated dev key**
+  under `build/alp-fit-keys/` (gitignored build dir; never ship it);
+- U-Boot (patch `0018`, `fit-signed.cfg`) loads `/boot/fitImage` from the
+  eMMC and runs `bootm` on the configuration node of the board dtb. The
+  public key is embedded in the control dtb of the U-Boot in the FIP as a
+  `required = "conf"` key, so a FIT that is unsigned or fails verification
+  is not booted, and U-Boot halts at start-up if that key is missing;
+- there is no fallback: no `/boot/Image`, no microSD, no
+  `booti`/`bootz`/`go`/`bootelf`/EFI/network/serial-download/`source`
+  commands, no legacy image format, and no way to interrupt autoboot
+  (`CONFIG_BOOTDELAY=-2`). A boot that fails ends in `reset`;
+- the OpenCV accelerator and codec firmware blobs (`OpenCV_Bin.bin`,
+  `Codec_Bin.bin`) are **not** preloaded, because they would be loaded
+  without a signature check.
+
+The **bootloader (FIP) must be rebuilt and reflashed together with the
+image**: a FIP from a default build still `booti`s `/boot/Image` and finds
+none. With no U-Boot shell, an image that does not verify boot-loops; reflash
+the eMMC from outside the unit.
+
+> **Not a complete secure-boot chain.** The key is a dev key (anyone who can
+> build can sign), TF-A does not verify the FIP, and there is no
+> anti-rollback: an older, validly signed FIT still boots. TF-A trusted boot,
+> the production key custody and anti-rollback are separate, owner-decided
+> steps tracked in `alp-sdk-internal`. The §4 "Fast dev iteration" copy-`Image`
+> recipe does not apply while the flag is on.
 
 ## Dev-kit package feed (opkg)
 
@@ -306,7 +323,9 @@ opkg update && opkg upgrade alp-sdk
 `opkg update` fails if the index signature does not verify; there is no
 unsigned fallback.
 
-**Where it lives.** The feed of release line `0.17` for machine
+**Where it lives.** One feed is built per MACHINE of the image:
+`e1m-v2n101-a55` .. `e1m-v2n103-a55` and `e1m-v2m101-a55` .. `e1m-v2m103-a55`
+(feeds for the N48 machines `e1m-v2n104..106-a55` / `e1m-v2m104..106-a55` are pending). The feed of release line `0.17` for machine
 `e1m-v2n101-a55` is the GitHub Release tagged `feed-v0.17-e1m-v2n101-a55`
 (`feed-v<major.minor>-<MACHINE>`). opkg needs `<base>/Packages.gz` and every
 `<base>/<ipk>` by name under one base URL, and a release's assets are a flat
@@ -325,7 +344,7 @@ incompatible library into an app linked against the old one: moving to the next
 line means a new image, not `opkg upgrade`. The feed publishes only an
 allowlist of our packages (`alp-sdk`, `alp-sdk-dev`,
 `alp-devkit-feed-config`) from the `all` and machine-arch dirs; it carries no
-tune-arch (`cortexa55`/`aarch64`) packages and no poky/BSP packages. It can
+tune-arch (`cortexa55-nocrypto` on N44 machines, `cortexa55` on N48, `aarch64`) packages and no poky/BSP packages. It can
 therefore only **upgrade packages already in the image** whose dependencies are
 already installed: a package that adds a new dependency, or `alp-sdk-dev` when the
 image lacks its tune-arch RDEPENDS, cannot be resolved from it. The example
@@ -334,12 +353,13 @@ MACHINE_ARCH (#2850 item 2). The packager fails when an allowlisted package is
 missing from the index, a stanza has no `SHA256sum:`, an ipk name falls outside
 `[A-Za-z0-9._-]`, or there are more assets than a GitHub release allows (1000).
 
-**Building and signing (release builder only).** Signing uses Yocto's
-`sign_package_feed` (`PACKAGE_FEED_SIGN`, `PACKAGE_FEED_GPG_NAME`,
-`PACKAGE_FEED_GPG_PASSPHRASE_FILE`, `PACKAGE_FEED_GPG_SIGNATURE_TYPE`), enabled
-by `require conf/distro/include/alp-devkit-feed-sign.inc` plus
-`GPG_PATH = "<gnupg home holding the key>"`. It is opt-in so a customer build is
-never forced to sign. The private key lives only in `alp-sdk-internal/signing/`
+**Building and signing (release builder only).** The published signature is
+made by `scripts/package_devkit_feed.sh` (below), with its own `--gnupghome` and
+`--key`. `conf/distro/include/alp-devkit-feed-sign.inc` plus
+`GPG_PATH = "<gnupg home holding the key>"` is optional: it turns on Yocto's
+`sign_package_feed` for the per-arch `Packages` indexes, and those per-arch
+signatures are not published or read by anything. A customer build needs
+neither. The private key lives only in `alp-sdk-internal/signing/`
 and in the internal runner's secret store; signing never runs in public
 Actions. After `bitbake alp-image-edge package-index`,
 `scripts/package_devkit_feed.sh --ipk-dir tmp/deploy/ipk --machine <MACHINE> --tag <tag> --out <dir>`
@@ -348,6 +368,10 @@ committed public key and writes the tarball (`--out` must be empty or new); the
 internal `devkit-feed` workflow uploads the result to the release.
 
 ## Notes
+
+- **Multimedia (opt-in).** `IMAGE_FEATURES += "alp-multimedia"` adds GStreamer
+  good/bad/libav/rtsp-server, LGPL-only ffmpeg and the Renesas OMX codec stack; it
+  needs `LICENSE_FLAGS_ACCEPTED` lines. See [v2n-multimedia.md](v2n-multimedia.md).
 
 - **GigaDevice xSPI NOR (some SKUs).** Some production E1M V2N-family
   modules carry a GigaDevice LX-family octal xSPI NOR in the "NOR flash
@@ -369,3 +393,6 @@ internal `devkit-feed` workflow uploads the result to the release.
   — see [`docs/bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)'s status
   banner for the task count and artefact.  On-bench boot and a
   `drpai`-enabled bake are the remaining gates.
+
+For a product's own carrier and downstream layer see
+[`v2n-custom-carrier.md`](v2n-custom-carrier.md).

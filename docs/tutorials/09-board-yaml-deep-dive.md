@@ -54,6 +54,10 @@ som:
   hw_rev: r2               # optional; defaults to default_hw_rev in the family
 ```
 
+Omitting `hw_rev` while the family has more than one buildable
+revision prints an `alp-sdk: WARNING:` naming the default the build
+used.  Set it to the revision of your module.
+
 `sku` resolves to a preset at
 `metadata/e1m_modules/E1M-<MPN>.yaml`.  The SDK ships presets
 for production SoMs plus placeholder presets for active bring-up:
@@ -61,8 +65,8 @@ for production SoMs plus placeholder presets for active bring-up:
 | Family            | MPNs (paste any into `som.sku`)                                               |
 |-------------------|-------------------------------------------------------------------------------|
 | Alif Ensemble     | `E1M-AEN301`, `AEN401`, `AEN501`, `AEN601`, `AEN701`, `AEN801`, `AEN803`       |
-| Renesas RZ/V2N    | `E1M-V2N101`, `V2N102`, `V2N103`                                             |
-| RZ/V2N + DEEPX    | `E1M-V2M101`, `V2M102`, `V2M103`                                             |
+| Renesas RZ/V2N    | `E1M-V2N101`, `V2N102`..`V2N106`                                         |
+| RZ/V2N + DEEPX    | `E1M-V2M101`, `V2M102`..`V2M106`                                         |
 
 `hw_rev` selects an entry from the family's `hw-revisions.yaml` to
 pick up its pad-routing overrides; an unrecognised value refuses the
@@ -491,7 +495,7 @@ The build absorbs three outputs per project:
 * `build/generated/dts-partitions.dtsi` -- a DTS overlay decorating
   `&<dt_label>` with a `partitions { compatible = "fixed-partitions"; ... }`
   child node.  Apps reach individual partitions via Zephyr's
-  `FIXED_PARTITION_ID(<name>_partition)`.
+  `PARTITION_ID(<name>_partition)`.
 * `CONFIG_FILE_SYSTEM=y` + the per-fs Kconfig (`LITTLEFS` /
   `FAT_FILESYSTEM_ELM` / `FILE_SYSTEM_EXT2`) + per-partition
   `CONFIG_FS_LITTLEFS_PARTITION_<NAME>=y` in each Zephyr slice's

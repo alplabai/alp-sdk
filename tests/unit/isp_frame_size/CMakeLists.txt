@@ -8,7 +8,7 @@ project(test_isp_frame_size)
 # zephyr/include/zephyr/drivers/video/isp_frame_size.h -- the SAME header
 # zephyr/drivers/video/isp_pico.c and src/backends/camera/alif_isp_pico.c
 # include, so this test exercises the exact helper both call, not a
-# stand-in copy. Needs only <zephyr/drivers/video.h> for
+# stand-in copy. Needs only <zephyr/video/video.h> for
 # video_bits_per_pixel() and the FOURCCs from video_alif.h, no DT/MMIO/real
 # ISP.
 target_sources(app PRIVATE src/test_isp_frame_size.c)

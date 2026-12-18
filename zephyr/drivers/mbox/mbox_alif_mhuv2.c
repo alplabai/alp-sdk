@@ -24,8 +24,8 @@
  * relied upon, it is called out in a comment rather than guessed at.
  * ====================================================================
  *
- * Compatible: `alif,mhuv2-mbox` (deliberately NOT `arm,mhuv2`, to stay
- * collision-free against the opt-in zephyr_alif fork's `arm,mhuv2` binding so
+ * Compatible: `alif,mhuv2-mbox` (deliberately NOT `alif,mhuv2-ipm`, to stay
+ * collision-free against the opt-in zephyr_alif fork's `alif,mhuv2-ipm` binding so
  * the whole stack works on the default upstream-Zephyr + hal_alif base).
  *
  * Model:
@@ -420,7 +420,7 @@ static void mhuv2_poll_expiry(struct k_timer *t)
 	mhuv2_rx_dispatch(data->dev);
 }
 
-static const struct mbox_driver_api mhuv2_driver_api = {
+static DEVICE_API(mbox, mhuv2_driver_api) = {
 	.send              = mhuv2_send,
 	.register_callback = mhuv2_register_callback,
 	.mtu_get           = mhuv2_mtu_get,

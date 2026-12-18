@@ -54,6 +54,7 @@ libraries:
 
 som:
   sku: E1M-AEN801              # security-target SoM (OPTIGA + TF-M)
+  hw_rev: r2
 
 preset: e1m-evk
 cores:
@@ -119,21 +120,18 @@ chips:
 # (OPTIGA/OTP fuse) isn't built yet, so this board.yaml doesn't claim
 # one.
 #
-# `key_file:` is the SIGNING key (it becomes
-# `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE`, which imgtool signs with and
-# from which MCUboot extracts the public half), so it must be a
-# PRIVATE PEM -- never a `.pub.pem`.  This points at the committed
-# shared development key, matching `zephyr/sysbuild/aen/sysbuild.conf`:
-# the factory MCUboot on pre-provisioned modules trusts it (#2421), and
-# it is public, so it gives no security.
-# Despite this example's name, a production image is re-signed in the
-# manufacturing CA's HSM and never uses a build-time key from the repo
-# (see keys/README.md).
+# There is deliberately no `signing:` block.  `signing.key_file` is the
+# SIGNING key (it becomes `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE`) and is
+# resolved relative to this directory, where no key lives.  Left unset,
+# the orchestrator passes the committed shared development key
+# `keys/mcuboot_shared_dev_ecdsa_p256.pem` as an absolute, SDK-anchored
+# -D, matching `zephyr/sysbuild/aen/sysbuild.conf`: the factory MCUboot
+# on pre-provisioned modules trusts it (#2421), and it is public, so it
+# gives no security.  Despite this example's name, a production image is
+# re-signed in the manufacturing CA's HSM and never uses a build-time
+# key from the repo (see keys/README.md).
 boot:
   method: mcuboot
-  signing:
-    algorithm: ecdsa_p256
-    key_file:  keys/mcuboot_shared_dev_ecdsa_p256.pem
 
 # ----------------------------------------------------------------
 # OTA (project-wide).
@@ -202,8 +200,9 @@ security:
 # see [STATUS] above.  Sizes below sum to ~2.4 MiB (1024 + 1024 + 64 +
 # 64 + 256 KiB), but on E1M-AEN801 there is no remainder to place them
 # in: the SoM's own `memory_map:` regions already occupy the full 5632
-# KiB App MRAM window (metadata/e1m_modules/E1M-AEN801.yaml), so every
-# entry below emits `status: blocked` in the generated
+# KiB App MRAM window (metadata/e1m_modules/E1M-AEN801.yaml), so there is
+# no room past them: every entry below, pinned at its `offset_kib:`,
+# overruns `mram_main` and emits `status: blocked` in the generated
 # `dts-partitions.dtsi` for that reason alone.  `mram_main` would ALSO
 # not be a working `flash_device:` target even with free room: no AEN
 # preset declares a `dt_label:` override for it, so it resolves to a
@@ -212,25 +211,38 @@ security:
 # docs/board-config-features.md's "Storage partitions (`storage:`)"
 # section).  This block demonstrates the `storage:`
 # declarative shape only, not a working layout, on this SKU.
+#
+# The layout is demo-only and blocked.  Because `ota:` is enabled
+# above, every partition must pin `offset_kib:`; the pins below keep
+# the allocator's name order (app_data, mcuboot_primary,
+# mcuboot_scratch, mcuboot_secondary, settings) packed back to back
+# from the end of the SoM's regions (5632 KiB).  They sit past the end
+# of `mram_main`, so the entries stay `status: blocked` (now as an
+# overrun at the pinned offset).
 storage:
   - name:         mcuboot_primary
+    offset_kib:   5888
     fs:           raw
     size_kib:     1024
     flash_device: mram_main
   - name:         mcuboot_secondary
+    offset_kib:   6976
     fs:           raw
     size_kib:     1024
     flash_device: mram_main
   - name:         mcuboot_scratch
+    offset_kib:   6912
     fs:           raw
     size_kib:     64
     flash_device: mram_main
   - name:         settings
+    offset_kib:   8000
     fs:           littlefs
     size_kib:     64
     flash_device: mram_main
     mount:        /lfs/settings
   - name:         app_data
+    offset_kib:   5632
     fs:           littlefs
     size_kib:     256
     flash_device: mram_main

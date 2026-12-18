@@ -99,8 +99,8 @@ CASES = [
     # `integration.zephyr.hw_backends` manifest section, which is exactly
     # why the project-wide/core-scoped Kconfig-widening bug shipped
     # invisibly through this gate. `coap-client-get` declares `libraries:
-    # [coap]` project-wide and `coap.yaml` carries an `hw_backends` matcher,
-    # so this pins `CONFIG_ALP_COAP_NO_TLS=y` / `CONFIG_ALP_COAP_MBEDTLS=y`
+    # [coap]` project-wide and `coap.yaml` carries an `hw_backends` block,
+    # so this pins `CONFIG_ALP_COAP_NO_TLS=y`
     # staying in the build-plan's rendered alp.conf for THIS declaration
     # form specifically.
     ("coap-client-get.build-plan",  ORCH, "examples/connectivity/coap-client-get/board.yaml",   "build-plan"),
@@ -114,6 +114,36 @@ for _bid, _board in _PROJ_BOARDS:
     if _bid != "nsim":
         for _mode in _PROJ_CARRIER_MODES:
             CASES.append((f"proj-{_bid}.{_mode}", PROJ, _board, _mode))
+
+# Keep R2 tested (#3155): one `composed-route-table` golden per AEN SKU with
+# `som.hw_rev: r2` pinned in the fixture, so the R2 pad routing cannot change
+# by accident when R3 lands (each SKU YAML carries its own `pad_routes:` copy,
+# hence one case per SKU, not one per family).  The r1 case is the contrast:
+# tests/scripts/test_emit_snapshot_hw_rev.py asserts r1 and r2 differ at
+# exactly the pads aen/hw-revisions.yaml overrides, proving the goldens can
+# tell revisions apart.  AEN r3 is `status: reserved` and refuses to emit, so
+# it has no golden until it becomes buildable.
+_HWREV_BOARDS = [
+    "aen301-r2", "aen401-r2", "aen501-r2", "aen601-r2", "aen701-r2",
+    "aen801-r2", "aen803-r2", "aen801-r1",
+]
+for _bid in _HWREV_BOARDS:
+    CASES.append((
+        f"hwrev-{_bid}.composed-route-table", PROJ,
+        f"tests/fixtures/emit-snapshots/boards/{_bid}/board.yaml",
+        "composed-route-table",
+    ))
+# Carrier revision (#3163): the 2641-R3 E1M EVK on an r2 SoM.  Pins that the
+# board.yaml top-level `hw_rev: r3` reaches the route table, the DTS overlay
+# and the alp.conf selector define; tests/scripts/test_emit_snapshot_hw_rev.py
+# checks the r3 table differs from boards/aen801-r2's at exactly the macros
+# e1m-evk.yaml lists under r3 `route_overrides:` / `route_removals:`.
+for _mode in ("composed-route-table", "carrier-netlist", "dts-overlay",
+              "zephyr-conf"):
+    CASES.append((
+        f"hwrev-evk-r3.{_mode}", PROJ,
+        "tests/fixtures/emit-snapshots/boards/evk-r3/board.yaml", _mode,
+    ))
 
 # --emit scaffold (issue #864): a render_to_envelope(template, sku) render is
 # a pure function of --template/--sku, not of a board.yaml -- `board` below

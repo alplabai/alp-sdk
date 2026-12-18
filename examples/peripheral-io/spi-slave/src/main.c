@@ -38,7 +38,7 @@
  * done marker latches the harness.
  *
  * Availability note: Zephyr's SPI slave support is itself patchy --
- * some SoC controller drivers reject SPI_OP_MODE_SLAVE.  See
+ * some SoC controller drivers reject SPI_OP_MODE_PERIPHERAL.  See
  * <alp/peripheral.h> "SPI -- target (slave) mode" for the contract.
  *
  * Runs on both EVKs: BOARD_SPI_ARDUINO (from <alp/board.h>) resolves

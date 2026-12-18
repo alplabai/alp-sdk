@@ -114,7 +114,7 @@ def test_shards_follow_each_skus_configuration_count():
 
 
 def test_sku_with_no_configuration_gets_no_leg():
-    roots = ["examples/multicore/mproc-mailbox"]
+    roots = ["examples/audio/audio-wake-word"]
     counts = s.config_counts(roots, REPO)
     assert counts["aen803"] == 0
     assert {x["sku"] for x in s.matrix(list(s.SKUS), roots, counts)} == {"aen801"}
@@ -249,3 +249,12 @@ def test_matrix_refuses_roots_without_counts():
 
     with pytest.raises(ValueError):
         s.matrix(["aen801"], [EX])
+
+
+def test_tflm_dim_bound_scenario_runs_in_the_job():
+    wf = (REPO / ".github" / "workflows" / "pr-twister-aen.yml").read_text(encoding="utf-8")
+    assert wf.count("- 'tests/zephyr/inference_tflm_dim_bound/**'") == 2
+    for trigger in ("src/backends/inference/**", "include/alp/inference.h", "src/inference_dispatch.c"):
+        assert wf.count(f"- '{trigger}'") == 2
+    assert "-T alp-sdk/tests/zephyr/inference_tflm_dim_bound" in wf
+    assert (REPO / "tests/zephyr/inference_tflm_dim_bound/testcase.yaml").is_file()

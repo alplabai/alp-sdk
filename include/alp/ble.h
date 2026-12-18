@@ -86,8 +86,11 @@ alp_ble_t *alp_ble_open(void);
 /**
  * @brief Release the host (last close shuts the controller down).  NULL safe.
  *
- * Idempotent: a second close on an already-closed handle is a safe
- * no-op.  Safe to call from @p ble's own @ref alp_ble_scan_cb_t (a
+ * The handle is shared and reference-counted: make exactly one
+ * alp_ble_close() per alp_ble_open(); the last close shuts the
+ * controller down.  An extra close while other references are live
+ * drops another module's reference, so do not close twice.  A close
+ * after the count has already reached 0 is a safe no-op.  Safe to call from @p ble's own @ref alp_ble_scan_cb_t (a
  * self-close -- see that typedef's doc comment, issue #756) and safe
  * to call concurrently from a different thread than the one that
  * called @ref alp_ble_scan_start.
@@ -312,8 +315,14 @@ alp_status_t alp_ble_disconnect(alp_ble_conn_t *conn);
  *       timeout as a reason to close the connection, not to retry immediately.
  *       Passing @p timeout_ms of 0 is the pathological case: every such call
  *       consumes a slot until its peer replies.
+ * @note A concurrent @ref alp_ble_disconnect on @p conn wakes a blocked call
+ *       on the Zephyr backend, which returns ALP_ERR_NOT_READY (the
+ *       procedure is abandoned exactly as on a timeout).  The CC3501E bridge
+ *       backend cannot interrupt a transaction in flight: there the call
+ *       returns when the bridge answers or @p timeout_ms elapses (Refs #3103).
  *
- * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_TIMEOUT /
+ * @return ALP_OK / ALP_ERR_NOT_READY (closed, or closed while waiting) /
+ *         ALP_ERR_INVAL / ALP_ERR_TIMEOUT /
  *         ALP_ERR_IO / ALP_ERR_BUSY (every concurrent-procedure slot is held by
  *         a still-outstanding read or write, including ones that already timed
  *         out; retry once one completes).
@@ -334,14 +343,18 @@ alp_status_t alp_ble_gatt_read(alp_ble_conn_t       *conn,
  * @param[in] len         Length, ≤ ATT_MTU − 3.
  * @param[in] timeout_ms  Max wait.
  *
- * @note Same non-cancellable timeout semantics as @ref alp_ble_gatt_read -- see
- *       its note.  In addition, the BT host may re-read @p data after this call
- *       returns: a long write (offset set, or @p len above ATT_MTU-1) is sent as
- *       a prepare-write sequence, and an encryption-change retry re-encodes the
- *       request even for a short write.  @p data must therefore stay valid until
- *       the procedure completes, which a timeout does not guarantee.
+ * @note Same non-cancellable timeout semantics, and the same wake-up on a
+ *       concurrent @ref alp_ble_disconnect (ALP_ERR_NOT_READY), as
+ *       @ref alp_ble_gatt_read -- see its notes.  The BT host may re-read the
+ *       payload after this call returns (a long write is sent as a prepare-write sequence, and an
+ *       encryption-change retry re-encodes the request), so the Zephyr backend
+ *       copies @p data -- at most 512 octets, the GATT attribute limit; a
+ *       larger @p len returns ALP_ERR_INVAL -- into its own pool slot before
+ *       starting the procedure.  The caller's buffer may be reused as soon as
+ *       this call returns, even on ALP_ERR_TIMEOUT.
  *
- * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_TIMEOUT /
+ * @return ALP_OK / ALP_ERR_NOT_READY (closed, or closed while waiting) /
+ *         ALP_ERR_INVAL / ALP_ERR_TIMEOUT /
  *         ALP_ERR_IO / ALP_ERR_BUSY (every concurrent-procedure slot is held by
  *         a still-outstanding read or write, including ones that already timed
  *         out; retry once one completes).

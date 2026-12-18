@@ -42,7 +42,7 @@
 #include <zephyr/sys/printk.h>
 
 #include <zephyr/drivers/i2c.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 
 /* ---- devicetree identity (Step 1) ------------------------------------- */
 

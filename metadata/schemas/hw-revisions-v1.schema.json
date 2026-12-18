@@ -30,7 +30,7 @@
     "board_datecode": {
       "type": "string",
       "pattern": "^[0-9]{4}$",
-      "description": "Optional YYWW datecode that forms part of the PHYSICAL board number, e.g. \"2626\" in E1M-AEN-2626-R2.  Composed with a revision key into the identity manifest's hw_rev field (\"2626-r2\"), so it is single-sourced here rather than repeated per preset.  Families whose board number carries no datecode omit it."
+      "description": "Optional YYWW datecode that forms part of the PHYSICAL board number, e.g. \"2626\" in E1M-AEN-2626-R2.  Composed with a revision key into the identity manifest's hw_rev field (\"2626-r2\"), so it is single-sourced here rather than repeated per preset.  A revision that is a different PCB (a different board number) overrides it with its own `hw_revisions.<rN>.board_datecode`.  Families whose board number carries no datecode omit it."
     }
   },
   "$defs": {
@@ -80,6 +80,11 @@
           "type": "string",
           "pattern": "^R[0-9]+$",
           "description": "Altium board-design revision this SoM rev corresponds to (e.g. `R2`).  The SDK hw-rev key tracks this public revision label (rN == board RN)."
+        },
+        "board_datecode": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$",
+          "description": "Optional per-revision YYWW board-number datecode, for a revision that is a different PCB from the rest of the family (e.g. \"2641\" for board 2641-R3 when the family-level `board_datecode` is \"2626\").  When present it wins over the family-level `board_datecode` for this revision only; when absent the family value applies.  The composed `<datecode>-<rev key>` must still fit the manifest's 7-character hw_rev field (scripts/program_eeprom.py refuses one that does not)."
         },
         "released": {
           "type": "string",

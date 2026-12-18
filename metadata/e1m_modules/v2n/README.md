@@ -1,7 +1,7 @@
 # E1M-X V2N module pinout
 
 Pin-to-function mapping for the E1M-X V2N family of SoMs
-(`E1M-V2N101`, `E1M-V2N102`, `E1M-V2N103` -- Renesas RZ/V2N-based
+(`E1M-V2N101`..`E1M-V2N106` -- Renesas RZ/V2N-based
 modules without the DEEPX DX-M1 NPU).
 
 ## Files
@@ -50,7 +50,7 @@ actually drives them; see
 GD32 SPI link is always the CM33, RIIC8/BRD_I2C always the A55, ...).  A
 resource whose owner is a per-product choice is never a fixed row: it sits
 under `assignable:`, keyed by E1M instance (`e1m_uart0`, `e1m_uart1`,
-`e1m_spi0`, `e1m_can0`, `e1m_can1`), with a `default` (Linux/`a55`),
+`e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`), with a `default` (Linux/`a55`),
 `candidates` (only cores that have a real backend today) and `rows` that
 reference existing `(peripheral, pad)` pairs of `metadata/pinmux/v2n.yaml`.
 A project may name an instance in `board.yaml`:
@@ -73,8 +73,10 @@ resolved map is emitted as
 `a55`-only until the P51 (UART0_RXD0) RX pull-up is bench-proven (a floating
 RXD triggers the sci0 receive-error ISR on the CM33); `e1m_uart1` has no CM33
 sci1 node; both CAN-FD instances are `a55`-only (no `r_canfd` in hal_renesas
-rzv); `e1m_spi0` pads P90-P92 are not 3.3 V tolerant -- enable no rspi0 node
-on either core until the carrier parts are confirmed safe.
+rzv); `e1m_spi0` pads P90-P92 (and I3C P20/P21) are not 3.3 V tolerant: the
+E1M-X EVK carrier parts there are 1.8 V I/O (2641-R3; R2 driven safely,
+maintainer 2026-12-17, #3096), so Linux enables `e1m_spi0`, `e1m_i3c0` and the
+SCI-B SPI buses `e1m_spi1` / `e1m_spi2`; none has a CM33 backend.
 
 An override naming a core the project does not declare under `cores:` is
 rejected too.  Each entry names its `soc_instance`, the key of the SoC JSON
@@ -83,15 +85,16 @@ Linux node `label`, the PFC function codes (`pinmux`, by row peripheral name;
 the pad's port/pin is parsed from the row) and the CPG clock names
 (`cpg_clocks`).  A function code absent there is never guessed: the generators
 report a gap.  `hw_blocked: {reason}` keeps an instance disabled on EVERY core
-(`e1m_spi0` today: P90-P92 are not 3.3 V tolerant).
+(no entry today).  `linux_cs_gpios:` lists
+the pads driven as `cs-gpios` (SCI-B SPI masters have no hardware slave-select).
 
 Zephyr side: an entry may carry an `m33:` block (`dt_label`, `alias`,
 `kconfig`, `pinctrl` names).  `gen_zephyr_board.py` then emits that node
 `disabled` with the pinctrl group built from the rows + `linux_dt` codes, and
 only a project whose resolved owner is `m33` gets it `okay` + the alias
 + the `kconfig` lines from `--emit dts-overlay` / `zephyr-conf`.  No entry
-carries an `m33:` block yet: the PFC codes for the RSPI0 and CAN-FD pads and
-the SPI_B CM33 interrupt routing are not in metadata, so an `m33` assignment
+carries an `m33:` block yet: the CAN-FD PFC codes, the SPI_B CM33 interrupt
+routing and the SCI-B SPI child nodes are not in metadata, so an `m33` assignment
 of an instance without one fails at emit with a message saying so.
 
 Linux side: `scripts/gen_linux_ownership_dt.py` projects the SoM defaults into
@@ -102,8 +105,9 @@ bbappend).  An a55-owned instance gets `status =
 requires `linux_evidence`) and the SoC `linux_dt` has every PFC code; the
 default is false, so the shipped image changes no behaviour (an alias-less
 rz-rsci port would register as ttySC0 and steal the console -- bench
-2026-09-26).  No instance is enabled today: each is a "left at the vendor
-status" comment, `e1m_spi0` quotes its `hw_blocked` reason.  The fragment
+2026-09-26).  Enabled today: `e1m_spi0` (`&rspi0`), `e1m_i3c0` (`&i3c`),
+`e1m_spi1` (`&rsci_spi2`) and `e1m_spi2` (`&rsci_spi3`); every other instance
+is a "left at the vendor status" comment.  The fragment
 follows the SoM default.  `--vendor-dtsi
 <r9a09g056.dtsi>` verifies the referenced node labels exist in the kernel
 tree.

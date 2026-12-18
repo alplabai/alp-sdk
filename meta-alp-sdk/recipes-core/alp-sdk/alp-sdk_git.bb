@@ -12,11 +12,9 @@ HOMEPAGE = "https://github.com/alplabai/alp-sdk"
 LICENSE = "Apache-2.0"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=787726818c896f394f6627ab59d98d69"
 
-# Track the alp-sdk default branch; SRCREV is repinned to the release-tag
-# commit at release time (same pattern as the other alp-* recipes in this
-# layer, e.g. alp-chips_0.6.bb), not by this file's PV bump.
+# SRCREV is the release-tag commit, set once in alp-sdk-version.inc for every
+# recipe that builds from this repo (all on branch=main; see the README).
 SRC_URI = "git://github.com/alplabai/alp-sdk.git;protocol=https;branch=main"
-SRCREV  = "${AUTOREV}"
 
 # PV comes from the shared include (rewritten by scripts/bump_version.py).
 require recipes-core/alp-sdk/alp-sdk-version.inc
@@ -78,6 +76,13 @@ EXTRA_OECMAKE:append = "${@' -DALP_SDK_INFERENCE_AUTO_ORDER=' + d.getVar('ALP_SD
 # silicon.  Empty keeps the permissive "unknown SoC" profile.
 ALP_SDK_SOC ?= ""
 EXTRA_OECMAKE:append = "${@' -DALP_SOC=' + d.getVar('ALP_SDK_SOC') if d.getVar('ALP_SDK_SOC') else ''}"
+
+# Carrier hardware-revision selector for the generated board routes header,
+# e.g. ALP_E1M_EVK_HW_REV_R3 (#3163).  Generated from board.yaml's carrier
+# `hw_rev:` into local.conf by `--emit yocto-conf`, only for a revision that
+# changes routes; empty keeps the default revision's routes.
+ALP_SDK_BOARD_HW_REV_DEFINE ?= ""
+EXTRA_OECMAKE:append = "${@' -DALP_BOARD_HW_REV_DEFINE=' + d.getVar('ALP_SDK_BOARD_HW_REV_DEFINE') if d.getVar('ALP_SDK_BOARD_HW_REV_DEFINE') else ''}"
 
 # Regenerate the CMake toolchain file as a do_configure prefunc.
 #
@@ -289,9 +294,10 @@ PACKAGECONFIG:append = "${@' drpai' if ('rzv2n-family' in (d.getVar('MACHINEOVER
 #         the -native/-nativesdk variants (BBCLASSEXTEND below) off the GPU stack.
 #         BENCH-UNVERIFIED.
 #         Runtime: the Mali `wayland` userspace variant needs weston running
-#         (IMAGE_FEATURES += "alp-display"); without it open() degrades to the
-#         CPU path.
-PACKAGECONFIG[gles]     = "-DALP_SDK_USE_GPU2D_GLES=ON -DALP_SDK_GPU2D_GLES_REQUIRED=ON,-DALP_SDK_USE_GPU2D_GLES=OFF,virtual/libgles2 virtual/egl,libegl libgles2"
+#         (IMAGE_FEATURES += "alp-display"); without it open() retries on a GBM
+#         display over the DRM node (libgbm, virtual/libgbm = mali-library on
+#         mali-family) and only then degrades to the CPU path.
+PACKAGECONFIG[gles]     = "-DALP_SDK_USE_GPU2D_GLES=ON -DALP_SDK_GPU2D_GLES_REQUIRED=ON,-DALP_SDK_USE_GPU2D_GLES=OFF,virtual/libgles2 virtual/egl virtual/libgbm,libegl libgles2 libgbm"
 ALP_ENABLE_GPU2D_GLES ?= "1"
 PACKAGECONFIG:append:class-target = "${@' gles' if ('mali-family' in (d.getVar('MACHINEOVERRIDES') or '').split(':') and 'opengles' in (d.getVar('DISTRO_FEATURES') or '').split() and d.getVar('ALP_ENABLE_GPU2D_GLES') == '1') else ''}"
 

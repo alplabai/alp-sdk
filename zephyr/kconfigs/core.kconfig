@@ -22,7 +22,7 @@ config ALP_SDK_BANNER_HOUSEKEEPING
 	  Extend the boot banner with a short line per on-module housekeeping
 	  device that the devicetree enables:
 
-	    - RTC (Micro Crystal RV-3028-C7, compatible "microcrystal,rv3028"):
+	    - RTC (Micro Crystal RV-3028-C7, compatible "microcrystal,rv3028" MFD parent + "microcrystal,rv3028-rtc" child):
 	      reports it is present and whether its time is currently set --
 	      "time not set" after a cold boot is EXPECTED on modules with no
 	      VBACKUP supply fitted, not a fault.
@@ -241,6 +241,19 @@ config ALP_SDK_HW_REV_MISMATCH_FATAL
 	  alp_sdk_banner()'s hw_rev check in src/zephyr/alp_banner.c for why
 	  a per-pad dispatch refusal is not implemented here.
 
+	  Timing: the check runs at APPLICATION init level, so the halt
+	  stops main() and every pad the application dispatches, but not
+	  what ran earlier -- most device pinctrl defaults and POST_KERNEL
+	  SYS_INITs (camera enable, som_power boot restore) have already
+	  configured their pads.  The halt holds only under Zephyr's
+	  default fatal-error handler: with RESET_ON_FATAL_ERROR=y or an
+	  app-overridden k_sys_fatal_error_handler() it becomes a reboot
+	  loop that re-applies those early pad drives on every cycle.
+	  It also does not fire when the manifest
+	  is unreadable or unprovisioned.  Runtime hw_rev selection
+	  (issue #3162) is the design that configures revision-dependent
+	  pads only after the EEPROM read.
+
 	  Note: this depends on CONFIG_ALP_SDK_BANNER because the whole
 	  check lives inside the boot banner's manifest read.  A footprint-
 	  conscious production build that disables ALP_SDK_BANNER loses
@@ -366,8 +379,12 @@ config ALP_SDK_CONSOLE_CMD_GPIO
 	bool "alp gpio command"
 	depends on ALP_SDK_CONSOLE
 	default y
+	imply GPIO_GET_CONFIG
 	help
 	  Compile the `alp gpio` sub-command (read always; write under UNSAFE).
+	  `read` refuses a pin that is not an input when the GPIO controller
+	  implements pin_get_config (GPIO_GET_CONFIG, implied here); on a
+	  controller without it the read still never reconfigures the pin.
 
 config ALP_SDK_CONSOLE_CMD_I2C
 	bool "alp i2c command"
@@ -459,6 +476,7 @@ choice
 	prompt "Active SoC capability profile (for runtime config validation)"
 	default ALP_SOC_ALIF_ENSEMBLE_E8 if SOC_SERIES_E8
 	default ALP_SOC_ALIF_ENSEMBLE_E4 if SOC_SERIES_E4
+	default ALP_SOC_RENESAS_RZV2N_N44 if SOC_SERIES_RZV2N
 	default ALP_SOC_NONE
 	help
 	  Select the SoM's SoC so the SDK can reject runtime configs

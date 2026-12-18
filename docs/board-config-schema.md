@@ -97,7 +97,7 @@ firmware -- got os: '<os>'.
 
 **"Determined by the core class" is how the SDK reports it, not why it
 is true.**  Zephyr runs on Cortex-A: upstream Zephyr at the pinned
-[v4.4.1](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
+[v4.5.0](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
 `include/zephyr/arch/arm/cortex_a_r/`.  So `zephyr` on an A-class core
 is not physically impossible — **alp-sdk has chosen not to support that
 combination**.  We carry exactly two OSes, Yocto for Linux and Zephyr
@@ -222,7 +222,11 @@ som:
                             # is the app's call, not automatic.
                             # There is no SoM-side ADC cross-check; a
                             # carrier BOARD_ID divider is a separate
-                            # path.
+                            # path.  Omitting it while the family has
+                            # more than one buildable revision prints
+                            # an `alp-sdk: WARNING:` naming the
+                            # resolved default; set it to the revision
+                            # of your module.
 
   overrides:                # rare -- only for custom SoM variants
     secure_element: none    # custom AEN without the OPTIGA Trust M
@@ -306,7 +310,7 @@ with one `#define <MACRO> ALP_E1M_<…>` line per entry.
 #### Preset mode (SDK-internal shortcut)
 
 Most example projects under `examples/` target the EVK or X-EVK
-(104 do today — 76 on `e1m-evk`, 28 on `e1m-x-evk`), so they share a
+(105 do today — 76 on `e1m-evk`, 29 on `e1m-x-evk`), so they share a
 single board definition each via the `preset:` field:
 
 ```yaml
@@ -340,7 +344,7 @@ self-contained and grep-able.
 ```yaml
 pins:
   - { e1m: E1M_GPIO_IO4,  macro: EVK_PIN_ENCODER_SW, doc: "user button" }
-  - { e1m: E1M_GPIO_PWM3, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM3 pad driven as GPIO)" }
+  - { e1m: E1M_GPIO_PWM0, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM0 pad driven as GPIO)" }
   - E1M_I2C0                                                       # bare form OK
 ```
 
@@ -360,7 +364,11 @@ The loader cross-checks every entry against the resolved board's
 is supplied it must match the board's macro for that pad
 (catches drift if the demo references `EVK_PIN_LED_RED` but the
 preset moved it).  Bare-string and object entries can mix in the
-same list.
+same list.  The check uses the carrier revision's routes: with a
+top-level `hw_rev:` whose `hw_revisions` entry carries
+`route_overrides:` / `route_removals:`, entries are matched against
+those, not the base block (see
+[board-config-hardware.md](board-config-hardware.md)).
 
 #### `cameras:` and `camera_connectors:` (camera modules)
 
@@ -392,6 +400,32 @@ cameras:
   enable means "camera on", so on a carrier where the pad drives an N-FET
   that pulls the module enable low (X-EVK CAM0), the route is
   `active_low: true`.
+- On a Zephyr camera owner, `enable` is driven by the SDK **at boot**: the build
+  emits an `alp,camera-enable` DT node into `alp.overlay`, and
+  `src/backends/camera/camera_enable_init.c` drives the pad to its active level
+  (the route's `active_low` applied) and waits `enable_delay_ms` (optional,
+  0-5000, default 100) from a `POST_KERNEL` `SYS_INIT` that a `BUILD_ASSERT`
+  keeps below `CONFIG_VIDEO_INIT_PRIORITY`, so a sensor on an external
+  regulator is powered before its driver probes it.  The pad is never switched
+  off again (the sensor driver does not re-probe after a power cut; the carrier
+  keeps the supply off while the module is off or in reset), and
+  `alp_camera_open()`/`close()` do not touch it.
+- The `enable` route must be an `E1M_GPIO_IO<n>` pad on an Alif-owned pin
+  (AEN only).  The build resolves it from the SoM netlist table
+  `metadata/e1m_modules/aen/from-alif.tsv` to `enable-gpios = <&gpioP N
+  GPIO_ACTIVE_LOW|HIGH>` (port 15 is `lpgpio`), muxes the pad to GPIO
+  (`pinctrl-0`, the Alif GPIO has no pinctrl of its own) and sets the port
+  `okay`, so the node needs no `alp,pin-array`.  `tan validate` (ALP-B003)
+  and the build refuse a pad that sits on the CC3501E, is not an `IO<n>`
+  route, is a `select` gpio of the same connector, or whose port the SoM's
+  silicon devicetree lacks (the E4 has no `gpio3`/`gpio4`/`gpio7`/`gpio9`); the
+  build degrades to a `camera-select-failed` warning.  A connector without
+  `enable` is not affected.  An inline board (no `include/alp/boards/` header)
+  gets no `alp.overlay` otherwise; one that declares `enable` gets an overlay
+  holding just the enable node.  A sensor driver that hard-codes an init
+  priority below 45 would still probe before the supply is on (the in-tree
+  drivers use `CONFIG_VIDEO_INIT_PRIORITY`, 60).  `enable_delay_ms` without
+  `enable` is a validation error.
 - `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
   `lanes + 1` entries.
 
@@ -760,15 +794,15 @@ the wrong peer and emit fails naming the `os` / `core_class` constraint.
 Two honest limits are recorded in the manifest headers rather than
 hidden:
 
-- **micro-ROS is not yet pinned** in the Zephyr v4.4.1 `west.yml`. Its
+- **micro-ROS is not yet pinned** in the Zephyr v4.5.0 `west.yml`. Its
   manifest names the upstream `micro_ros_zephyr_module` (branch
   `humble`) as a west prerequisite and enables **by module presence**
   (no invented Kconfig); emit renders the selection tag with no
   `CONFIG_` line until the module is added to `west.yml`.
 - **ROS 2 is Tier B (recipe-only)**: its wiring is grounded in
-  `meta-alp-sdk` (`rclcpp`; collection `ros2-humble-layer` as a `LAYERRECOMMENDS`),
+  `meta-alp-sdk` (`rclcpp`; collection `ros2-jazzy-layer` as a `LAYERRECOMMENDS`),
   but alp-sdk CI does not build it, and a build must add
-  `meta-ros2-humble` to `bblayers.conf`.
+  `meta-ros2-jazzy` to `bblayers.conf`.
 - The **cross-core RMW bridge** that carries ROS topics between the two
   peers (UDP-on-virtio, or a custom RMW over the RPMsg transport of
   [ADR 0016](adr/0016-cross-core-peripheral-proxy-wire-schema.md)) is

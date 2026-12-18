@@ -159,8 +159,10 @@ int main(void)
 	printf("\n[gatt-register] E1M-AEN CC3501E dynamic GATT registration bench check\n");
 
 	/* ---- Step 1: bridge bring-up + PING -------------------------------- */
-	cc3501e_t    fw;
-	alp_status_t s = cc3501e_bridge_bringup(&fw);
+	/* static, not a local: cc3501e_t carries the bridge's frame buffers
+	 * (~32 KiB), far more than main's stack. */
+	static cc3501e_t fw;
+	alp_status_t     s = cc3501e_bridge_bringup(&fw);
 	if (s != ALP_OK) {
 		printf("RESULT FAIL: step 1 bridge bring-up -> %s (check WIFI_EN/SPI1 wiring)\n",
 		       alp_status_name(s));

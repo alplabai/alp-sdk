@@ -1,8 +1,8 @@
 diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index db9a09f..17260ca 100644
+index 4adb820..6a319d3 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -147,6 +147,127 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -152,6 +152,127 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  				.tolerance = 1,
  				.initColorTemp = 5000,
  				.calibParam = {
@@ -130,7 +130,7 @@ index db9a09f..17260ca 100644
  					.centLine = {-766376, -642393, -2921800},
  					.rgMin = 1086700,
  					.rgMax = 3050800,
-@@ -225,6 +346,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -230,6 +351,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  						.colorTemp = 6500,
  						.wbGain = { 0x286, 0x100, 0x100, 0x15E },
  					},
@@ -138,7 +138,7 @@ index db9a09f..17260ca 100644
  				},
  			},
  		},
-@@ -283,6 +405,72 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -288,6 +410,72 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  				.bOffset = 0,
  			},
  			.autoAttr = {
@@ -211,7 +211,7 @@ index db9a09f..17260ca 100644
  				.illuminantCCM[ILLUMINANT_A] = {
  					.colorTemp = 2856,
  					.colorMatrix = {
-@@ -338,6 +526,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -343,6 +531,7 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  					.gOffset = 0,
  					.bOffset = 0,
  				},

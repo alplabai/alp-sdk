@@ -381,6 +381,101 @@ def _emit_section(title: str, entries: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+def apply_rev_routes(routes: dict[str, Any], rev: dict[str, Any]) -> dict[str, Any]:
+    """Routes as one hardware revision sees them: the base `e1m_routes:`
+    with that revision's `route_overrides:` (same section shape; an entry
+    replaces the base entry carrying the same `macro`, else is appended)
+    and `route_removals:` (macros the revision does not have) applied.
+    A revision with neither resolves to the base routes unchanged."""
+    over = rev.get("route_overrides") or {}
+    gone = set(rev.get("route_removals") or [])
+    out: dict[str, Any] = {}
+    # YAML order, not set order: a set walk varies with string hash
+    # randomisation, which reorders the generated header between runs.
+    for sec in list(routes) + [s for s in over if s not in routes]:
+        merged = [e for e in routes.get(sec) or [] if e["macro"] not in gone]
+        for new in over.get(sec) or []:
+            for i, e in enumerate(merged):
+                if e["macro"] == new["macro"]:
+                    merged[i] = new
+                    break
+            else:
+                merged.append(new)
+        out[sec] = merged
+    return out
+
+
+def rev_changes_routes(rev: dict[str, Any] | None) -> bool:
+    """True when a `hw_revisions.<rN>` entry overrides or removes routes,
+    i.e. when the generated header carries an `#ifdef` block for it."""
+    rev = rev or {}
+    return bool(rev.get("route_overrides") or rev.get("route_removals"))
+
+
+def rev_selector_define(board_name: str, rev_id: str) -> str:
+    """`E1M-EVK`, `r3` -> `ALP_E1M_EVK_HW_REV_R3`: the macro the generated
+    header's per-revision block keys on.  The build orchestrator derives
+    the same name from board.yaml's carrier `hw_rev:` (#3163), so the two
+    sides read it from here and cannot spell it differently.  A rev key may
+    carry `-` (schema `^[a-z0-9_-]+$`), which is not a C identifier
+    character, so it maps to `_` (`r3-a` -> `..._HW_REV_R3_A`)."""
+    rev = rev_id.upper().replace("-", "_")
+    return f"ALP_{_board_slug(board_name).upper()}_HW_REV_{rev}"
+
+
+def board_rev_selector(board: dict[str, Any] | None,
+                       rev_id: str | None) -> str | None:
+    """The selector macro a build must define for carrier revision `rev_id`
+    of `board` (a resolved board preset), or None when that revision does
+    not change routes -- the default revision and route-identical ones emit
+    nothing, so their builds stay byte-identical (#3163)."""
+    board = board or {}
+    if not (board.get("name") and rev_id):
+        return None
+    if not rev_changes_routes((board.get("hw_revisions") or {}).get(rev_id)):
+        return None
+    return rev_selector_define(board["name"], rev_id)
+
+
+def board_rev_routes(board: dict[str, Any], rev_id: str | None) -> dict[str, Any]:
+    """`e1m_routes:` as carrier revision `rev_id` sees them (base routes when
+    `rev_id` is unset or names no revision).  Shared by the composed route
+    table so it applies the same overrides as the generated header."""
+    routes = board.get("e1m_routes") or {}
+    rev = (board.get("hw_revisions") or {}).get(rev_id) if rev_id else None
+    return apply_rev_routes(routes, rev) if rev_changes_routes(rev) else routes
+
+
+def _emit_rev_overrides(slug: str, routes: dict[str, Any],
+                        revisions: dict[str, Any]) -> list[str]:
+    """One `#ifdef ALP_<BOARD>_HW_REV_<REV>` block per revision that
+    overrides routes: `#undef` + redefine what differs from the base.
+    Builds that do not define the selector see the base routes only."""
+    out: list[str] = []
+    for rev_id, rev in sorted(revisions.items()):
+        if not rev_changes_routes(rev):
+            continue
+        base = {e["macro"]: e for es in routes.values() for e in es}
+        eff = {e["macro"]: e for es in apply_rev_routes(routes, rev).values()
+               for e in es}
+        out += ["/* ------------------------------------------------------------------ */",
+                f"/* Hardware revision {rev_id}: routes that differ from the default */",
+                "/* ------------------------------------------------------------------ */",
+                "",
+                f"#ifdef {rev_selector_define(slug, rev_id)}"]
+        for macro in base:
+            if macro not in eff:
+                out.append(f"#undef {macro}")
+        for macro, entry in eff.items():
+            if base.get(macro) != entry:
+                doc = _build_doc(entry)
+                out += [f"#undef {macro}",
+                        f"#define {macro} {_c_token(entry['e1m'])}"
+                        + (f"  /**< {doc} */" if doc else "")]
+        out += ["#endif", ""]
+    return out
+
+
 def emit_board(name: str, doc: dict[str, Any]) -> str | None:
     """Return the full text of the generated routes header for one board,
     or `None` if the shared board YAML has none of an `e1m_routes:`,
@@ -436,6 +531,8 @@ def emit_board(name: str, doc: dict[str, Any]) -> str | None:
         entries = routes.get(section_key) or []
         if entries:
             lines.extend(_emit_section(section_title, entries))
+
+    lines.extend(_emit_rev_overrides(slug, routes, doc.get("hw_revisions") or {}))
 
     lines.extend(_emit_i2c_devices(doc.get("i2c_devices") or []))
 

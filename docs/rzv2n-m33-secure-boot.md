@@ -268,7 +268,7 @@ cause: the board wires the GD32 to **P76(MOSI)/P77(MISO)/P96(SCLK)/P97(CS)**, wh
 per the RZ/V2N PFC (Table 1.2-3) are **`MOSI7/MISO7/SCK7/SS7` = SCI channel 7**
 (`sci7@42802800`) in clock-sync/Simple-SPI mode, at functions **P76=1, P77=1,
 P96=2, P97=2** (the bring-up's `func5` was inferred and is wrong → routes to
-CTXDP3/ADC). So the `spi_renesas_rz_spi_b.c` (FSP `r_spi_b`, dedicated SPI) driver
+CTXDP3/ADC). So the dedicated SPI_B driver
 is the wrong peripheral, and the RZ FSP ships no SCI-SPI module (only RA has
 `r_sci_b_spi`). **Fix landed:** the RA `r_sci_b_spi` port is in-tree as
 `zephyr/drivers/spi/spi_renesas_rz_sci_b.c` with the `renesas,rz-sci-b-spi`

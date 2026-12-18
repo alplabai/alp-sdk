@@ -214,13 +214,6 @@ enum ADC_INSTANCE {
 #define ADC_MSK_INIT_CHANNEL  (0X0F)
 #define ADC_MSK_ALL_CHANNELS  (0X1FF)
 
-/* Adc Vref setting */
-#define ADC_VREF_BUF_RDIV_EN (0x0U << 16)
-#define ADC_VREF_BUF_EN      (0x1U << 15)
-#define ADC_VREF_CONT        (0x10U << 10)
-#define ANA_PERIPH_LDO_CONT  (0xAU << 6)
-#define ANA_PERIPH_BG_CONT   (0xAU << 1)
-
 #ifdef CONFIG_ANALOG_ALIASING
 /* ADC reg1 position macro */
 #define ADC120_DIFFERENTIAL_EN_Pos (1)
@@ -833,8 +826,15 @@ void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repeat_samp
 {
 	struct adc_alif_data *data = CONTAINER_OF(ctx, struct adc_alif_data, ctx);
 
+	/* adc_context_on_sampling_done() calls this between rounds: a repeat
+	 * re-samples into the same slot, otherwise the next round of
+	 * extra_samplings must land after this one.  The ISRs write
+	 * data->buffer + curr_cnt and reset curr_cnt per round, so without the
+	 * advance every round overwrote the first channels_count words (#2941). */
 	if (repeat_sampling) {
 		data->buffer = data->repeat_buffer;
+	} else {
+		data->buffer += data->channels_count;
 	}
 }
 
@@ -1253,7 +1253,7 @@ static int adc_init(const struct device *dev)
 	return 0;
 }
 
-struct adc_driver_api alif_adc_api = {
+DEVICE_API(adc, alif_adc_api) = {
 	.channel_setup = &adc_channel_select,
 	.read = &adc_alif_read,
 };

@@ -89,6 +89,8 @@ PARITY_COVERED: dict[str, tuple[str, str]] = {
     # returns, so no separate file list is needed here.
     "e1m_v2n101_m33_sm": ("E1M-V2N101", "m33_sm"),
     "e1m_v2m101_m33_sm": ("E1M-V2M101", "m33_sm"),
+    "e1m_v2n104_m33_sm": ("E1M-V2N104", "m33_sm"),
+    "e1m_v2m104_m33_sm": ("E1M-V2M104", "m33_sm"),
 }
 
 # Board directories that are committed but CANNOT be emitted at all today, with
@@ -233,6 +235,10 @@ class TestGenZephyrBoardByteEquivalence(unittest.TestCase):
 
     def test_v2m101_m33_sm_family_agnostic_files(self) -> None:
         self._parity("e1m_v2m101_m33_sm")
+
+    def test_n48_twin_board_trees_match_the_generator(self) -> None:
+        self._parity("e1m_v2n104_m33_sm")
+        self._parity("e1m_v2m104_m33_sm")
 
     def test_every_committed_board_is_accounted_for(self) -> None:
         """No committed board tree may sit outside BOTH lists (#1332).
@@ -700,6 +706,7 @@ class TestAen401OnModuleDtsi(unittest.TestCase):
                 encoding="utf-8"))
         body = "\n".join(
             gzb._aen_brd_i2c_dts(links, "E4")
+            + gzb._aen_e1m_i2c0_dts(links)
             + gzb._aen_som_power_dts(
                 preset, gzb._load_aen_power_domains(METADATA_ROOT), links,
                 gzb._load_aen_wired_lpgpio_pads(METADATA_ROOT)))
@@ -1373,6 +1380,19 @@ class TestLoadSocSpecFailureShape(unittest.TestCase):
             str(ctx.exception), "silicon ref 'acme:widget' is not a triple-colon string")
 
 
+_UART3_PINCTRL_BLOCK = (
+    "\tpinctrl_uart3: pinctrl_uart3 {\n"
+    "\t\tgroup0 {\n\t\t\tpinmux = <PIN_P1_2__UART3_RX_A>;\n"
+    "\t\t\tinput-enable;\n\t\t};\n\n"
+    "\t\tgroup1 {\n\t\t\tpinmux = <PIN_P1_3__UART3_TX_A>;\n\t\t};\n"
+    "\t};\n\n")
+_UART3_DTS_BLOCK = (
+    "/* E1M UART1 (routed in board.yaml): Alif UART3. */\n"
+    "&uart3 {\n\tstatus = \"okay\";\n\tpinctrl-0 = <&pinctrl_uart3>;\n"
+    "\tpinctrl-names = \"default\";\n};\n\n"
+    "/ {\n\taliases {\n\t\talp-uart1 = &uart3;\n\t};\n};\n\n")
+
+
 class TestZephyrBoardCli(unittest.TestCase):
     """`scripts/alp_project.py --emit zephyr-board` writes the board
     directory the docs describe."""
@@ -1394,15 +1414,25 @@ class TestZephyrBoardCli(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             committed_dir = BOARDS_ROOT / "e1m_aen801_m55_he"
+            seen: set[str] = set()
             for committed_file in committed_dir.iterdir():
                 if committed_file.name in HAND_MAINTAINED:
                     continue
                 generated_file = out_dir / committed_file.name
                 self.assertTrue(generated_file.is_file(),
                                  f"CLI didn't write {committed_file.name}")
+                generated = generated_file.read_text(encoding="utf-8")
+                # The EVK preset this example resolves routes E1M UART1, so the
+                # CLI (unlike the project-less committed tree) also enables
+                # uart3 (#3136).  Those blocks must be present, exactly as
+                # below; everything else matches the committed tree.
+                for block in (_UART3_PINCTRL_BLOCK, _UART3_DTS_BLOCK):
+                    if block in generated:
+                        seen.add(block)
+                        generated = generated.replace(block, "", 1)
                 self.assertEqual(
-                    generated_file.read_text(encoding="utf-8"),
-                    committed_file.read_text(encoding="utf-8"))
+                    generated, committed_file.read_text(encoding="utf-8"))
+            self.assertEqual(seen, {_UART3_PINCTRL_BLOCK, _UART3_DTS_BLOCK})
 
     def test_cli_requires_core(self) -> None:
         board_yaml = REPO / "examples" / "aen" / "aen-analog-validate" / "board.yaml"
@@ -1484,6 +1514,61 @@ class TestAenLogModeDefault(unittest.TestCase):
                     f"{defconfig} assigns the LOG_MODE choice symbol "
                     f"directly; use the Kconfig.defconfig `choice LOG_MODE / "
                     f"default LOG_MODE_MINIMAL` form instead (#1373)")
+
+
+class TestEveryAenBoardSharesTheSomLevelDefaults(unittest.TestCase):
+    """Facts of the shared E1M-AEN SoM PCB must hold on every AEN board tree,
+    not only the generated E8 ones (the hand-written AEN401 / AEN601 trees
+    drifted from them: MRAM MPU table, flex-IO 1.8 V, TMP112 guard, I2C0,
+    power-domain GPIO ports)."""
+
+    def _aen_board_dirs(self) -> list[Path]:
+        dirs = sorted(p for p in BOARDS_ROOT.glob("e1m_aen*") if p.is_dir())
+        self.assertTrue(dirs)
+        return dirs
+
+    def test_every_aen_board_sets_the_mram_mpu_table_and_flex_io_default(self) -> None:
+        for board_dir in self._aen_board_dirs():
+            text = (board_dir / "Kconfig").read_text(encoding="utf-8")
+            for sym in ("CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS", "ALIF_FLEX_IO_1V8"):
+                self.assertRegex(
+                    text, rf"config {sym}\n\tdefault y\n",
+                    f"{board_dir.name}/Kconfig does not default {sym} on")
+
+    def test_every_board_with_a_tmp112_node_guards_the_duplicate_driver(self) -> None:
+        for board_dir in self._aen_board_dirs():
+            nodes = "".join(p.read_text(encoding="utf-8")
+                            for p in list(board_dir.glob("*.dts")) + list(board_dir.glob("*.dtsi")))
+            if "ti,tmp112" not in nodes:
+                continue
+            text = (board_dir / "Kconfig.defconfig").read_text(encoding="utf-8")
+            self.assertIn("config TMP112\n\tdefault n\n", text,
+                          f"{board_dir.name} lacks the CONFIG_TMP112 duplicate-link guard (#2043)")
+
+    def test_every_board_with_som_power_enables_its_gpio_ports_and_i2c0(self) -> None:
+        for board_dir in self._aen_board_dirs():
+            for p in list(board_dir.glob("*.dts")) + list(board_dir.glob("*.dtsi")):
+                text = p.read_text(encoding="utf-8")
+                if "alp,som-power-domain" not in text:
+                    continue
+                for port in ("gpio5", "gpio11"):
+                    if f"<&{port} " in text:
+                        self.assertRegex(
+                            text, rf"&{port} \{{\n\tstatus = \"okay\";",
+                            f"{p.name} uses {port} for a power domain but never enables it")
+                self.assertIn("alp-i2c0 = &i2c2;", text, f"{p.name} lacks alp-i2c0")
+
+    def test_mpu_table_cmake_gate_keeps_the_ensemble_family_guard(self) -> None:
+        """Upstream selects CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS on many non-Alif
+        SoCs; the symbol alone must never compile mpu_regions_e8.c (it reads MRAM
+        DT labels and defines a second mpu_config)."""
+        text = (REPO / "zephyr" / "CMakeLists.txt").read_text(encoding="utf-8")
+        m = re.search(
+            r"if\((?P<cond>[^)]*)\)\s*zephyr_sources_ifdef\(CONFIG_CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS"
+            r"\s*\$\{ZEPHYR_CURRENT_MODULE_DIR\}/zephyr/soc-bridge/alif/mpu_regions_e8\.c\)",
+            text)
+        self.assertIsNotNone(m, "mpu_regions_e8.c is not wrapped in an if() family guard")
+        self.assertIn("CONFIG_SOC_FAMILY_ENSEMBLE", m.group("cond"))
 
 
 if __name__ == "__main__":

@@ -23,9 +23,11 @@ family: v2n
 display_name: "E1M-X-V2N (Renesas RZ/V2N)"
 
 # Altium board-number datecode (YYWW) shared by every revision of this PCB.  The
-# V2N101/102 and V2M101/102 SKUs are ONE physical board (2625), variant-populated,
+# V2N101..106 and V2M101..106 SKUs are ONE physical board (2625), variant-populated,
 # so the datecode matches v2n-m1.  scripts/program_eeprom.py composes
-# `<board_datecode>-<rev key>` into the manifest's hw_rev field.
+# `<board_datecode>-<rev key>` into the manifest's hw_rev field.  A revision that
+# is a different PCB (a different board number) sets its own `board_datecode:` on
+# its `hw_revisions.<rN>` entry, which wins for that revision only (#3155).
 #
 # BUDGET: the manifest's hw_rev field is ALP_HW_INFO_HW_REV_LEN = 8 bytes, so the
 # composed string may be at most 7 characters plus its NUL.  `2625-r2` is exactly

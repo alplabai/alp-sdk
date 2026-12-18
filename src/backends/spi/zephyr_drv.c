@@ -96,7 +96,7 @@ static void _free_side(alp_z_spi_side_t *s)
 static uint16_t _to_spi_op(const alp_spi_config_t *cfg)
 {
 	uint16_t op = SPI_WORD_SET(cfg->bits_per_word ? cfg->bits_per_word : 8);
-	op |= SPI_OP_MODE_MASTER;
+	op |= SPI_OP_MODE_CONTROLLER;
 	op |= SPI_TRANSFER_MSB;
 	if (cfg->mode & 0x2u) op |= SPI_MODE_CPOL;
 	if (cfg->mode & 0x1u) op |= SPI_MODE_CPHA;
@@ -128,14 +128,23 @@ z_open(const alp_spi_config_t *cfg, alp_spi_backend_state_t *st, alp_capabilitie
 
 	s->zspi_cfg.frequency = cfg->freq_hz ? cfg->freq_hz : 1000000u;
 	s->zspi_cfg.operation = _to_spi_op(cfg);
-	s->zspi_cfg.slave     = 0;
 
-	if (cfg->cs_pin_id != ALP_SPI_NO_CS && alp_z_gpio_resolve(cfg->cs_pin_id, &s->cs_spec)) {
+	if (cfg->cs_pin_id != ALP_SPI_NO_CS) {
+		/* Fail closed: opening with no chip select would clock SCK/MOSI with CS
+		 * never asserted while every transfer still reported OK. */
+		if (!alp_z_gpio_resolve(cfg->cs_pin_id, &s->cs_spec)) {
+			_free_side(s);
+			return ALP_ERR_INVAL;
+		}
 		if (!device_is_ready(s->cs_spec.port)) {
 			_free_side(s);
 			return ALP_ERR_NOT_READY;
 		}
-		gpio_pin_configure_dt(&s->cs_spec, GPIO_OUTPUT_INACTIVE);
+		int cs_rc = gpio_pin_configure_dt(&s->cs_spec, GPIO_OUTPUT_INACTIVE);
+		if (cs_rc != 0) {
+			_free_side(s);
+			return _errno_to_alp(cs_rc);
+		}
 		s->cs_ctrl.gpio = s->cs_spec;
 		/* CS setup/hold window: spi_context busy-waits this long after
          * asserting and before deasserting CS.  Slaves that frame
@@ -184,7 +193,7 @@ static void z_close(alp_spi_backend_state_t *st)
 
 /* ------------------------------------------------------------------ */
 /* Target (slave) mode -- Zephyr models SPI slave as the same           */
-/* spi_transceive call with SPI_OP_MODE_SLAVE in the operation word:   */
+/* spi_transceive call with SPI_OP_MODE_PERIPHERAL in the operation word:   */
 /* the call blocks until the external controller clocks a transfer     */
 /* and returns the number of FRAMES received (converted to bytes       */
 /* below).  Target handles get their OWN sidecar pool, sized by        */
@@ -226,7 +235,7 @@ static alp_z_spi_target_side_t *_alloc_target_side(void)
 static uint16_t _to_spi_target_op(const alp_spi_target_config_t *cfg)
 {
 	uint16_t op = SPI_WORD_SET(cfg->bits_per_word ? cfg->bits_per_word : 8);
-	op |= SPI_OP_MODE_SLAVE;
+	op |= SPI_OP_MODE_PERIPHERAL;
 	op |= SPI_TRANSFER_MSB;
 	if (cfg->mode & 0x2u) op |= SPI_MODE_CPOL;
 	if (cfg->mode & 0x1u) op |= SPI_MODE_CPHA;
@@ -265,7 +274,6 @@ static alp_status_t z_target_open(const alp_spi_target_config_t *cfg, alp_spi_ba
 
 	s->zspi_cfg.frequency = 0u; /* clock is owned by the external controller */
 	s->zspi_cfg.operation = _to_spi_target_op(cfg);
-	s->zspi_cfg.slave     = 0;
 	/* No CS resolution: the external controller drives /CS. */
 
 	/* Frame -> byte conversion factor.  Zephyr drivers pack one

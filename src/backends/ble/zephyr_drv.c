@@ -57,6 +57,7 @@
 
 #include "alp_errno.h"
 #include "alp_slot_claim.h"
+#include "alp_sliced_wait.h"
 #include "ble_ops.h"
 
 #if defined(CONFIG_ALP_SDK_BLE)
@@ -299,11 +300,20 @@ struct ble_read_ctx {
 	size_t                    *out_len;
 };
 
+/* Largest GATT attribute value (Bluetooth Core Spec Vol 3 Part F 3.2.9: 512
+ * octets).  z_gatt_write() copies the caller's payload into the pool slot, so
+ * each slot carries this much storage. */
+#define BLE_WRITE_PAYLOAD_MAX 512u
+
 struct ble_write_ctx {
 	struct bt_gatt_write_params params; /* MUST be first: cb casts params -> ctx */
 	struct k_sem                done;
 	uint8_t                     state; /* BLE_PROC_*, stepped with alp_lifecycle_cas */
 	alp_status_t                result;
+	/* params.data points here, never at the caller's buffer: the host keeps
+	 * reading params.data for each prepare-write chunk (and for an
+	 * encryption-change retry) after a timeout has let the caller's frame go. */
+	uint8_t payload[BLE_WRITE_PAYLOAD_MAX];
 };
 
 static struct ble_read_ctx  _read_ctx_pool[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
@@ -1028,7 +1038,18 @@ static alp_status_t z_gatt_read(alp_ble_conn_state_t *conn_st,
 		return errno_to_alp(err);
 	}
 
-	if (k_sem_take(&ctx->done, K_MSEC(timeout_ms)) == 0) {
+	/* Wait in slices so a concurrent disconnect() can cancel the wait (see
+	 * alp_sliced_wait.h); a cancelled wait is abandoned exactly like an
+	 * expired one below. */
+	int      took = 0;
+	uint32_t slice;
+	bool     cancelled = ALP_SLICED_WAIT(&conn_st->closing,
+	                                     timeout_ms,
+	                                     slice,
+	                                     took,
+	                                     k_sem_take(&ctx->done, K_MSEC(slice)),
+	                                     took == -EAGAIN);
+	if (!cancelled && took == 0) {
 		/* Read the result BEFORE releasing the slot -- once released it
 		 * can be claimed and overwritten by another thread. */
 		alp_status_t rc = ctx->result;
@@ -1043,7 +1064,7 @@ static alp_status_t z_gatt_read(alp_ble_conn_state_t *conn_st,
 	 * Waiting that out is what keeps this frame alive underneath it, and
 	 * the wait is bounded: the callback body blocks on nothing. */
 	if (alp_lifecycle_cas(&ctx->state, BLE_PROC_LIVE, BLE_PROC_ABANDONED)) {
-		return ALP_ERR_TIMEOUT;
+		return cancelled ? ALP_ERR_NOT_READY : ALP_ERR_TIMEOUT;
 	}
 	(void)k_sem_take(&ctx->done, K_FOREVER);
 	alp_status_t rc = ctx->result;
@@ -1073,6 +1094,10 @@ static alp_status_t z_gatt_write(alp_ble_conn_state_t *conn_st,
 	struct ble_conn_be *c = (struct ble_conn_be *)conn_st->be_data;
 	if (c == NULL || c->bt == NULL) return ALP_ERR_NOT_READY;
 
+	/* A GATT attribute value is at most 512 octets and the params length
+	 * field is 16 bits: refuse rather than silently truncate. */
+	if ((data == NULL && len > 0u) || len > BLE_WRITE_PAYLOAD_MAX) return ALP_ERR_INVAL;
+
 	/* Pool-owned for the same reason as the read above (issue #1620). */
 	struct ble_write_ctx *ctx = _write_ctx_alloc();
 	if (ctx == NULL) return ALP_ERR_BUSY;
@@ -1083,12 +1108,17 @@ static alp_status_t z_gatt_write(alp_ble_conn_state_t *conn_st,
 		        .func   = ble_write_cb,
 		        .handle = handle,
 		        .offset = 0,
-		        .data   = data,
+		        .data   = NULL, /* ctx->payload, set below */
 		        .length = (uint16_t)len,
 		    },
 		.state  = BLE_PROC_LIVE,
 		.result = ALP_ERR_TIMEOUT,
 	};
+	/* Copy the payload into the pool slot: an abandoned procedure keeps
+	 * being serviced by the host after we return ALP_ERR_TIMEOUT, so it
+	 * must not read the caller's (by then reused) buffer. */
+	if (len > 0u) memcpy(ctx->payload, data, len);
+	ctx->params.data = ctx->payload;
 	k_sem_init(&ctx->done, 0, 1);
 
 	int err = bt_gatt_write(c->bt, &ctx->params);
@@ -1097,7 +1127,15 @@ static alp_status_t z_gatt_write(alp_ble_conn_state_t *conn_st,
 		return errno_to_alp(err);
 	}
 
-	if (k_sem_take(&ctx->done, K_MSEC(timeout_ms)) == 0) {
+	int      took = 0;
+	uint32_t slice;
+	bool     cancelled = ALP_SLICED_WAIT(&conn_st->closing,
+	                                     timeout_ms,
+	                                     slice,
+	                                     took,
+	                                     k_sem_take(&ctx->done, K_MSEC(slice)),
+	                                     took == -EAGAIN);
+	if (!cancelled && took == 0) {
 		alp_status_t rc = ctx->result;
 		_write_ctx_free(ctx);
 		return rc;
@@ -1105,7 +1143,7 @@ static alp_status_t z_gatt_write(alp_ble_conn_state_t *conn_st,
 
 	/* Timeout handoff, identical to z_gatt_read()'s above. */
 	if (alp_lifecycle_cas(&ctx->state, BLE_PROC_LIVE, BLE_PROC_ABANDONED)) {
-		return ALP_ERR_TIMEOUT;
+		return cancelled ? ALP_ERR_NOT_READY : ALP_ERR_TIMEOUT;
 	}
 	(void)k_sem_take(&ctx->done, K_FOREVER);
 	alp_status_t rc = ctx->result;
@@ -1165,6 +1203,17 @@ alp_status_t alp_ble_test_gatt_read_busy(void)
 		_read_ctx_free(held[i]);
 	}
 	return rc;
+}
+
+/* Test-only seam: z_gatt_write() refuses a payload above the 512-octet GATT
+ * attribute limit with ALP_ERR_INVAL before touching the pool or the host. */
+alp_status_t alp_ble_test_gatt_write_oversize(void)
+{
+	struct ble_conn_be   fake_conn = { .bt = (struct bt_conn *)1 };
+	alp_ble_conn_state_t conn_st   = { .be_data = &fake_conn };
+	static const uint8_t data[BLE_WRITE_PAYLOAD_MAX + 1u];
+
+	return z_gatt_write(&conn_st, 0, data, sizeof(data), 0);
 }
 
 /* Test-only seam (issue #1939): the write counterpart of

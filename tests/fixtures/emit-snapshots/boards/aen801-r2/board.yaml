@@ -1,0 +1,18 @@
+# board.yaml -- R2 routing guard fixture (emit-snapshot only, never built).
+#
+# Pins `som.hw_rev: r2` explicitly so `--emit composed-route-table` resolves
+# 2626-R2 pad routing no matter where the family `default_hw_rev` moves.  A
+# change to R2 routing (a SKU `pad_routes:` edit, an r2 `pad_route_overrides`
+# entry, an e1m-evk `e1m_routes:` edit) shows up as a snapshot diff in
+# scripts/check_emit_snapshots.py (#3155).
+
+som:
+  sku: E1M-AEN801
+  hw_rev: r2
+
+preset: e1m-evk
+
+cores:
+  m55_hp:
+    app: ./src
+    peripherals: []

@@ -2836,6 +2836,36 @@
     "v2n": [
       {
         "board": "e1m-x-evk",
+        "coreCount": 2,
+        "cores": [
+          {
+            "app": "alp-image-edge",
+            "id": "a55_cluster",
+            "os": "yocto"
+          },
+          {
+            "app": "./src",
+            "id": "m33_sm",
+            "os": "zephyr"
+          }
+        ],
+        "declares": {
+          "chips": false,
+          "ipc": true,
+          "models": false,
+          "peripherals": false
+        },
+        "name": "v2n-alp-rpc-responder",
+        "osSet": [
+          "yocto",
+          "zephyr"
+        ],
+        "path": "examples/v2n/v2n-alp-rpc-responder",
+        "som": "E1M-V2N101",
+        "summary": "The E1M-V2N101 / V2M101 Cortex-M33 as an `<alp/rpc.h>` responder for the Linux A55: it opens channel `alp_v2n_echo`, subscribes to `echo` and sends every payload straight back."
+      },
+      {
+        "board": "e1m-x-evk",
         "coreCount": 1,
         "cores": [
           {
@@ -4141,6 +4171,10 @@
       "header": "include/alp/soc_caps.h"
     },
     {
+      "functions": [],
+      "header": "include/alp/static_assert.h"
+    },
+    {
       "functions": [
         "alp_storage_capabilities",
         "alp_storage_close",
@@ -4883,6 +4917,186 @@
         "emmc_dma": true,
         "neon": true
       },
+      "family": "renesas-rzv2n-deepx",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2M104",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2m104-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2m104_m33_sm/r9a09g056n48gbg/cm33",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
+      "family": "renesas-rzv2n-deepx",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2M105",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2m105-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2m105_m33_sm",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
+      "family": "renesas-rzv2n-deepx",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2M106",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2m106-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2m106_m33_sm",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
       "family": "renesas-rzv2n",
       "silicon": "renesas:rzv2n:n44",
       "sku": "E1M-V2N101",
@@ -5043,6 +5257,186 @@
         "m33_sm": {
           "app": "alp-stock-shim",
           "board": "alp_e1m_v2n103_m33_sm",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
+      "family": "renesas-rzv2n",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2N104",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2n104-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2n104_m33_sm/r9a09g056n48gbg/cm33",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
+      "family": "renesas-rzv2n",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2N105",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2n105-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2n105_m33_sm",
+          "os": "zephyr",
+          "toolchain": "arm-zephyr-eabi"
+        }
+      }
+    },
+    {
+      "boot": {
+        "allowed_swap_algorithms": [
+          "scratch",
+          "move",
+          "overwrite"
+        ],
+        "default_swap_algorithm": "scratch",
+        "single_slot": false
+      },
+      "capabilities": {
+        "drp_ai": true,
+        "emmc_dma": true,
+        "neon": true
+      },
+      "family": "renesas-rzv2n",
+      "silicon": "renesas:rzv2n:n44",
+      "sku": "E1M-V2N106",
+      "soc_part": "R9A09G056N44GBG",
+      "soc_peripherals": {
+        "adc": true,
+        "can": true,
+        "dac": false,
+        "ethernet": true,
+        "i2c": true,
+        "i2s": true,
+        "i3c": true,
+        "mipi_csi": true,
+        "mipi_dsi": true,
+        "npu": true,
+        "pcie": true,
+        "pdm": true,
+        "pwm": false,
+        "quadrature_encoder": false,
+        "rtc": true,
+        "sd1": true,
+        "sdio_emmc": true,
+        "spi": true,
+        "timer": true,
+        "uart": true,
+        "usb": true,
+        "watchdog": true,
+        "wifi_sdio": true,
+        "xspi_ospi": true
+      },
+      "topology": {
+        "a55_cluster": {
+          "app": "alp-image-edge",
+          "machine": "e1m-v2n106-a55",
+          "os": "yocto",
+          "toolchain": "poky-glibc"
+        },
+        "m33_sm": {
+          "app": "alp-stock-shim",
+          "board": "alp_e1m_v2n106_m33_sm",
           "os": "zephyr",
           "toolchain": "arm-zephyr-eabi"
         }

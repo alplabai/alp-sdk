@@ -66,7 +66,7 @@ full per-host walkthrough.
 ### `west build` fails at CMake configure citing a Python version
 
 `west` itself runs fine on 3.10+, but *building* needs more: Zephyr
-v4.4.1's own `cmake/modules/python.cmake` hardcodes
+v4.5.0's own `cmake/modules/python.cmake` hardcodes
 `PYTHON_MINIMUM_REQUIRED 3.12` and refuses `find_package(Python3)`
 below it, regardless of what `west`/`bootstrap.sh`/`bootstrap.ps1`
 accepted earlier.  Ubuntu 22.04 and Debian 12's system `python3`
@@ -315,7 +315,7 @@ NOT BRD_I2C, a separate bus (SoC I2C0 on the E1M-AEN801 -- #1848)).
 
 ### `pr-twister.yml` fails with `west-commands: invalid in module.yml`
 
-You're using a Zephyr release older than the SDK's pin.  Bump to v4.4.1 per
+You're using a Zephyr release older than the SDK's pin.  Bump to v4.5.0 per
 [`docs/zephyr-version-policy.md`](zephyr-version-policy.md).
 
 ### `clang-format` CI reports diffs you can't reproduce

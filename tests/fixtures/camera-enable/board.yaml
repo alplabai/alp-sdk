@@ -1,0 +1,38 @@
+# board.yaml -- inline AEN801 carrier whose camera supply is switched by an E1M
+# GPIO.  Build-proof fixture for camera_connectors.CAM0.enable (#3137): the
+# aen-camera-firstlight AEN_CAMERA_ENABLE_TEST scenario renders its alp.overlay
+# with scripts/alp_project.py and builds it for the real AEN801 HE target, so
+# the generated enable fragment goes through dtc and the link.
+name: camera-enable-carrier
+
+som:
+  sku: E1M-AEN801
+
+cores:
+  a32_cluster:
+    os: "off"
+  m55_he:
+    app: ../../../examples/aen/aen-camera-firstlight
+
+populated: {}
+
+e1m_routes:
+  buses:
+    - { e1m: E1M_I2C1, macro: CARRIER_I2C_CAM }
+  gpio:
+    # IO5 = Alif pad P7.4 (aen/from-alif.tsv); the carrier's regulator enable is
+    # driven through an inverting stage, so the route is active_low.
+    - { e1m: E1M_GPIO_IO5, macro: CARRIER_PIN_CAM_EN, active_low: true }
+
+camera_connectors:
+  CAM0:
+    refdes: J5
+    csi: E1M_CSI0
+    lanes: 2
+    i2c: CARRIER_I2C_CAM
+    enable: CARRIER_PIN_CAM_EN
+    enable_delay_ms: 150
+    zephyr_shields: [e1m_evk_rpi_csi]
+
+cameras:
+  - { connector: CAM0, module: innomaker_cam_ov9281 }

@@ -30,7 +30,7 @@
  *   Upstream Zephyr v4.4 ships no MHUv2 IPM driver and does not `select`
  *   HAS_ALIF_SE_SERVICES / ARM_MHUV2 (those live in the Alif zephyr_alif fork
  *   SoC Kconfig), so on the alp-sdk (upstream + hal_alif) stack the whole SE
- *   path is dark.  The alp-sdk closes that gap in-tree: the "arm,mhuv2" IPM
+ *   path is dark.  The alp-sdk closes that gap in-tree: the "alif,mhuv2-ipm" IPM
  *   driver (zephyr/drivers/ipm/ipm_arm_mhuv2.c) + its binding + the DT nodes
  *   (E8 SoC overlay) + the Kconfig that defines ARM_MHUV2 / HAS_ALIF_SE_SERVICES
  *   so hal_alif's se_service.c compiles and links.
@@ -139,14 +139,14 @@ int main(void)
 	printk("se_service: %s\n", DT_NODE_FULL_NAME(SE_NODE));
 	printk("        bound=%d compat=alif,secure-enclave-services\n", (int)SE_BOUND);
 	printk("mhu rx  : %s\n", DT_NODE_FULL_NAME(MHU_RX));
-	printk("        bound=%d compat=arm,mhuv2 base=0x%08x (exp 0x%08x) irq=%u (exp %u)\n",
+	printk("        bound=%d compat=alif,mhuv2-ipm base=0x%08x (exp 0x%08x) irq=%u (exp %u)\n",
 	       (int)MHU_RX_BOUND,
 	       rx_base,
 	       MHU_RX_BASE_EXPECTED,
 	       rx_irq,
 	       MHU_RX_IRQ_EXPECTED);
 	printk("mhu tx  : %s\n", DT_NODE_FULL_NAME(MHU_TX));
-	printk("        bound=%d compat=arm,mhuv2 base=0x%08x (exp 0x%08x) irq=%u (exp %u)\n",
+	printk("        bound=%d compat=alif,mhuv2-ipm base=0x%08x (exp 0x%08x) irq=%u (exp %u)\n",
 	       (int)MHU_TX_BOUND,
 	       tx_base,
 	       MHU_TX_BASE_EXPECTED,
@@ -198,7 +198,7 @@ int main(void)
 	 */
 	if (transport_ok && rc == 0) {
 		printk("RESULT PASS: SE service transport BINDS and LIVE query works -- "
-		       "seservice0r/seservice0s (arm,mhuv2 @ 0x40040000/0x40050000, IRQ 37/38) "
+		       "seservice0r/seservice0s (alif,mhuv2-ipm @ 0x40040000/0x40050000, IRQ 37/38) "
 		       "bind + IPM-ready, se_service node ties them, and "
 		       "se_service_system_get_device_data() returned LCS=0x%02x (%s)\n",
 		       (unsigned int)dev_data.LCS,

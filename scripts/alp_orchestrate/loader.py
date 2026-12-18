@@ -672,6 +672,16 @@ def _check_hw_rev_exists(
             f"SoM {sku} hw_rev {som_hw_rev!r} is not a known hardware "
             f"revision. Available hw_rev(s) for {sku}: {available}.")
 
+    check_board_hw_rev_known(board_name, board_hw_rev, board_preset)
+
+
+def check_board_hw_rev_known(
+    board_name: Optional[str],
+    board_hw_rev: Optional[str],
+    board_preset: Optional[dict[str, Any]],
+) -> None:
+    """The carrier half of `_check_hw_rev_exists`, shared with the
+    composed-route-table emit, which resolves the board on its own (#3163)."""
     known = sdk_compat.revision_known(board_preset, board_hw_rev)
     if known is False:
         available = sorted((board_preset or {}).get("hw_revisions", {}).keys())
@@ -721,6 +731,16 @@ def _check_hw_rev_buildable(
             f"SoM {sku} hw_rev {som_hw_rev!r} exists but is not buildable "
             f"({_status_repr(status)}).")
 
+    check_board_hw_rev_buildable(board_name, board_hw_rev, board_preset)
+
+
+def check_board_hw_rev_buildable(
+    board_name: Optional[str],
+    board_hw_rev: Optional[str],
+    board_preset: Optional[dict[str, Any]],
+) -> None:
+    """The carrier half of `_check_hw_rev_buildable`, shared with the
+    composed-route-table emit (#3163)."""
     buildable = sdk_compat.revision_buildable(board_preset, board_hw_rev)
     if buildable is False:
         status = sdk_compat.board_revision(board_preset, board_hw_rev).get("status")
@@ -768,6 +788,52 @@ def _check_sdk_supports_hw_rev(
             f"SDK {sdk_version} does not support this hardware revision: "
             f"{reason}. Pin an SDK inside the declared range, or set a "
             f"hw_rev this SDK supports.")
+
+
+# Messages `_warn_hw_rev_defaulted` already printed in this process.  A gate
+# that loads every example's board.yaml would otherwise print the same line
+# once per example.
+_HW_REV_DEFAULT_WARNED: set[str] = set()
+
+
+def _warn_hw_rev_defaulted(
+    metadata_root: Path,
+    *,
+    sku: str,
+    declared_hw_rev: Optional[str],
+    resolved_hw_rev: Optional[str],
+) -> None:
+    """Warn -- never refuse -- when `som.hw_rev:` is omitted and the family
+    has more than one buildable revision (#3155 item 2).
+
+    With one buildable revision the default can only name that board, so
+    there is nothing to warn about.  With two or more, a later SDK that
+    moves `default_hw_rev` (r2 -> r3) would retarget an unchanged
+    board.yaml to another board's pad routing with no error; naming the
+    resolved revision now is what lets an owner pin theirs.  The build and
+    its output are unchanged: this only adds the warning.
+
+    Printed to stderr, never stdout, so an `--emit` to stdout stays
+    byte-identical.  Each distinct message is printed once per process.
+    """
+    if declared_hw_rev or not resolved_hw_rev:
+        return
+    family_dir = _sku_family_dir(sku)
+    buildable = sdk_compat.family_buildable_revisions(metadata_root, family_dir)
+    if len(buildable) < 2:
+        return
+    message = (
+        f"alp-sdk: WARNING: board.yaml does not set som.hw_rev, so this "
+        f"build targets {sku}'s default hardware revision "
+        f"{resolved_hw_rev!r}. The {family_dir} family has more than one "
+        f"buildable revision ({', '.join(buildable)}). Set `som.hw_rev:` "
+        f"in board.yaml to the revision of your module (for example "
+        f"`hw_rev: {resolved_hw_rev}`) so a later SDK that changes the "
+        f"default cannot retarget this build.")
+    if message in _HW_REV_DEFAULT_WARNED:
+        return
+    _HW_REV_DEFAULT_WARNED.add(message)
+    print(message, file=sys.stderr)
 
 
 def _resolve_board_impl(project: dict[str, Any],
@@ -823,6 +889,8 @@ def _validate_topology_cores(
     board_preset: dict[str, Any],
     board_name: Optional[str],
     metadata_root: Path,
+    *,
+    board_hw_rev: Optional[str],
 ) -> tuple[dict[str, Slice], list[IpcEntry]]:
     """Stage 3 of the #673 Phase-1 `load_board_yaml` split: per-core
     topology resolution + OS/class enforcement, IPC endpoint
@@ -983,7 +1051,11 @@ def _validate_topology_cores(
     # name) or a `{e1m, macro?, doc?}` mapping.
     used_pins = list(project.get("pins") or [])
     if used_pins:
-        routes = (board_preset or {}).get("e1m_routes") or {}
+        # The carrier revision's routes, not the base block: on e1m-evk r3
+        # the LED macros sit on other pads and EVK_PIN_ENCODER_SW is gone
+        # (#3163).
+        from gen_board_header import board_rev_routes
+        routes = board_rev_routes(board_preset or {}, board_hw_rev)
         # Build a {pad -> [macros]} index; one pad can have several
         # macros aliasing it (e.g. E1M_PWM1 maps to EVK_PWM_LED_BLUE
         # AND EVK_ARD_PWM1 on the EVK).
@@ -1120,8 +1192,12 @@ def _validate_cross_fields(
         storage_name_set = {e.name for e in storage_entries}
         try:
             mem_map = resolve_memory_map(som_preset, metadata_root)
-        except Exception:                                # noqa: BLE001
-            mem_map = []
+        except Exception as exc:                         # noqa: BLE001
+            # Never fall back to an empty map: every PSA ref would then fail
+            # with a misleading "does not resolve" error that hides this one.
+            raise OrchestratorError(
+                f"board.yaml `security.psa:` cannot be validated: resolving "
+                f"the SoM memory map failed: {exc}") from exc
         region_names = {
             str(r.get("name")) for r in mem_map
             if isinstance(r, dict) and r.get("name")
@@ -1357,9 +1433,15 @@ def load_board_yaml(path: Path, *,
         board_hw_rev=board_hw_rev,
         board_preset=board_preset)
 
+    _warn_hw_rev_defaulted(
+        metadata_root,
+        sku=sku,
+        declared_hw_rev=hw_rev,
+        resolved_hw_rev=hw_rev or som_preset.get("default_hw_rev"))
+
     cores, ipc_entries = _validate_topology_cores(
         project, som_preset, soc_spec, sku, silicon, board_preset,
-        board_name, metadata_root)
+        board_name, metadata_root, board_hw_rev=board_hw_rev)
 
     storage_entries = _resolve_storage(project, som_preset, sku, metadata_root)
 

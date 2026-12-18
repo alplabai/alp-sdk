@@ -12,9 +12,9 @@
 #     warmcat, repo-path libwebsockets), path modules/lib/libwebsockets --
 #     NOT in Zephyr's own west manifest; disabled by default, consumers
 #     flip via `west update --group-filter +extras-tier1`.
-#   * upstream version v4.3.4 (west.yml pin, "Mar 2024").
+#   * upstream version v4.5.8 (west.yml pin, "Mar 2026").
 #   * licence MIT -- libwebsockets relicensed from LGPL-2.1+static-linking-
-#     exception to MIT in 2017; the v4.3.4 pin postdates that relicense.
+#     exception to MIT in 2017; the v4.5.8 pin postdates that relicense.
 #   * enable symbol CONFIG_ALP_LWS_NO_TLS -- the SW-fallback (no-TLS)
 #     wiring.  This bullet used to cite
 #     `_LIBRARY_KCONFIG["libwebsockets"]` in
@@ -40,7 +40,7 @@ schema_version: 1
 name: libwebsockets
 description: "libwebsockets -- lightweight C WebSocket client/server."
 tier: B
-version: "v4.3.4"
+version: "v4.5.8"
 license: MIT
 
 integration:
@@ -51,14 +51,7 @@ integration:
     hw_backends:
       class: networking
       upstream_source: "warmcat/libwebsockets"
-      accelerators:
-        - class: crypto
-          priority:
-            - { backend: mbedtls, kconfig: CONFIG_ALP_LWS_MBEDTLS=y }
-            - { backend: bearssl, kconfig: CONFIG_ALP_LWS_BEARSSL=y }
-        - class: dma
-          priority:
-            - { backend: tcp_dma, kconfig: CONFIG_ALP_LWS_TCP_DMA=y }
+      accelerators: []
       sw_fallback:
         required: true
         kconfig: CONFIG_ALP_LWS_NO_TLS=y

@@ -39,9 +39,9 @@ meta-alp-sdk/
 │       └── include/
 │           └── e1m-v2m-deepx.inc        # Shared DEEPX block `require`d by the three V2M confs above.
 ├── dynamic-layers/
-│   ├── ros2-humble-layer/               # parsed ONLY with upstream meta-ros2-humble in bblayers.
+│   ├── ros2-jazzy-layer/               # parsed ONLY with upstream meta-ros2-jazzy in bblayers.
 │   │   ├── recipes-core/packagegroups/packagegroup-alp-ros.bb
-│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Humble).
+│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Jazzy).
 │   ├── meta-alif-ensemble/
 │   │   └── recipes-kernel/linux/
 │   │       └── linux-alif_%.bbappend    # E1M-AEN console routing (parsed only when meta-alif-ensemble is in bblayers.conf).
@@ -238,18 +238,15 @@ bitbake-layers add-layer ../meta-rz-features/meta-rz-opencva
 bitbake-layers add-layer ../meta-rz-features/meta-rz-codecs
 bitbake-layers add-layer ../meta-econsys
 
-# 4b. ROS 2 (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not in
-#     the BSP tarball.  Without these layers every alp-image-* still builds,
-#     ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Optional Renesas compat layer
-#     from rzv_ros: add it ONLY together with meta-ros AND meta-rz-graphics
-#     (its bbappends are not dynamic and fail the parse otherwise; its licence
-#     is unasserted upstream -- docs/bring-up-ros2.md).
+# 4b. ROS 2 Jazzy (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not
+#     in the BSP tarball.  Without these layers every alp-image-* still
+#     builds, ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Pinned like the
+#     other layers (see the layer table): scarthgap @ 8ac866be.
 git clone -b scarthgap https://github.com/ros/meta-ros ../meta-ros
+git -C ../meta-ros checkout 8ac866be53a95427e8bec772a07361a529cea3bc
 bitbake-layers add-layer ../meta-ros/meta-ros-common
 bitbake-layers add-layer ../meta-ros/meta-ros2
-bitbake-layers add-layer ../meta-ros/meta-ros2-humble
-git clone https://github.com/renesas-rz/rzv_ros ../rzv_ros
-bitbake-layers add-layer ../rzv_ros/yocto/meta-rz-features-ros/meta-rzv2-ros-humble
+bitbake-layers add-layer ../meta-ros/meta-ros2-jazzy
 
 # 5. Add meta-alp-sdk:
 git clone https://github.com/alplabai/alp-sdk ../alp-sdk
@@ -258,7 +255,7 @@ bitbake-layers add-layer ../alp-sdk/meta-alp-sdk
 # 6. For V2N-M1 / V2M, also add DEEPX's own official meta-deepx-m1
 #    layer, pinned to the verified commit:
 git clone -b scarthgap https://github.com/DEEPX-AI/meta-deepx-m1.git ../meta-deepx-m1
-git -C ../meta-deepx-m1 checkout 8d09b25f20f81104c16c7de90928ff8920eb482d
+git -C ../meta-deepx-m1 checkout a2864d9f9756d0e9f87ad7d52dc48fcb211dc883
 bitbake-layers add-layer ../meta-deepx-m1
 
 # 7. Pick the MACHINE in conf/local.conf:
@@ -298,19 +295,27 @@ See the edge-vs-prod posture table + `DISTRO=alp` notes in
 
 The one supported command for a ROS 2-carrying image is steps 4b + 7 + 8
 above: `MACHINE = "e1m-v2n101-a55"` (or `e1m-v2m101-a55`), then
-`bitbake alp-image-edge`, with `meta-ros2-humble` added to `bblayers.conf`
+`bitbake alp-image-edge`, with `meta-ros2-jazzy` added to `bblayers.conf`
 (`ALP_ENABLE_ROS2` then defaults to `1`).
 `alp-image-edge.bb` turns on `IMAGE_FEATURES += "alp-ros"`, which
 `alp-image-common.inc`'s `FEATURE_PACKAGES_alp-ros` maps to
 `packagegroup-alp-ros` -- whose `RDEPENDS:${PN}` names both `rclcpp` and
-`alp-perception` (`dynamic-layers/ros2-humble-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
-Without a Yocto CI build lane in alp-sdk CI, that dependency chain --
-not a finished image manifest -- is the grounded proof this command puts
-both packages on the rootfs; `tests/scripts/test_library_layer.py`
-(`test_ros2_edge_image_pulls_rclcpp_and_alp_perception`) pins the chain so
-it can't silently drift. That gap (no real Yocto CI build) is also why
-`ros2.yaml` stays Tier B: ADR 0018 Tier A requires "built in CI for at
-least one board", which a doc-only proof cannot satisfy.
+`alp-perception` (`dynamic-layers/ros2-jazzy-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
+Host build 2026-12-17 (ROS 2 Jazzy, meta-ros `8ac866be53a95427e8bec772a07361a529cea3bc`,
+MACHINE `e1m-v2m103-a55`): `bitbake -k packagegroup-alp-ros alp-perception
+-c package_write_rpm` exits 0 (4924 tasks, none failed); it writes
+`packagegroup-alp-ros-1.0-r0.noarch.rpm` and
+`alp-perception-0.18.0-r0.e1m_v2m103_a55.rpm` (rclcpp 28.1.22-1 in the closure). The full
+`bitbake alp-image-edge` image (and `e1m-v2n101-a55`) was not re-run on
+Jazzy. A board smoke test: `ros2 pkg list | grep alp_perception`,
+`ros2 launch alp_perception perception.launch.py`, `ros2 topic list`
+(expects `/alp/imu`, `/alp/rail_3v3`, `/alp/image`, `/alp/detections`).
+`tests/scripts/test_library_layer.py`
+(`test_ros2_edge_image_pulls_rclcpp_and_alp_perception`) pins the dependency
+chain so it cannot silently drift. `ros2.yaml` stays Tier B: ADR 0018 Tier A
+requires a CI build, and only this one-off host build exists. Tier A needs the
+internal `bitbake` lane's layer set (`alp-sdk-internal` `ci/templateconf/bblayers.conf.sample`)
+moved to `meta-ros2-jazzy` and that lane green.
 
 The resulting `alp-image-edge-<machine>.wic[.gz]` is the kernel +
 rootfs (the bootloader is production-flashed by Alp).  See
@@ -426,13 +431,14 @@ dependency of the recipe.
 | `e1m-v2m101-a55`     | DRP-AI3 — node on by default with `meta-rz-drpai`; backend (`PACKAGECONFIG[drpai]`) on when `RUHMI_DRPAI_TVM_DIR` is set; BENCH-UNVERIFIED + DEEPX DX-M1 — opt-in (`ALP_ENABLE_DEEPX_DXM1`) | DRP-AI3 as above; `dx-driver`/`dx-rt` via `meta-deepx-m1` (`ALP_ENABLE_DEEPX_DXM1`) |
 | `e1m-v2m102-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
 | `e1m-v2m103-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
+| `e1m-v2n104-a55` .. `e1m-v2n106-a55` | Same as V2N101..V2N103 (R9A09G056N48GBG twins) | Same as V2N101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
+| `e1m-v2m104-a55` .. `e1m-v2m106-a55` | Same as V2M101..V2M103 (R9A09G056N48GBG twins) | Same as V2M101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
 
 | `e1m-aen801-a32`     | Ethos-U85 + 2x U55                   | Ethos-U path inside the alp-sdk library                               |
 | `e1m-aen701-a32`     | 2x Ethos-U55                         | Ethos-U path inside the alp-sdk library                               |
 
 The Mali-G31 GPU backend of `<alp/gpu2d.h>` (`PACKAGECONFIG[gles]`) is on for
-the six RZ/V2N machines (`e1m-v2n101-a55`, `e1m-v2n102-a55`, `e1m-v2n103-a55`,
-`e1m-v2m101-a55`, `e1m-v2m102-a55`, `e1m-v2m103-a55`) when the Renesas
+the twelve RZ/V2N machines (`e1m-v2n101..106-a55`, `e1m-v2m101..106-a55`) when the Renesas
 `meta-rz-graphics` layer is in `bblayers.conf`; see
 [`docs/v2n-mali-gpu.md`](../docs/v2n-mali-gpu.md).
 
@@ -542,6 +548,30 @@ bitbake alp-image-edge
 `flash` the `.wic.gz` for first-boot provisioning; subsequent
 updates ride the `.mender` artefact through the Mender server.
 
+### How the A/B boot works with U-Boot
+
+> **BENCH-UNVERIFIED.** The Mender U-Boot builds and its `bootcmd`, env
+> device and `fw_env.config` were inspected; slot switching and rollback have
+> not been run on a unit.
+
+`mender.inc` turns on meta-mender's U-Boot integration (`mender-uboot`) and
+points it at the environment U-Boot actually uses: eMMC boot partition 2
+(`/dev/mmcblk0boot1`, copies at `0x220000` / `0x230000`, 64 KiB each), so
+`fw_setenv` from the Mender client and U-Boot read and write the same
+store. U-Boot patch `0018` makes the ALP `bootcmd` boot the slot Mender
+chose (eMMC partition 2 or 3, from `mender_boot_part`), counts boots in
+`bootcount` and, once `bootlimit` is exceeded with `upgrade_available=1`,
+runs Mender's `altbootcmd` to roll back. The root device and the mmc spec are
+literals in `bootcmd`; only a number (`2` or `3`) is read from the saved
+environment. Without Mender the default boot is unchanged.
+
+Writing `/dev/mmcblk0boot1` from Linux needs no extra step: the kernel
+exposes eMMC boot partitions read-only, but the `fw_setenv` meta-mender
+installs on scarthgap comes from libubootenv (`libubootenv_%.bbappend` in
+meta-mender-core), and libubootenv 0.3.5 (`src/uboot_env.c`, `fileprotect()`)
+writes `0` to `/sys/class/block/mmcblk0boot1/force_ro` before it writes the
+environment and `1` afterwards.
+
 ### Mender status + scope
 
 - Recipe wiring lands in v0.6 (this revision).
@@ -554,6 +584,30 @@ updates ride the `.mender` artefact through the Mender server.
   up a hosted or self-hosted Mender server independently (per
   the project memory note "OTA server owned by Hakan, separate repo").
 - Reference rollout: [`docs/ota.md`](../docs/ota.md).
+
+## Pinned sources and how to bump them
+
+Every recipe that builds from this repository (`alp-sdk`, `alp-chips`, the
+examples and the ROS nodes) shares one `PV` and one `SRCREV`, both in
+`recipes-core/alp-sdk/alp-sdk-version.inc`, and every `SRC_URI` names
+`branch=main`. `SRCREV` is the commit the `v<PV>` release tag points at, so
+two builds of the same layer commit fetch the same sources. Nothing uses
+`${AUTOREV}` (`tests/scripts/test_yocto_srcrev_pin.py` fails if one does, or
+if a recipe fetches another branch).
+
+Bumping, after the release tag exists:
+
+```bash
+git fetch origin --tags
+git rev-parse 'v<new version>^{commit}'      # the commit to pin
+# edit alp-sdk-version.inc: PV = "<new version>", SRCREV = "<that sha>"
+```
+
+`scripts/bump_version.py` rewrites `PV` at release time; `SRCREV` can only
+be set once the tag commit exists, so it follows in the next change. To build
+unreleased work, override with `EXTERNALSRC` (see
+`recipes-examples/alp-drpai-inference/alp-drpai-inference_0.6.bb`) rather
+than floating the pin.
 
 ## Licence
 
@@ -647,3 +701,7 @@ hardware.
   — DEEPX DX-M1 integration notes (covers V2M101 / V2M102 / V2M103).
 - `docs/superpowers/specs/2026-05-15-heterogeneous-os-orchestration-design.md`
   — the orchestrator spec this layer is wired to.
+
+For a downstream product layer and custom carrier on V2N / V2N-M1, start from
+[`templates/meta-example-product/`](templates/meta-example-product/) and
+[`docs/v2n-custom-carrier.md`](../docs/v2n-custom-carrier.md).

@@ -176,7 +176,7 @@ TOOLCHAIN_TARGET_TASK:append = " ${ALP_RZ_DRPAI_SDK_TASK} ${ALP_RZ_CODECS_SDK_TA
 # maps to an IMAGE_FEATURES token so an image pulls only what it needs:
 #   IMAGE_FEATURES += "alp-camera"   -> libcamera + GStreamer
 #   IMAGE_FEATURES += "alp-display"  -> Weston/Wayland compositor
-#   IMAGE_FEATURES += "alp-ros"      -> ROS 2 Humble + alp-perception
+#   IMAGE_FEATURES += "alp-ros"      -> ROS 2 Jazzy + alp-perception
 # alp-image-base ships none of them; alp-image-edge enables all three
 # (+ debug tooling); alp-image-prod enables camera+display (vision
 # appliance) but NOT ros. A new capability lands as another packagegroup
@@ -184,28 +184,28 @@ TOOLCHAIN_TARGET_TASK:append = " ${ALP_RZ_DRPAI_SDK_TASK} ${ALP_RZ_CODECS_SDK_TA
 FEATURE_PACKAGES_alp-camera  = "packagegroup-alp-camera"
 FEATURE_PACKAGES_alp-display = "packagegroup-alp-display"
 FEATURE_PACKAGES_alp-ros     = "packagegroup-alp-ros"
+# Opt-in, in NO shipped image: commercial-flagged codecs (docs/v2n-multimedia.md).
+FEATURE_PACKAGES_alp-multimedia = "packagegroup-alp-multimedia"
 
 # ROS 2 opt-in switch.  `alp-ros` (requested by alp-image-edge, or by a
 # customer image via IMAGE_FEATURES += "alp-ros") only takes effect when
 # ALP_ENABLE_ROS2 = "1".  The default follows the layer: on when upstream
-# meta-ros2-humble (collection `ros2-humble-layer`) is in bblayers.conf, off
+# meta-ros2-jazzy (collection `ros2-jazzy-layer`) is in bblayers.conf, off
 # otherwise -- so a bblayers.conf without meta-ros still builds every
 # alp-image-* (ROS-free) instead of failing on rclcpp.  Set it to "0" in
 # local.conf to leave ROS out with the layer present; "1" without the layer is
 # a parse-time error (python() block below).  Same shape as ALP_ENABLE_DRPAI.
-# Recommended (not required): Renesas' meta-rzv2-ros-humble (collection
-# `rzv2-ros-humble`) from github.com/renesas-rz/rzv_ros -- see
-# docs/bring-up-ros2.md.
-ALP_ENABLE_ROS2 ?= "${@'1' if 'ros2-humble-layer' in (d.getVar('BBFILE_COLLECTIONS') or '').split() else '0'}"
+# See docs/bring-up-ros2.md.
+ALP_ENABLE_ROS2 ?= "${@'1' if 'ros2-jazzy-layer' in (d.getVar('BBFILE_COLLECTIONS') or '').split() else '0'}"
 ALP_ROS2_FEATURE_OFF = "${@'' if d.getVar('ALP_ENABLE_ROS2') == '1' else 'alp-ros'}"
 
 python () {
     collections = (d.getVar('BBFILE_COLLECTIONS') or '').split()
-    if d.getVar('ALP_ENABLE_ROS2') == '1' and 'ros2-humble-layer' not in collections:
-        bb.fatal('ALP_ENABLE_ROS2 = "1" but upstream meta-ros2-humble '
-                 '(collection ros2-humble-layer) is not in bblayers.conf. '
+    if d.getVar('ALP_ENABLE_ROS2') == '1' and 'ros2-jazzy-layer' not in collections:
+        bb.fatal('ALP_ENABLE_ROS2 = "1" but upstream meta-ros2-jazzy '
+                 '(collection ros2-jazzy-layer) is not in bblayers.conf. '
                  'Add meta-ros/meta-ros-common, meta-ros/meta-ros2 and '
-                 'meta-ros/meta-ros2-humble (branch scarthgap), or set '
+                 'meta-ros/meta-ros2-jazzy (branch scarthgap), or set '
                  'ALP_ENABLE_ROS2 = "0". See docs/bring-up-ros2.md.')
 }
 

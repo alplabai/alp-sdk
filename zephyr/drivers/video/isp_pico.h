@@ -6,9 +6,10 @@
 #define _VIDEO_ALIF_ISP_H_
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/drivers/video/isp-vsi.h>
 
-#include "video_ctrls.h"
+#include "video_common.h"
 
 /* Registers */
 #define ISP_VI_CCL			0x000
@@ -313,7 +314,7 @@ struct isp_config {
 
 /*
  * Bench run 74 (stage 5, "restore the ISP control path"): the standard Zephyr
- * video ctrl registry (video_init_ctrl(), video_ctrls.h) rather than Alif's
+ * video ctrl registry (video_init_ctrl(), video_common.h) rather than Alif's
  * old opaque VIDEO_CID_ALIF_ISP_SET/_GET passthrough (alifsemi/zephyr_alif
  * drivers/video/isp_pico.c @ fefd514, the pre-v4.4 fork driver this file was
  * vendored from) -- so an app drives the ISP library's AWB/AE modules
@@ -331,9 +332,9 @@ struct isp_ctrls {
 	struct video_ctrl exposure_auto;
 
 	/*
-	 * Patch 0009 (zephyr/patches/hal_alif/
-	 * 0009-isp-setcalib-before-3a-callbacks.patch) fixed the real cause
-	 * of "AWB/AE never move": the pinned hal_alif registered the AWB/AE
+	 * hal_alif v2.4.0's isp_vsi_init() (v2.3.0 patch 0009 before it) fixed
+	 * the real cause
+	 * of "AWB/AE never move": hal_alif v2.3.0 registered the AWB/AE
 	 * callbacks BEFORE SetCalib. With it, the calibration's own
 	 * OP_TYPE_AUTO AE+AWB converge from the FIRST stream with NO
 	 * runtime isp_vsi_set_param() and no restart at all (bench runs

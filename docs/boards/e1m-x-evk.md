@@ -2,7 +2,7 @@
 
 Board for the **E1M-X** form factor (45 × 65 mm) — hosts
 the Renesas RZ/V2N family (`E1M-V2N101`, `E1M-V2N102`, `E1M-V2N103`,
-`E1M-V2M101`, `E1M-V2M102`, `E1M-V2M103`) and any future E1M-X conformant SoM.
+`E1M-V2M101`, `E1M-V2M102`, `E1M-V2M103`, and the N48 twins `E1M-V2N104`..`E1M-V2N106`, `E1M-V2M104`..`E1M-V2M106`) and any future E1M-X conformant SoM.
 
 > Source: vendor datasheet
 > — Altium project (multi-sheet schematic).  No standalone user
@@ -67,6 +67,8 @@ deltas (verify when the HW config writeup lands):
 | `E1M-V2M101`  | Renesas `R9A09G056N44GBG#AC0` + DEEPX `DX-M1`            | `renesas:rzv2n:n44` (+ `npu: deepx_dxm1`) |
 | `E1M-V2M102`  | Same, alt memory tier                                    | same                      |
 | `E1M-V2M103`  | Same, alt memory tier (4 GB / 16 GB)                     | same                      |
+| `E1M-V2N104` / `V2N105` / `V2N106` | Renesas `R9A09G056N48GBG#AC0` (GPU + ISP + security IP); memory tiers of 101 / 102 / 103 | `renesas:rzv2n:n44` (`silicon_variant: R9A09G056N48GBG`) |
+| `E1M-V2M104` / `V2M105` / `V2M106` | Same N48 silicon + DEEPX `DX-M1`; memory tiers of 101 / 102 / 103 | same (+ `npu: deepx_dxm1`) |
 
 ## What this means for the SDK
 
@@ -94,10 +96,10 @@ Per-path status and bench record: [display-support-matrix.md](../display-support
 | Link config | 2-lane MIPI-DSI, RGB565 (per the NXP / Rocktech reference configuration) |
 | Backlight | SoM-side PWM exposed to Linux as a `pwm-backlight` device tree node; 5 kHz PWM. |
 | Panel reset | LCD1_RST = E1M-X IO13; Linux drives it via `gpio-gd32-bridge` on V2N-family SoMs. |
-| Panel power | LCD1_PWR_EN = E1M-X IO15 — pulled high on the carrier, so the panel powers by default without explicit firmware action. A SoM's route to the pad (the V2N family's bridge bit and minimum protocol minor) is in its `pad_routes` and `docs/gd32-bridge-protocol.md`. |
+| Panel power | LCD1_PWR_EN = E1M-X IO15, driven high by firmware (on V2N-family SoMs the `reg_lcd1_pwr` regulator in `e1m-x-evk.dtsi`, bridge GPIO line 22). It reaches J6 through an LSF0102 level shifter that has no pull-up on its panel side on X-EVK V2, so the panel stays unpowered without a hand-fitted pull-up; both sides are 1.8 V, so a carrier fix can bypass the shifter. The panel backlight PWM input (`CK_PWM0`, from E1M-X PWM0) goes through a shifter with the same missing pull-up. A SoM's route to the pad (the V2N family's bridge bit and minimum protocol minor) is in its `pad_routes` and `docs/gd32-bridge-protocol.md`. |
 | Touch controller | Goodix GT911 on the J6 display I2C.  That I2C is designed to be E1M-X I2C3 (pads A23/A24, through a level shifter), but the X-EVK V2 carrier does not connect it: a carrier fix is needed (bench bodge: J12 pin 21 to the SCL pull-up side, J12 pin 27 to the SDA pull-up side).  On V2N-family SoMs E1M-X I2C3 reaches only the GD32 (`PC8`/`PC9`) and is a Linux I2C adapter served by the GD32 bridge I2C proxy ([`../gd32-bridge-protocol.md`](../gd32-bridge-protocol.md) section 3.20). |
 | Silicon note | Datasheet R01DS0466 rev 1.20 section `#AC0`/`#BC0` states those part suffixes do not support MIPI-DSI Display Command Set (DCS) control — HX8394 init (which uses DCS commands) is impossible on `#AC0` parts. The SoM is moving to a later-suffix DCS-capable part; older `#AC0` boards will fail at panel init by design. |
-| Bring-up status | Partly verified. Merged (PR #266): kernel patches 0004–0006, DT nodes, weston image, LVGL example. On E1M-V2M103 (2026-09-30) `rzg2l-du` binds, fbcon is on fb0, `panel-himax-hx8394` is bound and connector DSI-1 reads `connected`/`enabled` at 720x1280@62.36 — with no panel attached on that bench, so this is not proof of a rendered frame. PR #266 recorded G1 DCS probe + G2 pixels on E1M-V2M101. DPMS (G6), LVGL-on-panel (G7) and soak (G8) are pending. See [`../display-support-matrix.md`](../display-support-matrix.md). |
+| Bring-up status | Verified on glass 2026-12-03: colour bars on E1M-V2M103 2026W38-0008 at 720x1280, 62.346 MHz mode clock (62 Hz), RGB888 link, non-burst video, with patch 0036 (init sent from `prepare()` before video) and the `reg_lcd1_pwr` regulator. Blank/unblank cycles and a clean reboot pass. That run needed both shifter pull-ups above and a reseated SoM: before the reseat, `DSI_D0_P`/`D1_P` read open at J6 (diode test `OL`), so the lanes never reached LP-11 and the panel ignored every command. Merged earlier (PR #266): kernel patches 0004–0006, DT nodes, weston image, LVGL example. DPMS (G6), LVGL-on-panel (G7), soak (G8) and touch are pending. See [`../display-support-matrix.md`](../display-support-matrix.md). |
 
 ### Display 2 (J28) — carrier-ready, unavailable on V2N/V2M
 
@@ -151,14 +153,14 @@ connect the M.2 slots and do not leave it floating.
 
 | Device | Part | Address | Address strap | Interrupt / reset / enable | Seen on a real unit | SDK support |
 |---|---|---|---|---|---|---|
-| IMU (primary) | ICM-42670-P | `0x69` | AD0 high | INT1, INT2, FSYNC on main I/O expander P4, P5, P6 | Yes (2026-09-26, 2026-10-02) | `chips/icm42670` |
-| IMU (alternate) | BMI323 | `0x68` | SDO low | INT1 on E1M-X IO32 (`XEVK_PIN_BMI323_INT1`) | `0x68` answered on 2026-10-02.  No ID read | `chips/bmi323` |
+| IMU (primary) | ICM-42670-P | `0x69` | AD0 high | INT1, INT2, FSYNC on main I/O expander P4, P5, P6 | `0x69` answers (2026-09-26, 2026-10-02, 2026-10-06).  On 2026-10-06 (E1M-V2M103 2026W38-0008) a `WHO_AM_I` read at `0x75` returned `0x00` four times out of four, not the expected `0x67`; this fits the IMU straps on an unreworked carrier and is unresolved (#2343) | `chips/icm42670` |
+| IMU (alternate) | BMI323 | `0x68` | SDO low | INT1 on E1M-X IO32 (`XEVK_PIN_BMI323_INT1`) | `0x68` answered on 2026-10-02 but not on 2026-10-06 (unit 2026W38-0008, unreworked carrier).  No ID read | `chips/bmi323` |
 | Barometer | BMP581 | `0x47` | SDO high | INT on main I/O expander P7 | Yes; chip ID `0x50` read | `chips/bmp581` |
 | +3V3 rail monitor | INA236A | `0x40` | A0 = GND | Alert pin not connected | Yes; manufacturer ID `0x5449` read | `chips/ina236`, `examples/v2n/v2n-power-monitor` |
 | +1V8 rail monitor | INA236A | `0x41` | A0 = supply | Alert pin not connected | Yes; manufacturer ID `0x5449` read | same |
 | TAS2563 shared address (the camera-rail monitor at this address is not fitted) | n/a | `0x48` | Fixed by the TAS2563 pair | n/a | `0x48` answers; that is the amplifiers, not a monitor (see the section below) | Linux `tas2562` codec; no power-monitor macro |
 | Camera rail monitor (VCAM3) | INA236B | `0x49` | A0 = supply | Alert pin not connected | Yes; manufacturer ID `0x5449` read | same |
-| +5V input monitor | INA228 | `0x42` | A1 = GND, A0 = SDA | Alert pin not connected | `0x42` answered on 2026-10-02; nothing on 2026-09-26 (#2343).  No ID read.  On the current EVK revision the device's bus pins are documented as swapped and corrected by a hand rework; it answers only on carriers with that rework, so treat no answer as "part absent", not a fault | `chips/ina228` (read over i2c-dev, as `chips/ina236`; `examples/v2n/v2n-power-monitor`); upstream Zephyr's `ti,ina228` is the path for a Zephyr-mastered bus.  Sense shunt 100 mOhm; two selectable shunt scales: +/-163.84 mV (1.6384 A full scale, 3.125 uA/LSB, the board default `XEVK_INA228_ADCRANGE_5V`) or +/-40.96 mV (0.4096 A, 0.78125 uA/LSB).  Not run on hardware |
+| +5V input monitor | INA228 | `0x42` | A1 = GND, A0 = SDA | Alert pin not connected | `0x42` answered on 2026-10-02; nothing on 2026-09-26 or 2026-10-06 (#2343).  No ID read.  On the current EVK revision the device's bus pins are documented as swapped and corrected by a hand rework; it answers only on carriers with that rework, so treat no answer as "part absent", not a fault | `chips/ina228` (read over i2c-dev, as `chips/ina236`; `examples/v2n/v2n-power-monitor`); upstream Zephyr's `ti,ina228` is the path for a Zephyr-mastered bus.  Sense shunt 100 mOhm; two selectable shunt scales: +/-163.84 mV (1.6384 A full scale, 3.125 uA/LSB, the board default `XEVK_INA228_ADCRANGE_5V`) or +/-40.96 mV (0.4096 A, 0.78125 uA/LSB).  Not run on hardware |
 | Main I/O expander | TCAL9538 | `0x73` | A1 high, A0 high | Reset and interrupt pins are pulled up on the carrier and do not reach the SoM | Yes | `chips/tcal9538` |
 | PCIe I/O expander | TCAL9538 | `0x71` | A1 low, A0 high | Same.  P0 = PCIe / M.2 I²C switch select, P1 = M.2 E-key alert, P2 to P4 = E-key reset / wake / clock request, P5 to P7 = M-key reset / wake / clock request (port map from the design data, not bench-verified) | Yes | `chips/tcal9538` |
 | Audio amplifier, left | TAS2563 | `0x4D` | Strap resistor (X-EVK V2: both amplifiers are strapped identically as built, so the carrier needs a strap rework before they answer at separate addresses) | Shutdown and fault lines are shared by both amplifiers, on the E1M-X I2S1_SCLK and I2S1_SDI pads | Yes; kernel codec bound | Linux `tas2562` codec (`e1m-x-evk.dtsi`); `chips/tas2563` |

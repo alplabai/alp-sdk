@@ -40,7 +40,7 @@ glue — upstream Zephyr ships none of it:
 
 ```ini
 CONFIG_ALP_SDK=y
-CONFIG_ARM_MHUV2=y            # the in-tree arm,mhuv2 IPM driver
+CONFIG_ARM_MHUV2=y            # the in-tree alif,mhuv2-ipm IPM driver
 CONFIG_HAS_ALIF_SE_SERVICES=y # compiles hal_alif se_service.c
 ```
 
@@ -139,7 +139,7 @@ module can fail differently. Fix the pairing first; triage after.
 run an E1M-AEN module below that floor, update it; do not wait for a symptom.
 
 > **Open question — which SERAM floor does this SDK's pin require?** alp-sdk
-> pins `hal_alif v2.3.0` (`west.yml`), the newest `hal_alif` release, which
+> pins `hal_alif v2.4.0` (`west.yml`), the newest `hal_alif` release, which
 > supplies the services library. You cannot read the answer off the pin: that
 > library versions itself independently of SETOOLS — `services_lib_protocol.h`
 > declares `SE_SERVICES_VERSION_STRING "0.50.10"`, which is not a number
@@ -237,15 +237,15 @@ documented here so the path is review-ready, not so it is run casually.
 Sets the run power/clock profile (DCDC voltage 750–850 mV, clock sources, CPU
 frequency, power domains, memory retention, IO-flex 3V3).
 
-> **Gen1/gen2 mask hazard.** hal_alif's `aipm.h` selects its `memory_block_t`
-> and `*_MASK` layout with `CONFIG_ENSEMBLE_GEN2`, which no alp-sdk build
-> defines, so the `memory_blocks` masks it exposes are the gen1 layout even on
-> E8 (a gen2 part). Gen1 `BACKUP4K_MASK` is bit20, which is gen2 `FWRAM_MASK`;
-> gen2 `BACKUP4K_MASK` is bit21. Do not build `memory_blocks` from the hal_alif
-> `*_MASK` macros; use `ALP_AIPM_GEN2_*` from
-> `src/backends/power/alif_aipm_gen2.h`. Defining `CONFIG_ENSEMBLE_GEN2`
-> globally is a separate OSPI-affecting change tracked in
-> [#2785](https://github.com/alplabai/alp-sdk/issues/2785).
+> **Gen1/gen2 mask layout.** hal_alif's `aipm.h` selects its `memory_block_t`
+> and `*_MASK` layout with `CONFIG_ENSEMBLE_GEN2`. Since
+> [#2785](https://github.com/alplabai/alp-sdk/issues/2785) alp-sdk sets it for
+> `SOC_SERIES_E8` and `SOC_SERIES_E4` (gen2 parts), so the hal masks are the
+> gen2 layout there; before that they were gen1, where `BACKUP4K_MASK` is bit20
+> (gen2 `FWRAM_MASK`) instead of bit21. The power backend still builds
+> `memory_blocks` from `ALP_AIPM_GEN2_*` in
+> `src/backends/power/alif_aipm_gen2.h`, and `alif_se_power.c` fails the build
+> if the hal masks ever disagree with it; new code should do the same.
 
 ```c
 run_profile_t p;
@@ -383,7 +383,7 @@ error_code)`, with `OSPI_WRITE_OTP_KEY_OSPI0/1` and
 (`se_services/include/services_lib_api.h`).
 
 That symbol's *body* is not compiled anywhere in the Apache-2.0 hal_alif
-module pinned by this SDK (v2.3.0) -- `se_services/` ships only
+module pinned by this SDK (v2.4.0) -- `se_services/` ships only
 `se_service.c`, and every low-level `SERVICES_*` prototype in
 `services_lib_api.h` (pinmux, pad control, uart_write, ospi_write_key, dmpu,
 verify_image, ...) is declared, never defined, there; only the higher

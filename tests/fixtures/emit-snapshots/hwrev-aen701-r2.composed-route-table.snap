@@ -1,0 +1,432 @@
+{
+  "board": "E1M-EVK",
+  "som": "E1M-AEN701",
+  "hw_rev": "r2",
+  "silicon_variant": "AE722F80F55D5LS",
+  "routes": [
+    {
+      "e1m": "E1M_GPIO_IO2",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_CAM_MUX_SEL",
+      "board_role": null,
+      "board_doc": "PI3WVR626 SEL pin; see `evk_cam_select_*` enum + chips/cam_mux_pi3wvr626.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO4",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_ENCODER_SW",
+      "board_role": null,
+      "board_doc": "Rotary encoder push switch (PEC11R-4215K-S0024), 10k pull-up + 0.1uF debounce.",
+      "active_low": true,
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO5",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_CAM_RST",
+      "board_role": null,
+      "board_doc": "Camera reset (active-low).",
+      "active_low": true,
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO7",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_PCIE_IOEXP_INT",
+      "board_role": null,
+      "board_doc": "INT input from the PCIe IO expander.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO8",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_I2S_MUX_EN",
+      "board_role": null,
+      "board_doc": "I2S0 74LVC157 /E, active low. CC3501E-proxied, not an Alif pin.",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 30,
+      "som_doc": "CC3501E GPIO_30 (board 2626-R2; GPIO30 moved here from IO21)."
+    },
+    {
+      "e1m": "E1M_GPIO_IO9",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_PCIE_IOEXP_RST",
+      "board_role": null,
+      "board_doc": "Reset output to the PCIe IO expander.",
+      "dispatch": "cc3501e",
+      "dispatch_pin": 12,
+      "som_doc": "CC3501E GPIO_12."
+    },
+    {
+      "e1m": "E1M_GPIO_IO10",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_PCIE0_I2C_EN",
+      "board_role": null,
+      "board_doc": "Drive high to enable I2C mux to the PCIe slot.",
+      "dispatch": "cc3501e",
+      "dispatch_pin": 35,
+      "som_doc": "CC3501E GPIO_35 (board 2626-R2)."
+    },
+    {
+      "e1m": "E1M_GPIO_IO11",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_USB2_MUX_SEL",
+      "board_role": null,
+      "board_doc": "USB2 TMUXHS221 select: 0 = USB connector, 1 = M.2 E-key USB.",
+      "dispatch": "cc3501e",
+      "dispatch_pin": 2,
+      "som_doc": "CC3501E GPIO_2."
+    },
+    {
+      "e1m": "E1M_GPIO_IO13",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_I2S_MUX_SEL",
+      "board_role": null,
+      "board_doc": "I2S0 74LVC157 S; 0 = TAS2563 amps, 1 = M.2 E-key I2S.",
+      "dispatch": "cc3501e",
+      "dispatch_pin": 13,
+      "som_doc": "CC3501E GPIO_13."
+    },
+    {
+      "e1m": "E1M_GPIO_IO15",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_BMI323_INT1",
+      "board_role": null,
+      "board_doc": "BMI323 INT1 (data-ready / motion / FIFO); CC3501E GPIO14.",
+      "dispatch": "cc3501e",
+      "dispatch_pin": 14,
+      "som_doc": "CC3501E GPIO_14."
+    },
+    {
+      "e1m": "E1M_GPIO_IO16",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_W_DISABLE2",
+      "board_role": null,
+      "board_doc": "Bluetooth disable (open-drain, active-low) on M.2 E-key.",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 17,
+      "som_doc": "CC3501E GPIO_17 (bridge READY/host-IRQ on current firmware)."
+    },
+    {
+      "e1m": "E1M_GPIO_IO17",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_W_DISABLE1",
+      "board_role": null,
+      "board_doc": "Wi-Fi disable (open-drain, active-low) on M.2 E-key.",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 16,
+      "som_doc": "CC3501E GPIO_16 (bridge SPI0 CS on current firmware)."
+    },
+    {
+      "e1m": "E1M_GPIO_IO18",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_M2E_SDIO_WAKE",
+      "board_role": null,
+      "board_doc": "M.2 E-key SDIO-path wake (active-low).",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 18,
+      "som_doc": "CC3501E GPIO_18."
+    },
+    {
+      "e1m": "E1M_GPIO_IO19",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_M2E_UART_WAKE",
+      "board_role": null,
+      "board_doc": "M.2 E-key UART-path wake (active-low).",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 19,
+      "som_doc": "CC3501E GPIO_19."
+    },
+    {
+      "e1m": "E1M_GPIO_IO20",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_SDIO_MUX_EN",
+      "board_role": null,
+      "board_doc": "SDIO 74LVC157 /E; drive low to enable mux.",
+      "active_low": true,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 26,
+      "som_doc": "CC3501E GPIO_26."
+    },
+    {
+      "e1m": "E1M_GPIO_IO21",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_SDIO_MUX_SEL",
+      "board_role": null,
+      "board_doc": "SDIO mux S; 0 = microSD slot, 1 = M.2 E-key SDIO (works only via the 3257-type bus-switch rework, see alp_e1m_evk.h). r2: not firmware-driven (dispatch: unrouted, #1854); strapped via R198/R27 to header P18, P18 open pulls S low = microSD. r1: firmware-drivable via CC3501E GPIO_30 (hw-revisions.yaml pad_route_overrides) -- never drive it LOW with P18's jumper fitted, R198 ties GPIO_30 to P18 pin 2/+3V3 through the jumper.",
+      "dispatch": "unrouted",
+      "som_doc": "Physically open on board 2626-R2 (no CC3501E or Alif termination); r1 routed it to CC3501E GPIO_30 -- see aen/hw-revisions.yaml pad_route_overrides (#1854)."
+    },
+    {
+      "e1m": "E1M_GPIO_IO22",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_PCIE_MUX_PD",
+      "board_role": null,
+      "board_doc": "Drive HIGH to power down all four PCIe lane muxes.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO23",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_PCIE_MUX_SEL",
+      "board_role": null,
+      "board_doc": "Selects M-key vs E-key routing on the PCIe lane muxes.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_PWM3",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_LED_GREEN",
+      "board_role": null,
+      "board_doc": "RGB LED green -- the PWM3 pad driven as a digital GPIO.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_PWM0",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_LED_RED",
+      "board_role": null,
+      "board_doc": "RGB LED red -- the PWM0 pad driven as a digital GPIO.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_PWM1",
+      "board_category": "gpio",
+      "board_macro": "EVK_PIN_LED_BLUE",
+      "board_role": null,
+      "board_doc": "RGB LED blue -- the PWM1 pad driven as a digital GPIO.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_I2C0",
+      "board_category": "buses",
+      "board_macro": "EVK_I2C_BUS_SENSORS",
+      "board_role": null,
+      "board_doc": "Shared sensor + IO-expander + INA236 bus.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_I2C1",
+      "board_category": "buses",
+      "board_macro": "EVK_I2C_BUS_DSI_CSI",
+      "board_role": null,
+      "board_doc": "Display + camera control I2C (touch panel, camera-side I2C config).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_I3C0",
+      "board_category": "buses",
+      "board_macro": "EVK_I2C_BUS_ARDUINO",
+      "board_role": null,
+      "board_doc": "Arduino UNO header I2C ride on I3C0 (I3C is backwards-compatible with classic I2C).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_SPI1",
+      "board_category": "buses",
+      "board_macro": "EVK_SPI_BUS_ARDUINO",
+      "board_role": null,
+      "board_doc": "Arduino UNO header SPI; terminates on the on-module CC3501E, not the main SoC.",
+      "dispatch": "cc3501e",
+      "som_doc": "Inter-chip SPI1 fast path; CC3501E acts as SPI peripheral."
+    },
+    {
+      "e1m": "E1M_UART0",
+      "board_category": "buses",
+      "board_macro": "EVK_UART_PORT_DEBUG",
+      "board_role": null,
+      "board_doc": "Console UART exposed on the JTAG/SWD-side debug header.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_UART1",
+      "board_category": "buses",
+      "board_macro": "EVK_UART_PORT_ARDUINO",
+      "board_role": null,
+      "board_doc": "Arduino UNO header UART (D0/D1); CK_RXD = UART1_TX, CK_TXD = UART1_RX.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM0",
+      "board_category": "pwm",
+      "board_macro": "EVK_PWM_LED_RED",
+      "board_role": null,
+      "board_doc": "RGB LED red; schematic-wired via PWM0 (non-contiguous with G/B).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM1",
+      "board_category": "pwm",
+      "board_macro": "EVK_PWM_LED_BLUE",
+      "board_role": null,
+      "board_doc": "RGB LED blue channel.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM1",
+      "board_category": "pwm",
+      "board_macro": "EVK_ARD_PWM1",
+      "board_role": null,
+      "board_doc": "Arduino header CK_PWM1; shares E1M_PWM1 with LED_BLUE.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM2",
+      "board_category": "pwm",
+      "board_macro": "EVK_ARD_PWM4",
+      "board_role": null,
+      "board_doc": "Arduino header CK_PWM4 = E1M_PWM2.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM3",
+      "board_category": "pwm",
+      "board_macro": "EVK_PWM_LED_GREEN",
+      "board_role": null,
+      "board_doc": "RGB LED green channel.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM4",
+      "board_category": "pwm",
+      "board_macro": "EVK_ARD_PWM2",
+      "board_role": null,
+      "board_doc": "Arduino header CK_PWM2 = E1M_PWM4.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM5",
+      "board_category": "pwm",
+      "board_macro": "EVK_ARD_PWM3",
+      "board_role": null,
+      "board_doc": "Arduino header CK_PWM3 = E1M_PWM5.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_PWM6",
+      "board_category": "pwm",
+      "board_macro": "EVK_MB_PWM",
+      "board_role": null,
+      "board_doc": "mikroBUS PWM pin.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC0",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A0",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A0 analog input. SHARED with the mikroBUS click ANA pin (net CK_ANA reaches ARD.A0 through R52, R63 pulldown, C60 filter) -- see the Arduino-A0 / mikroBUS-ANA convenience macros in alp_e1m_evk.h. There is no BOARD_ID divider on this board; no BOARD_ID net exists in the EVK netlist.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC1",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A1",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A1 analog input.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC2",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A2",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A2 analog input.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC3",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A3",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A3 analog input.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC4",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A4",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A4 analog input (shared with I2C SDA on classic UNO boards).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC5",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_ARDUINO_A5",
+      "board_role": null,
+      "board_doc": "Arduino UNO header A5 analog input (shared with I2C SCL on classic UNO boards).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC6",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_DAC0_LOOPBACK",
+      "board_role": null,
+      "board_doc": "DAC0 output loopback sense (net A6: R88 series from DAC0_OUT, R89 pulldown, C107 filter). NOT the mikroBUS AN pin -- mikroBUS ANA is shared with Arduino A0 on E1M_ADC0, see EVK_ADC_ARDUINO_A0.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ADC7",
+      "board_category": "adc",
+      "board_macro": "EVK_ADC_DAC1_LOOPBACK",
+      "board_role": null,
+      "board_doc": "DAC1 output loopback sense (net A7: R90 series from DAC1_OUT, R91 pulldown, C108 filter). There is no VBAT net anywhere in the EVK netlist -- this channel cannot be used for battery-voltage sensing.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_DAC0",
+      "board_category": "dac",
+      "board_macro": "EVK_DAC_ARDUINO_DAC0",
+      "board_role": null,
+      "board_doc": "Arduino-shield-style DAC0 output exposed on header J3.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_DAC1",
+      "board_category": "dac",
+      "board_macro": "EVK_DAC_AUDIO_LINE_OUT",
+      "board_role": null,
+      "board_doc": "Auxiliary line-level audio output (analog, sums with TAS2563 mix).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_I2S0",
+      "board_category": "i2s",
+      "board_macro": "EVK_I2S_AUDIO_CODEC",
+      "board_role": null,
+      "board_doc": "Routed through the 74LVC157 mux to either the TAS2563 amps (default select) or the M.2 E-key I2S; see EVK_PIN_I2S_MUX_SEL. On EVK rev 2626-R2 the mux is wired backwards for this direction regardless of SEL -- confirmed against the netlist, I2S0_WS/SCLK/SDO are the mux's Y OUTPUTS, not inputs, so enabling it (EVK_PIN_I2S_MUX_EN low) cannot route audio out to either destination and instead contends with the SoC's own I2S3 TX pads; alp-sdk#2077.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_I2S1",
+      "board_category": "i2s",
+      "board_macro": "EVK_I2S_PDM_MIC",
+      "board_role": null,
+      "board_doc": "PDM mic capture (4x MP34DT05 mics).",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_CAN0",
+      "board_category": "can",
+      "board_macro": "EVK_CAN_VEHICLE_BUS",
+      "board_role": null,
+      "board_doc": "TCAN1044A transceiver on header J9; termination via jumpers JP1-JP4.",
+      "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_ENC0",
+      "board_category": "qenc",
+      "board_macro": "EVK_ENC_ROTARY",
+      "board_role": null,
+      "board_doc": "PEC11R-4215K-S0024 rotary encoder (designator E1, 2626-R2 EVK schematic netlist): ENC0_X = A phase, ENC0_Y = B phase, 24 PPR; push switch on EVK_PIN_ENCODER_SW (E1M_GPIO_IO4).",
+      "dispatch": "direct"
+    }
+  ]
+}

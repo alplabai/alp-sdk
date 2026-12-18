@@ -22,7 +22,7 @@ from . import cameras as _cameras
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
 from .secure import (emit_sysbuild_conf, emit_tfm_sysbuild_conf,
-                      sysbuild_family_base_conf)
+                      sysbuild_default_signing_key, sysbuild_family_base_conf)
 
 
 def iter_buildable_slices(project: BoardProject):
@@ -319,15 +319,18 @@ def _tokenize(path: Path, base_dir: Path, repo: Path) -> str:
     emitted on one machine/checkout can be materialised faithfully on
     another -- the split-brain risk a baked-in absolute path invites.
 
-    Prefers `${PROJECT_ROOT}` (the project's own board.yaml directory) since
-    most anchored paths are project-owned; falls back to `${SDK_ROOT}` for
-    paths the SDK itself owns (e.g. the family sysbuild base, the stock
-    M-core shim app). Raises `UnrootedPathError` for a path under neither
+    Prefers the MORE SPECIFIC (deeper) root when both contain the path -- an
+    SDK nested inside the project dir must tokenize an SDK-owned path as
+    `${SDK_ROOT}`, not `${PROJECT_ROOT}/<sdk>/...` -- and `${PROJECT_ROOT}`
+    on a tie (the family sysbuild base and the stock M-core shim app are
+    SDK-owned; most other anchored paths are project-owned). Raises
+    `UnrootedPathError` for a path under neither
     root -- never returns a bare absolute path, so a non-hermetic path can
     never silently reach a `planPathMode: tokened` plan.
     """
     path = Path(path)
-    for root, token in ((base_dir, "${PROJECT_ROOT}"), (repo, "${SDK_ROOT}")):
+    roots = ((base_dir, "${PROJECT_ROOT}"), (repo, "${SDK_ROOT}"))
+    for root, token in sorted(roots, key=lambda r: -len(Path(r[0]).parts)):
         try:
             rel = path.relative_to(root)
         except ValueError:
@@ -475,6 +478,37 @@ def _slice_command(
                     if family_base else [_tokenize(sb_conf, base_dir, REPO)]
                 )
                 defines.append(f"-DSB_CONF_FILE={';'.join(sb_conf_files)}")
+                # The curated base carries no signing key (a conf file
+                # cannot hold an absolute path; a relative one resolves
+                # against MCUBOOT_DIR / WEST_TOPDIR, #2950), so pass the
+                # shared dev key as an absolute, SDK-anchored -D.
+                user_key = ((project.boot or {}).get("signing") or {}).get(
+                    "key_file")
+                default_key = sysbuild_default_signing_key(project)
+                if user_key:
+                    # board.schema.json: key_file is relative to the project
+                    # root.  Resolve it against the board.yaml directory and
+                    # pass an anchored absolute -D (never a bare-relative
+                    # path, which MCUboot/the signer resolve elsewhere).
+                    key_path = Path(user_key)
+                    if not key_path.is_absolute():
+                        key_path = base_dir / key_path
+                    if not key_path.is_file():
+                        raise OrchestratorError(
+                            "boot.signing.key_file resolves to "
+                            f"{key_path.as_posix()}, which is not a file; "
+                            "key_file is relative to the board.yaml "
+                            "directory (or give an absolute path)")
+                    try:
+                        key_val = _tokenize(key_path, base_dir, REPO)
+                    except UnrootedPathError:
+                        key_val = key_path.as_posix()
+                    defines.append(
+                        f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key_val}"')
+                elif default_key is not None:
+                    defines.append(
+                        "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="
+                        f'"{_tokenize(default_key, base_dir, REPO)}"')
         # Wire the slice's materialised per-core Kconfig fragment
         # (`_slice_config_artefact` -> build_dir/alp.conf, carried in the
         # plan's `configArtefacts`) into the build command via

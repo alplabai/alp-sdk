@@ -6,7 +6,8 @@
 #   e1m-v2n-som.dtsi    on-module V2N: dual GbE PHYs, eMMC, xSPI NOR,
 #                       DRP-AI reserved memory, core rails.
 #   e1m-v2n-ownership.dtsi  GENERATED (scripts/gen_linux_ownership_dt.py): the
-#                       per-product core-ownership nodes (UART0/1, SPI0, CAN-FD).
+#                       per-product core-ownership nodes (UART0/1, SPI0, I3C, SCI-B
+#                       SPI1/SPI2, CAN-FD).
 #   e1m-v2n-drpai.dtsi  the &drpai0 enable that claims that reserved memory.
 #                       Installed ONLY when meta-rz-drpai is in bblayers
 #                       (it creates the label); stubbed out otherwise --
@@ -91,6 +92,8 @@ SRC_URI:append = " \
     file://0030-media-i2c-ov9282-add-1280x800-and-640x400-modes.patch \
     file://0031-gpio-gd32-bridge-gate-IO15-IO26-on-protocol-minor-16.patch \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
+    file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
+    file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
@@ -399,15 +402,16 @@ do_configure:prepend() {
         fi
     fi
 
-    # Opt-in CAM0 sources (#1149, #2633): the wrapper dts + fragment must sit next
-    # to the board dts or the cam0 dtb has no rule to build.
+    # Opt-in CAM0 (#1149, #2633, #2963): U-Boot's alp_fdtfile forces the stock
+    # board dtb name on every boot, so the camera fragment is folded INTO that
+    # dtb (an #include appended to the staged board dts), not built as a second dtb.
     if [ -n "${ALP_CAMERA_CAM0}" ]; then
         install -m 0644 "${WORKDIR}/e1m-x-evk-cam0-${ALP_CAMERA_CAM0}.dtsi" \
             "${ALP_DTS_DST}/e1m-x-evk-cam0-sensor.dtsi"
-        install -m 0644 \
-            "${WORKDIR}/e1m-v2n101-x-evk-cam0.dts" \
-            "${WORKDIR}/e1m-v2m101-x-evk-cam0.dts" \
-            "${ALP_DTS_DST}/"
+        for board_dts in e1m-v2n101-x-evk.dts e1m-v2m101-x-evk.dts; do
+            printf '%s\n' '#include "e1m-x-evk-cam0-sensor.dtsi"' \
+                >> "${ALP_DTS_DST}/${board_dts}"
+        done
     fi
 
     # DRP1: branch on the variable, same reasoning as the DRPAI branch below.
@@ -460,8 +464,8 @@ SRC_URI:append = " \
     file://pcie-ep-trim.cfg \
 "
 
-# On-module RTC (all six V2N-family SKUs carry the same RV-3028-C7 --
-# see rtc_external: in each metadata/e1m_modules/E1M-V2{N,M}10{1,2,3}.yaml).
+# On-module RTC (all twelve V2N-family SKUs carry the same RV-3028-C7 --
+# see rtc_external: in each metadata/e1m_modules/E1M-V2{N,M}10{1..6}.yaml).
 # Unconditional like the two trims above, not per-machine like
 # display.cfg: this is a SoM-level fact, not a carrier one.
 SRC_URI:append = " file://rv3028-rtc.cfg"
@@ -501,12 +505,14 @@ SRC_URI:append = "${@' file://usb-gadget.cfg' if d.getVar('ALP_ENABLE_USB_GADGET
 SRC_URI:append = " file://camera-sensors.cfg"
 
 # Selecting a camera is one variable.  ALP_CAMERA_CAM0 = "<module_id>" (a file
-# stem in metadata/camera_modules/) builds renesas/e1m-v2{n,m}101-x-evk-cam0.dtb
-# in addition to the default dtb (which stays in KERNEL_DEVICETREE as the
-# fallback) from the generated fragment e1m-x-evk-cam0-<module_id>.dtsi; the
-# bootloader `fdtfile` must then name that dtb.  Unset (the default): the
-# shipped dtb is unchanged.  Adding a camera is a metadata-only change:
-# regenerate with scripts/gen_camera_dt.py.  See docs/v2n-camera-csi.md.
+# stem in metadata/camera_modules/) folds the generated fragment
+# e1m-x-evk-cam0-<module_id>.dtsi into the shipped e1m-v2{n,m}101-x-evk.dtb.
+# It is NOT a separate dtb: U-Boot's alp_fdtfile resets fdtfile to the stock
+# name from a fixed family table on every boot and fdtfile is not in the
+# writable env list, so no other dtb name could ever be selected (#2963).
+# Unset (the default): the shipped dtb is unchanged.  Adding a camera is a
+# metadata-only change: regenerate with scripts/gen_camera_dt.py.  See
+# docs/v2n-camera-csi.md.
 ALP_CAMERA_CAM0 ??= ""
 ALP_CAM_FRAGMENT_DIR := "${THISDIR}/${PN}"
 python () {
@@ -522,6 +528,4 @@ python () {
         bb.fatal("ALP_CAMERA_CAM0 = '%s' has no generated fragment; available module ids: %s"
                  % (sel, ', '.join(have)))
 }
-ALP_CAM0_DTB = "${@'e1m-v2m101-x-evk-cam0' if 'v2m' in d.getVar('MACHINE') else 'e1m-v2n101-x-evk-cam0'}"
-KERNEL_DEVICETREE:append = "${@' renesas/' + d.getVar('ALP_CAM0_DTB') + '.dtb' if d.getVar('ALP_CAMERA_CAM0') else ''}"
-SRC_URI += "${@' file://e1m-x-evk-cam0-' + d.getVar('ALP_CAMERA_CAM0') + '.dtsi file://e1m-v2n101-x-evk-cam0.dts file://e1m-v2m101-x-evk-cam0.dts' if d.getVar('ALP_CAMERA_CAM0') else ''}"
+SRC_URI += "${@' file://e1m-x-evk-cam0-' + d.getVar('ALP_CAMERA_CAM0') + '.dtsi' if d.getVar('ALP_CAMERA_CAM0') else ''}"

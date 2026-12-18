@@ -170,6 +170,15 @@ int main(void)
 	printk("input      : %u bytes (zero-filled)\n", (unsigned)input->bytes);
 
 	/*
+	 * Clear the output tensor before invoking.  The arena sits in SRAM0, which
+	 * gets no load-copy and holds power-on garbage (or a previous run's result),
+	 * so "output is non-zero" only proves the NPU wrote it if the output starts
+	 * at zero.  The tensor is allocated (AllocateTensors) and valid here.
+	 */
+	TfLiteTensor *output = interpreter.output(0);
+	memset(output->data.raw, 0, output->bytes);
+
+	/*
 	 * Run inference.  When the interpreter reaches the fused Ethos-U op,
 	 * ethosu.cc -> ethosu_invoke_v3() streams the command stream to the NPU and
 	 * blocks on the NPU IRQ until completion.  kTfLiteOk == the NPU finished.
@@ -185,8 +194,7 @@ int main(void)
 	 * Read the output tensor.  Latch the first bytes + the argmax for the
 	 * RESULT line and for the SWD symbol read.
 	 */
-	TfLiteTensor *output = interpreter.output(0);
-	g_out_bytes          = (uint32_t)output->bytes;
+	g_out_bytes = (uint32_t)output->bytes;
 
 	uint32_t n           = output->bytes < 16u ? output->bytes : 16u;
 	int      best_i      = -1;

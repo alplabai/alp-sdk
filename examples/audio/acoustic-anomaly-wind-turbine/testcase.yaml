@@ -8,7 +8,7 @@ sample:
     fallback) for drivetrain tonals + gross blade aero-anomalies.
     native_sim runs synthetic acoustics + a canned RPM track.
 common:
-  tags: audio ai inference industrial predictive-maintenance marketing showcase
+  tags: [audio, ai, inference, industrial, predictive-maintenance, marketing, showcase]
 tests:
   alp_sdk.example.acoustic_anomaly_wind_turbine.native_sim:
     platform_allow:

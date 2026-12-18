@@ -370,7 +370,7 @@ def test_curated_library_kconfig_resolves_against_explicit_metadata_root(
 
     Mutates the scratch root's cmsis-dsp manifest exactly as the
     adversarial review's manual repro did: swap
-    `CONFIG_CMSIS_DSP_TRANSFORM=y` for a scratch-only marker line. The
+    `CONFIG_CMSIS_DSP=y` for a scratch-only marker line. The
     emitted alp.conf must carry the marker and must NOT carry the
     in-tree-only symbol.
     """
@@ -378,10 +378,10 @@ def test_curated_library_kconfig_resolves_against_explicit_metadata_root(
     shutil.copytree(REPO / "metadata", meta)
     manifest = meta / "libraries" / "cmsis-dsp.yaml"
     text = manifest.read_text(encoding="utf-8")
-    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" in text, (
-        "cmsis-dsp.yaml no longer declares CONFIG_CMSIS_DSP_TRANSFORM=y")
+    assert "CONFIG_CMSIS_DSP=y" in text, (
+        "cmsis-dsp.yaml no longer declares CONFIG_CMSIS_DSP=y")
     manifest.write_text(
-        text.replace("CONFIG_CMSIS_DSP_TRANSFORM=y",
+        text.replace("CONFIG_CMSIS_DSP=y",
                      "CONFIG_SCRATCH_ONLY_MARKER=y"),
         encoding="utf-8")
 
@@ -403,13 +403,13 @@ cores:
     project = load_board_yaml(path, metadata_root=meta)
     out = _slice_alp_conf(project, project.cores["m33_sm"])
     assert "CONFIG_SCRATCH_ONLY_MARKER=y" in out
-    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" not in out
+    assert "CONFIG_CMSIS_DSP=y" not in out
 
     # Same board, no override: must resolve against the real in-tree
     # manifest and emit the REAL symbol, not the scratch marker.
     project_intree = load_board_yaml(path)
     out_intree = _slice_alp_conf(project_intree, project_intree.cores["m33_sm"])
-    assert "CONFIG_CMSIS_DSP_TRANSFORM=y" in out_intree
+    assert "CONFIG_CMSIS_DSP=y" in out_intree
     assert "CONFIG_SCRATCH_ONLY_MARKER=y" not in out_intree
 
 

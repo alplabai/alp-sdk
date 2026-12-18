@@ -60,6 +60,7 @@ from .partition import resolve_storage_partitions
 from .slugs import (
     _BLOCK_SLUGS,
     _board_define_slug,
+    _board_hw_rev_define,
     _slugs_from_helper_firmware,
     _slugs_from_on_module,
     _som_define_slug,
@@ -861,6 +862,13 @@ def _emit_som_caps(
                          "leaves silicon capabilities unpopulated "
                          "(SoM preset silicon_capabilities.unpopulated).")
         opt = f"-DALP_BOARD_{_board_define_slug(project.board_name)}"
+        # Carrier hw_rev selector for the generated routes header (#3163);
+        # None for the default revision, so its fragment is unchanged.
+        rev_def = _board_hw_rev_define(project)
+        if rev_def:
+            lines.append(f"# + carrier hw_rev {project.board_hw_rev}: selects "
+                         "that revision's routes in the generated board header.")
+            opt = f"{opt} -D{rev_def}"
         if som_def:
             opt = f"{opt} {som_def}"
         lines.append(f'CONFIG_COMPILER_OPT="{opt}"')
@@ -1548,6 +1556,44 @@ def _emit_cross_core_shmem_cache(
     ]
 
 
+def _emit_rpmsg_link(
+    project: "BoardProject",
+    slice_: Slice,
+) -> list[str]:
+    """CONFIG_ALP_SDK_RPC_LINK=y for a Zephyr slice that is an endpoint of a `kind: rpmsg` `ipc:` entry (#3066).
+
+    `zephyr/kconfigs/mproc-rpc-usb.kconfig` says heterogeneous projects get
+    `<alp/rpc.h>`'s transport switched on by this per-core alp.conf, but only
+    the D-cache line was ever emitted, so every such example hand-wrote the
+    MBOX / IPC_SERVICE / OPENAMP / ALP_SDK_RPC block.  ALP_SDK_RPC_LINK
+    `imply`s that stack, so which pieces land is the board tree's call: the
+    Alif MHUv2 + static-vrings backend on the AEN M55 cores, the V2N/V2M CM33
+    backend (zephyr/drivers/ipc) on the E1M-V2N101 / V2M101 M33, and nothing on
+    a build whose tree has no matching ipc node (on native_sim / ARCH_POSIX the
+    symbol implies nothing, so the same alp.conf still feeds those twister
+    runs).  `raw_shmem` / `mailbox_only` entries are
+    untouched: `<alp/mproc.h>` needs no ipc_service.
+
+    No heap is emitted: alp.conf loads after prj.conf, so an emitted value would
+    override the app's own sizing (microros-ros2-v2n needs 32 KiB).  OpenAMP /
+    libmetal need one, so the app sets CONFIG_HEAP_MEM_POOL_SIZE itself.
+    """
+    if not any(
+        entry.kind == "rpmsg" and slice_.core_id in entry.endpoints
+        for entry in project.ipc
+    ):
+        return []
+    return [
+        "# board.yaml ipc[].kind: rpmsg names this core as an endpoint: switch",
+        "# on <alp/rpc.h>'s transport.  ALP_SDK_RPC_LINK implies the MBOX +",
+        "# ipc_service + OpenAMP stack this core's board tree supports (AEN M55:",
+        "# MHUv2 + static vrings; V2N/V2M M33: the alp,ipc-v2n-rpmsg backend).",
+        "# OpenAMP needs a heap: set CONFIG_HEAP_MEM_POOL_SIZE in prj.conf.",
+        "CONFIG_ALP_SDK_RPC_LINK=y",
+        "",
+    ]
+
+
 def _emit_memory(slice_: Slice) -> list[str]:
     """Per-slice memory tuning (board.yaml `cores.<id>.memory:`)."""
     lines: list[str] = []
@@ -1638,14 +1684,14 @@ def _emit_storage(project: "BoardProject") -> list[str]:
         # comment only.  Modern Zephyr does NOT define a per-partition
         # CONFIG_FS_LITTLEFS_PARTITION_<NAME> Kconfig -- the partition
         # gets matched via the DT `fixed-partitions` node + the
-        # chosen `zephyr,storage-partition` / FIXED_PARTITION_ID()
+        # chosen `zephyr,storage-partition` / PARTITION_ID()
         # macro at runtime.  Emitting a Kconfig stem trips Zephyr's
         # "assignment to undefined symbol" warning + aborts the build.
         for p in ok_partitions:
             if p.fs == "littlefs":
                 lines.append(
                     f"# partition[{p.name}] -> mount at runtime via "
-                    f"FIXED_PARTITION_ID({p.name}_partition)")
+                    f"PARTITION_ID({p.name}_partition)")
         blocked = [p for p in partitions if p.status == "blocked"]
         for p in blocked:
             lines.append(f"# BLOCKED storage[{p.name}]: "
@@ -2143,6 +2189,7 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     lines.extend(_emit_inference(project, slice_, silicon))
     lines.extend(_emit_cross_core_shmem_cache(project, slice_, lines))
     lines.extend(_emit_memory(slice_))
+    lines.extend(_emit_rpmsg_link(project, slice_))
     lines.extend(_emit_power(slice_))
     lines.extend(_emit_storage(project))
     lines.extend(_emit_ota(project))
@@ -2266,6 +2313,12 @@ def _slice_local_conf(project: BoardProject, slice_: Slice) -> str:
                                     project.effective_metadata_root())
     if soc_symbol:
         lines.append(f'ALP_SDK_SOC ?= "{soc_symbol}"')
+    # Carrier hw_rev selector (#3163) -> recipe -DALP_BOARD_HW_REV_DEFINE ->
+    # an INTERFACE compile definition on alp_sdk_headers.  Only for a
+    # revision that changes routes, so the default stays byte-identical.
+    rev_def = _board_hw_rev_define(project)
+    if rev_def:
+        lines.append(f'ALP_SDK_BOARD_HW_REV_DEFINE ?= "{rev_def}"')
     auto_order = _inference_auto_order(project.som_preset)
     if auto_order:
         lines.append(f'ALP_SDK_INFERENCE_AUTO_ORDER ?= "{",".join(auto_order)}"')
@@ -2306,7 +2359,7 @@ def _slice_local_conf(project: BoardProject, slice_: Slice) -> str:
         if sto.get("total_size_mb"):
             lines.append(f'MENDER_STORAGE_TOTAL_SIZE_MB ?= "{sto["total_size_mb"]}"')
         if ota.get("poll_interval_s"):
-            lines.append(f'MENDER_INVENTORY_INTERVAL ?= "{ota["poll_interval_s"]}"')
+            lines.append(f'MENDER_UPDATE_POLL_INTERVAL_SECONDS ?= "{ota["poll_interval_s"]}"')
 
     return "\n".join(lines) + "\n"
 
@@ -2351,6 +2404,11 @@ def _slice_cmake_args(project: BoardProject, slice_: Slice) -> str:
     # extra_args for native_sim testcases).
     if project.board_name:
         lines.append(f"-DALP_BOARD_{_board_define_slug(project.board_name)}")
+    # Carrier hw_rev selector (#3163): a bare guard like ALP_BOARD_*, so a
+    # baremetal configure turns it into a real compile definition.
+    rev_def = _board_hw_rev_define(project)
+    if rev_def:
+        lines.append(f"-D{rev_def}")
     if slice_.toolchain:
         lines.append(f"-DALP_TOOLCHAIN={slice_.toolchain}")
     # `cameras:` -> the same -DSHIELD the build command carries.

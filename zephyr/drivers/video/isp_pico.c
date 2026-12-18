@@ -16,7 +16,7 @@
  * so it survives a `west update`.  Retire onto the opt-in sdk-alif fork
  * compatible once the ISP node is repointed AND bench-verified.
  * See docs/adr/0017-alp-sdk-over-the-vendor-sdk.md.
- * COMPILES + LINKS against hal_alif v2.3.0 (west.yml pinned): the two headers
+ * COMPILES + LINKS against hal_alif v2.4.0 (west.yml pinned): the two headers
  * this TU needed, <zephyr/drivers/video/isp-vsi.h> and its
  * isp_ctrl_params.h, are vendored VERBATIM (Apache-2.0) into
  * zephyr/include/zephyr/drivers/video/ -- see the HAL_ALIF note below.
@@ -57,7 +57,7 @@
  * !!! HAL_ALIF VERSION MISMATCH -- RESOLVED (was FLAGGED) !!!
  * This 2026 isp_pico.c was authored against a NEWER hal_alif libisp wrapper than
  * the one that used to be vendored locally (modules/hal/alif/drivers/isp/isp_wrapper,
- * 2025).  west.yml now pins hal_alif v2.3.0, whose isp_wrapper/src/isp_api_wrapper.c
+ * 2025).  west.yml now pins hal_alif v2.4.0, whose isp_wrapper/src/isp_api_wrapper.c
  * itself #includes <zephyr/drivers/video/isp-vsi.h> -- so the missing-header
  * blocker is upstream's too, and it ships a 3-arg
  * isp_vsi_bottom_half(dev, init_cfg, mi_mis) that already matches this driver's
@@ -81,7 +81,7 @@
 LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 
 #include <zephyr/drivers/video.h>
-#include <zephyr/drivers/video-controls.h>
+#include <zephyr/video/controls.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -91,12 +91,11 @@ LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 #include <zephyr/drivers/video/video_alif.h>
 #include <soc_memory_map.h>
 #include <zephyr/cache.h>
-/* Upstream's private drivers/video/video_device.h (put on the include path by
- * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir) -- needed for
- * VIDEO_DEVICE_DEFINE, below, so v4.4's control-registry walk
- * (video_find_ctrl(), drivers/video/video_ctrls.c) can chain from this
- * device to its upstream controller. */
-#include "video_device.h"
+/* Upstream's private drivers/video/video_common.h (on the include path via
+ * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir): VIDEO_DEVICE_DEFINE,
+ * video_init_ctrl() and friends, which 4.5 folded in from video_ctrls.h and
+ * video_device.h. */
+#include "video_common.h"
 #include "isp_sns_gain_conv.h"
 
 /*
@@ -120,11 +119,11 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_FP_HARDABI),
 
 /*
  * alp-sdk glue (Alp Lab AB): modules/hal/alif/drivers/isp/isp_wrapper/src/
- * isp_api_wrapper.c declares `extern int log_level(void);` and takes its
- * address for VsiLogLevelSet() (the wrapper's own public log API,
- * inc/lib/vsios_log.h) -- that header's contract is for the CALLER to supply
- * this getter; hal_alif ships no definition anywhere in the module, so
- * without it the final link fails with an undefined reference.  This is a
+ * isp_api_wrapper.c takes the address of log_level() for VsiLogLevelSet()
+ * (the wrapper's own public log API, inc/lib/vsios_log.h).  hal_alif v2.4.0
+ * ships a __weak log_level() there; this strong definition overrides it and
+ * is kept because upstream's reads the log filter and so needs CONFIG_LOG,
+ * which the CONFIG_LOG=n RAM-run configs do not have.  This is a
  * direct pass-through, not new logic: VsiLogLevel_t (vsios_log.h) numbers its
  * levels identically to Zephyr's LOG_LEVEL_* for every level both define
  * (NONE=0, ERR=1, WARN/WRN=2, INFO/INF=3, DEBUG/DBG=4).  CONFIG_LOG_DEFAULT_LEVEL
@@ -269,7 +268,9 @@ static const struct video_format_cap supported_tpg_fmts[] = {
  * SetChnAttr for the channel.  So the fourccs below are dropped from this
  * list because they map to an input-only Bayer enum:
  *   BGGR/GBRG/GRBG/RGGB {8,10,12} (isp_pixelfmt_from_fourcc:201-224)
- * ...and these are dropped because they map to -1 (unhandled -> "Unsupported
+ * ...GREY is not an output format either: hal_alif v2.4.0 maps it to
+ * ISP_MODE_RAW + PIXEL_FORMAT_BGGR8, an input-only Bayer placeholder.
+ * These are also dropped because they map to -1 (unhandled -> "Unsupported
  * Channel pixel format!", isp_api_wrapper.c:577-580) or to a Bayer enum via a
  * TODO hack instead of the RAW* family:
  *   VIDEO_PIX_FMT_Y10, VIDEO_PIX_FMT_Y12 (no case in isp_pixelfmt_from_fourcc
@@ -280,7 +281,7 @@ static const struct video_format_cap supported_tpg_fmts[] = {
  * genuinely output-capable PIXEL_FORMAT_E: YUYV/VYUY/UYVY (packed YUV422,
  * Alif's own DFP default MI output -- RTE_Device.h RTE_ISP_OUTPUT_FORMAT=32
  * == PIXEL_FORMAT_YUYV), NV12/NV21/NV16/NV61 (semi-planar YUV),
- * YUV422P/YUV420 (planar YUV), GREY (-> PIXEL_FORMAT_RAW8), Y12P
+ * YUV422P/YUV420 (planar YUV), Y12P
  * (-> PIXEL_FORMAT_RAW12), RGB888_PLANAR_PRIVATE.
  */
 static const struct video_format_cap supported_output_fmts[] = {
@@ -293,7 +294,6 @@ static const struct video_format_cap supported_output_fmts[] = {
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_YUYV, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_VYUY, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_UYVY, 1920, 1080),
-	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_GREY, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_Y12P, 1920, 1080),
 	ISP_VIDEO_FORMAT_CAP(VIDEO_PIX_FMT_RGB888_PLANAR_PRIVATE, 1920, 1080),
 	{ 0 },
@@ -349,8 +349,14 @@ static int isp_attach_buffer_to_hw(const struct device *dev, struct video_buffer
 		if (!i) {
 			planes[i] = POINTER_TO_UINT(local_to_global(vbuf->buffer));
 		} else {
-			size_plane = fourcc_to_plane_size(channel->output_fmt.pixelformat,
-					i - 1, vbuf->size);
+			/* Split the NEGOTIATED frame, not the whole buffer: a buffer
+			 * larger than the frame would put the chroma planes at the
+			 * wrong offset (isp_enqueue() guarantees size >= frame). */
+			size_plane = fourcc_to_plane_size(
+			    channel->output_fmt.pixelformat, i - 1,
+			    alp_isp_frame_size(channel->output_fmt.pixelformat,
+					       channel->output_fmt.width,
+					       channel->output_fmt.height));
 			if (size_plane == 0 || size_plane > vbuf->size) {
 				LOG_ERR("Unsupported format!");
 				return -ENOTSUP;
@@ -954,8 +960,8 @@ uint32_t isp_sns_exposure_ctrl_from_lines(uint32_t lines)
  * for the FIRST apply to stick), it just no longer needs re-applying every
  * time.
  *
- * Patch 0009 (zephyr/patches/hal_alif/0009-isp-setcalib-before-3a-callbacks.
- * patch) fixed the real bug behind "AWB/AE never move": the pinned hal_alif
+ * hal_alif v2.4.0's isp_vsi_init() (patch 0009 against v2.3.0) fixed the
+ * real bug behind "AWB/AE never move": hal_alif v2.3.0
  * registered the AWB/AE callbacks BEFORE SetCalib. With it, the
  * calibration's own OP_TYPE_AUTO AE+AWB converge from the FIRST stream with
  * no runtime isp_vsi_set_param() and no restart at all (bench runs 153,
@@ -1536,8 +1542,8 @@ static int isp_apply_aem_wbm(const struct device *dev, uint16_t width, uint16_t 
 }
 
 /*
- * Runs 153, 156 (patch 0009: zephyr/patches/hal_alif/
- * 0009-isp-setcalib-before-3a-callbacks.patch): the calibration's own
+ * Runs 153, 156 (SetCalib before the 3A callbacks, now in hal_alif v2.4.0
+ * itself): the calibration's own
  * OP_TYPE_AUTO AE+AWB converge from the FIRST stream with no help from this
  * driver, so a ctrl left at its calibration-matching default (range.def,
  * isp_init_controls()) needs no isp_vsi_set_param() call, ever -- just
@@ -1776,7 +1782,7 @@ static unsigned int bayer_sample_depth(uint32_t fourcc)
  * zephyr/patches.yml (path/sha256sum/module/author/email/date/upstreamable/
  * comments per entry, applied via `west patch apply`, checked by
  * scripts/verify_west_patches.py) -- see
- * zephyr/patches/hal_alif/0001-se-service-add-boot-cpu.patch for the shape
+ * zephyr/patches/hal_alif/0002-se-service-add-public-send-request.patch for the shape
  * of an existing hal_alif entry.  Do NOT hand-edit the vendored
  * isp_api_wrapper.c in the west workspace; carry the fix as a new
  * zephyr/patches/hal_alif/000N-*.patch + patches.yml entry instead, so it
@@ -2389,7 +2395,7 @@ static int isp_get_caps(const struct device *dev,
 }
 
 /* v4.4 video-API shim (Alp Lab AB): dropped the `enum video_endpoint_id ep`
- * param; the forwarded video_flush() also loses its `ep` arg.
+ * param; the forwarded video_driver_flush() also loses its `ep` arg.
  *
  * Zephyr v4.4's video_stream_stop() helper (drivers/video.h) is
  * set_stream(dev, false) THEN video_flush(dev, true), two SEPARATE
@@ -2539,7 +2545,7 @@ static int isp_flush(const struct device *dev, bool cancel)
 	data->curr_vid_buf = 0;
 	data->is_streaming = false;
 
-	video_flush(config->controller, cancel);
+	video_driver_flush(config->controller, cancel);
 
 	return 0;
 }
@@ -2558,6 +2564,22 @@ static int isp_enqueue(const struct device *dev, struct video_buffer *buf)
 		LOG_ERR("Video Buffer is not aligned to 8-byte boundary."
 			"It can result in corruption of captured image.");
 		return -ENOBUFS;
+	}
+
+	/*
+	 * The frame has to FIT.  The MI DMA writes the whole negotiated frame
+	 * from buf->buffer, so a smaller buffer is overrun into adjacent SRAM
+	 * (isp_dequeue() only warns after the fact).  Same check the CPI driver
+	 * makes in alif_cam_enqueue() (#1825).
+	 */
+	const struct channel_parameters *ch = &data->init_cfg.channel;
+	uint32_t frame_size = alp_isp_frame_size(ch->output_fmt.pixelformat, ch->output_fmt.width,
+						 ch->output_fmt.height);
+
+	if (frame_size > buf->size) {
+		LOG_ERR("Frame needs %u bytes, buffer holds %u -- refusing to DMA past the end",
+			frame_size, (uint32_t)buf->size);
+		return -EINVAL;
 	}
 
 	buf->bytesused = 0;
@@ -2875,7 +2897,7 @@ int video_isp_init(const struct device *dev)
 	k_work_queue_init(&data->cb_workq);
 	k_work_queue_start(&data->cb_workq, isp_cb_workq, K_KERNEL_STACK_SIZEOF(isp_cb_workq),
 			   K_PRIO_COOP(WORKQ_PRIORITY), NULL);
-	k_thread_name_set(&data->cb_workq.thread, "isp_work_helper");
+	k_thread_name_set(k_work_queue_thread_get(&data->cb_workq), "isp_work_helper");
 
 	/*
 	 * Setup FIFO for ISP driver.

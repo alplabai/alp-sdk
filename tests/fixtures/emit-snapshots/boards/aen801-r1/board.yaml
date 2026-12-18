@@ -1,0 +1,16 @@
+# board.yaml -- r1 routing guard fixture (emit-snapshot only, never built).
+#
+# The r1 golden sits beside boards/aen801-r2's so a test can prove the guard
+# tells revisions apart: the two tables must differ at exactly the pads
+# aen/hw-revisions.yaml lists under r1 `pad_route_overrides:` (#3155).
+
+som:
+  sku: E1M-AEN801
+  hw_rev: r1
+
+preset: e1m-evk
+
+cores:
+  m55_hp:
+    app: ./src
+    peripherals: []

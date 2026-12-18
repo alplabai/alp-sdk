@@ -230,11 +230,26 @@ __weak int alp_som_power_pad_read(const struct gpio_dt_spec *s)
 
 static bool _pads_applied;
 
+/* Apply the domains' pinctrl state once.  Shared by pin_assert() and prior_active():
+ * the state enables each pad's input buffer, so a pad read before it is applied
+ * returns 0 whatever the pad carries. */
+static alp_status_t pads_ensure(void)
+{
+	if (_pads_applied) {
+		return ALP_OK;
+	}
+	alp_status_t pa = alp_som_power_pads_apply();
+	if (pa == ALP_OK) {
+		_pads_applied = true;
+	}
+	return pa;
+}
+
 static alp_status_t pin_assert(const struct gpio_dt_spec *s, bool asserted)
 {
 	if (s->port == NULL || !device_is_ready(s->port)) {
-		/* A pad whose GPIO controller is disabled in the devicetree: the board or the
-		 * app overlay must enable it (&gpio5 / &gpio11 for the backlight and PHY reset). */
+		/* A pad whose GPIO controller is disabled in the devicetree: the stock board
+		 * trees enable these ports (&gpio5 / &gpio11 for the backlight and PHY reset). */
 		printk("som_power: pad P?_%u unusable: GPIO controller %s\n",
 		       (unsigned)s->pin,
 		       (s->port == NULL) ? "disabled in the devicetree" : "not ready");
@@ -243,12 +258,9 @@ static alp_status_t pin_assert(const struct gpio_dt_spec *s, bool asserted)
 	/* The pads are muxed and pad-configured by the node's pinctrl-0 state, applied
 	 * once before the first drive.  A missing or failing state refuses the drive:
 	 * levels written to an unmuxed pad would be reported as success and do nothing. */
-	if (!_pads_applied) {
-		alp_status_t pa = alp_som_power_pads_apply();
-		if (pa != ALP_OK) {
-			return pa;
-		}
-		_pads_applied = true;
+	alp_status_t pa = pads_ensure();
+	if (pa != ALP_OK) {
+		return pa;
 	}
 	int rc = gpio_pin_configure_dt(s, asserted ? GPIO_OUTPUT_ACTIVE : GPIO_OUTPUT_INACTIVE);
 	if (rc != 0) {
@@ -353,20 +365,26 @@ static alp_status_t rv3028_clkout_restore(const struct i2c_dt_spec *i2c, bool pr
  * Arming the countdown goes through the chip driver instead (rtc hook,
  * som_power_rv3028.c): that procedure (App Manual Sec. 4.8.2) is not duplicated. */
 
-#define RV3028_REG_SECONDS   0x00u
-#define RV3028_REG_STATUS    0x0Eu
-#define RV3028_REG_CONTROL_2 0x10u
-#define RV3028_STATUS_PORF   0x01u
-#define RV3028_STATUS_EVF    0x02u
-#define RV3028_STATUS_AF     0x04u
-#define RV3028_STATUS_TF     0x08u
-#define RV3028_STATUS_UF     0x10u
-#define RV3028_STATUS_FLAGS  0x7Fu /* every latchable flag; EEbusy (bit7) is read-only */
-#define RV3028_CTRL2_UIE     0x20u
-#define RV3028_CTRL1_TE      0x04u
-#define RV3028_CTRL2_EIE     0x04u
-#define RV3028_CTRL2_AIE     0x08u
-#define RV3028_CTRL2_TIE     0x10u
+#define RV3028_REG_SECONDS    0x00u
+#define RV3028_REG_STATUS     0x0Eu
+#define RV3028_REG_CONTROL_2  0x10u
+#define RV3028_REG_EVENT_CTRL 0x13u
+#define RV3028_EVCTRL_EHL     0x40u
+#define RV3028_EVCTRL_ET      0x30u
+#define RV3028_EVCTRL_ET_3_9  0x10u /* ET = 01: level detect, 3.9 ms filter */
+#define RV3028_EVCTRL_TSS     0x01u
+#define RV3028_CTRL2_TSE      0x80u
+#define RV3028_STATUS_PORF    0x01u
+#define RV3028_STATUS_EVF     0x02u
+#define RV3028_STATUS_AF      0x04u
+#define RV3028_STATUS_TF      0x08u
+#define RV3028_STATUS_UF      0x10u
+#define RV3028_STATUS_FLAGS   0x7Fu /* every latchable flag; EEbusy (bit7) is read-only */
+#define RV3028_CTRL2_UIE      0x20u
+#define RV3028_CTRL1_TE       0x04u
+#define RV3028_CTRL2_EIE      0x04u
+#define RV3028_CTRL2_AIE      0x08u
+#define RV3028_CTRL2_TIE      0x10u
 
 static const struct i2c_dt_spec *rtc_i2c(void)
 {
@@ -514,15 +532,28 @@ alp_status_t alp_som_power_rtc_clear_stale_wake(bool keep_alarm)
 alp_status_t alp_som_power_rtc_evi_arm(void)
 {
 	const struct i2c_dt_spec *i2c = rtc_i2c();
-	uint8_t                   c2  = 0;
+	uint8_t                   c2 = 0, ev = 0;
 
 	if (i2c == NULL) {
 		return ALP_ERR_NOT_READY;
 	}
-	if (i2c_reg_read_byte_dt(i2c, RV3028_REG_CONTROL_2, &c2) != 0) {
+	if (i2c_reg_read_byte_dt(i2c, RV3028_REG_CONTROL_2, &c2) != 0 ||
+	    i2c_reg_read_byte_dt(i2c, RV3028_REG_EVENT_CTRL, &ev) != 0) {
 		return ALP_ERR_IO;
 	}
 	if ((c2 & RV3028_CTRL2_EIE) == 0u) {
+		/* Active low, level detect with the 3.9 ms filter, source = the EVI pin (TSS 0): a
+		 * request already held low when the sleep starts re-latches EVF and is not missed (an
+		 * edge detector would never see it, App. Manual Rev. 1.4 p.26 and p.71 note 6).  TSOW
+		 * is kept; a time stamp bound to the backup switchover (TSE + TSS) is not taken over. */
+		if ((c2 & RV3028_CTRL2_TSE) != 0u && (ev & RV3028_EVCTRL_TSS) != 0u) {
+			return ALP_ERR_BUSY;
+		}
+		ev = (uint8_t)((ev & ~(RV3028_EVCTRL_EHL | RV3028_EVCTRL_ET | RV3028_EVCTRL_TSS)) |
+		               RV3028_EVCTRL_ET_3_9);
+		if (i2c_reg_write_byte_dt(i2c, RV3028_REG_EVENT_CTRL, ev) != 0) {
+			return ALP_ERR_IO;
+		}
 		if (i2c_reg_write_byte_dt(
 		        i2c, RV3028_REG_STATUS, (uint8_t)(RV3028_STATUS_FLAGS & ~RV3028_STATUS_EVF)) != 0 ||
 		    i2c_reg_write_byte_dt(i2c, RV3028_REG_CONTROL_2, (uint8_t)(c2 | RV3028_CTRL2_EIE)) !=
@@ -728,6 +759,13 @@ static bool prior_active(alp_power_domain_t d)
 	const sompd_t *p = &_reg[d];
 	if (p->action == SOMPD_A_ENABLE_LOW && p->enable.port != NULL &&
 	    device_is_ready(p->enable.port)) {
+		/* Read only after the pinctrl state is applied: before that the pad's input
+		 * buffer is off, an output pad reads 0, and a backlight that is on would be
+		 * recorded as "was off" and never restored.  A state that cannot be applied
+		 * counts as "was on", like a read error. */
+		if (pads_ensure() != ALP_OK) {
+			return true;
+		}
 		int v = gpio_pin_get_dt(&p->enable);
 		return v != 0; /* a read error counts as "was on" */
 	}

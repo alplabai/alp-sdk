@@ -14,12 +14,14 @@ runtime on Linux (Yocto first-class target).
 
 ## Status
 
-**Backend verified on silicon (#1262, 2026-09-28).**
-`src/yocto/inference_deepx.cpp` is implemented against DEEPX's *real*
-dx_rt C++ API -- `#include "dxrt/dxrt_api.h"`, namespace `dxrt`
-(`dxrt::InferenceEngine`, `dxrt::Tensor`, `dxrt::InferenceOption`). On an
-E1M-V2M103 (dx-rt 3.2.0, FW 2.4.0) a yolo11n `.dxnn` opens and invokes
-through `<alp/inference.h>`:
+**Backend verified on silicon (#1262, 2026-09-28; re-verified on dx-rt
+3.5.1 in #3141, 2026-12-17).** `src/yocto/inference_deepx.cpp` is
+implemented against DEEPX's *real* dx_rt API -- `#include
+"dxrt/dxrt_cxx_api.h"`, namespace `dxrt` (`dxrt::InferenceEngine`,
+`dxrt::Tensor`, `dxrt::InferenceOption`), plus the dx_rt C API for device
+telemetry. The current pins are dx-rt 3.5.1, dx-driver 2.7.1 and DX-M1
+firmware 2.8.1. On an E1M-V2M103 (first with dx-rt 3.2.0 and FW 2.4.0) a
+yolo11n `.dxnn` opens and invokes through `<alp/inference.h>`:
 - AUTO selects DEEPX.
 - Invokes take about 47 ms.
 - `close()` against an in-flight `invoke()` drains cleanly.
@@ -95,7 +97,8 @@ out of `IMAGE_INSTALL` and `bitbake world` unless you have that access.  A
 `dynamic-layers/meta-deepx-m1/` bbappend also tightens dx-driver's
 udev device-node permissions (world-writable by default upstream) --
 see `meta-alp-sdk/README.md`.  Verified against commit
-`8d09b25f20f81104c16c7de90928ff8920eb482d` on branch `scarthgap`.
+`a2864d9f9756d0e9f87ad7d52dc48fcb211dc883` on branch `scarthgap`
+(`dx-rt` 3.5.1, `dx-driver` 2.7.1).
 
 Upstream `meta-deepx-m1` (per its README, scarthgap branch) ships
 two recipes:
@@ -113,7 +116,7 @@ Adding the layer to a Yocto workspace:
 ```bash
 git clone -b scarthgap https://github.com/DEEPX-AI/meta-deepx-m1.git \
     ../meta-deepx-m1
-git -C ../meta-deepx-m1 checkout 8d09b25f20f81104c16c7de90928ff8920eb482d
+git -C ../meta-deepx-m1 checkout a2864d9f9756d0e9f87ad7d52dc48fcb211dc883
 bitbake-layers add-layer ../meta-deepx-m1
 ```
 

@@ -56,8 +56,9 @@ zephyr_sources_ifdef(CONFIG_DMA_PL330_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/dma/dma_pl330_alif.c)
 zephyr_sources_ifdef(CONFIG_DMA_ALIF_EVENT_ROUTER
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/dma/dma_alif_event_router.c)
-# Tier-1.5 glue: the M55-HE PL330 DMA2 boot-manager security latch the fork does
-# in its soc_init (self-gates on the alif,dma-pl330 node being present).
+# Tier-1.5 glue: the PL330 boot-manager security latch the fork does in its
+# soc_init (DMA0 on any core; the M55-HE-local DMA2 half self-gates on
+# the enabled HE-local &dma2 node; the whole file self-gates on an alif,dma-pl330 node).
 zephyr_sources_ifdef(CONFIG_DMA_PL330_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/dma/dma_alif_boot_latch.c)
 
@@ -103,17 +104,22 @@ if(CONFIG_SOC_SERIES_E8)
     zephyr_compile_definitions(CONFIG_FLASH_ADDRESS_IN_SINGLE_FIFO_LOCATION)
 endif()
 
-# Custom fixed MPU region table for the Ensemble E8 (mpu_regions_e8.c),
+# Custom fixed MPU region table for the AEN boards (mpu_regions_e8.c),
 # REPLACING arm_mpu_regions.c's generic FLASH_0/SRAM_0 fallback -- restores
 # the fork's MRAM exec/device split without the DT-node-append overlap bug
-# (see the file header for the full root cause). Gated on
-# CONFIG_CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS, which the E8 HE/HP boards'
-# hand-maintained `Kconfig` (not the generated Kconfig.alp_<board> /
-# Kconfig.defconfig) selects. Needed for ANY Ensemble-E8 build -- including
-# MCUboot itself, which never sets CONFIG_ALP_SDK -- so this is applied
-# before the CONFIG_ALP_SDK early-return, mirroring the GPIO clock-enable /
-# OSPI_XIP_SER precedents above.
-if(CONFIG_SOC_SERIES_E8)
+# (see the file header for the full root cause). Gated on the Ensemble SoC
+# family AND CONFIG_CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS, which the AEN401 /
+# AEN601 / AEN801 / AEN803 boards' hand-maintained `Kconfig` (not the generated
+# Kconfig.alp_<board> / Kconfig.defconfig) sets: every one of them retargets
+# the MRAM flash controller and carries the same boot/slot0/storage/atoc
+# partition labels the table reads. The family guard is load-bearing: upstream
+# selects CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS on many non-Alif SoCs (stm32h7,
+# imxrt, nrf54h, rp2xxx, ...) whose trees have no MRAM labels and carry their
+# own mpu_config, so the symbol alone must never pull this file in. Needed for
+# ANY such Ensemble build -- including MCUboot itself, which never sets
+# CONFIG_ALP_SDK -- so this is applied before the CONFIG_ALP_SDK early-return,
+# mirroring the GPIO clock-enable / OSPI_XIP_SER precedents above.
+if(CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
     zephyr_sources_ifdef(CONFIG_CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/mpu_regions_e8.c)
 endif()
@@ -286,17 +292,6 @@ if(CONFIG_ALP_SDK_STORAGE_ZEPHYR_LITTLEFS)
     endif()
 endif()
 
-# Renesas RZ SPI_B (RSPI) controller driver -- carried here (not upstream
-# Zephyr) so it survives a `west update`.  Upstream Zephyr ships no driver
-# for the SPI_B IP the rzv FSP serves; this one wraps FSP r_spi_b and adds
-# the RZ/V2N CM33 INTSEL selectable-interrupt routing.  Needs Zephyr's
-# private drivers/spi/spi_context.h on the include path.
-if(CONFIG_SPI_RENESAS_RZ_SPI_B)
-    zephyr_library_sources(
-        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/spi_renesas_rz_spi_b.c)
-    zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/spi)
-endif()
-
 # Renesas RZ SCI-B Simple-SPI controller driver + vendored FSP module.
 # The on-module GD32 supervisor SPI fast path is wired to SCI7 (P76/P77/P96/P97
 # = MOSI7/MISO7/SCK7/SS7), an SCI channel in clock-synchronous Simple-SPI mode,
@@ -355,6 +350,18 @@ if(CONFIG_USE_RZ_FSP_MHU_B)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns)
 endif()
 
+# ipc_service backend for the V2N/V2M CM33 <-> A55 rpmsg link, so <alp/rpc.h>
+# (src/backends/rpc/zephyr_drv.c) runs on the CM33; the resource table + beacon
+# are shared with examples/multicore/rpmsg-v2n/m33_sm.  Config:
+# IPC_SERVICE_BACKEND_ALP_V2N_RPMSG (zephyr/kconfigs/ipc-v2n-rpmsg.kconfig).
+if(CONFIG_IPC_SERVICE_BACKEND_ALP_V2N_RPMSG)
+    zephyr_library_sources(
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ipc/ipc_alp_v2n_rpmsg.c
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ipc/alp_v2n_beacon.c
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ipc/resource_table.c)
+    zephyr_library_include_directories(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ipc)
+endif()
+
 # Renesas RZ/V2N CM33 watchdog (WDT0) -- vendored+adapted FSP r_wdt module.
 # hal_renesas ships r_wdt for rza/rzn/rzt only and upstream Zephyr's
 # wdt_renesas_rz.c cannot bind RZ/V2N (see wdt_renesas_rzv.c's header), so the rzt
@@ -387,6 +394,11 @@ zephyr_library_sources_ifdef(CONFIG_MBOX_ALIF_MHUV2
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alif_se.c)
 
+# GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
+# the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.
+zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALP_GD32_TRNG
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alp_gd32_trng.c)
+
 # Alif Ensemble hardware-semaphore (HWSEM) driver -- vendor-ext, BENCH-UNVERIFIED.
 # AMP request/release latch shared between the two RTSS cores (M55-HE <-> M55-HP).
 # HWSEM has no upstream Zephyr device class, so this is a "misc" (no-class) driver
@@ -405,18 +417,18 @@ endif()
 # (TRM §3.17.4), so a master driver is a dead end; the housekeeping trio is
 # Tier-3 (Alif SE services), edge I2C is Tier-1 upstream i2c_dw.
 
-# Alif Ensemble Ethernet (GMAC) platform glue backing upstream eth_dwmac
-# (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
+# Alif Ensemble Ethernet (GMAC) platform glue backing upstream's DWC Ethernet
+# QoS core (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
 # binding: zephyr/dts/bindings/ethernet/alif,ethernet.yaml.  The clock id it
 # enables (ALIF_ETHERNET_CLK) is re-encoded for the upstream alif,clockctrl in
 # zephyr/include/zephyr/dt-bindings/clock/alif-ensemble-clocks-ext.h.
 # BENCH-VERIFIED E8 2026-06-17 (real DHCP lease, server-side REACHABLE).
 zephyr_library_sources_ifdef(CONFIG_ETH_DWMAC_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c)
-# The glue uses the eth_dwmac core's private header (struct dwmac_priv); upstream
-# keeps it co-located in drivers/ethernet/, so expose that dir on the include path.
+# The glue uses the core's private header (struct dwmac_priv); upstream keeps it
+# in drivers/ethernet/dwc_mac/, so expose that dir on the include path.
 if(CONFIG_ETH_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
+    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet/dwc_mac)
 endif()
 
 # Silicon-verified on E1M-AEN803 (bench run 202: DHCP lease + ping, rings/pools
@@ -514,19 +526,6 @@ if(CONFIG_SDHC_DWC_BOUNCE_BUFFER OR CONFIG_SDHC_DESCRIPTOR_USE_SECTION)
     endif()
 endif()
 
-# Alif Ensemble GMAC embedded Clause-22 MDIO (compatible snps,designware-mdio);
-# driver: zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c, binding:
-# zephyr/dts/bindings/mdio/snps,designware-mdio.yaml.  Reuses eth_dwmac_priv.h's
-# MAC_MDIO_Address/Data field macros, so it needs the same drivers/ethernet
-# include dir as CONFIG_ETH_DWMAC_ALIF above (guarded separately since the mdio
-# node's own DT status doesn't formally imply its parent MAC node is enabled).
-# BUILD-ONLY this batch -- see ADR 0017 Tier-1.5 note in the driver header.
-zephyr_library_sources_ifdef(CONFIG_MDIO_DWMAC_ALIF
-    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c)
-if(CONFIG_MDIO_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
-endif()
-
 # Alif Ensemble DWC_ssi SPI (compatible alif,dwc-ssi-spi), vendored from the
 # Apache-2.0 zephyr_alif fork; distinct compatible so it doesn't collide with
 # upstream spi_dw.  The driver reuses upstream's private spi_context.h, so put
@@ -552,7 +551,7 @@ endif()
 zephyr_library_sources_ifdef(CONFIG_OSPI_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/flash/flash_ospi_alif.c)
 
-# Arm MHUv2 mailbox IPM driver (compatible "arm,mhuv2"), vendored from the
+# Arm MHUv2 mailbox IPM driver (compatible "alif,mhuv2-ipm"), vendored from the
 # Apache-2.0 zephyr_alif fork (drivers/ipm/ipm_arm_mhuv2.c + ipm_arm_mhuv2.h).
 # Upstream Zephyr v4.4 ships only the MHUv1 ipm_mhu.c.  This is the v2 mailbox
 # the Ensemble Secure-Enclave service channel rides on: the Apache-2.0 hal_alif
@@ -978,6 +977,31 @@ zephyr_library_sources_ifdef(CONFIG_MBEDTLS
 
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_SECURITY_SW_FALLBACK
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/security/sw_fallback.c)
+
+# Refuse the silent MBEDTLS drop (alp-sdk#2995).  Zephyr 4.5's `menuconfig
+# MBEDTLS` depends on PSA_CRYPTO, so a conf fragment that says CONFIG_MBEDTLS=y
+# without CONFIG_PSA_CRYPTO=y is dropped by Kconfig with only a warning, the
+# build still links, and every <alp/security.h> open then fails with "no
+# backend".  If any conf file this build read asks for CONFIG_MBEDTLS=y and the
+# resolved .config has no MBEDTLS, say so here.
+if(NOT CONFIG_MBEDTLS)
+    set(_alp_mbedtls_confs ${CONF_FILE} ${EXTRA_CONF_FILE})
+    foreach(_alp_conf IN LISTS _alp_mbedtls_confs)
+        if(NOT IS_ABSOLUTE "${_alp_conf}")
+            set(_alp_conf "${APPLICATION_SOURCE_DIR}/${_alp_conf}")
+        endif()
+        if(EXISTS "${_alp_conf}")
+            file(STRINGS "${_alp_conf}" _alp_mbedtls_req REGEX "^CONFIG_MBEDTLS=y")
+            if(_alp_mbedtls_req)
+                message(FATAL_ERROR
+                    "${_alp_conf} sets CONFIG_MBEDTLS=y but the resolved "
+                    "configuration has no MBEDTLS: since Zephyr 4.5 MBEDTLS "
+                    "depends on PSA_CRYPTO and Kconfig drops it silently.  Add "
+                    "CONFIG_PSA_CRYPTO=y (its Mbed TLS provider selects MBEDTLS).")
+            endif()
+        endif()
+    endforeach()
+endif()
 # SE-CryptoCell hardware-crypto backend (silicon_ref alif:ensemble:e8,
 # priority 110 -- outranks the priority-100 "*" PSA zephyr_drv).  Rides the
 # hal_alif SE-service MHUv2 -> SE mailbox the read-only se_service client
@@ -1078,6 +1102,10 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_INFERENCE_SW_FALLBACK
 # alp_camera_open keeps succeeding on every supported SoC.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/zephyr_video.c)
+# Camera supply enable (board.yaml camera_connectors.<CAMn>.enable), driven at
+# boot ahead of the video sensor drivers; an empty TU without an enable node.
+zephyr_library_sources_ifdef(CONFIG_VIDEO
+    ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/camera_enable_init.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/v2n_n44_isp.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ALIF_ISP
