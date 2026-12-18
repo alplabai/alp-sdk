@@ -58,8 +58,13 @@ This is the path that matches GitHub Actions exactly.
    west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 ~/zephyrproject
    cd ~/zephyrproject
    west update
-   pip3 install --user -r zephyr/scripts/requirements.txt
+   pip3 install --user -r zephyr/scripts/requirements-base.txt \
+                       -r zephyr/scripts/requirements-build-test.txt \
+                       -r zephyr/scripts/requirements-run-test.txt
    ```
+   Zephyr's full `requirements.txt` also installs its contributor checks,
+   one of which (`tree-sitter-cmake`) compiles from source and needs the
+   Python headers (`python3-dev`).  Twister does not use them.
 
 4. **Clone alp-sdk onto WSL's native ext4 and hook it in via
    `EXTRA_ZEPHYR_MODULES`.**  Keep the checkout under your WSL home

@@ -85,7 +85,9 @@ Either `ZEPHYR_BASE` is not set, or your workspace is malformed.
 ```bash
 cd alp-workspace
 export ZEPHYR_BASE="$PWD/zephyr"
-# OR:
+# OR, with the workspace's Python environment active:
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install jsonschema        # `west zephyr-export` imports it
 west zephyr-export
 ```
 

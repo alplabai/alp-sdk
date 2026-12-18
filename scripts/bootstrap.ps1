@@ -359,7 +359,6 @@ if (-not $NoWest) {
             Write-Info "Running 'west update' (shallow + narrow; ~1.5 GB+ on a cold cache for zephyr/ + modules/, mostly vendor HALs -- this is a floor, not a ceiling; budget disk/bandwidth accordingly)"
             & $West @WestUpdateArgs
             if ($LASTEXITCODE -ne 0) { Fail "west update failed" }
-            & $West @WestExportArgs
         } finally {
             Pop-Location
         }
@@ -370,7 +369,6 @@ if (-not $NoWest) {
             Write-Info "Running 'west update' (shallow + narrow)"
             & $West @WestUpdateArgs
             if ($LASTEXITCODE -ne 0) { Fail "west update failed" }
-            & $West @WestExportArgs
         } finally {
             Pop-Location
         }
@@ -410,7 +408,8 @@ if (-not $NoPip) {
         }
     }
     # SDK-side extras: alp_project.py needs jsonschema; the MCUboot
-    # dev-key script needs imgtool.
+    # dev-key script needs imgtool; the rest is what Zephyr's twister
+    # imports beyond its base requirements.
     Write-Info "Installing alp-sdk Python extras into the venv ($($PipSdkExtras -join ', '))"
     & $Vpy -m pip install -q @PipSdkExtras
     if ($LASTEXITCODE -ne 0) {
@@ -430,6 +429,23 @@ if (-not $NoPip) {
     }
 } else {
     Write-Info "Skipping pip installs (-NoPip)"
+}
+
+# -------- west zephyr-export --------------------------------------------------
+
+# AFTER the pip section: since Zephyr v4.5.0 this command imports `jsonschema`,
+# which the installs above bring in (issue #3188). A failure only warns --
+# builds that set ZEPHYR_BASE do not need the CMake package registration.
+if (-not $NoWest -and -not $ReuseWs) {
+    Push-Location $WorkspaceDir
+    try {
+        & $West @WestExportArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warn2 "'west $($WestExportArgs -join ' ')' failed -- CMake finds Zephyr only through ZEPHYR_BASE until it succeeds. Once the Python packages are installed, re-run it from $WorkspaceDir."
+        }
+    } finally {
+        Pop-Location
+    }
 }
 
 # -------- zephyr/patches.yml (issue #1392) ------------------------------------

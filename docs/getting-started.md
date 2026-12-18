@@ -111,6 +111,12 @@ extras, and reports any missing host prerequisites -- native Windows gets
 Windows-specific guidance (7-Zip on PATH for `west sdk install`, the
 `arm-zephyr-eabi` toolchain stays a separate manual step everywhere).
 
+The Zephyr packages installed are the ones that building, signing, flashing
+and running `twister` need (Zephyr's `requirements-base.txt` plus a few
+extras). Zephyr's optional tools, such as `pyocd`, `gcovr` and `spsdk`, are
+not included; install one into the workspace venv when you need it, for
+example `pip install pyocd`.
+
 `scripts/bootstrap.sh` (and its PowerShell twin `scripts/bootstrap.ps1`
 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §4)
 does the same job without `tan`, which is what CI and a host that has
@@ -310,14 +316,23 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
-modules, and the SDK in one go via `west`.
+modules, and the SDK in one go via `west`.  The steps use a virtual
+environment, because a system-wide `pip3 install` is refused on
+Ubuntu 24.04 and with Homebrew's Python (see §1):
 
 ```bash
 mkdir alp-workspace && cd alp-workspace
+python3 -m venv .venv
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install west
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema imgtool
 west zephyr-export
 ```
+
+Keep that order: `west zephyr-export` imports `jsonschema` and fails
+without it.  Activate the environment again in each new shell.
 
 After this:
 
