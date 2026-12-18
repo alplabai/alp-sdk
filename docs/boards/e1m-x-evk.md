@@ -101,6 +101,18 @@ Per-path status and bench record: [display-support-matrix.md](../display-support
 | Silicon note | Datasheet R01DS0466 rev 1.20 section `#AC0`/`#BC0` states those part suffixes do not support MIPI-DSI Display Command Set (DCS) control — HX8394 init (which uses DCS commands) is impossible on `#AC0` parts. The SoM is moving to a later-suffix DCS-capable part; older `#AC0` boards will fail at panel init by design. |
 | Bring-up status | Verified on glass 2026-12-03: colour bars on E1M-V2M103 2026W38-0008 at 720x1280, 62.346 MHz mode clock (62 Hz), RGB888 link, non-burst video, with patch 0036 (init sent from `prepare()` before video) and the `reg_lcd1_pwr` regulator. Blank/unblank cycles and a clean reboot pass. That run needed both shifter pull-ups above and a reseated SoM: before the reseat, `DSI_D0_P`/`D1_P` read open at J6 (diode test `OL`), so the lanes never reached LP-11 and the panel ignored every command. Merged earlier (PR #266): kernel patches 0004–0006, DT nodes, weston image, LVGL example. DPMS (G6), LVGL-on-panel (G7), soak (G8) and touch are pending. See [`../display-support-matrix.md`](../display-support-matrix.md). |
 
+#### Alternative J6 display: Riverdi RVT121 LVDS panel (V2N/V2M, opt-in)
+
+Set `ALP_DISPLAY_J6 = "riverdi_rvt121"` in `local.conf` to replace the RK055 with the Riverdi RVT121HVDFWCA0-B 12.1" 1280x800 LVDS panel behind its DSI-to-LVDS adapter (TI SN65DSI85, used single link, VESA-24). The kernel recipe folds `e1m-x-evk-display-riverdi_rvt121.dtsi` into the stock dtb, the same way as `ALP_CAMERA_CAM0`, and adds `display-riverdi_rvt121.cfg` (`CONFIG_DRM_TI_SN65DSI83`, `CONFIG_DRM_PANEL_LVDS`).
+
+| Item | Detail |
+|---|---|
+| Bridge | SN65DSI85 at `0x2c` on `i2c1` (`/soc/i2c@14400800`), `ti,sn65dsi83` driver, kernel patch `0037` (non-burst DSI with HFP/HBP). |
+| DSI link | Four data lanes, 426 Mbps each at the 71 MHz pixel clock (60.2 Hz). |
+| Power | The adapter takes LCD1_PWR_EN (E1M-X IO15, `reg_lcd1_pwr`) as the bridge enable; the bridge uses it as its `vcc-supply`. |
+| Backlight | E1M-X PWM0 from the GD32 bridge PWM provider (protocol minor >= 17), 500 Hz, default level 20 % duty. |
+| Bring-up status | **Panel verified on glass 2026-12-11** on E1M-V2M103 2026W38-000A (soldered X-EVK): Linux colour bars at 1280x800 on four lanes at 60.2 Hz (`0xE5` = `0x00` for 150 s) and on two lanes at 30 Hz (60 s). That run used bench device trees and an out-of-tree bridge module with the same DSI mode as patch `0037`; this opt-in build has not been built or booted yet. A solder short on the connector had blocked lane 0 before that: the bridge then reported `CHA_LLP_ERR` (`0xE5` = `0x08`) or nothing at all, and the V2N flagged lane 0 contention (`FERRSR`, `0x16430300`, bit 28). |
+
 ### Display 2 (J28) — carrier-ready, unavailable on V2N/V2M
 
 The carrier fully wires the DSI1 lane set to J28 for future dual-DSI

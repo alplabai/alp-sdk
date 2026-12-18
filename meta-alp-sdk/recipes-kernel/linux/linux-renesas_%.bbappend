@@ -93,6 +93,7 @@ SRC_URI:append = " \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
     file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
+    file://0037-drm-bridge-ti-sn65dsi83-non-burst-with-hfp-hbp.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
@@ -413,6 +414,16 @@ do_configure:prepend() {
         done
     fi
 
+    # Opt-in J6 display: folded into the stock dtb the same way as CAM0.
+    if [ -n "${ALP_DISPLAY_J6}" ]; then
+        install -m 0644 "${WORKDIR}/e1m-x-evk-display-${ALP_DISPLAY_J6}.dtsi" \
+            "${ALP_DTS_DST}/e1m-x-evk-display-j6.dtsi"
+        for board_dts in e1m-v2n101-x-evk.dts e1m-v2m101-x-evk.dts; do
+            printf '%s\n' '#include "e1m-x-evk-display-j6.dtsi"' \
+                >> "${ALP_DTS_DST}/${board_dts}"
+        done
+    fi
+
     # DRP1: branch on the variable, same reasoning as the DRPAI branch below.
     if [ "${ALP_DRP1_DT_ENABLE}" = "1" ]; then
         install -m 0644 "${WORKDIR}/e1m-v2n-drp1.dtsi" "${ALP_DTS_DST}/"
@@ -528,3 +539,18 @@ python () {
                  % (sel, ', '.join(have)))
 }
 SRC_URI += "${@' file://e1m-x-evk-cam0-' + d.getVar('ALP_CAMERA_CAM0') + '.dtsi' if d.getVar('ALP_CAMERA_CAM0') else ''}"
+
+# Display 1 (J6).  Unset (the default): the RK055HDMIPI4MA0 DSI panel from
+# e1m-x-evk.dtsi.  ALP_DISPLAY_J6 = "riverdi_rvt121" folds
+# e1m-x-evk-display-riverdi_rvt121.dtsi into the shipped dtb (the same
+# single-dtb reason as ALP_CAMERA_CAM0 above): the Riverdi RVT121HVDFWCA0-B
+# 1280x800 LVDS panel behind its SN65DSI85 adapter, plus display-riverdi_rvt121.cfg.
+# 0037 (non-burst DSI with HFP/HBP for the SN65DSI8x) applies unconditionally:
+# nothing else on these machines binds that driver.
+ALP_DISPLAY_J6 ??= ""
+python () {
+    sel = d.getVar('ALP_DISPLAY_J6')
+    if sel and sel not in ('riverdi_rvt121',):
+        bb.fatal("ALP_DISPLAY_J6 = '%s' is not a known J6 display; known: riverdi_rvt121" % sel)
+}
+SRC_URI += "${@' file://e1m-x-evk-display-' + d.getVar('ALP_DISPLAY_J6') + '.dtsi file://display-' + d.getVar('ALP_DISPLAY_J6') + '.cfg' if d.getVar('ALP_DISPLAY_J6') else ''}"

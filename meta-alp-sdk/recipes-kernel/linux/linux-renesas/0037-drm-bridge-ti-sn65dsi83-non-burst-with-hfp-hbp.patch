@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Thu, 10 Dec 2026 19:18:53 +0000
+Subject: [PATCH] drm/bridge: ti-sn65dsi83: run the DSI link as non-burst with
+ HFP and HBP
+
+The driver asked the DSI host for burst video without HFP, HBP or HSA.
+The SN65DSI83/84/85 regenerates the LVDS line timing from the incoming
+DSI line and outputs zeros whenever its pixel queue runs empty, so a
+host that sends the active pixels as a burst without padding the line
+(RZ/V2N rzg2l-mipi-dsi) cannot keep the LVDS line fed.
+
+Request non-burst video with sync events and keep HFP and HBP on the
+wire.  HSA stays dropped: the bridge takes the sync width from its own
+registers.
+
+---
+ drivers/gpu/drm/bridge/ti-sn65dsi83.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/bridge/ti-sn65dsi83.c b/drivers/gpu/drm/bridge/ti-sn65dsi83.c
+index e51c2a5..8ca2e35 100644
+--- a/drivers/gpu/drm/bridge/ti-sn65dsi83.c
++++ b/drivers/gpu/drm/bridge/ti-sn65dsi83.c
+@@ -655,9 +655,14 @@ static int sn65dsi83_host_attach(struct sn65dsi83 *ctx)
+ 
+ 	dsi->lanes = dsi_lanes;
+ 	dsi->format = MIPI_DSI_FMT_RGB888;
+-	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+-			  MIPI_DSI_MODE_VIDEO_NO_HFP | MIPI_DSI_MODE_VIDEO_NO_HBP |
+-			  MIPI_DSI_MODE_VIDEO_NO_HSA | MIPI_DSI_MODE_NO_EOT_PACKET;
++	/*
++	 * Non-burst video with sync events and the full horizontal timing:
++	 * the bridge rebuilds the LVDS line from the DSI line, so HFP and HBP
++	 * must be on the wire, and a host that sends only active pixels in
++	 * burst leaves the bridge's pixel queue empty (it then outputs zeros).
++	 */
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_NO_HSA |
++			  MIPI_DSI_MODE_NO_EOT_PACKET;
+ 
+ 	ret = devm_mipi_dsi_attach(dev, dsi);
+ 	if (ret < 0) {
+-- 
+2.53.0
+
