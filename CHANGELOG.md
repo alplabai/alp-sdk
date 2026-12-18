@@ -7,6 +7,14 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Fixed — blink drives its LED on the E1M-AEN803 M55-HE core (#3172)
+
+`examples/peripheral-io/blink` shipped an `alp,pin-array` overlay for E1M-AEN801 M55-HE and for both SKUs' M55-HP core, but none for E1M-AEN803 M55-HE. A blink build with the app moved to `cores.m55_he` on `som.sku: E1M-AEN803` got no `alp-pins` node, so `ALP_PIN_AVAILABLE` was 0 and `alp_gpio_open()` on `EVK_PIN_LED_RED` (canonical pin 26, `E1M_GPIO_PWM0`) returned NULL. The new `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` carries the same DT body as the other three AEN overlays: E1M-AEN803 shares the E1M-AEN801 PCB, silicon and E1M pad table, and none of the LED pads sit on the OSPI bus that differs between the two SKUs. The example README and the AEN803 M55-HP overlay no longer say there is no HE twin.
+
+### Fixed — twister shards install jsonschema before `west zephyr-export` (#3177)
+
+**The `pr-twister` shards set up their Zephyr v4.5.0 workspace again.** Zephyr v4.5.0's `west zephyr-export` imports `build_helpers/domains.py`, which needs `jsonschema`, but `pr-twister.yml` installed it only after that step, so every shard failed with `ModuleNotFoundError: No module named 'jsonschema'`. `jsonschema` is now installed together with west, as #3173 already did for the tier-a workflow. Dev PRs mostly skip these shards through path selection, so the break first showed on the v0.19.0-rc1 release PR.
+
 ### Added — CI pins the E1M-AEN R2 pad routing so adding R3 cannot change it by accident (#3155)
 
 **`scripts/check_emit_snapshots.py` now carries one `--emit composed-route-table` golden per AEN SKU (E1M-AEN301, 401, 501, 601, 701, 801, 803), each from a fixture board.yaml that names `som.hw_rev: r2` itself, plus an E1M-AEN801 `r1` golden that must differ from r2 at exactly the r1 `pad_route_overrides` pads.** A change to R2 routing, or a `default_hw_rev` move, now fails the gate.
