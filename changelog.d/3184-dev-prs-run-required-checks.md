@@ -4,4 +4,6 @@
 
 Two path filters behind required contexts were too narrow and are now wider. `metadata-validate · all` runs when any file under `.github/workflows/` changes, because it hosts `check_workflow_expressions.py` and `check_apt_bounded.py`, which scan every workflow, and when any `scripts/check_*.py` changes. `generated-files · all` runs when any module its generators import changes, such as `alp_project_loader.py` or the `alp_project_emit/` package.
 
+`python-smoke · all` no longer blocks a PR when GitHub never gives its macOS leg a runner. #3156 was meant to do this, but GitHub reports the matrix as `abandoned` in that case, which the check did not recognise. A macOS leg that ran and failed, or any problem on Linux or Windows, still fails it.
+
 The two workflows that only served the queue are removed: `merge-queue-ejection-alarm.yml` and `merge-queue-changelog-citations.yml`. The `merge_group:` triggers stay so the queue can be re-enabled, and `pr-metadata-validate.yml` now grades changelog citations on that event itself, against the event's `base_sha`. The branching, release and CI docs describe the current rules for `dev`: squash merge, no queue, nine required contexts, and no requirement to be up to date with `dev`.

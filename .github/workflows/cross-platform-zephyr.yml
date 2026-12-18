@@ -639,7 +639,10 @@ jobs:
               echo "::error::python-smoke reported 'skipped' but event=${EVENT_NAME} detect.result=${DETECT_RESULT} detect.relevant=${DETECT_RELEVANT} does not match the one legitimate-skip condition -- treating this as a broken gate, not a pass"
               exit 1
               ;;
-            failure|cancelled)
+            failure|cancelled|abandoned)
+              # `abandoned` is what GitHub reports for the matrix when a leg
+              # never got a runner, even beside a leg that really failed, so
+              # the legs themselves decide.
               # A macOS leg that GitHub cancelled without ever assigning a
               # runner (runner_name empty: hosted macOS capacity, not our
               # code) does not block, as long as every other leg passed.

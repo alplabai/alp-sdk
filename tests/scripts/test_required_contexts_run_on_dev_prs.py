@@ -83,8 +83,13 @@ def _job_runs(job: dict, context: dict[str, str]) -> bool:
     return bool(_evaluate(cond, context)) if cond else True
 
 
-def _verdict(job: dict, context: dict[str, str]) -> subprocess.CompletedProcess:
-    """Run the aggregator job's one shell step with its expressions filled in."""
+def _verdict(
+    job: dict, context: dict[str, str], prelude: str = ""
+) -> subprocess.CompletedProcess:
+    """Run the aggregator job's one shell step with its expressions filled in.
+
+    `prelude` is shell run first, e.g. a function standing in for `gh`.
+    """
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash not available")
@@ -101,7 +106,7 @@ def _verdict(job: dict, context: dict[str, str]) -> subprocess.CompletedProcess:
     # A Windows `bash` may be WSL's, which imports only the names in WSLENV.
     env["WSLENV"] = ":".join([env.get("WSLENV", ""), *names]).strip(":")
     return subprocess.run(
-        [bash, "-e"], input=fill(step["run"]).encode("utf-8"), env=env,
+        [bash, "-e"], input=(prelude + fill(step["run"])).encode("utf-8"), env=env,
         capture_output=True, check=False,
     )
 
@@ -220,6 +225,48 @@ def test_distro_context_passes_on_real_work_or_a_proven_skip(
     job = _load("pr-bootstrap-distro-install.yml")["jobs"]["summary"]
     done = _verdict(job, _distro(base, "success", manifest, matrix))
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# --- python-smoke · all: a macOS leg that never got a runner ----------------
+
+
+def _smoke_verdict(
+    rollup: str, macos: tuple[str, str], windows: tuple[str, str] = ("success", "r2")
+) -> subprocess.CompletedProcess:
+    """Verdict for (conclusion, runner_name) legs, with `gh` listing them."""
+    legs = [("ubuntu-latest", ("success", "r1")), ("windows-latest", windows),
+            ("macos-latest", macos)]
+    rows = "\n".join(f"python-smoke ({os_})\t{c}\t{r}" for os_, (c, r) in legs)
+    prelude = f"gh() {{ cat <<'LEGS'\n{rows}\nLEGS\n}}\n"
+    job = _load("cross-platform-zephyr.yml")["jobs"]["summary"]
+    assert job["name"] == "python-smoke · all"
+    return _verdict(job, _pr("dev", **{
+        "needs.detect.result": "success",
+        "needs.detect.outputs.relevant": "true",
+        "needs.python-smoke.result": rollup,
+    }), prelude)
+
+
+def test_a_macos_leg_without_a_runner_does_not_block() -> None:
+    """GitHub rolls the matrix up to `abandoned` here, as in the first attempt
+    of run 50326591647; #3158 matched only `failure` and `cancelled`."""
+    done = _smoke_verdict("abandoned", ("cancelled", ""))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert b"python-smoke (macos-latest) was cancelled before" in done.stdout
+
+
+@pytest.mark.parametrize("macos,windows", [
+    (("failure", "r3"), ("success", "r2")),
+    (("failure", ""), ("success", "r2")),
+    (("cancelled", "r3"), ("success", "r2")),
+    (("cancelled", ""), ("failure", "r2")),
+    (("cancelled", ""), ("cancelled", "")),
+])
+def test_abandoned_still_fails_on_any_other_leg_problem(
+    macos: tuple[str, str], windows: tuple[str, str]
+) -> None:
+    done = _smoke_verdict("abandoned", macos, windows)
+    assert done.returncode != 0, done.stdout
 
 
 # --- changelog citations on a queue ref -------------------------------------
