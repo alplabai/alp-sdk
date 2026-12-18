@@ -1,3 +1,0 @@
-### Documented — root README cut from 271 to about 120 lines (#3152)
-
-**The README is now a short landing page:** what it is, a quickstart that ends in a built example, a capability summary, one supported-hardware table, and links. The removed detail moved into docs: the full stack diagram and the two consumer paths into `docs/architecture.md`, the per-SKU hardware table into `docs/supported-hardware.md`, the Alp Platform release text into `docs/alp-platform.md`, and the verification status and backlog into `docs/project-status.md`. The `alp-studio` mention is dropped from the README; it stays in ADR 0001 and ADR 0005.
