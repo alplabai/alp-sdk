@@ -4,7 +4,16 @@
 
 The `validate` job has no path filter, so a gate runs on every change to its
 inputs as long as its step exists and nothing can skip the step or the job.
-`skip_reasons()` lists everything that could; the tests assert it is empty.
+
+Detected: narrowed or missing triggers; a paths-filter / changed-files action;
+`if`, `needs`, `strategy` or `continue-on-error` on `validate`;
+`continue-on-error` on any of its steps, on `summary` or on its steps; `if` on
+a summary step; and, for a given gate script, a missing step, an `if`, or
+anything but the bare command.
+
+NOT detected: shell logic. A step that computes a skip itself, such as an
+inline `git diff` that writes a flag to `$GITHUB_ENV`, or a script that decides
+to do nothing, passes these checks and needs review by a person.
 """
 
 from __future__ import annotations
@@ -23,7 +32,8 @@ def load_workflow() -> dict:
 
 
 def filter_reasons(doc: dict) -> list[str]:
-    """Every way the workflow or its `validate` job could skip a change."""
+    """Workflow- and job-level ways to skip a change or hide a failure (see
+    the module docstring for what is not detected)."""
     out = []
     triggers = doc.get("on", doc.get(True))
     for event in ("pull_request", "push", "merge_group", "workflow_dispatch"):
@@ -43,6 +53,16 @@ def filter_reasons(doc: dict) -> list[str]:
     for key in ("if", "needs", "continue-on-error", "strategy"):
         if key in doc["jobs"]["validate"]:
             out.append(f"validate has `{key}:`")
+    summary = doc["jobs"]["summary"]
+    if "continue-on-error" in summary:
+        out.append("summary has `continue-on-error:`")
+    for name, keys in (
+        ("validate", ("continue-on-error",)),
+        ("summary", ("if", "continue-on-error")),
+    ):
+        for step in doc["jobs"][name]["steps"]:
+            label = step.get("name") or step.get("uses")
+            out += [f"{name} step {label!r} has `{k}:`" for k in keys if k in step]
     return out
 
 
@@ -59,7 +79,7 @@ def skip_reasons(doc: dict, script: str) -> list[str]:
         command = rf"python3 {re.escape(script)}( --[\w-]+)*"
         if not re.fullmatch(command, step["run"].strip()):
             out.append(f"{script} is not run as a plain command: {step['run']!r}")
-        for key in ("if", "continue-on-error"):
-            if key in step:
-                out.append(f"the {script} step has `{key}:`")
+        # `continue-on-error` is caught for every step by filter_reasons().
+        if "if" in step:
+            out.append(f"the {script} step has `if:`")
     return out

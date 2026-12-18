@@ -88,7 +88,52 @@ def test_metadata_validate_runs_every_gate_on_every_change() -> None:
     ):
         assert gate in runs, f"{gate} moved; update this test"
     gates = sorted(set(re.findall(r"scripts/check_\w+\.py", runs)))
+    gates.append(_VALIDATE_METADATA)
     assert {g: r for g in gates if (r := skip_reasons(data, g))} == {}
+
+
+_VALIDATE_METADATA = "scripts/validate_metadata.py"
+
+
+def _metadata_validate_steps(data: dict, text: str) -> list[dict]:
+    steps = data["jobs"]["validate"]["steps"]
+    hits = [s for s in steps if text in s.get("run", "")]
+    assert hits, f"no step runs {text}; update this test"
+    return hits
+
+
+@pytest.mark.parametrize("seed", ["deleted", "or-true", "if", "continue-on-error"])
+def test_a_disarmed_validate_metadata_step_is_caught(seed: str) -> None:
+    data = _load("pr-metadata-validate.yml")
+    (step,) = _metadata_validate_steps(data, _VALIDATE_METADATA)
+    if seed == "deleted":
+        data["jobs"]["validate"]["steps"].remove(step)
+    elif seed == "or-true":
+        step["run"] += " || true"
+    else:
+        step[seed] = True
+    assert skip_reasons(data, _VALIDATE_METADATA)
+
+
+def test_continue_on_error_on_any_validate_step_is_caught() -> None:
+    count = len(_load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"])
+    # The pytest steps are among them.
+    _metadata_validate_steps(_load("pr-metadata-validate.yml"), "-m pytest")
+    for i in range(count):
+        data = _load("pr-metadata-validate.yml")
+        step = data["jobs"]["validate"]["steps"][i]
+        step["continue-on-error"] = True
+        assert filter_reasons(data), f"not caught on {step.get('name')!r}"
+
+
+@pytest.mark.parametrize("where,key", [
+    ("step", "if"), ("step", "continue-on-error"), ("job", "continue-on-error"),
+])
+def test_a_disarmed_metadata_validate_summary_is_caught(where: str, key: str) -> None:
+    data = _load("pr-metadata-validate.yml")
+    summary = data["jobs"]["summary"]
+    (summary["steps"][0] if where == "step" else summary)[key] = True
+    assert filter_reasons(data)
 
 
 def _import_closure(entries: list[str]) -> set[str]:

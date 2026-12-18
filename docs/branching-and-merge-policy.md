@@ -360,14 +360,22 @@ directly to either branch, admins included.
 ### `release/*` (not configured)
 
 No `release/*` branch or protection rule exists yet.  The plan for the
-first one is the `release/*` column of "PR requirements" above, plus:
+first one is the `release/*` column of "PR requirements" above, plus the
+settings below.  All of them are planned; none is configured:
 
 - ✅ Require signed commits (**required**, not optional)
 - ✅ Require approvals: **2** (one of which MUST be `@alpCaner`
-     or the LTS-owner-of-record).  Backport PRs to a live LTS
-     branch are visible enough that a second pair of eyes is
-     cheap insurance.
+     or the LTS-owner-of-record), from a different account than the
+     PR author.  Backport PRs to a live LTS branch are visible
+     enough that a second pair of eyes is cheap insurance.
+- ✅ Dismiss stale pull request approvals when new commits are pushed
+- ✅ Require approval of the most recent reviewable push
 - ✅ `pr-abi-snapshot` added to required checks (post-1.0)
+- ✅ Do not allow bypassing the above settings (admins included, no
+     bypass list)
+- ❌ Require linear history (off)
+- ❌ Lock branch (off)
+- ❌ Allow deletions (off)
 - ✅ Restrict who can push to matching branches: empty list (PR
      only; the "restricted push list" is belt-and-braces, not the
      primary gate)
