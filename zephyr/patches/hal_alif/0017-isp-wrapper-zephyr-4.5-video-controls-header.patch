@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Thu, 17 Dec 2026 00:00:00 +0000
+Subject: [PATCH] isp_wrapper: include the Zephyr 4.5 video controls header
+
+Zephyr 4.5 moved the application video API under <zephyr/video/> and removed
+<zephyr/drivers/video-controls.h>; the control IDs and ranges now come from
+<zephyr/video/controls.h>. hal_alif v2.4.0 still includes the old path, which
+stops the ISP wrapper compiling.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+--- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
++++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+@@ -15,7 +15,7 @@
+ #endif /* defined(CONFIG_ISP_LIB_AE_MODULE) */
+ 
+ #include <zephyr/drivers/video.h>
+-#include <zephyr/drivers/video-controls.h>
++#include <zephyr/video/controls.h>
+ #include <soc_memory_map.h>
+ 
+ #include <zephyr/drivers/video/isp-vsi.h>

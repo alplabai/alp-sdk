@@ -35,5 +35,5 @@ ALP_DEVKIT_FEED_URL  ?= "https://github.com/alplabai/alp-sdk/releases/download/$
 # opkg verifies signatures through gpgme and must follow GitHub's redirect to
 # the CDN for release assets; its default wget fetcher does neither reliably.
 # sha256: ipks are bound only by the checksum in the signed index, so it must be
-# SHA-256 (the scarthgap opkg PACKAGECONFIG name is unverified without a build).
+# SHA-256 (PACKAGECONFIG[sha256] exists in the scarthgap opkg 0.6.3 recipe).
 PACKAGECONFIG:append:pn-opkg = " gpg curl ssl-curl sha256"

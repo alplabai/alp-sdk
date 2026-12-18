@@ -4,12 +4,12 @@
 # alp-sdk/examples/v2n/v2n-ros2-som-temperature/ (portable <alp/temperature.h>
 # only).  NOT in packagegroup-alp-ros: BENCH-UNVERIFIED.  SRCREV comes from
 # alp-sdk-version.inc (the release commit on main carries the example).
-# Lives in dynamic-layers/ros2-humble-layer/ -- parsed only when
-# upstream meta-ros2-humble is in bblayers.conf.
+# Lives in dynamic-layers/ros2-jazzy-layer/ -- parsed only when
+# upstream meta-ros2-jazzy is in bblayers.conf.
 #
 # Copyright (C) 2026 Alp Lab AB
 
-inherit ros_distro_humble
+inherit ros_distro_jazzy
 inherit ros_superflore_generated
 
 ROS_BUILD_TYPE = "ament_cmake"

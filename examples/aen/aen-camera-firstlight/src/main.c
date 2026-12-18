@@ -100,8 +100,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pinctrl.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 
 #define AEN_CAMERA_TRIGGER_ACTIVE 1
 

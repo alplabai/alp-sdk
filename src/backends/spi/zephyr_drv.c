@@ -21,7 +21,6 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/spi.h>
-#include <zephyr/drivers/spi/alp_spi_compat.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
@@ -194,7 +193,7 @@ static void z_close(alp_spi_backend_state_t *st)
 
 /* ------------------------------------------------------------------ */
 /* Target (slave) mode -- Zephyr models SPI slave as the same           */
-/* spi_transceive call with SPI_OP_MODE_SLAVE in the operation word:   */
+/* spi_transceive call with SPI_OP_MODE_PERIPHERAL in the operation word:   */
 /* the call blocks until the external controller clocks a transfer     */
 /* and returns the number of FRAMES received (converted to bytes       */
 /* below).  Target handles get their OWN sidecar pool, sized by        */

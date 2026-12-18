@@ -123,8 +123,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/crc.h>
-#include <zephyr/drivers/video.h>
-#include <zephyr/drivers/video-controls.h>
+#include <zephyr/video/video.h>
+#include <zephyr/video/controls.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/video/isp-vsi.h>
 

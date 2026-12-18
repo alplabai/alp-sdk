@@ -81,7 +81,7 @@
 LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 
 #include <zephyr/drivers/video.h>
-#include <zephyr/drivers/video-controls.h>
+#include <zephyr/video/controls.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -91,12 +91,11 @@ LOG_MODULE_REGISTER(ISP, CONFIG_VIDEO_LOG_LEVEL);
 #include <zephyr/drivers/video/video_alif.h>
 #include <soc_memory_map.h>
 #include <zephyr/cache.h>
-/* Upstream's private drivers/video/video_device.h (put on the include path by
- * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir) -- needed for
- * VIDEO_DEVICE_DEFINE, below, so v4.4's control-registry walk
- * (video_find_ctrl(), drivers/video/video_ctrls.c) can chain from this
- * device to its upstream controller. */
-#include "video_device.h"
+/* Upstream's private drivers/video/video_common.h (on the include path via
+ * zephyr/CMakeLists.txt's ${ZEPHYR_BASE}/drivers/video dir): VIDEO_DEVICE_DEFINE,
+ * video_init_ctrl() and friends, which 4.5 folded in from video_ctrls.h and
+ * video_device.h. */
+#include "video_common.h"
 #include "isp_sns_gain_conv.h"
 
 /*
@@ -2396,7 +2395,7 @@ static int isp_get_caps(const struct device *dev,
 }
 
 /* v4.4 video-API shim (Alp Lab AB): dropped the `enum video_endpoint_id ep`
- * param; the forwarded video_flush() also loses its `ep` arg.
+ * param; the forwarded video_driver_flush() also loses its `ep` arg.
  *
  * Zephyr v4.4's video_stream_stop() helper (drivers/video.h) is
  * set_stream(dev, false) THEN video_flush(dev, true), two SEPARATE
@@ -2546,7 +2545,7 @@ static int isp_flush(const struct device *dev, bool cancel)
 	data->curr_vid_buf = 0;
 	data->is_streaming = false;
 
-	video_flush(config->controller, cancel);
+	video_driver_flush(config->controller, cancel);
 
 	return 0;
 }
@@ -2898,7 +2897,7 @@ int video_isp_init(const struct device *dev)
 	k_work_queue_init(&data->cb_workq);
 	k_work_queue_start(&data->cb_workq, isp_cb_workq, K_KERNEL_STACK_SIZEOF(isp_cb_workq),
 			   K_PRIO_COOP(WORKQ_PRIORITY), NULL);
-	k_thread_name_set(&data->cb_workq.thread, "isp_work_helper");
+	k_thread_name_set(k_work_queue_thread_get(&data->cb_workq), "isp_work_helper");
 
 	/*
 	 * Setup FIFO for ISP driver.

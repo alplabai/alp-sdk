@@ -111,7 +111,7 @@
 #if defined(CONFIG_ALP_SDK_BANNER_HOUSEKEEPING)
 #include <errno.h>
 #include <alp/temperature.h>
-#if DT_HAS_COMPAT_STATUS_OKAY(microcrystal_rv3028) && defined(CONFIG_RTC_RV3028)
+#if DT_HAS_COMPAT_STATUS_OKAY(microcrystal_rv3028_rtc) && defined(CONFIG_RTC_RV3028)
 #include <zephyr/drivers/rtc.h>
 #define ALP_BANNER_HAS_RTC 1
 #endif
@@ -350,7 +350,7 @@ static void alp_print_housekeeping(void)
 {
 #if defined(ALP_BANNER_HAS_RTC)
 	const struct device *const rtc =
-	    DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(microcrystal_rv3028));
+	    DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(microcrystal_rv3028_rtc));
 
 	if (!device_is_ready(rtc)) {
 		printk("  RTC: present, not ready\n");

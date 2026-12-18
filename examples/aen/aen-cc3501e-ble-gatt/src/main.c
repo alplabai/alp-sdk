@@ -57,10 +57,9 @@
  *        - gatt_read(NULL, ...)  -> ALP_ERR_NOT_READY  (ble_dispatch.c: c
  *          == NULL fails alp_handle_op_enter up front)
  *        - gatt_write(NULL, ...) -> ALP_ERR_NOT_READY  (same guard)
- *        - gatt_notify(ble, NULL, ...) -> ALP_ERR_INVAL (ble_dispatch.c
- *          checks `conn == NULL` explicitly and returns INVAL, a
- *          DIFFERENT code from the read/write guard -- both are asserted
- *          below so a future dispatch refactor that blurs them is caught)
+ *        - gatt_notify(ble, NULL, ...) -> ALP_ERR_NOT_READY (ble_dispatch.c
+ *          counts the conn handle before dereferencing it, issue #629, so
+ *          conn == NULL fails that guard the same way read/write do)
  *      A full read/write ECHO against a live central is explicitly
  *      HIL-deferred: it needs a second BLE peer on the bench, which this
  *      single-board setup does not have.
@@ -175,8 +174,10 @@ int main(void)
 	 * ONE call: cc3501e_bridge_bringup() (cc3501e_bridge.{c,h}, the same
 	 * reusable template aen-cc3501e-bringup / -companion-tour use).
 	 */
-	cc3501e_t    fw;
-	alp_status_t s = cc3501e_bridge_bringup(&fw);
+	/* static, not a local: cc3501e_t carries the bridge's frame buffers
+	 * (~32 KiB), far more than main's stack. */
+	static cc3501e_t fw;
+	alp_status_t     s = cc3501e_bridge_bringup(&fw);
 	if (s != ALP_OK) {
 		printf("RESULT FAIL: cc3501e_bridge_bringup -> %s (check the board overlay / "
 		       "WIFI_EN+nRESET wiring)\n",
@@ -298,7 +299,7 @@ int main(void)
 	static const uint8_t notify_val[2] = { 0x01, 0x00 };
 	alp_status_t         rc_notify =
 	    alp_ble_gatt_notify(ble, NULL, handles[1], notify_val, sizeof(notify_val));
-	gatt_check("gatt_notify(no conn)", rc_notify, ALP_ERR_INVAL);
+	gatt_check("gatt_notify(no conn)", rc_notify, ALP_ERR_NOT_READY);
 
 	/* Cleanup.  Not part of the PASS contract (advertising already proved
 	 * itself in Step 5); logged for bench visibility only. */

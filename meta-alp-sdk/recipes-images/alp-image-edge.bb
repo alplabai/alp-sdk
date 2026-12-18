@@ -8,7 +8,7 @@
 #   networkd) with EVERY opt-in feature group turned on -- the dev kitchen-sink:
 #     - alp-camera:  libcamera + GStreamer
 #     - alp-display: Weston/Wayland
-#     - alp-ros:     ROS 2 Humble + alp-perception
+#     - alp-ros:     ROS 2 Jazzy + alp-perception
 #   PLUS developer conveniences:
 #     - debug-tweaks: empty root password / passwordless console + SSH login
 #       (bench convenience -- the production image, alp-image-prod, strips it).

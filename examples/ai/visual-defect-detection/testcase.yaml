@@ -9,7 +9,7 @@ sample:
     severity score and defect-coverage %.  native_sim runs synthetic clean +
     defect frames; the deterministic statistical fallback runs without a model.
 common:
-  tags: ai inference vision industrial defect-detection marketing showcase
+  tags: [ai, inference, vision, industrial, defect-detection, marketing, showcase]
 tests:
   alp_sdk.example.visual_defect_detection.e1m_evk:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "zephyrSdk": {
     "version": "1.0.1",
-    "versionDerivation": "Equal to the `SDK_VERSION` file at the Zephyr revision metadata/bootstrap.json's `zephyr.version` pins (currently v4.4.2) -- verified with `git show <zephyr.version>:SDK_VERSION` against the Zephyr checkout, not copied by hand. scripts/check_toolchain_lock.py re-derives and asserts this at every run.",
+    "versionDerivation": "Equal to the `SDK_VERSION` file at the Zephyr revision metadata/bootstrap.json's `zephyr.version` pins (currently v4.5.0) -- verified with `git show <zephyr.version>:SDK_VERSION` against the Zephyr checkout, not copied by hand. scripts/check_toolchain_lock.py re-derives and asserts this at every run.",
     "baseUrl": "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/",
     "artifacts": [
       {

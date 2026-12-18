@@ -8,7 +8,7 @@ sample:
     arm_biquad on the M55, portable-C under native_sim); report the
     per-tone gain.  Pure compute -- native_sim runs it end-to-end.
 common:
-  tags: dsp filter iir cmsis example
+  tags: [dsp, filter, iir, cmsis, example]
 tests:
   # native_sim runs the full pipeline to completion (console-matched).
   # The example is board-agnostic compute, but both EVK variants build

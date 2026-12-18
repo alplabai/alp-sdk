@@ -106,7 +106,7 @@ def _gpg_env(tmp_path):
 
 def _ipk_tree(tmp_path, extra=()):
     ipk = tmp_path / "ipk"
-    for arch in ("all", "e1m_v2n101_a55", "cortexa55"):
+    for arch in ("all", "e1m_v2n101_a55", "cortexa55", "cortexa55-nocrypto"):
         (ipk / arch).mkdir(parents=True)
         pk = [f"alp-sdk-{arch}", f"kernel-module-{arch}", *extra]
         (ipk / arch / "Packages").write_text(

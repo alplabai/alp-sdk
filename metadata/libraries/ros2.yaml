@@ -13,31 +13,34 @@
 #     * meta-alp-sdk/recipes-images/alp-image-common.inc IMAGE_INSTALL lists
 #       `rclcpp` (+ sensor-msgs / vision-msgs / image-transport / cv-bridge) --
 #       the ROS 2 client library the Alp edge images already ship.
-#     * meta-alp-sdk/conf/layer.conf: `meta-ros2-humble provides rclcpp + the
+#     * meta-alp-sdk/conf/layer.conf: `meta-ros2-jazzy provides rclcpp + the
 #       ROS message packages pulled into alp-image-edge`, declared as a
 #       LAYERRECOMMENDS (soft dep) so non-ROS images build without it.
-#     * meta-alp-sdk/conf/distro/include/ros2-humble-build.inc pins the Humble
+#     * meta-alp-sdk/conf/distro/include/ros2-jazzy-build.inc pins the Jazzy
 #       subset (Fast-DDS RMW; Connext + Qt5 GUI recipes masked).
 #     * There is even a real ROS 2 node example:
-#       meta-alp-sdk/dynamic-layers/ros2-humble-layer/recipes-ros/alp-perception/ (inherit ros_distro_humble,
+#       meta-alp-sdk/dynamic-layers/ros2-jazzy-layer/recipes-ros/alp-perception/ (inherit ros_distro_jazzy,
 #       ament_cmake) building examples/v2n/v2n-m1-ros-perception/.
 #
-# PREREQUISITE for a build: the meta-ros2-humble layer must be in bblayers.conf
+# PREREQUISITE for a build: the meta-ros2-jazzy layer must be in bblayers.conf
 #   (meta-alp-sdk/README.md step 4b; it is a LAYERRECOMMENDS, not a hard dep,
 #   so non-ROS images build without it).  The ROS recipe masks ship in
-#   ros2-humble-build.inc, required by conf/distro/alp.conf.  Tier stays B:
-#   Tier A needs a CI build lane, which alp-sdk does not have for Yocto/ROS.
+#   ros2-jazzy-build.inc, required by conf/distro/alp.conf.  Tier stays B:
+#   the ADR 0018 Tier-A bar needs a CI build lane (the internal `bitbake`
+#   workflow builds alp-image-edge on a runner whose layer set must carry
+#   meta-ros2-jazzy first) and that lane is not green for ROS yet.
 #
-# Version:  `humble` -- the ROS 2 Humble distro meta-alp-sdk targets
-#   (conf/distro/include/ros2-humble-build.inc; dynamic-layers/ros2-humble-layer recipes inherit
-#   ros_distro_humble).  Pairs with the micro-ros.yaml Humble M-side.
+# Version:  `jazzy` -- the ROS 2 Jazzy distro meta-alp-sdk targets
+#   (conf/distro/include/ros2-jazzy-build.inc; dynamic-layers/ros2-jazzy-layer recipes inherit
+#   ros_distro_jazzy).  The micro-ros.yaml M-side still pins the Humble module (its own distro move is
+#   a separate follow-up); DDS interop with a Jazzy A-side is not exercised here.
 # License:  Apache-2.0 -- the ROS 2 core (rclcpp, rcl, the message packages) is
 #   Apache-2.0.
 schema_version: 1
 name: ros2
-description: "ROS 2 (Humble) -- robotics middleware on the Cortex-A / Yocto peer."
+description: "ROS 2 (Jazzy) -- robotics middleware on the Cortex-A / Yocto peer."
 tier: B
-version: "humble"
+version: "jazzy"
 license: Apache-2.0
 
 requires:
@@ -51,7 +54,7 @@ requires:
 integration:
   yocto:
     # rclcpp is the ROS 2 C++ client library; naming it in IMAGE_INSTALL pulls
-    # ROS 2 into the image (provided by meta-ros2-humble -- see header).
+    # ROS 2 into the image (provided by meta-ros2-jazzy -- see header).
     # Transcribed from meta-alp-sdk/recipes-images/alp-image-common.inc, never
     # invented.
     image_install:

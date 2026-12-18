@@ -94,6 +94,9 @@ into the topic-specific docs.
 - [aen-bench-bringup.md](aen-bench-bringup.md) — E1M-AEN801 (E8)
   on-silicon bench bring-up: Flow A/C/D flashing, the validated
   peripheral matrix, and the NPU-from-MRAM path.
+- [aen-a32-linux.md](aen-a32-linux.md) — E1M-AEN803 A32 Linux boot chain
+  (TF-A BL32 + XIP kernel + cramfs, HyperRAM as RAM; needs the OSPI0
+  HyperRAM clock-pair correction, a reworked R2 module).
 - [aen-power-domains.md](aen-power-domains.md) — AEN SoM power domains:
   quiesce / restore of the Wi-Fi, PHY, flash, sensor and backlight around STOP.
 - [aen-provisioning.md](aen-provisioning.md) — provisioning an
@@ -110,7 +113,7 @@ into the topic-specific docs.
   symptom + recovery.
 - [bring-up-v2n.md](bring-up-v2n.md) — Renesas RZ/V2N.
 - [bring-up-v2n-m1.md](bring-up-v2n-m1.md) — V2N + DEEPX.
-- [bring-up-ros2.md](bring-up-ros2.md) — ROS 2 Humble on the V2N/V2M A55
+- [bring-up-ros2.md](bring-up-ros2.md) — ROS 2 Jazzy on the V2N/V2M A55
   (upstream meta-ros + Renesas rzv_ros, opt-in `ALP_ENABLE_ROS2`,
   portable-API example node).  BENCH-UNVERIFIED.
 - [v2n-mali-gpu.md](v2n-mali-gpu.md) — the RZ/V2N Mali-G31: kernel +

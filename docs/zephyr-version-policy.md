@@ -13,12 +13,31 @@ upstream releases.**
 
 | Surface                              | Pinned to                | Where                                                                                |
 |--------------------------------------|--------------------------|--------------------------------------------------------------------------------------|
-| Zephyr release                       | **v4.4.2** (stable)      | [`metadata/bootstrap.json`](../metadata/bootstrap.json) (`zephyr.version` -- the bootstrap-facts single source of truth, issue #917), [`west.yml`](../west.yml) (manifest), [`.github/workflows/pr-twister.yml`](../.github/workflows/pr-twister.yml), [`.github/workflows/pr-tier-a-libraries.yml`](../.github/workflows/pr-tier-a-libraries.yml), [`.github/workflows/pr-getting-started-aen801.yml`](../.github/workflows/pr-getting-started-aen801.yml) (CI), the `Zephyr-vX.Y.Z` badge in [`README.md`](../README.md), and the `ARG ZEPHYR_REV` default in [`tools/native-sim-container/Containerfile`](../tools/native-sim-container/Containerfile) (issue #1458 -- a fallback for a standalone `docker build`/`podman build` only; [`tools/native-sim-container/Makefile`](../tools/native-sim-container/Makefile)'s `build` target derives the live value from `west.yml` instead of reading this default).  (The bench itself pins its own Zephyr checkout by hand per [`HW-IN-LOOP.md`](ci/HW-IN-LOOP.md); there's no CI workflow pin for it -- CI does not drive the bench.) |
+| Zephyr release                       | **v4.5.0** (stable)      | [`metadata/bootstrap.json`](../metadata/bootstrap.json) (`zephyr.version` -- the bootstrap-facts single source of truth, issue #917), [`west.yml`](../west.yml) (manifest), [`.github/workflows/pr-twister.yml`](../.github/workflows/pr-twister.yml), [`.github/workflows/pr-tier-a-libraries.yml`](../.github/workflows/pr-tier-a-libraries.yml), [`.github/workflows/pr-getting-started-aen801.yml`](../.github/workflows/pr-getting-started-aen801.yml) (CI), the `Zephyr-vX.Y.Z` badge in [`README.md`](../README.md), and the `ARG ZEPHYR_REV` default in [`tools/native-sim-container/Containerfile`](../tools/native-sim-container/Containerfile) (issue #1458 -- a fallback for a standalone `docker build`/`podman build` only; [`tools/native-sim-container/Makefile`](../tools/native-sim-container/Makefile)'s `build` target derives the live value from `west.yml` instead of reading this default).  (The bench itself pins its own Zephyr checkout by hand per [`HW-IN-LOOP.md`](ci/HW-IN-LOOP.md); there's no CI workflow pin for it -- CI does not drive the bench.) |
 | `hal_alif` Zephyr module             | **v2.4.0** (our own pin) | A **top-level project** in [`west.yml`](../west.yml) pinned from Alif's GitHub (`alifsemi` remote) -- Zephyr's own west.yml does **not** carry it, so we fetch and re-pin it ourselves on every `west update`.  Bumped deliberately with the Zephyr cycle. |
 
 All pins above move together when we bump.  Drift between them fails
 [`scripts/check_bootstrap_manifest.py`](../scripts/check_bootstrap_manifest.py)
 locally and CI on the next PR -- by design.
+
+> **Migration note (2026-12, v0.19.0).**  Zephyr **v4.5.0** with
+> `hal_alif` v2.4.0 (the latest tag; Zephyr's own manifest does not carry it).
+> The Zephyr SDK stays at 1.0.1 (`SDK_VERSION` at v4.5.0), the CMake floor
+> 3.28 is unchanged, and the module revisions (mcuboot 2.5, Mbed TLS,
+> tf-psa-crypto, LVGL 9.6, CMSIS, TF-M) come from Zephyr's own manifest through
+> the name-allowlist in `west.yml`.  CANopenNode left Zephyr's manifest in 4.5
+> and rides the SDK's own pin.  What 4.5 changed for the SDK: upstream now owns
+> the `lptimer0..3` devicetree nodes (re-bound in place to `alif,lptimer`), the
+> `arm,mhuv2` compatible (the SE-service IPM nodes are `alif,mhuv2-ipm`), the
+> `renesas,rz-spi-b` SPI driver (our copy is deleted), the SPI
+> controller/peripheral names, the LVGL colour-format Kconfig, and twister's
+> list-only `tags:`.  `zephyr/patches/mcuboot/0001` (slot base) and
+> `zephyr/patches/zephyr/0005` (TINT status clear) are upstream and dropped;
+> the other mcuboot and Zephyr patches are re-ported.
+> A bare `CONFIG_MBEDTLS=y` is silently dropped on 4.5 (`MBEDTLS` now depends
+> on `PSA_CRYPTO`); the mbedtls library manifest and the crypto examples set
+> `CONFIG_PSA_CRYPTO=y` as well, and `zephyr/CMakeLists.txt` refuses a build
+> whose conf files ask for `CONFIG_MBEDTLS=y` but lost it.
 
 > **Migration note (2026-05).**  v0.5 bumps from Zephyr **v3.7.0
 > LTS** to **v4.4.0** stable.  The trade is mainline-feature access
@@ -60,7 +79,7 @@ Five reasons, in order of weight:
 3. **CI cost.**  Every Zephyr bump invalidates the `actions/cache`
    build artefacts under `~/zephyrproject` -- a clean rebuild adds
    ~5 min per PR.  The cache key embeds the full `X.Y.Z`
-   (`zephyr-v4.4.2-${{ runner.os }}`), so a patch bump forces the same
+   (`zephyr-v4.5.0-${{ runner.os }}`), so a patch bump forces the same
    clean rebuild a minor bump does -- there is no tier that stays
    within the cache key.
 4. **Customer support window.**  Per [`VERSIONS.md`](../VERSIONS.md),

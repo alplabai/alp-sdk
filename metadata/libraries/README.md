@@ -27,11 +27,11 @@ manifest-driven **top-level** `libraries:` selection.
 | `cmsis-nn`  | A    | (west pin) | Apache-2.0 | zephyr    | Cortex-M |
 | `nanopb`    | A    | 0.4.9.1    | Zlib       | zephyr    | — |
 | `zcbor`     | A    | 0.9.1      | Apache-2.0 | zephyr    | — |
-| `modbus`    | A    | 4.4.2      | Apache-2.0 | zephyr    | Cortex-M; Zephyr in-tree subsys |
+| `modbus`    | A    | 4.5.0      | Apache-2.0 | zephyr    | Cortex-M; Zephyr in-tree subsys |
 | `micro-ros` | B    | humble     | Apache-2.0 | zephyr    | Cortex-M; west pin + CONFIG_MICROROS ‡ |
-| `ros2`      | B    | humble     | Apache-2.0 | yocto     | Cortex-A; meta-ros2-humble layer ‡ |
-| `lwm2m`     | B    | 4.4.2      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
-| `coap`      | B    | 4.4.2      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
+| `ros2`      | B    | jazzy      | Apache-2.0 | yocto     | Cortex-A; meta-ros2-jazzy layer ‡ |
+| `lwm2m`     | B    | 4.5.0      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
+| `coap`      | B    | 4.5.0      | Apache-2.0 | zephyr    | Zephyr (in-tree subsys) |
 | `aws-iot`   | B    | 202412.00     | MIT | zephyr    | Zephyr; west project pin § |
 | `azure-iot` | B    | 1.5.0      | MIT        | zephyr    | Zephyr; west project pin § |
 | `canopennode` | B  | dec12fa3f0d790cafa8414a4c2930ea71ab72ffd | Apache-2.0 | zephyr | Cortex-M; own west pin; CAN controller |
@@ -58,8 +58,8 @@ headers rather than papered over:
   `modules/libmicroros/Kconfig`: `CONFIG_MICROROS=y`.
 - `ros2` is **Tier B (recipe-only)**: its wiring is grounded in-tree
   (`rclcpp` in `meta-alp-sdk/recipes-images/alp-image-common.inc`,
-  `meta-ros2-humble` as a `LAYERRECOMMENDS`), but alp-sdk CI does not build it.
-  A build adds `meta-ros2-humble` to `bblayers.conf` (`meta-alp-sdk/README.md` step 4b).
+  `meta-ros2-jazzy` as a `LAYERRECOMMENDS`), but alp-sdk CI does not build it.
+  A build adds `meta-ros2-jazzy` to `bblayers.conf` (`meta-alp-sdk/README.md` step 4b).
 - The **cross-core RMW bridge** (micro-ROS↔ROS 2 over UDP-on-virtio or a custom
   RMW over the existing RPMsg transport, ADR 0016) is **bench-gated** and out of
   scope here — likely its own ADR.
@@ -70,7 +70,7 @@ device-to-cloud story; all Tier B (recipe-only), split by grounding:
 - `lwm2m` / `coap` are **upstream Zephyr in-tree subsystems** — real enable
   symbols transcribed from the pinned v4.4.0 tree (`CONFIG_LWM2M`,
   `subsys/net/lib/lwm2m/Kconfig`; `CONFIG_COAP`, `subsys/net/lib/coap/Kconfig`),
-  version `4.4.2` (the Zephyr release the subsystem ships with),
+  version `4.5.0` (the Zephyr release the subsystem ships with),
   `integration.zephyr.module: null` (no separate west module — the `zephyr`
   project carries them). LwM2M `select COAP`, so `libraries: [lwm2m]` pulls its
   transport in. LwM2M could merit Tier A on strength, but the ADR groups
@@ -95,7 +95,7 @@ device-to-cloud story; all Tier B (recipe-only), split by grounding:
 remaining curation set without inventing capabilities or symbols:
 
 - `modbus` is a **Tier A Zephyr in-tree subsystem** (`CONFIG_MODBUS` from
-  `subsys/modbus/Kconfig`, version `4.4.2`, Apache-2.0).  The native_sim CI
+  `subsys/modbus/Kconfig`, version `4.5.0`, Apache-2.0).  The native_sim CI
   lane uses `CONFIG_MODBUS_RAW_ADU`; serial RTU/ASCII deployments need a UART
   plus a devicetree `zephyr,modbus-serial` node.
 - `canopennode` is **Tier B CAN**.  On Zephyr v4.4.x the integration glue
