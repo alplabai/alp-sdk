@@ -18,7 +18,7 @@
 
 name: pr-doxygen
 
-# Required-context shape (alp-sdk#2972, same as pr-metadata-validate.yml):
+# Required-context shape (alp-sdk#2972, same as cross-platform-zephyr.yml):
 # `doxygen · all` (the `summary` job) is the context required on `dev` and `main`.
 # The `dev merge queue` ruleset is disabled (#3184), so `merge_group` is inactive.
 #   - No `paths:` on the triggers: a path-filtered trigger leaves a required

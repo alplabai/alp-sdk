@@ -182,8 +182,9 @@ lists the contexts that actually block a merge:
 - `pr-doxygen` — zero warnings across `include/alp/*.h`.
 - `pr-plain-cmake` — non-Zephyr build path stays clean.
 - `pr-twister` — Zephyr `native_sim` + matrix builds.
-- `pr-metadata-validate` — schema validation on every
-  `metadata/**` and `examples/**/board.yaml`.
+- `pr-metadata-validate` — metadata and `board.yaml` schema
+  validation, the `scripts/check_*.py` gates and the `tests/scripts`
+  pytest suite, on every PR into `dev` and `main`.
 - `pr-generated-files` — `soc_caps.h` + ABI snapshot in sync.
 - `pr-abi-snapshot` — **post-1.0 only**.  Flags removed /
   signature-changed `[ABI-STABLE]` symbols.
@@ -201,8 +202,9 @@ contexts* (job names), not workflows.  `dev` requires nine:
 `plain-cmake · all` and `abi-snapshot · all`.  `strict` (the PR must be up
 to date with its target) is `false` on `dev` and `true` on `main`.
 
-`clang-format · diff-only` and `doc-drift · all` run on every PR.  Each
-other context passes without its full check when its own filter finds no
+`clang-format · diff-only`, `doc-drift · all` and
+`metadata-validate · all` (#3186) run in full on every PR.  Each other
+context passes without its full check when its own filter finds no
 relevant changed file: a path list in the workflow's `detect` job, or
 `scripts/select_checks.py` for twister.  Such a skip is only as good as that
 filter, so a new input to a check must be added to it.  One more exception:
@@ -312,84 +314,81 @@ required.
 
 ## Branch protection settings (GitHub-side)
 
-The settings below are what the maintainer should configure under
-Repository Settings → Branches.  Documented here so an audit-trail
-exists; the live settings are the authoritative copy.
+The tables below are the live settings, read from the GitHub API on
+2026-12-18.  The live settings are the authoritative copy; re-read them
+with `gh api repos/alplabai/alp-sdk/branches/<branch>/protection`.  Only
+`main` and `dev` are protected.  Where policy asks for more than the
+server enforces, see the table in "PR requirements" above.
 
-Server-side branch protection exists today on `main` and `dev` only
-(measured 2026-12-18).  The `release/*` rule below has to be created with
-the first such branch.  `dev` requires a PR and nine CI contexts, admins
-included, and blocks force pushes; review before merging into it is
-followed by convention.  The `dev` → `main` promotion is itself a PR held
-to the full `main` gate set below.  Where the live settings on `main`
-differ from this list, see the last column of the table in "PR
-requirements" above.
+### `main` and `dev`
 
-### `main`
+| Setting                                                | `main` | `dev` |
+|--------------------------------------------------------|--------|-------|
+| Require a pull request before merging                  | On     | On    |
+| Required approvals                                     | 0      | 0     |
+| Dismiss stale approvals when new commits are pushed    | Off    | Off   |
+| Require review from Code Owners                        | Off    | Off   |
+| Require approval of the most recent reviewable push    | Off    | Off   |
+| Require status checks to pass before merging           | On, 11 contexts | On, 9 contexts |
+| Require branches to be up to date before merging (`strict`) | On | Off  |
+| Require conversation resolution before merging         | Off    | Off   |
+| Require signed commits                                 | Off    | Off   |
+| Require linear history                                 | Off    | Off   |
+| Lock branch                                            | Off    | Off   |
+| Do not allow bypassing the above settings (`enforce_admins`) | On | On  |
+| Restrict who can push to matching branches             | Off    | Off   |
+| Allow force pushes                                     | Off    | Off   |
+| Allow deletions                                        | Off    | Off   |
 
-**Pull request requirements:**
+With a pull request required and `enforce_admins` on, nobody can push
+directly to either branch, admins included.
 
-- ✅ Require a pull request before merging
-  - ✅ Require approvals: **1** (must be a different account
-        than the PR author -- self-approval is forbidden)
-  - ✅ Dismiss stale pull request approvals when new commits are pushed
-  - ✅ Require review from Code Owners (auto-requested from
-        [`CODEOWNERS`](../CODEOWNERS) for the touched paths)
-  - ✅ Require approval of the most recent reviewable push (any
-        new commit after approval invalidates the approval)
-  - ❌ Allow specified actors to bypass required pull requests
-        (no bypass list; admins included)
+| Required context                 | `main` | `dev` |
+|----------------------------------|--------|-------|
+| `twister · native_sim/native/64` | Yes    | Yes   |
+| `clang-format · diff-only`       | Yes    | Yes   |
+| `distro install · all`           | Yes    | Yes   |
+| `python-smoke · all`             | Yes    | Yes   |
+| `metadata-validate · all`        | Yes    | Yes   |
+| `doc-drift · all`                | Yes    | Yes   |
+| `generated-files · all`          | Yes    | Yes   |
+| `doxygen · all`                  | Yes    | Yes   |
+| `tan-build · all`                | Yes    | Yes   |
+| `plain-cmake · all`              | Yes    | No    |
+| `abi-snapshot · all`             | Yes    | No    |
 
-**Status check requirements:**
+### `release/*` (not configured)
 
-- ✅ Require status checks to pass before merging
-  - ✅ Require branches to be up to date before merging
-  - **Required checks** (all must be green):
-    - `pr-static-analysis`
-    - `pr-doxygen`
-    - `pr-plain-cmake`
-    - `pr-twister`
-    - `pr-metadata-validate`
-    - `pr-generated-files`
-
-**Merge gates:**
-
-- ✅ Require conversation resolution before merging
-- ✅ Require signed commits (recommended; not blocking on `main`)
-- ❌ Require linear history (we accept rebase-merge for multi-step
-     chains)
-
-**Push restrictions:**
-
-- ✅ Lock branch: **off** (we want PRs to merge)
-- ✅ **Do not allow bypassing the above settings** (admins
-     included).  This is the load-bearing setting -- it removes
-     the "merge anyway" button from the GitHub UI for every role.
-- ✅ Restrict who can push to matching branches: **empty list**
-     (nobody pushes directly to `main`; merge is via PR only)
-- ❌ Allow force pushes (off; admins included)
-- ❌ Allow deletions (off; `main` is permanent)
-
-### `release/*`
-
-Same as `main` plus a stricter set:
+No `release/*` branch or protection rule exists yet.  The plan for the
+first one is the `release/*` column of "PR requirements" above, plus the
+settings below.  All of them are planned; none is configured:
 
 - ✅ Require signed commits (**required**, not optional)
 - ✅ Require approvals: **2** (one of which MUST be `@alpCaner`
-     or the LTS-owner-of-record).  Backport PRs to a live LTS
-     branch are visible enough that a second pair of eyes is
-     cheap insurance.
+     or the LTS-owner-of-record), from a different account than the
+     PR author.  Backport PRs to a live LTS branch are visible
+     enough that a second pair of eyes is cheap insurance.
+- ✅ Dismiss stale pull request approvals when new commits are pushed
+- ✅ Require approval of the most recent reviewable push
 - ✅ `pr-abi-snapshot` added to required checks (post-1.0)
+- ✅ Do not allow bypassing the above settings (admins included, no
+     bypass list)
+- ❌ Require linear history (off)
+- ❌ Lock branch (off)
+- ❌ Allow deletions (off)
 - ✅ Restrict who can push to matching branches: empty list (PR
-     only, same as `main`; the "restricted push list" is
-     belt-and-braces, not the primary gate)
+     only; the "restricted push list" is belt-and-braces, not the
+     primary gate)
 
 ### Tags
 
-- ✅ Restrict creation: tags matching `v*.*.*` may be created
-  only by `@alpCaner` (and trusted release runners).
-- ✅ Restrict updates: existing tags cannot be moved.
+The `release tags immutable` ruleset is active on `refs/tags/v*`, with no
+bypass actors:
+
+- ✅ Restrict updates: existing tags cannot be moved or force-pushed.
 - ✅ Restrict deletion: existing tags cannot be deleted.
+- ❌ Restrict creation: off.  By policy only `@alpCaner` (and trusted
+  release runners) creates `v*.*.*` tags; the server does not enforce it.
 
 ## Hotfix flow
 
