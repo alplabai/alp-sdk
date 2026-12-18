@@ -157,6 +157,7 @@ jobs:
             - 'scripts/strict_loaders.py'
             - 'scripts/whole_device_alias.py'
             - 'docs/portability-matrix.md'
+            - 'docs/peripheral-support-matrix.md'
             - 'scripts/check_*.py'
             - 'scripts/abi_snapshot.py'
             # docs/verification-status.md is projected verbatim from

@@ -14,8 +14,9 @@ procedure, release-policy wins (it's the version-bearing source).
 
 ## The hard rules (TL;DR)
 
-1. **Nobody merges to `main` or `release/*` without a PR.**
-   No direct pushes.  Branch protection enforces this server-side.
+1. **Nobody merges to `main`, `dev` or `release/*` without a PR.**
+   No direct pushes.  Branch protection enforces this server-side on
+   `main` and `dev`; no `release/*` branch or rule exists yet.
 2. **Every PR requires at least one approving review.**  Including
    from a CODEOWNER for the touched paths.
 3. **CODEOWNERS auto-request applies.**  If your PR touches
@@ -38,8 +39,9 @@ procedure, release-policy wins (it's the version-bearing source).
    reviewer "Requesting changes" blocks merge until the threads
    they opened are marked resolved.
 8. **Signed commits required for `release/*` branches.**  On
-   `main` they're recommended but not blocking; on `release/*`
-   they're enforced.
+   `main` they're recommended but not blocking; the rule that
+   enforces them on `release/*` is created with the first such
+   branch.
 
 These rules apply uniformly to maintainers, contributors, and
 admins.  Branch protection enforces only some of them today: the PR,
@@ -88,7 +90,7 @@ cut on `main`.
 | Branch                                    | Purpose                                                                 | Direct push?            | Deletion policy                           |
 |-------------------------------------------|-------------------------------------------------------------------------|-------------------------|-------------------------------------------|
 | `main`                                    | Tested, releasable baseline.  Only `dev` merges in, after testing.      | **Forbidden**.  PR only. | Permanent.                                |
-| `dev`                                     | Shared integration branch for untested work.  Feature branches merge here first. | PR only (by convention).  | Permanent.                                |
+| `dev`                                     | Shared integration branch for untested work.  Feature branches merge here first. | **Forbidden**.  PR only. | Permanent.                                |
 | `release/v1.0`                            | LTS branch (first LTS).  Lives 24 months from v1.0.0 tag.                | **Forbidden**.  PR only. | Permanent until LTS retires; then archive. |
 | `release/v1.1`, `release/v1.2`, ...       | Future LTS branches once promoted.                                       | **Forbidden**.  PR only. | Permanent during their LTS window.         |
 | `release/v1.0-rc`, `release/v1.1-rc`, ... | Short-lived release-candidate branches.  Cut from `dev` for stabilisation before the `dev` → `main` promotion + tag. | **Forbidden**.  PR only. | Delete after final tag lands.              |
@@ -166,14 +168,15 @@ requires fewer CI contexts (see below), and a PR into `dev` does **not**
 have to be up to date with `dev` (`required_status_checks.strict` is
 `false`), so it can merge as soon as its required checks are green.
 There is no merge queue either: the `dev merge queue` ruleset is
-disabled (#3184).  The trade-off is that two PRs which are green on their own can still break `dev` together; the
-nightly full `pr-twister` run on `dev` is the backstop.
+disabled (#3184).  The trade-off is that two PRs which are green on their
+own can still break `dev` together; the nightly full `pr-twister` run on
+`dev` is the backstop.
 
 ### Required CI checks
 
 Every PR targeting `dev`, `main`, or `release/*` must pass these
-workflows (on `dev` they catch problems before integration; on
-`main` / `release/*` they are enforced server-side):
+workflows.  This is the policy; "What the server enforces today" below
+lists the contexts that actually block a merge:
 
 - `pr-static-analysis` — lints, clang-tidy, shellcheck.
 - `pr-doxygen` — zero warnings across `include/alp/*.h`.
@@ -274,16 +277,17 @@ maintainer (or to whichever human ran the keyboard).
 
 ### Maintainers and contributors
 
-- Nobody — including admins — pushes directly to `main` or
-  `release/*`.  Branch protection enforces this server-side.
+- Nobody — including admins — pushes directly to `main`, `dev` or
+  `release/*`.  Branch protection enforces this server-side on
+  `main` and `dev`.
 - Fork-based or feature-branch pushes are unrestricted; CI
   runs on push for any branch.
 - Force-push to feature branches is fine while the PR is in
   draft; once review starts, prefer additional commits (the
   branch is squashed into one commit on `dev` at merge time).
-- Force-push to `main` / `release/*` is forbidden (server-side
-  enforced).  If a bad merge lands, **revert via PR** rather
-  than force-resetting.
+- Force-push to `main`, `dev` or `release/*` is forbidden (enforced
+  server-side on `main` and `dev`).  If a bad merge lands, **revert
+  via PR** rather than force-resetting.
 
 ### Tags
 
@@ -312,11 +316,14 @@ The settings below are what the maintainer should configure under
 Repository Settings → Branches.  Documented here so an audit-trail
 exists; the live settings are the authoritative copy.
 
-Server-side branch protection is applied to `main` and `release/*`.
-`dev` is the shared integration branch: the PR + review + CI flow
-into `dev` is followed by convention (it's where work first lands
-and is integrated), and the `dev` → `main` promotion is itself a PR
-held to the full `main` gate set below.
+Server-side branch protection exists today on `main` and `dev` only
+(measured 2026-12-18).  The `release/*` rule below has to be created with
+the first such branch.  `dev` requires a PR and nine CI contexts, admins
+included, and blocks force pushes; review before merging into it is
+followed by convention.  The `dev` → `main` promotion is itself a PR held
+to the full `main` gate set below.  Where the live settings on `main`
+differ from this list, see the last column of the table in "PR
+requirements" above.
 
 ### `main`
 
