@@ -5,8 +5,8 @@ build time -- see that repo's conf/bblayers-overlay.md), which carries both
 files in the matching recipes-bsp/trusted-firmware-a/trusted-firmware-a/ dir so
 the bbappend's FILESEXTRAPATHS resolves them:
 
-  ddr_param_def_lpddr4-alp.c        8 GB / D16S32 (rzv2n-family default)
-  ddr_param_def_lpddr4-alp-d8s32.c  4 GB / D8S32 (E1M-V2N103/V2M103 memory tier)
+  ddr_param_def_lpddr4-alp.c        8 GB / D16S32 (E1M-V2x102 8 GB tier)
+  ddr_param_def_lpddr4-alp-d8s32.c  4 GB / D8S32 (E1M-V2x101/x103 4 GB tier)
 
 A public-only checkout (no overlay applied) fails at do_fetch -- SRC_URI can't
 resolve a file:// entry that isn't present in any layer's FILESEXTRAPATHS --
