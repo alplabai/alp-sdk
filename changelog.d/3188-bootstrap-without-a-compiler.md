@@ -15,4 +15,4 @@ The bootstrap scripts now run `west zephyr-export` after the Python packages are
 
 `tan bootstrap` in v0.8.0 still runs that command too early and ignores the failure (tan-cli#1616). `tan build` is not affected. If you run CMake or `west build` yourself without `ZEPHYR_BASE` set, activate the workspace venv and run `west zephyr-export` once from the workspace directory after bootstrap.
 
-The manual setup steps in `docs/getting-started.md`, `docs/cross-platform-setup.md` and `docs/troubleshooting.md` install it first too, and the Linux and macOS steps now use a virtual environment, because Ubuntu 24.04 and Homebrew refuse a system-wide `pip3 install`.
+The manual setup steps in `docs/getting-started.md`, `docs/cross-platform-setup.md` and `docs/troubleshooting.md` install `jsonschema` first too, and the Linux and macOS steps now use a virtual environment, because Ubuntu 24.04 and Homebrew refuse a system-wide `pip3 install`.

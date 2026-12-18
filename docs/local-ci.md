@@ -97,9 +97,10 @@ This is the path that matches GitHub Actions exactly.
    export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
    ```
 
-5. **Run twister.**  From the alp-sdk root:
+5. **Run twister.**  `-i` makes the shell read the variables from
+   your `~/.bashrc`, which Ubuntu skips for other shells:
    ```sh
-   wsl -d Ubuntu -- bash -lc '
+   wsl -d Ubuntu -- bash -ic '
      source ~/zephyrproject/.venv/bin/activate &&
      cd ~/dev/alp-sdk &&
      python3 scripts/gen_example_alp_conf.py &&
