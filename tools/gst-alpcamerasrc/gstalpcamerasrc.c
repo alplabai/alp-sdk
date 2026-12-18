@@ -64,17 +64,53 @@ static GstStaticPadTemplate src_template = GST_STATIC_PAD_TEMPLATE(
                     "width = (int) [ 2, 8192 ], height = (int) [ 2, 8192 ], "
                     "framerate = (fraction) [ 1/1, 255/1 ]"));
 
+/*
+ * Learn the sensor's mode by opening it: try each known native size as mono, then
+ * (NV12 only) as Bayer RAW10.  Returns the output size the element would deliver.
+ */
+static gboolean probe_size(GstAlpCameraSrc *self, GstVideoFormat fmt, gint *ow, gint *oh)
+{
+	for (guint i = 0; i < ALP_GST_NATIVE_SIZES; ++i) {
+		for (int bayer = 0; bayer <= (fmt == GST_VIDEO_FORMAT_NV12); ++bayer) {
+			alp_camera_config_t cfg = ALP_CAMERA_CONFIG_DEFAULT(self->camera_id);
+			cfg.width               = alp_gst_native_sizes[i][0];
+			cfg.height              = alp_gst_native_sizes[i][1];
+			cfg.format =
+			    bayer || fmt == GST_VIDEO_FORMAT_GRAY16_LE ? ALP_PIXFMT_RAW10 : ALP_PIXFMT_GREY8;
+			alp_camera_t *c = alp_camera_open(&cfg);
+			if (c == NULL) continue;
+			alp_camera_close(c);
+			uint32_t w, h;
+			alp_gst_out_size(bayer, cfg.width, cfg.height, &w, &h);
+			*ow = (gint)w;
+			*oh = (gint)h;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static GstCaps *gst_alp_camera_src_fixate(GstBaseSrc *bsrc, GstCaps *caps)
 {
-	/* No size is knowable before the sensor opens: default to the IMX296 mode. */
-	GstStructure *s = NULL;
-	caps            = gst_caps_make_writable(caps);
-	s               = gst_caps_get_structure(caps, 0);
-	gst_structure_fixate_field_nearest_int(s, "width", 1456);
-	gst_structure_fixate_field_nearest_int(s, "height", 1088);
-	gst_structure_fixate_field_nearest_fraction(s, "framerate", 30, 1);
+	GstAlpCameraSrc *self = GST_ALP_CAMERA_SRC(bsrc);
+	GstStructure    *s    = NULL;
+	caps                  = gst_caps_make_writable(caps);
+	s                     = gst_caps_get_structure(caps, 0);
 	if (gst_structure_has_field(s, "format"))
 		gst_structure_fixate_field_string(s, "format", "GRAY8");
+
+	/* A size the sensor cannot do fails the open, so default to what it can. */
+	gint           w = 1456, h = 1088;
+	const gchar   *name = gst_structure_get_string(s, "format");
+	GstVideoFormat fmt  = name ? gst_video_format_from_string(name) : GST_VIDEO_FORMAT_GRAY8;
+	if (!(gst_structure_get_int(s, "width", &w) && gst_structure_get_int(s, "height", &h)) &&
+	    !probe_size(self, fmt, &w, &h)) {
+		w = 1456;
+		h = 1088;
+	}
+	gst_structure_fixate_field_nearest_int(s, "width", w);
+	gst_structure_fixate_field_nearest_int(s, "height", h);
+	gst_structure_fixate_field_nearest_fraction(s, "framerate", 30, 1);
 	return GST_BASE_SRC_CLASS(gst_alp_camera_src_parent_class)->fixate(bsrc, caps);
 }
 

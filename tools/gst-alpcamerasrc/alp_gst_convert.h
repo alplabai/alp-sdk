@@ -143,4 +143,21 @@ static inline void alp_gst_bayer10_to_nv12(const uint16_t *src,
 	}
 }
 
+/**
+ * Sensor modes tried when downstream leaves width/height open.  <alp/camera.h>
+ * cannot list a sensor's sizes, only accept or refuse one, so the element probes
+ * these in order (IMX296, OV5647 binned / full, then common sizes).
+ */
+static const uint16_t alp_gst_native_sizes[][2] = {
+	{ 1456, 1088 }, { 1296, 972 }, { 2592, 1944 }, { 1920, 1080 }, { 1280, 720 }, { 640, 480 },
+};
+#define ALP_GST_NATIVE_SIZES (sizeof(alp_gst_native_sizes) / sizeof(alp_gst_native_sizes[0]))
+
+/** Output size for a sensor mode: mono is the sensor size, Bayer (2x2 superpixel) half of it. */
+static inline void alp_gst_out_size(int bayer, uint32_t sw, uint32_t sh, uint32_t *ow, uint32_t *oh)
+{
+	*ow = bayer ? sw / 2u : sw;
+	*oh = bayer ? sh / 2u : sh;
+}
+
 #endif /* ALP_GST_CONVERT_H */

@@ -332,6 +332,18 @@ API does not report the Bayer order, so set `bayer-order` (`rggb`, `bggr`,
 `b-gain` (floats, default `1.0`, 0 to 16) are a fixed white balance applied
 before the conversion.
 
+Size negotiation: leave `width` / `height` out of the caps and the element
+picks the size itself. The camera API cannot list a sensor's sizes, so
+`fixate` opens the camera at each known native size (1456x1088, 1296x972,
+2592x1944, 1920x1080, 1280x720, 640x480; mono first, then Bayer for `NV12`)
+and takes the first that opens: the full size for mono, half for Bayer (OV5647
+`SBGGR10` 1296x972 gives `NV12` 648x486). Explicit `width` / `height` are used
+as given, and a sensor outside that list needs them spelled out.
+
+```
+gst-launch-1.0 alpcamerasrc ! video/x-raw,format=NV12 ! fakesink
+```
+
 ```
 gst-launch-1.0 alpcamerasrc bayer-order=bggr r-gain=1.0 b-gain=1.0 \
     ! video/x-raw,format=NV12,width=728,height=544,framerate=30/1 \

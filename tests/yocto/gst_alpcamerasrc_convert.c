@@ -193,6 +193,18 @@ int main(void)
 	}
 
 	check_bayer();
+	/* open-size fixation: mono keeps the sensor size, Bayer halves it (OV5647 1296x972) */
+	uint32_t ow, oh;
+	alp_gst_out_size(0, 1296u, 972u, &ow, &oh);
+	ALP_ASSERT_EQ_INT((int)ow, 1296);
+	ALP_ASSERT_EQ_INT((int)oh, 972);
+	alp_gst_out_size(1, 1296u, 972u, &ow, &oh);
+	ALP_ASSERT_EQ_INT((int)ow, 648);
+	ALP_ASSERT_EQ_INT((int)oh, 486);
+	for (size_t i = 0; i < ALP_GST_NATIVE_SIZES; ++i) { /* Bayer output must stay NV12-even */
+		alp_gst_out_size(1, alp_gst_native_sizes[i][0], alp_gst_native_sizes[i][1], &ow, &oh);
+		ALP_ASSERT_EQ_INT((int)((ow | oh) & 1u), 0);
+	}
 	free(cr10);
 	printf("gst_alpcamerasrc_convert: GRAY8/GRAY16_LE/NV12/Bayer ok, neon=%d\n",
 	       CAM_CR10_HAVE_NEON);
