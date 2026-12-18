@@ -17,6 +17,7 @@ Run locally:
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,12 +71,14 @@ def test_requirements_path_does_not_include_the_compliance_file_in_pinned_zephyr
         )
         return result.stdout
 
-    if not (zephyr_dir / ".git").exists():
-        pytest.skip(f"no Zephyr checkout at {zephyr_dir}")
     try:
         read(PurePosixPath("zephyr/VERSION"))
-    except subprocess.CalledProcessError:
-        pytest.skip(f"{zephyr_dir} does not have {version}")
+    except (OSError, subprocess.SubprocessError):
+        missing = f"no Zephyr checkout at {zephyr_dir} with {version} as a reachable revision"
+        # pr-twister.yml sets this in a job that has the checkout.
+        if os.environ.get("ALP_REQUIRE_ZEPHYR_ORACLE") == "1":
+            pytest.fail(f"ALP_REQUIRE_ZEPHYR_ORACLE=1 but {missing}")
+        pytest.skip(missing)
 
     files = _included_files(read, REQUIREMENTS_PATH)
     assert not [f for f in files if f.endswith(COMPLIANCE)], files

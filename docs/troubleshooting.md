@@ -44,13 +44,26 @@ Full schema reference: [`docs/board-config-schema.md`](board-config-schema.md).
 
 ### `west: command not found` / `pip install west` fails
 
-Installing and running `west` itself needs Python 3.10+ (the SDK's own
-support floor).  On macOS:
+`tan bootstrap` and the bootstrap scripts install `west` into the
+workspace's `.venv`, not onto your `PATH`.  If you have a workspace,
+activate that environment from the workspace directory:
 
 ```bash
-brew install python
-pip3 install --user west
-export PATH="$HOME/.local/bin:$PATH"
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+```
+
+To install `west` by hand, use a virtual environment: Ubuntu 24.04 and
+Homebrew refuse `pip3 install` outside one
+(`externally-managed-environment`).  `west` itself needs Python 3.10+ (the
+SDK's own support floor).  On Linux and macOS, from the directory that will
+hold the workspace:
+
+```bash
+sudo apt install -y python3-venv     # Debian / Ubuntu
+brew install python                  # macOS
+python3 -m venv .venv
+source .venv/bin/activate
+pip install west
 ```
 
 On Windows PowerShell:

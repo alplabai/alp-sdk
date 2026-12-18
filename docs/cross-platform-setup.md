@@ -301,16 +301,18 @@ brew install \
     dfu-util
 ```
 
-`brew install python@3.12` puts `python3` + `pip3` on the path.
+`brew install python@3.12` puts `python3.12` + `pip3.12` on the path, but
+not `python3`, which can still be Apple's older Python.
 
 ### 3.3 Python deps
 
 Same as Linux: use a virtual environment in the workspace directory,
-because Homebrew's Python also refuses a system-wide `pip3 install`:
+because Homebrew's Python also refuses a system-wide `pip3 install`.
+Create it with `python3.12`; inside it, `python3` is that version:
 
 ```bash
 mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate     # repeat in each new shell
 pip install west pyyaml jsonschema imgtool pytest
 ```

@@ -43,12 +43,16 @@ This is the path that matches GitHub Actions exactly.
    `wsl --status` should report at least one Ubuntu distribution.
    If not: `wsl --install -d Ubuntu` from an elevated PowerShell.
 
-2. **Inside WSL Ubuntu, install the build deps** (once):
+2. **Inside WSL Ubuntu, install the build deps** (once), with `west` in a
+   virtual environment, because Ubuntu 24.04 refuses a `pip3 install` into
+   the system Python:
    ```sh
    sudo apt update
    sudo apt install -y python3-pip python3-venv git cmake ninja-build \
                        gcc g++ device-tree-compiler gperf
-   pip3 install --user west
+   python3 -m venv ~/zephyrproject/.venv
+   source ~/zephyrproject/.venv/bin/activate   # repeat in each new shell
+   pip install west
    ```
 
 3. **Clone Zephyr v4.5.0 into your home directory.**  This keeps
@@ -58,9 +62,9 @@ This is the path that matches GitHub Actions exactly.
    west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 ~/zephyrproject
    cd ~/zephyrproject
    west update
-   pip3 install --user -r zephyr/scripts/requirements-base.txt \
-                       -r zephyr/scripts/requirements-build-test.txt \
-                       -r zephyr/scripts/requirements-run-test.txt
+   pip install -r zephyr/scripts/requirements-base.txt \
+               -r zephyr/scripts/requirements-build-test.txt \
+               -r zephyr/scripts/requirements-run-test.txt
    ```
    Zephyr's full `requirements.txt` also installs its contributor checks,
    one of which (`tree-sitter-cmake`) compiles from source and needs the
@@ -96,6 +100,7 @@ This is the path that matches GitHub Actions exactly.
 5. **Run twister.**  From the alp-sdk root:
    ```sh
    wsl -d Ubuntu -- bash -lc '
+     source ~/zephyrproject/.venv/bin/activate &&
      cd ~/dev/alp-sdk &&
      python3 scripts/gen_example_alp_conf.py &&
      python3 $ZEPHYR_BASE/scripts/twister \
