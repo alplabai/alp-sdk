@@ -13,8 +13,8 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/emul.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 #include <zephyr/ztest.h>
 
 #include "imx296_emul.h"
@@ -547,7 +547,7 @@ ZTEST(imx296, test_trigger_mode_ctrl_rejects_out_of_range)
 	struct video_control over = { .id = IMX296_CID_TRIGGER_MODE, .val = 2 };
 
 	zassert_equal(video_set_ctrl(imx296_dev(), &over),
-	              -EINVAL,
+	              -ERANGE,
 	              "trigger-mode ctrl only has two valid values, 0 and 1");
 }
 
@@ -677,7 +677,7 @@ ZTEST(imx296, test_exposure_above_ceiling_is_rejected)
 	struct video_control at_ceiling = { .id = VIDEO_CID_EXPOSURE, .val = EXPOSURE_MAX };
 
 	zassert_equal(video_set_ctrl(imx296_dev(), &over),
-	              -EINVAL,
+	              -ERANGE,
 	              "exposure 1 line past this driver's bench-clamped SHS=14 ceiling should be "
 	              "rejected");
 	zassert_ok(video_set_ctrl(imx296_dev(), &at_ceiling),
@@ -707,7 +707,7 @@ ZTEST(imx296, test_gain_above_ceiling_is_rejected)
 	struct video_control over = { .id = VIDEO_CID_ANALOGUE_GAIN, .val = GAIN_MAX + 1 };
 
 	zassert_equal(
-	    video_set_ctrl(imx296_dev(), &over), -EINVAL, "gain past 480 (48.0 dB) should be rejected");
+	    video_set_ctrl(imx296_dev(), &over), -ERANGE, "gain past 480 (48.0 dB) should be rejected");
 }
 
 ZTEST(imx296, test_hflip_vflip_set_the_reverse_bits_independently)

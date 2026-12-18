@@ -44,7 +44,7 @@ FROM ubuntu:24.04
 # metadata/bootstrap.json (the same lockstep it already enforces for
 # west.yml + the pr-twister.yml `--mr` flag), so a stale default here fails
 # the PR instead of silently drifting (issue #1458).
-ARG ZEPHYR_REV=v4.4.1
+ARG ZEPHYR_REV=v4.5.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     ZEPHYR_TOOLCHAIN_VARIANT=host \

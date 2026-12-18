@@ -7,8 +7,8 @@ project(test_isp_pico_tpg_geometry)
 # isp_tpg_geometry_is_valid() in zephyr/drivers/video/isp_pico.h -- the same
 # guard isp_configure()'s TPG branch calls -- so the test needs only that
 # header, no DEVICE_MMIO-backed instance, devicetree, or the hal_alif libisp
-# link. isp_pico.h itself #includes upstream Zephyr's own "video_ctrls.h"
-# (zephyr/drivers/video/video_ctrls.h, a private header the isp_ctrls struct
+# link. isp_pico.h itself #includes upstream Zephyr's own "video_common.h"
+# (zephyr/drivers/video/video_common.h, a private header the isp_ctrls struct
 # needs), which lives outside our tree -- add ZEPHYR_BASE's drivers/video to
 # the include path so that quoted include still resolves.
 target_sources(app PRIVATE src/test_isp_pico_tpg_geometry.c)

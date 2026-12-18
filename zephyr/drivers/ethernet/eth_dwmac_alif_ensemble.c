@@ -2,9 +2,10 @@
 /*
  * Platform glue for the Synopsys DesignWare MAC (DWC-ETHERNET QoS, v4.x/5.x)
  * as integrated on the Alif Ensemble family (RMII MAC @ 0x4810_0000). Backs
- * the upstream Zephyr DWMAC *core* (drivers/ethernet/eth_dwmac.c) on the
- * Ensemble RTSS-HE / RTSS-HP cores; upstream Zephyr v4.4 ships the core but
- * NOT this Alif platform glue, so we carry it here.
+ * the upstream Zephyr DWC Ethernet QoS *core*
+ * (drivers/ethernet/dwc_mac/eth_dwc_ether_qos_core.c) on the Ensemble RTSS-HE /
+ * RTSS-HP cores; upstream Zephyr v4.5 ships the core but NOT this Alif
+ * platform glue, so we carry it here.
  *
  * Inspiration / structure from the upstream STM32H7X glue
  * (eth_dwmac_stm32h7x.c) and the Alif fork's eth_dwmac_alif_ensemble.c, which
@@ -72,38 +73,39 @@
  * examples/aen/aen-ethernet-link/testcase.yaml compile-checks the wire-up on
  * the real board target instead (filtered out of the native_sim PR gate).
  *
- * Compatible: `alif,ethernet` (+ `snps,designware-ethernet`).
+ * Compatible: `alif,ethernet` (+ `snps,dwmac`).
  * Driver:  zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c
  * Binding: zephyr/dts/bindings/ethernet/alif,ethernet.yaml
  *
- * --------------------- v4.4-core vs fork-glue notes ---------------------
- * The upstream v4.4 core differs from the fork core the original glue was
- * written against, so this port deviates from the fork glue in two ways that
- * MUST stay in sync with whatever core is on the tree:
+ * ------------------------ core vs fork-glue notes ------------------------
+ * The upstream core differs from the fork core the original glue was written
+ * against, so this port deviates from the fork glue in these ways, which MUST
+ * stay in sync with whatever core is on the tree:
  *
- *   1. dwmac_platform_init() returns `int` upstream (the fork declared it
- *      `void`). We return 0 on success / a negative errno on failure, matching
- *      the upstream prototype in eth_dwmac_priv.h and the upstream STM32 glue.
+ *   1. PORTED to Zephyr 4.5's DWC Ethernet QoS core (alp-sdk#2995), which
+ *      replaced the old eth_dwmac.c core: the platform hooks take the
+ *      `struct device *` (dwmac_bus_init(dev), dwmac_platform_init(dev)), the
+ *      MMIO base, PHY device and clock live in a `struct dwmac_config`, and the
+ *      station MAC comes from net_eth_mac_load(). The register writes are
+ *      unchanged. NOT yet re-run on silicon after the 4.5 port.
  *
- *   2. The upstream core does PHY management through Zephyr's generic PHY API
- *      (struct dwmac_priv now carries `phy_dev`; the core arms
- *      phy_link_callback_set() and programs MAC speed/duplex from the PHY's
- *      phy_link_state). The fork core had no phy_dev and relied on the PHY's
- *      power-on defaults. So this glue MUST populate p->phy_dev from the DT
- *      `phy-handle`, exactly like eth_dwmac_stm32h7x.c. With a fixed-link child
+ *   2. The core does PHY management through Zephyr's generic PHY API
+ *      (phy_link_callback_set(); MAC speed/duplex from the PHY's
+ *      phy_link_state). This glue populates dwmac_config.phy_dev from the DT
+ *      `phy-handle`, like the upstream platform glues. With a fixed-link child
  *      PHY node (ethernet-phy-fixed-link, no MDIO) this is enough to bring the
- *      link up; see the binding + the MDIO write-up in the porting report.
+ *      link up; a managed PHY sits on the child `mdio` node (upstream
+ *      snps,dwmac-mdio driver).
  *
  *   3. ADDRESS TRANSLATION. The fork core wrapped every descriptor/buffer
  *      pointer in hal_alif's local_to_global() (soc_memory_map.h) to convert an
  *      M55 ITCM/DTCM-local address into the global bus address the Ethernet DMA
- *      master sees. The upstream v4.4 core does NOT call local_to_global() on
- *      the non-MMU path -- it hands the raw CPU virtual address to the DMA
- *      (phys_lo32(&p->tx_descs[idx])). Therefore, with the upstream core, the
- *      descriptor rings AND the net_buf packet pool MUST live in memory whose
- *      CPU-virtual address EQUALS its DMA-global address -- i.e. in shared
- *      SRAM accessed through its global alias, NOT in TCM. We place the
- *      descriptor rings below, in the DT node's `memory-region` when one is
+ *      master sees. The upstream core does NOT call local_to_global() on the
+ *      non-MMU path -- it hands the raw CPU virtual address to the DMA.
+ *      Therefore the descriptor rings AND the net_buf packet pool MUST live in
+ *      memory whose CPU-virtual address EQUALS its DMA-global address -- i.e.
+ *      in shared SRAM accessed through its global alias, NOT in TCM. We place
+ *      the descriptor rings below, in the DT node's `memory-region` when one is
  *      given -- uncached only because CONFIG_DCACHE=n is required
  *      unconditionally on this silicon (BUILD_ASSERT below), not because the
  *      section itself is tagged nocache. CONFIG_ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION
@@ -128,9 +130,9 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
 #include <zephyr/linker/devicetree_regions.h>
+#include <zephyr/sys/device_mmio.h>
 
-#include "eth_dwmac_priv.h"
-#include "eth.h" /* upstream drivers/ethernet helper: gen_random_mac() */
+#include "eth_dwmac_priv.h" /* upstream drivers/ethernet/dwc_mac private header */
 
 /*
  * RMII 50 MHz reference-clock source select.  The GMAC DMA software-reset
@@ -162,11 +164,11 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define DWMAC_RMII_PROBE_TRIES 200
 #define DWMAC_RMII_PROBE_STEP_US 10
 
-static bool dwmac_dma_reset_completes(struct dwmac_priv *p)
+static bool dwmac_dma_reset_completes(const struct device *dev)
 {
-	REG_WRITE(DMA_MODE, DMA_MODE_SWR);
+	DWMAC_REG_WRITE(DMA_MODE, DMA_MODE_SWR);
 	for (int i = 0; i < DWMAC_RMII_PROBE_TRIES; i++) {
-		if (!(REG_READ(DMA_MODE) & DMA_MODE_SWR)) {
+		if (!(DWMAC_REG_READ(DMA_MODE) & DMA_MODE_SWR)) {
 			return true;
 		}
 		k_busy_wait(DWMAC_RMII_PROBE_STEP_US);
@@ -179,7 +181,7 @@ static bool dwmac_dma_reset_completes(struct dwmac_priv *p)
  * own MAC reset).  Requires pinctrl already applied so the external REFCLK pin
  * is routed for the probe.
  */
-static void dwmac_select_rmii_refclk(struct dwmac_priv *p)
+static void dwmac_select_rmii_refclk(const struct device *dev)
 {
 	if (IS_ENABLED(CONFIG_ETH_DWMAC_ALIF_RMII_REFCLK_INTERNAL_PLL)) {
 		sys_set_bits(ALIF_ETH_CTRL_REG, ALIF_ETH_CTRL_RMII_REFCLK_SEL);
@@ -194,7 +196,7 @@ static void dwmac_select_rmii_refclk(struct dwmac_priv *p)
 
 	/* AUTO: external first, fall back to the internal PLL if no clock. */
 	sys_clear_bits(ALIF_ETH_CTRL_REG, ALIF_ETH_CTRL_RMII_REFCLK_SEL);
-	if (dwmac_dma_reset_completes(p)) {
+	if (dwmac_dma_reset_completes(dev)) {
 		LOG_INF("RMII ref-clk: external pin P11_0 (auto)");
 		return;
 	}
@@ -209,28 +211,22 @@ static const struct pinctrl_dev_config *eth_pcfg = PINCTRL_DT_INST_DEV_CONFIG_GE
  * The Alif clock controller (`alif,clockctrl`, upstream
  * drivers/clock_control/clock_control_alif.c) uses `#clock-cells = <1>` with a
  * single `clkid` cell. The node's `clocks = <&clockctrl ALIF_ETHERNET_CLK>`
- * encodes the module/register/bit in that cell. Upstream's bare
- * `snps,designware-ethernet` binding omits `clocks`; the `alif,ethernet`
- * binding requires it (see report).
+ * encodes the module/register/bit in that cell; it is handed to the core as
+ * dwmac_config.mac_clk (the MDIO driver also reads the CSR rate through it).
  */
-static const clock_control_subsys_t clkid =
-	(clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, clkid);
-
-int dwmac_bus_init(struct dwmac_priv *p)
+int dwmac_bus_init(const struct device *dev)
 {
+	const struct dwmac_config *cfg = dev->config;
 	int ret;
 
-	p->base_addr = DT_INST_REG_ADDR(0);
-	p->clock = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0));
-
 	/* check clock-controller availability */
-	if (!device_is_ready(p->clock)) {
+	if (!device_is_ready(cfg->clock)) {
 		LOG_ERR("clock controller not ready");
 		return -ENODEV;
 	}
 
 	/* Enable the Ethernet clock from the Alif clock manager */
-	ret = clock_control_on(p->clock, clkid);
+	ret = clock_control_on(cfg->clock, cfg->mac_clk);
 	if (ret != 0) {
 		LOG_ERR("failed to enable ethernet clock (%d)", ret);
 		return ret;
@@ -251,7 +247,7 @@ int dwmac_bus_init(struct dwmac_priv *p)
 	 * "unable to reset hardware" failure). AUTO probes external then falls
 	 * back to the internal PLL; see dwmac_select_rmii_refclk above.
 	 */
-	dwmac_select_rmii_refclk(p);
+	dwmac_select_rmii_refclk(dev);
 
 	return 0;
 }
@@ -341,7 +337,7 @@ static struct dwmac_dma_desc dwmac_rx_descs[NB_RX_DESCS] __desc_mem;
  *
  *   - `zephyr,random-mac-address` set (the SoC-dtsi default): generate a
  *     per-boot random locally-administered address via the upstream
- *     gen_random_mac() helper, so two AEN801 units never come up with the
+ *     net_eth_mac_load() helper, so two AEN801 units never come up with the
  *     same MAC (#246).  Per the upstream binding, any `local-mac-address`
  *     is IGNORED while this flag is set.
  *   - flag absent: use `local-mac-address` verbatim (per-unit provisioning:
@@ -351,8 +347,8 @@ static struct dwmac_dma_desc dwmac_rx_descs[NB_RX_DESCS] __desc_mem;
  *
  * The 02:01:56 prefix keeps the OUI-style locally-administered convention
  * of this repo's existing bench MAC 02:01:56:78:43:21 (first three octets,
- * e.g. tests/hil/aen801-evk/eth_mac_init/app.overlay); gen_random_mac()
- * ORs in the locally-administered bit regardless.  No real vendor OUI is
+ * e.g. tests/hil/aen801-evk/eth_mac_init/app.overlay); net_eth_mac_load()
+ * sets the locally-administered bit regardless.  No real vendor OUI is
  * invented here.
  */
 #define DWMAC_ALIF_LAA_B0 0x02
@@ -364,20 +360,10 @@ BUILD_ASSERT(DT_INST_PROP(0, zephyr_random_mac_address) ||
              "eth_dwmac_alif: the ethernet node needs zephyr,random-mac-address "
              "or a local-mac-address");
 
-#if !DT_INST_PROP(0, zephyr_random_mac_address)
-static const uint8_t dwmac_mac_addr[6] = DT_INST_PROP(0, local_mac_address);
-#endif
-
-int dwmac_platform_init(struct dwmac_priv *p)
+int dwmac_platform_init(const struct device *dev)
 {
-	/*
-	 * Generic PHY device from the DT `phy-handle`. May be a managed PHY
-	 * sitting on an MDIO bus, or a fixed-link PHY (no MDIO). DEVICE_DT_GET_OR_NULL
-	 * yields NULL when no phy-handle is present, in which case the core skips
-	 * PHY link management entirely and leaves the MAC at its static
-	 * MAC_CONF speed/duplex (set below).
-	 */
-	p->phy_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(0, phy_handle));
+	struct dwmac_priv *p = dev->data;
+	struct net_eth_mac_config mac_cfg = NET_ETH_MAC_DT_INST_CONFIG_INIT(0);
 
 	p->tx_descs = dwmac_tx_descs;
 	p->rx_descs = dwmac_rx_descs;
@@ -390,13 +376,13 @@ int dwmac_platform_init(struct dwmac_priv *p)
 	 *             these from the PHY link callback once a PHY is present.
 	 *   DMA_SYSBUS_MODE: AAL (address-aligned beats) | FB (fixed burst).
 	 */
-	REG_WRITE(MAC_CONF,
-		  MAC_CONF_PS |
-		  MAC_CONF_FES |
-		  MAC_CONF_DM);
-	REG_WRITE(DMA_SYSBUS_MODE,
-		  DMA_SYSBUS_MODE_AAL |
-		  DMA_SYSBUS_MODE_FB);
+	DWMAC_REG_WRITE(MAC_CONF,
+			MAC_CONF_PS |
+			MAC_CONF_FES |
+			MAC_CONF_DM);
+	DWMAC_REG_WRITE(DMA_SYSBUS_MODE,
+			DMA_SYSBUS_MODE_AAL |
+			DMA_SYSBUS_MODE_FB);
 
 	/* set up IRQ (the core unmasks the DMA channel IRQs in iface_init) */
 	IRQ_CONNECT(DT_INST_IRQN(0), DT_INST_IRQ(0, priority), dwmac_isr,
@@ -404,17 +390,34 @@ int dwmac_platform_init(struct dwmac_priv *p)
 	irq_enable(DT_INST_IRQN(0));
 
 	/* Station MAC: per-boot random locally-administered address by
-	 * default, DT local-mac-address when a provisioning overlay pins one
-	 * (see the source-selection comment above dwmac_mac_addr).
+	 * default (keeping this repo's 02:01:56 prefix), DT local-mac-address
+	 * when a provisioning overlay pins one (see the source-selection
+	 * comment above).
 	 */
-#if DT_INST_PROP(0, zephyr_random_mac_address)
-	gen_random_mac(p->mac_addr, DWMAC_ALIF_LAA_B0, DWMAC_ALIF_LAA_B1, DWMAC_ALIF_LAA_B2);
-#else
-	memcpy(p->mac_addr, dwmac_mac_addr, sizeof(p->mac_addr));
-#endif
+	if (mac_cfg.type == NET_ETH_MAC_RANDOM && mac_cfg.addr_len == 0U) {
+		mac_cfg.addr[0] = DWMAC_ALIF_LAA_B0;
+		mac_cfg.addr[1] = DWMAC_ALIF_LAA_B1;
+		mac_cfg.addr[2] = DWMAC_ALIF_LAA_B2;
+		mac_cfg.addr_len = 3U;
+	}
 
-	return 0;
+	return net_eth_mac_load(&mac_cfg, p->mac_addr);
 }
+
+/* Our private device instance */
+static const struct dwmac_config dwmac_config = {
+	DEVICE_MMIO_ROM_INIT(DT_DRV_INST(0)),
+	/*
+	 * Generic PHY device from the DT `phy-handle`. May be a managed PHY
+	 * sitting on an MDIO bus, or a fixed-link PHY (no MDIO). DEVICE_DT_GET_OR_NULL
+	 * yields NULL when no phy-handle is present, in which case the core skips
+	 * PHY link management entirely and leaves the MAC at its static
+	 * MAC_CONF speed/duplex (set above).
+	 */
+	.phy_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(0, phy_handle)),
+	.clock = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),
+	.mac_clk = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, clkid),
+};
 
 static struct dwmac_priv dwmac_instance;
 
@@ -422,7 +425,7 @@ ETH_NET_DEVICE_DT_INST_DEFINE(0,
 			      dwmac_probe,
 			      NULL,
 			      &dwmac_instance,
-			      NULL,
+			      &dwmac_config,
 			      CONFIG_ETH_INIT_PRIORITY,
 			      &dwmac_api,
 			      NET_ETH_MTU);

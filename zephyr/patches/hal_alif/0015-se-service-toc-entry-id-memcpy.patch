@@ -1,8 +1,8 @@
 diff --git a/se_services/zephyr/src/se_service.c b/se_services/zephyr/src/se_service.c
-index 9ef4cde..91bf332 100644
+index 5f4867c..3a6f0ef 100644
 --- a/se_services/zephyr/src/se_service.c
 +++ b/se_services/zephyr/src/se_service.c
-@@ -1715,8 +1715,12 @@ int se_service_process_toc_entry(const char *image_id)
+@@ -1796,8 +1796,12 @@ int se_service_process_toc_entry(const char *image_id)
  
  	se_service_all_svc_d.process_toc_entry_svc_d.header.hdr_service_id =
  						SERVICE_BOOT_PROCESS_TOC_ENTRY;

@@ -134,20 +134,31 @@ physical board is `E1M-AEN-2626-R2`, where `2626` is a YYWW datecode carried by
 the Altium board number. A module whose manifest said only `r2` could not be tied
 back to its board number, so `scripts/program_eeprom.py` composes the two.
 
-The datecode is a **family** property, declared once as `board_datecode:` in
+The datecode is declared once per family as `board_datecode:` in
 `metadata/e1m_modules/<family>/hw-revisions.yaml` and shared by every revision of
-that PCB. The revision **key** stays bare (`r2`) everywhere else — `board.yaml`,
-the loader's `hw_revisions` lookup, `pad_route_overrides` — because that is the key
+that PCB. A revision that is a **different PCB** (a different board number, e.g.
+E1M-AEN R3 on board 2641-R3 while R2 is 2626-R2) carries its own
+`board_datecode:` on its `hw_revisions.<rN>` entry; that value wins for that
+revision only, and every other revision keeps the family value. One resolver,
+`scripts/board_designator.py`, is used by both EEPROM programmers and by the
+build side (`CONFIG_ALP_SDK_SOM_HW_REV`, `ALP_HW_BUILD_SOM_HW_REV`), so the value
+written onto the module and the value the boot banner compares it against always
+agree. No in-tree revision declares an override yet.
+
+The revision **key** stays bare (`r2`) everywhere else — `board.yaml`, the
+loader's `hw_revisions` lookup, `pad_route_overrides` — because that is the key
 those tables are indexed by. Only the identity written onto the module carries the
-composed form, since only the module needs to name its own board. A family that
-declares no `board_datecode` gets the bare key, unchanged.
+composed form, since only the module needs to name its own board. A revision
+whose family and entry both declare no `board_datecode` gets the bare key,
+unchanged.
 
 > **The field has no slack.** `ALP_HW_INFO_HW_REV_LEN` is 8, so the composed
 > string may be at most 7 characters plus its NUL. `2626-r2` is exactly 7. A
 > revision key of `r10` (`2626-r10`, 8 chars) will not fit, and
 > `program_eeprom.py` refuses it rather than truncating a board number. Widening
 > the field is a `schema_version` bump. This is pinned by
-> `TestBoardDatecode` in `tests/scripts/test_program_eeprom.py`.
+> `TestBoardDatecode` in `tests/scripts/test_program_eeprom.py`, and for a
+> per-revision override by `tests/scripts/test_hw_rev_datecode.py`.
 
 A blank EEPROM (no `ALPH` magic) returns `ALP_ERR_NOT_PROVISIONED`; a
 manifest whose magic is present but whose `schema_version` or CRC32 is

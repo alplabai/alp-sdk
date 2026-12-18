@@ -238,6 +238,10 @@
 		reg = <0x52>;
 		backup-switch-mode = "disabled";
 		int-gpios = <&lpgpio 0 GPIO_ACTIVE_LOW>;
+
+		rv3028_rtc: rtc {
+			compatible = "microcrystal,rv3028-rtc";
+		};
 	};
 
 	/*
@@ -291,7 +295,7 @@
 / {
 	aliases {
 		alp-i2c2 = &i2c0;
-		rtc = &rv3028;
+		rtc = &rv3028_rtc;
 		alp-temp0 = &tmp112;
 	};
 };

@@ -142,7 +142,7 @@ do_install() {
 # Explicit, not left to the FILES_SOLIBS/FILES_SOLIBSDEV globs -- this
 # recipe only ever produces the one library, so naming its three files
 # outright is clearer than trusting a glob default to land them the same
-# way onnxruntime_1.28.0.bb had to fight that glob to correct (see that
+# way onnxruntime_1.32.0.bb had to fight that glob to correct (see that
 # recipe's own FILES_SOLIBSDEV comment for the failure mode being
 # avoided here by not relying on it at all).
 FILES:${PN} = "${libdir}/libzcbor.so.${PV} ${libdir}/libzcbor.so.0"

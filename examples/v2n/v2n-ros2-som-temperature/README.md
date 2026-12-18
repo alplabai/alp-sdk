@@ -5,7 +5,7 @@ temperature API** from `<alp/temperature.h>` and republishes the values as
 `sensor_msgs/Temperature`: the SoC die temperature on `/alp/soc_temperature`
 (real on V2N/V2M Linux) and the on-module sensor on `/alp/som_temperature`.
 
-> **`[UNTESTED]`** -- builds against a Yocto SDK that has ROS 2 Humble and
+> **`[UNTESTED]`** -- builds against a Yocto SDK that has ROS 2 Jazzy and
 > the alp-sdk runtime; not built in CI, not run on silicon. The HIL spec
 > (`tests/hil/v2n101-x-evk/v2n101-ros2-som-temperature.yaml`) is not
 > bench-verified.
@@ -49,7 +49,7 @@ tan flash
 Two ways, same `CMakeLists.txt`:
 
 1. **Yocto image** -- `MACHINE=e1m-v2n101-a55 bitbake alp-image-edge`
-   with `meta-ros2-humble` in `bblayers.conf` (`ALP_ENABLE_ROS2`, see
+   with `meta-ros2-jazzy` in `bblayers.conf` (`ALP_ENABLE_ROS2`, see
    [`docs/bring-up-ros2.md`](../../../docs/bring-up-ros2.md)). The node
    recipe `alp-ros2-temperature` is not in `packagegroup-alp-ros` yet (it
    fetches `branch=main`; the example is not on `main` until dev is

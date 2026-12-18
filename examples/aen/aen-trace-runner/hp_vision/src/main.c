@@ -30,8 +30,8 @@
 #include <zephyr/sys/sys_io.h>
 
 #include <zephyr/drivers/i2c.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 
 #include <alp/inference.h>
 #include <alp/peripheral.h>

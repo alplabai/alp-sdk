@@ -259,6 +259,9 @@ INTENTIONALLY_BASH_HELPERS: frozenset[str] = frozenset({
     "examples/aen/aen-trace-runner/tests/host/test_panel_hz_check.sh",
     "examples/aen/aen-trace-runner/tests/host/test_rail5v_gap.sh",
     "examples/aen/aen-trace-runner/tests/host/test_snd_hp_check.sh",
+    # AEN A32 Linux boot-chain builder (#1972): Linux cross toolchains and
+    # mkfs.cramfs, header note says so.
+    "scripts/aen_a32/build.sh",
     "scripts/bootstrap.sh",
     "scripts/test-all.sh",
     "scripts/setup-clang-format.sh",

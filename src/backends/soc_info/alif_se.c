@@ -67,7 +67,7 @@ LOG_MODULE_REGISTER(alp_soc_info_alif_se, CONFIG_LOG_DEFAULT_LEVEL);
 
 /* ADR-0030's floor: E1M-AEN modules must run a SERAM (SE firmware) image
  * that MATCHES the services library this SDK links -- currently
- * hal_alif v2.3.0 -- and that pair's floor is v110, Alif's own
+ * hal_alif v2.4.0 -- and that pair's floor is v110, Alif's own
  * recommendation and the version this SDK's reference board runs.  Not a
  * hardware register: a policy number this SDK owns (docs/adr/0030-aen-
  * seram-tracks-alif-latest-as-a-matched-pair.md), re-stated here so the

@@ -22,7 +22,7 @@ config ALP_SDK_BANNER_HOUSEKEEPING
 	  Extend the boot banner with a short line per on-module housekeeping
 	  device that the devicetree enables:
 
-	    - RTC (Micro Crystal RV-3028-C7, compatible "microcrystal,rv3028"):
+	    - RTC (Micro Crystal RV-3028-C7, compatible "microcrystal,rv3028" MFD parent + "microcrystal,rv3028-rtc" child):
 	      reports it is present and whether its time is currently set --
 	      "time not set" after a cold boot is EXPECTED on modules with no
 	      VBACKUP supply fitted, not a fault.

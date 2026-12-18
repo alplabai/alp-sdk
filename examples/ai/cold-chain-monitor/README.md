@@ -63,8 +63,8 @@ west build -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/ai/cold-ch
 west flash
 ```
 
-The DEEPX DX-M1 NPU is populated on `E1M-V2M101`/`E1M-V2M102`/`E1M-V2M103`
--- not on `E1M-V2N101`/`E1M-V2N102`/`E1M-V2N103`, the same PCB without
+The DEEPX DX-M1 NPU is populated on `E1M-V2M101`..`E1M-V2M106`
+-- not on `E1M-V2N101`..`E1M-V2N106`, the same PCB without
 it. DEEPX is reached from the A55 side, so using it means a new project
 with a V2M `som.sku`, an `m33_sm` core and an A55/Yocto app, not a
 one-line `som.sku` edit here.

@@ -4,7 +4,7 @@
 // som_temperature_node -- the smallest useful Alp SDK + ROS 2 node.
 // ================================================================
 //
-// What it shows: a ROS 2 (Humble, Linux/Yocto, Cortex-A) node that gets its
+// What it shows: a ROS 2 (Jazzy, Linux/Yocto, Cortex-A) node that gets its
 // data from the PORTABLE Alp SDK surface only -- <alp/temperature.h> -- and
 // republishes it as standard sensor_msgs/Temperature.  No chip driver, no
 // vendor header, no SoM-specific #ifdef:

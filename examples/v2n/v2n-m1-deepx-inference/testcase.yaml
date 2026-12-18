@@ -9,7 +9,7 @@ sample:
     contract); HiL verification gates on a V2N-M1 EVK + the
     DEEPX runtime + a DXNN-compiled model.
 common:
-  tags: inference deepx v2n-m1
+  tags: [inference, deepx, v2n-m1]
   harness: console
   harness_config:
     type: one_line

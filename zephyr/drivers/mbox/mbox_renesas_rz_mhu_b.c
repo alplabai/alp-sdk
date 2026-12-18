@@ -13,7 +13,7 @@
  * same tx-mask/rx-mask/channels-count channel model, same busy-wait-before-send behaviour.
  * VERIFICATION STATUS (alp-sdk #697, E1M-X V2N-M1 silicon, via this exact driver + DT node --
  * see examples/multicore/rpmsg-v2n/m33_sm/src/main.c and the board DTS
- * (zephyr/boards/alp/e1m_v2n101_m33_sm/*_cm33.dts)):
+ * (zephyr/boards/alp/e1m_v2n101_m33_sm/, the *_cm33.dts file)):
  *   - Init/attach and the A55->M33 receive path are silicon-proven: R_MHU_NS5.MSG raises the
  *     M33's own NVIC IRQ 293 and is delivered correctly.
  *   - mbox_send() (M33->A55) is UNEXERCISED and does NOT reach the A55 on this topology: the

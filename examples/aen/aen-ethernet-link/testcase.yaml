@@ -47,8 +47,8 @@ tests:
       - dwmac
     build_only: true   # no Ethernet HW in CI; end-to-end is a bench flash, not a run.
 
-  # Compile-only proof for the new snps,designware-mdio controller
-  # (mdio_dwmac_alif.c, ADR 0017 Tier-1.5; the MDIO layer has since answered
+  # Compile-only proof for the upstream snps,dwmac-mdio controller
+  # (mdio_dwmac.c, Tier-1; it replaced the in-tree mdio_dwmac_alif.c in 4.5, whose MDIO layer had answered
   # on real E8 silicon -- #1244 -- but a compile proof never scans the bus,
   # which is why it could not catch the wrong PHY address on its own).
   # mdio-managed.overlay repoints

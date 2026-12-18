@@ -988,7 +988,7 @@ def _check_soc_linux_dt(soc_files, *, peripheral_map=None) -> list:
             if not isinstance(ent, dict):
                 continue
             label = ent.get("label")
-            if ent.get("pinmux") and label not in labels:
+            if ent.get("pinmux") and not ent.get("linux_only") and label not in labels:
                 msgs.append(f"linux_dt.{name}.label: `{label}` is not a label in peripheral_instances")
             for sig in (ent.get("pinmux") or {}):
                 if signals and sig not in signals:

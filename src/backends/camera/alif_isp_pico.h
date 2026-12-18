@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 
 #include <alp/camera.h>
 
