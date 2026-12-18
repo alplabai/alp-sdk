@@ -4,10 +4,14 @@
  *
  * Test-only stand-in for the DRP-AI driver's uapi header
  * (linux/drpai.h, shipped into the RZ/V sysroot by meta-rz-drpai's
- * drpai_1.4.0 recipe -- see src/yocto/inference_drpai.cpp's own file
+ * kernel-module-drpai recipe (-dev, V1.50) -- see src/yocto/inference_drpai.cpp's own file
  * header comment).  NOT vendor/kernel source: that recipe is a Yocto
  * layer, not installed on a stock CI runner (issue #1747, same
  * "no PR gate builds this backend" problem the ORT/DEEPX fakes solve).
+ *
+ * The ioctl numbers (DRPAI_IO_TYPE 46, DRPAI_GET_DRPAI_AREA
+ * _IOR(46, 11, ...)) and the drpai_data_t layout ({uint64_t address, size})
+ * were checked against the V1.50 uapi header and are unchanged.
  *
  * Reconstructed clean-room from what src/yocto/inference_drpai.cpp's
  * own doc comment documents itself as using: a `drpai_data_t` with

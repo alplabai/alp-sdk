@@ -237,7 +237,8 @@ measured.
 
 **Root cause:** the vendor DRP-AI driver we inherit (`meta-rz-drpai`:
 `0002-enable-drpai-driver.patch` through driver V1.40, the `kernel-module-drpai`
-module from V1.50, whose `drpai-core.c` still carries the same MSTOP writes)
+module from V1.50, whose `v2h/drivers/drpai/drpai-core.c` still carries the same
+MSTOP writes, checked against the v8.00 layer source)
 initialises its clocks and bus-stop bits
 with a V2H-derived routine. It writes bits the RZ/V2N manual lists as
 reserved: `CPG_CLKON_1` bits 8-15, `CPG_CLKON_17` bits 0-2,

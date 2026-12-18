@@ -39,9 +39,9 @@ the V2N-specific BSP, deploy, and on-board verification detail.
   (`gawk wget git diffstat unzip build-essential chrpath cpio …`).
 - **The Renesas RZ/V2N AI SDK BSP** (license-gated) — **AI SDK
   v8.00 (linux-renesas 6.1.141-cip43, the same kernel as v6.30)**.  Fetch
-  the **Source Code** package (by Renesas's naming pattern
-  `RTK0EF0189F08000SJ_linux-src.zip`; check the file name you actually
-  download) from your Renesas account and
+  the **Source Code** package (not the main AI SDK package `RTK0EF0189F08000SJ.zip`, which carries
+  the toolchain, DRP-AI Translator i8 and EVK images; use the file name on
+  your Renesas download page) from your Renesas account and
   extract it; it carries `meta-renesas` + `meta-rz-features/*`.  alp-sdk
   does **not** redistribute it.
 
@@ -388,7 +388,7 @@ internal `devkit-feed` workflow uploads the result to the release.
 - Audio is currently **disabled** in the DT (no DA7212 on the carrier);
   it returns once the TAS2563 routing lands (see the integration doc,
   gap 3).
-- **Validation (AI SDK v6.30; v8.00 not yet baked from this tree):** `core-image-minimal` baked clean on WSL (BSP v6.30,
+- **Validation (AI SDK v6.30 bake below; v8.00 `alp-image-edge` since baked from this tree and bench-run piecewise on E1M-V2M103 on 2026-12-18, rootfs not reflashed, clean-flash boot unverified, see [`bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)):** `core-image-minimal` baked clean on WSL (BSP v6.30,
   bitbake-layers) 2026-05-26 — DT patches apply, carrier dtb + `.wic.gz`
   produced.  A `drpai`-OFF `alp-image-edge` bake has since completed too
   — see [`docs/bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)'s status

@@ -525,7 +525,7 @@ In order:
 2. `dmesg | grep -i drpai` — a probe failing `-ENOMEM` means
    `memory-shared-for-drpai-ext-cont` is missing. Confirmed good on
    the V2N bench unit: `drpai-rz 17000000.drpai: DRP-AI Driver version : 1.40
-   rel.3 V2N` (AI SDK v6.30; the V1.50 driver reports its own version), correct region prints, zero errors.
+   rel.3 V2N` (AI SDK v6.30); AI SDK v8.00 reports `DRP-AI Driver version : 1.50 rel.1 V2N`, correct region prints, zero errors.
 3. Confirm the memory-base ioctl resolves to the DT region, not to
    `mmp_reserved` (§3). Needs only `python3`:
    ```python
@@ -660,8 +660,20 @@ this and prints per-NPU latency and combined FPS.
   `obj/build_runtime/v2h/lib` library set and `MeraDrpRuntimeWrapper`'s API.
   Source: <https://renesas-rz.github.io/rzv_ai_sdk/latest/history.html>.
 - **Runtime and driver pairing.** `v2.8.0-hotfix2` is the RUHMI release RZ/V2N
-  AI SDK v8.00 supports, alongside DRP-AI driver V1.50. Neither pairing has
-  been run from a baked image on a board by this repo yet.
+  AI SDK v8.00 supports, alongside DRP-AI driver V1.50. Bench, E1M-V2M103,
+  2026-12-18, `alp-image-edge` baked from this tree: `drpai-rz 17000000.drpai`
+  reports `DRP-AI Driver version : 1.50 rel.1 V2N` (the DRP driver stays
+  `1.30 rel.2`); `DRPAI_GET_DRPAI_AREA` returns base `0xd0000000`, size
+  `0x20000000`; YOLOX-S/VOC (compiled 2026-08 with DRP-AI Translator i8 v1.12)
+  runs through `<alp/inference.h>` at 44.50 / 40.82 / 40.68 ms per frame on
+  `MERA 2.0 Runtime`, and a face_landmark bundle and a pose model compiled
+  with the previous RUHMI load too, so earlier compiled models run unchanged.
+  DX-M1 modules load. **Caveat:** the image was installed piecewise (kernel
+  Image, modules, `drpai.ko`, runtime libs, udev/tmpfiles/modules-load files)
+  and the rootfs was not reflashed, so a clean-flash boot is still unverified.
+  The piecewise install returned `ALP_ERR_IO` from `alp_inference_open()` until
+  the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
+  (`/dev/rgnmmbuf`) were present; flash the full image instead.
 - **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
   (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
   what Scarthgap ships. This recipe does not install them.
