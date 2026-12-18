@@ -249,7 +249,13 @@ jobs:
         # 20min: generous for a slow package mirror, finite so a
         # HUNG fetch fails here and names this step (#1549).
         timeout-minutes: 20
-        run: pip3 install west
+        # jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+        # (end of the `west init` step) imports
+        # scripts/pylib/build_helpers/domains.py, which imports jsonschema.
+        # The Alp SDK Python deps step installs it too late, so every shard
+        # died with `ModuleNotFoundError: No module named 'jsonschema'`
+        # (same fix as pr-tier-a-libraries.yml, #3173).
+        run: pip3 install west jsonschema
 
       # #1319: actions/cache@ makes its own network round trip to the
       # cache service and can hang on a backend issue.  Worst successful
