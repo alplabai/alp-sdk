@@ -92,7 +92,7 @@ branch-protection settings are in
 | `dev`                   | Shared integration branch for untested work; promoted to `main` at the release gate (after bench/HW/CI). | PR only. |
 | `release/v1.0`          | LTS; cherry-picks of security + critical fixes.  | PR only; signed commits required. |
 | `release/v1.1`, ...     | Next minors after they ship; same LTS rules if promoted. | PR only; signed commits required. |
-| Feature branches        | `feat/<topic>` / `fix/<topic>` / `docs/<topic>`; branch off `dev`, merged back into `dev` via PR (`--no-ff`). | OK on contributor forks/branches. |
+| Feature branches        | `feat/<topic>` / `fix/<topic>` / `docs/<topic>`; branch off `dev`, merged back into `dev` via PR (squash merge). | OK on contributor forks/branches. |
 
 Tags on `main` are `v0.5.0`, `v0.6.0`, `v1.0.0`, ... — cut on `main` once
 `dev` has been promoted through the release gate.  Tags on
@@ -181,30 +181,26 @@ Immediately after the tag, `main` must be merged back into `dev` (a
 the single source `alp_cli._version()` reads -- doesn't stay stale at
 the pre-release number for the whole next cycle.
 
-**This PR is always squash-merged, and that is not a bug to fix by
-forcing a real merge commit.** `dev` carries an active branch-ruleset
-merge queue (`gh api repos/alplabai/alp-sdk/rulesets` -> "dev merge
-queue") whose `merge_method` is `SQUASH`, unconditionally, for
-*everything* that merges into `dev` -- the back-merge PR included,
-`--no-ff` request or not; server-side, not a PR-time choice. Confirmed
-against the two most recent back-merges: the v0.15.0 one (#1299, cut
-before the ruleset existed) is a real two-parent merge commit; the
-v0.16.0 one (#1651, cut after) is a single-parent squash commit,
-carrying the identical class of change.
+**Land this PR with a merge commit (`gh pr merge --merge`), not a
+squash.** The merge method is a PR-time choice: the repository allows
+merge, squash and rebase, and the `dev merge queue` ruleset, whose
+`merge_method` was `SQUASH` for everything that merged into `dev`, is
+disabled (#3184). The v0.19.0-rc1 back-merge (#3182) landed as a real
+two-parent merge commit, which makes `main` and every earlier release
+tag an ancestor of `dev` again. While the queue was active, back-merges
+were squashed (v0.16.0, #1651: a single-parent commit), so `main` was
+not an ancestor of `dev`.
 
-The consequence: **`main` is never an ancestor of `dev` after a
-back-merge, and neither is the tag that triggered it**
-(`git merge-base --is-ancestor v0.16.0 origin/dev` returns false as of
-this writing). Do not compute a release's "what changed since last
-time" against `dev`, and do not rely on `git merge-base main dev` for
-anything -- that merge-base sits at whatever commit the two branches
-last shared *real* ancestry at, a point that predates every release
-cut since, so a diff from it re-lists every release's contents as if
-unreleased. Compute the release-notes diff on `main`'s own tag-to-tag
+**Do not depend on that ancestry when drafting release notes.** One
+squashed back-merge breaks it without any warning: `git merge-base main
+dev` then sits at whatever commit the two branches last shared *real*
+ancestry at, a point that can predate several releases, so a diff from
+it re-lists their contents as if unreleased. Compute the release-notes
+diff on `main`'s own tag-to-tag
 history instead (`git log v<PREV>..v<N>`, run once `dev`
 has been promoted to `main` for the cut in progress): that range stays
-intact, because `dev` -> `main` promotion is a real `--no-ff` merge --
-only merges *into* `dev` hit the merge queue. Do NOT add
+intact however the back-merge landed, because `dev` -> `main` promotion
+is a real `--no-ff` merge. Do NOT add
 `--first-parent`: on `main` the first-parent chain is just the
 promotion merges themselves (3 commits between v0.15.0 and v0.16.0);
 the release's real work hangs off their *second* parents, so

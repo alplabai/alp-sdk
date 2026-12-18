@@ -65,8 +65,8 @@ main ───────────────●─────────
 dev ──●──────●──────●──────●──────●─────────●───────●─────── (shared integration; untested work)
       ▲      ▲             ▲      ▲                 ▲
       │      │             │      │                 │
+   squash squash        squash squash            squash
    merge  merge         merge  merge             merge
-  (--no-ff)(--no-ff)   (--no-ff)(--no-ff)       (--no-ff)
       │      │             │      │                 │
    feat/A  fix/B        feat/C  docs/D           feat/E   ─── (feature branches:
       │      │             │      │                 │           branch off dev,
@@ -75,7 +75,7 @@ dev ──●──────●──────●──────●─�
 ```
 
 Feature branches branch off `dev` and merge back into `dev` via PR
-(`--no-ff`, so each merge stays an auditable record).  `dev` is the
+(squash merge: one commit on `dev` per PR).  `dev` is the
 shared integration branch for not-yet-tested work.  Promotion of
 `dev` → `main` is the **release gate**: it is crossed only after the
 integrated work passes testing (bench / hardware / CI).  `main` is
@@ -91,7 +91,7 @@ cut on `main`.
 | `release/v1.0`                            | LTS branch (first LTS).  Lives 24 months from v1.0.0 tag.                | **Forbidden**.  PR only. | Permanent until LTS retires; then archive. |
 | `release/v1.1`, `release/v1.2`, ...       | Future LTS branches once promoted.                                       | **Forbidden**.  PR only. | Permanent during their LTS window.         |
 | `release/v1.0-rc`, `release/v1.1-rc`, ... | Short-lived release-candidate branches.  Cut from `dev` for stabilisation before the `dev` → `main` promotion + tag. | **Forbidden**.  PR only. | Delete after final tag lands.              |
-| `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, ... | Feature / fix / doc branches.  Branch off `dev`, merge back into `dev` via PR (`--no-ff`).  Type prefix per the commit-message `<type>` set. | OK on the contributor's fork or branch. | Auto-deleted on PR merge.            |
+| `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, ... | Feature / fix / doc branches.  Branch off `dev`, merge back into `dev` via PR (squash merge).  Type prefix per the commit-message `<type>` set. | OK on the contributor's fork or branch. | Auto-deleted on PR merge.            |
 | `dependabot/...`                          | Bot-created dependency-bump branches.                                    | Bot push only.          | Auto-deleted on PR merge.                  |
 | `pre-1.0-archive/<tag>`                   | Frozen post-mortem snapshots of pre-1.0 tags.  Read-only.                | Read-only.              | Permanent.                                 |
 
@@ -124,7 +124,7 @@ release gate.
 ### Backport flow (post-1.0)
 
 ```
-1. Fix lands on dev (PR_A, --no-ff merge), and reaches main when
+1. Fix lands on dev (PR_A, squash merge), and reaches main when
    dev is next promoted at the release gate.
 2. Open PR_B against release/v1.0 with the same commit
    cherry-picked.  Title prefix: "[backport v1.0]".
@@ -158,6 +158,13 @@ For both `main` and `release/*` branches:
 | Force-push to the protected branch | **Forbidden** (admins included). | **Forbidden**.            |
 | Direct push (non-PR) bypass        | **Forbidden** (admins included). | **Forbidden**.            |
 
+`dev` differs in one of these gates: a PR into `dev` does **not** have to be
+up to date with `dev` (`required_status_checks.strict` is `false`), so it can
+merge as soon as its required checks are green.  There is no merge queue
+either: the `dev merge queue` ruleset is disabled (#3184).  The trade-off is
+that two PRs which are green on their own can still break `dev` together; the
+nightly full `pr-twister` run on `dev` is the backstop.
+
 ### Required CI checks
 
 Every PR targeting `dev`, `main`, or `release/*` must pass these
@@ -178,27 +185,30 @@ Pre-1.0 the `pr-abi-snapshot` gate is informational (allowed to
 break the seal alongside a CHANGELOG entry).  Post-1.0 it's a
 hard gate.
 
-**What the server enforces today.**  The list above is the intended
-gate set; branch protection currently makes only a subset of these
-checks *required contexts*: `clang-format · diff-only`,
-`distro install · all` and `twister · native_sim/native/64` on `dev`,
-and `twister · native_sim/native/64` plus `clang-format · diff-only` on
-`main`.  The pytest battery (`python-smoke · all`) and the
-`check_*.py` gates run on every PR but are advisory, and
-`python-smoke` is skipped on `merge_group` (the queue does not re-run
-it on the rebased content).  Promoting them to required contexts is a
-repository-settings change, not a workflow edit.
+**What the server enforces today.**  Branch protection names *required
+contexts* (job names), not workflows.  `dev` requires nine:
+`clang-format · diff-only`, `distro install · all`,
+`twister · native_sim/native/64`, `python-smoke · all`,
+`metadata-validate · all`, `doc-drift · all`, `generated-files · all`,
+`doxygen · all` and `tan-build · all`.  `main` requires the same nine plus
+`plain-cmake · all` and `abi-snapshot · all`.  `strict` (the PR must be up
+to date with its target) is `false` on `dev` and `true` on `main`.  Every
+context runs its real check on the PR, or skips it only when the changed
+files cannot affect it.  Changing this set is a repository-settings change,
+not a workflow edit; read the live value with
+`gh api repos/alplabai/alp-sdk/branches/<branch>/protection/required_status_checks`.
 
 ### Merge method
 
-- **Feature branch → `dev`**: **merge commit with `--no-ff`** by
-  default.  The non-fast-forward merge keeps an auditable record of
-  every integrated branch on `dev`.  One PR = one feature branch =
-  one CHANGELOG entry.  Exception: multi-§-step commit chains (e.g.
-  the §C.15a..d HAL bring-up batch where each opcode is a separate
-  commit) keep their individual commits via the `--no-ff` merge so
-  each step stays bisectable.  The CODEOWNER approving the PR picks
-  whether to squash the branch first.
+- **Feature branch → `dev`**: **squash merge**
+  (`gh pr merge --squash`).  One PR = one feature branch = one commit on
+  `dev` = one CHANGELOG entry.  This is a convention, not a server rule:
+  the repository allows all three merge methods, and nothing has forced
+  squash since the merge queue was disabled (#3184).
+- **`main` → `dev`** (the post-release back-merge): **merge commit**
+  (`gh pr merge --merge`), so the release stays an ancestor of `dev`.
+  See [`release-policy.md`](release-policy.md), "Back-merge `main` ->
+  `dev`".
 - **`dev` → `main`** (the release gate): **merge commit with
   `--no-ff`**, crossed only after the integrated work passes testing
   (bench / hardware / CI).  This is the promotion that keeps `main`
@@ -258,7 +268,7 @@ maintainer (or to whichever human ran the keyboard).
   runs on push for any branch.
 - Force-push to feature branches is fine while the PR is in
   draft; once review starts, prefer additional commits (the
-  branch is merged into `dev` with `--no-ff` at merge time).
+  branch is squashed into one commit on `dev` at merge time).
 - Force-push to `main` / `release/*` is forbidden (server-side
   enforced).  If a bad merge lands, **revert via PR** rather
   than force-resetting.

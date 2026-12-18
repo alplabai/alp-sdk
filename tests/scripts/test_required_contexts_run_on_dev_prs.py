@@ -1,0 +1,250 @@
+# Copyright 2026 Alp Lab AB
+# SPDX-License-Identifier: Apache-2.0
+"""A required context must not pass on a PR into `dev` without its real work (#3184).
+
+`twister · native_sim/native/64` and `distro install · all` used to defer to
+the merge queue's `merge_group` run. With the queue disabled that run never
+came, and both reported success in seconds having tested nothing.
+
+These tests evaluate the workflows' own job-level `if:` expressions for a
+given event, and execute the aggregator's own shell script, instead of
+grepping for text. A deferral written in any other words still fails here.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+WORKFLOWS = REPO / ".github" / "workflows"
+
+BASES = ("dev", "main")
+
+_EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+_TOKEN = re.compile(r"\s*('(?:[^']|'')*'|&&|\|\||==|!=|\(|\)|[A-Za-z_][\w.-]*)")
+
+
+def _load(name: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def _evaluate(expr: str, context: dict[str, str]):
+    """Evaluate the small GitHub expression subset these workflows use.
+
+    Supports string literals, context lookups, `always()`, `== != && ||` and
+    parentheses. An unset context is the empty string, as on GitHub. Anything
+    else raises, so an unsupported expression cannot be misread as a pass.
+    """
+    out, pos = [], 0
+    expr = expr.strip()
+    while pos < len(expr):
+        m = _TOKEN.match(expr, pos)
+        assert m, f"unsupported expression at {expr[pos:]!r}"
+        tok, pos = m.group(1), m.end()
+        if tok.startswith("'"):
+            out.append(repr(tok[1:-1].replace("''", "'")))
+        elif tok in ("(", ")", "==", "!="):
+            out.append(tok)
+        elif tok in ("&&", "||"):
+            out.append({"&&": " and ", "||": " or "}[tok])
+        elif tok == "always":
+            assert expr.startswith("()", pos), "always must be called"
+            pos += 2
+            out.append("True")
+        else:
+            root = tok.split(".", 1)[0]
+            assert root in ("github", "needs"), f"unsupported context {tok!r}"
+            out.append(repr(context.get(tok, "")))
+    # Safe: `out` holds only repr()'d strings and the fixed tokens above, and
+    # the input is this repo's own workflow files.
+    return eval("".join(out), {"__builtins__": {}})  # noqa: S307
+
+
+def _job_runs(job: dict, context: dict[str, str]) -> bool:
+    """Whether GitHub runs `job`, given its `if:` and its needs' results."""
+    cond = str(job.get("if", "")).strip()
+    m = _EXPR.fullmatch(cond)
+    if m:
+        cond = m.group(1)
+    if "always()" not in cond:
+        # Without a status function GitHub implies success(): any needed job
+        # that did not succeed (skipped included) skips this one.
+        needs = job.get("needs", [])
+        for need in [needs] if isinstance(needs, str) else needs:
+            if context.get(f"needs.{need}.result") != "success":
+                return False
+    return bool(_evaluate(cond, context)) if cond else True
+
+
+def _verdict(job: dict, context: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run the aggregator job's one shell step with its expressions filled in."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not available")
+    (step,) = [s for s in job["steps"] if "run" in s]
+
+    def fill(text) -> str:
+        return _EXPR.sub(lambda m: str(_evaluate(m.group(1), context)), str(text))
+
+    env = dict(os.environ)
+    names = []
+    for key, value in (step.get("env") or {}).items():
+        env[key] = fill(value)
+        names.append(key)
+    # A Windows `bash` may be WSL's, which imports only the names in WSLENV.
+    env["WSLENV"] = ":".join([env.get("WSLENV", ""), *names]).strip(":")
+    return subprocess.run(
+        [bash, "-e"], input=fill(step["run"]).encode("utf-8"), env=env,
+        capture_output=True, check=False,
+    )
+
+
+def _pr(base: str, **needs: str) -> dict[str, str]:
+    context = {"github.event_name": "pull_request", "github.base_ref": base}
+    context.update(needs)
+    return context
+
+
+def _twister(base: str, select: str, scope: str, shards: str) -> dict[str, str]:
+    return _pr(base, **{
+        "needs.select.result": select,
+        "needs.select.outputs.twister": scope,
+        "needs.twister-shard.result": shards,
+    })
+
+
+def _distro(base: str, detect: str, manifest: str, matrix: str = "") -> dict[str, str]:
+    return _pr(base, **{
+        "needs.detect.result": detect,
+        "needs.detect.outputs.manifest": manifest,
+        "needs.distro-install.result": matrix,
+    })
+
+
+# --- twister · native_sim/native/64 -----------------------------------------
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_twister_select_and_shards_run_on_a_pr(base: str) -> None:
+    doc = _load("pr-twister.yml")
+    assert base in doc.get("on", doc.get(True))["pull_request"]["branches"]
+    jobs = doc["jobs"]
+    assert _job_runs(jobs["select"], _pr(base))
+    assert _job_runs(jobs["twister-shard"], _twister(base, "success", "full", ""))
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_twister_context_fails_unless_select_and_shards_succeeded(base: str) -> None:
+    job = _load("pr-twister.yml")["jobs"]["twister"]
+    assert job["name"] == "twister · native_sim/native/64"
+    assert _job_runs(job, _twister(base, "skipped", "", "skipped")), "must always report"
+    for select, scope, shards in (
+        ("skipped", "", "skipped"),  # the old deferral
+        ("failure", "", "skipped"),
+        ("cancelled", "", "skipped"),
+        ("skipped", "", "success"),
+        ("failure", "full", "success"),
+        ("success", "full", "skipped"),
+        ("success", "skip", "skipped"),  # shard 1 runs even on a proven skip
+        ("success", "full", "failure"),
+        ("success", "full", "cancelled"),
+        ("success", "", "success"),
+    ):
+        done = _verdict(job, _twister(base, select, scope, shards))
+        assert done.returncode != 0, f"passed on {(select, scope, shards)}: {done.stdout!r}"
+
+
+@pytest.mark.parametrize("base", BASES)
+@pytest.mark.parametrize("scope", ["full", "skip"])
+def test_twister_context_passes_on_real_work_or_a_proven_skip(base: str, scope: str) -> None:
+    job = _load("pr-twister.yml")["jobs"]["twister"]
+    done = _verdict(job, _twister(base, "success", scope, "success"))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_twister_pr_scope_is_selected_against_the_base_branch() -> None:
+    """`HEAD^1` (the base-branch tip) only exists with a depth-2 checkout."""
+    steps = _load("pr-twister.yml")["jobs"]["select"]["steps"]
+    run = next(s["run"] for s in steps if s.get("id") == "select")
+    assert "pull_request) base=HEAD^1 ;;" in run
+    checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 2
+
+
+# --- distro install · all ---------------------------------------------------
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_distro_detect_runs_and_the_matrix_follows_it(base: str) -> None:
+    doc = _load("pr-bootstrap-distro-install.yml")
+    assert base in doc.get("on", doc.get(True))["pull_request"]["branches"]
+    jobs = doc["jobs"]
+    assert _job_runs(jobs["detect"], _pr(base))
+    matrix = jobs["distro-install"]
+    assert _job_runs(matrix, _distro(base, "success", "true"))
+    # fail closed: a broken detect runs the matrix, it does not skip it
+    for detect in ("failure", "cancelled", "skipped"):
+        assert _job_runs(matrix, _distro(base, detect, "")), detect
+    assert not _job_runs(matrix, _distro(base, "success", "false"))
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_distro_context_fails_on_an_unexplained_skip_or_failure(base: str) -> None:
+    job = _load("pr-bootstrap-distro-install.yml")["jobs"]["summary"]
+    assert job["name"] == "distro install · all"
+    assert _job_runs(job, _distro(base, "skipped", "", "skipped")), "must always report"
+    for detect, manifest, matrix in (
+        ("skipped", "", "skipped"),  # the old deferral
+        ("failure", "", "skipped"),
+        ("cancelled", "", "skipped"),
+        ("success", "true", "skipped"),
+        ("success", "true", "failure"),
+        ("success", "true", "cancelled"),
+    ):
+        done = _verdict(job, _distro(base, detect, manifest, matrix))
+        assert done.returncode != 0, f"passed on {(detect, manifest, matrix)}: {done.stdout!r}"
+
+
+@pytest.mark.parametrize("base", BASES)
+@pytest.mark.parametrize("manifest,matrix", [("true", "success"), ("false", "skipped")])
+def test_distro_context_passes_on_real_work_or_a_proven_skip(
+    base: str, manifest: str, matrix: str
+) -> None:
+    job = _load("pr-bootstrap-distro-install.yml")["jobs"]["summary"]
+    done = _verdict(job, _distro(base, "success", manifest, matrix))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+# --- changelog citations on a queue ref -------------------------------------
+
+
+def _citation_step() -> tuple[dict, dict]:
+    steps = _load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"]
+    cite = next(s for s in steps if "check_changelog_citations.py" in s.get("run", ""))
+    checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    return cite, checkout
+
+
+def test_citations_are_graded_on_merge_group_against_its_base_sha() -> None:
+    """The dedicated queue workflow is gone (#3184), so this step covers it."""
+    cite, checkout = _citation_step()
+    assert "if" not in cite
+    queue = {
+        "github.event_name": "merge_group",
+        "github.event.merge_group.base_sha": "abc123",
+    }
+    base = _EXPR.fullmatch(cite["env"]["DIFF_BASE"]).group(1)
+    assert _evaluate(base, queue) == "abc123"
+    assert _evaluate(base, _pr("dev")) == "HEAD^1"
+    assert _evaluate(base, _pr("main")) == ""
+    # Full history on the queue, so base_sha and the merge base resolve. 0 is
+    # falsy in GitHub expressions: `merge_group && 0 || 2` would yield 2.
+    depth = checkout["with"]["fetch-depth"]
+    assert depth == "${{ github.event_name != 'merge_group' && 2 || 0 }}"

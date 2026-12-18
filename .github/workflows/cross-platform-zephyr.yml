@@ -15,14 +15,16 @@
 # ubuntu-latest).  This workflow ADDS Mac + Win coverage; it does
 # not replace any existing gate.
 #
-# `merge_group`: `python-smoke` runs its ubuntu-latest leg on this event
+# `merge_group` (inactive: the `dev merge queue` ruleset is disabled, #3184;
+# the trigger and the caps below are kept so it can be re-enabled):
+# `python-smoke` runs its ubuntu-latest leg on this event
 # when `detect` (git diff against the queue's base_sha) finds a watched path
 # (alp-sdk#2972) because `python-smoke · all` is a required context on
-# `dev`, so the queue tests the rebased content, not only the PR head.
+# `dev`, so a queue tests the rebased content, not only the PR head.
 # macOS/Windows legs stay pull_request/push-only to keep the shared runner
 # pool free for the REQUIRED `twister-shard`/`distro-install` jobs
-# (merge-queue-ejection-alarm.yml exists because of a real runner-starvation
-# ejection, alp-sdk#1952/#1887). `loader-smoke` still skips on merge_group;
+# (runner starvation has ejected a queued PR before,
+# alp-sdk#1952/#1887). `loader-smoke` still skips on merge_group;
 # it is not required. See each job's own `if:` comment for the mechanics.
 # The `merge_group:` trigger below stays --
 # removing it would reopen #1415 now that `python-smoke · all` is required.
@@ -89,10 +91,9 @@
 #     OSes x two jobs, surfaced only via a `loader-smoke · all`
 #     aggregator someone still has to add) or only the two
 #     ubuntu-latest ones, is a separate follow-up requiring the
-#     maintainer's decision (alp-sdk#1528 leaves this open). `dev`
-#     runs an active merge-queue ruleset ("dev merge queue", confirmed
-#     via `gh api repos/alplabai/alp-sdk/rulesets`), so before that
-#     promotion happens the workflow ALSO needs `merge_group` in its
+#     maintainer's decision (alp-sdk#1528 leaves this open). `dev`'s
+#     merge-queue ruleset ("dev merge queue") is disabled (#3184), but
+#     for it to be re-enabled the workflow ALSO needs `merge_group` in its
 #     own trigger list -- otherwise a queued PR would wait on a check
 #     this workflow can never raise on a `merge_group` ref (#1415),
 #     exactly the trap `pr-twister.yml` and `pr-static-analysis.yml`
@@ -172,9 +173,10 @@ on:
     branches: [main, dev]
   push:
     branches: [main]
-  # Load-bearing: `python-smoke · all` is a required context on `dev`
-  # (see the NOTE above, alp-sdk#1528). `dev` runs an active merge-queue
-  # ruleset, and GitHub raises `merge_group` -- not `push` or
+  # Inactive while the `dev merge queue` ruleset is disabled (#3184), kept so
+  # the queue can be re-enabled: `python-smoke · all` is a required context on
+  # `dev` (see the NOTE above, alp-sdk#1528), and GitHub raises
+  # `merge_group` -- not `push` or
   # `pull_request` -- for a queued entry. pr-twister.yml and
   # pr-static-analysis.yml already needed this for their own required
   # contexts (#1415); a future required-context here would hit the same

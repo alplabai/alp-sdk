@@ -9,7 +9,7 @@
 name: pr-metadata-validate
 
 # Required-context shape (alp-sdk#2972): `metadata-validate · all` (the
-# `summary` job below) is the ONE context meant to be required on `dev`.
+# `summary` job below) is the ONE context required on `dev` and `main`.
 # Every trap cross-platform-zephyr.yml's header documents applies, so the
 # same shape is used:
 #
@@ -19,7 +19,9 @@ name: pr-metadata-validate
 #     path list moved into the `detect` job's filter instead, so the
 #     summary reports on EVERY PR and a no-op PR passes it.
 #   - `merge_group:` is present, or a queued PR would wait on a context
-#     this workflow can never raise on a queue ref (#1415).
+#     this workflow can never raise on a queue ref (#1415). Inactive while
+#     the `dev merge queue` ruleset is disabled (#3184); kept so the queue
+#     can be re-enabled.
 #   - The summary name is static (no matrix interpolation) so a skipped
 #     run still reports under the name branch protection matches.
 #
@@ -227,8 +229,11 @@ jobs:
           # (refs/pull/N/merge). Depth 2 fetches its parents as well, so the
           # changelog-citations step can name HEAD^1 -- the base branch as
           # merged -- as the base its new-citation rule diffs against
-          # (alp-sdk#2186).
-          fetch-depth: 2
+          # (alp-sdk#2186). merge_group needs full history (0): its base_sha
+          # can be several commits behind HEAD, and the citation gate needs a
+          # real merge base. Written `2 || 0` because 0 is falsy: the other
+          # order would always yield 2.
+          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
         timeout-minutes: 5
 
       - name: Set up Python
@@ -612,10 +617,10 @@ jobs:
         run: python3 scripts/check_changelog_fragments.py
 
       - name: "Gate — changelog.d/ path:line citations still resolve (#1416)"
-        # merge_group: merge-queue-changelog-citations.yml grades the queue
-        # ref against the event's real base_sha; this step has no base there.
-        if: github.event_name != 'merge_group'
-        # HEAD is the merge commit, so this already grades the tree that will
+        # merge_group: DIFF_BASE is the event's own base_sha (#2206, #3184),
+        # NOT HEAD^1 (may be an earlier queue entry) and NOT origin/dev
+        # (fetched at job time, so it can be ahead of this entry's base).
+        # Otherwise HEAD is the merge commit, so this already grades the tree that will
         # land. On a PR into dev, DIFF_BASE=HEAD^1 turns on the new-citation
         # rule: a citation on a line this PR adds must be anchored
         # (alp-sdk#2186). NOT on a PR into main: HEAD^1 is main there, and
@@ -625,7 +630,7 @@ jobs:
         # run; on a workflow_dispatch of dev, origin/dev IS HEAD and the rule
         # runs vacuously (0 citations on added lines).
         env:
-          DIFF_BASE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'HEAD^1' || '' }}
+          DIFF_BASE: ${{ github.event.merge_group.base_sha || (github.event_name == 'pull_request' && github.base_ref == 'dev' && 'HEAD^1') || '' }}
         run: python3 scripts/check_changelog_citations.py
 
       - name: "Gate — changelog.d/ fragment's heading issue matches its filename (#1957)"
