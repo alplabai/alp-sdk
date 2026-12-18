@@ -4,7 +4,7 @@ schema_version:   1
 chip_id:          imx568
 driver_status:    none              # Linux-only part in this tree: no chips/imx568/ portable stub and
                                      # no Zephyr driver.  Streaming lives in the VC vendor V4L2 driver
-                                     # carried by kernel patch 0036.  Catalogue-only, allowlisted in
+                                     # carried by kernel patch 0038.  Catalogue-only, allowlisted in
                                      # scripts/check_chip_manifest_parity.py's KNOWN_MANIFEST_NO_DRIVER.
 display_name:     "Sony IMX568 5.1 MP Pregius S global-shutter MIPI CSI-2 sensor (Vision Components module)"
 vendor:           sony
@@ -24,7 +24,7 @@ notes: |
   controller (I2C 0x10) in front of the sensor (I2C 0x1a) and describes the
   sensor type, mono/colour variant, lane counts, lane data rates and mode table
   in the module's descriptor.  The Linux driver (kernel patch
-  0036-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch,
+  0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch,
   vendor GPL-2.0 vc_mipi) reads that at probe, so the mono and colour modules
   share one DT node and one driver.
 
@@ -52,7 +52,7 @@ mipi:
 
 drivers:
   linux:
-    compatible:    "vc,vc_mipi"       # alp kernel patch 0036 (Vision Components vc_mipi driver)
+    compatible:    "vc,vc_mipi"       # alp kernel patch 0038 (Vision Components vc_mipi driver)
     kconfig:       CONFIG_VIDEO_VC_MIPI
     # No link_freqs: the driver takes the lane rate from the module descriptor and
     # reports it through V4L2_CID_LINK_FREQ / V4L2_CID_PIXEL_RATE; it parses no

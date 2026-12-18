@@ -35,5 +35,5 @@ kernels:
       - compatible: "vc,vc_mipi"
         kconfig:    CONFIG_VIDEO_VC_MIPI
         native:     false
-        patches:    [0036-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch]
+        patches:    [0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch]
         notes:      "Not in 6.1; Vision Components vendor driver (GPL-2.0), NXP flavour adapted to 6.1, adds V4L2_CID_PIXEL_RATE for rzg2l-csi2."

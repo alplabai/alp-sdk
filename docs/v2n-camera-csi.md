@@ -109,7 +109,7 @@ today:
 | `raspberry_pi_camera_module_2` | IMX219 | 2 | BENCH-UNVERIFIED |
 | `raspberry_pi_camera_module_1` | OV5647 | 2 | bench-verified 2026-12-18 (30 fps, 1296x972 SBGGR10, no lane swap) |
 | `innomaker_cam_imx335` | IMX335 2-lane (patch `0029`) | 2 | BENCH-UNVERIFIED |
-| `vc_mipi_imx568` / `vc_mipi_imx568c` | Vision Components IMX568 mono / colour (`vc,vc_mipi`, patch `0036`) | 2 | BENCH-UNVERIFIED |
+| `vc_mipi_imx568` / `vc_mipi_imx568c` | Vision Components IMX568 mono / colour (`vc,vc_mipi`, patch `0038`) | 2 | BENCH-UNVERIFIED |
 
 `clock-noncontinuous` (the OV9281 endpoint): the native 6.1 `ov9282.c`
 ignores it and always writes the gated MIPI clock (`0x4800 = 0x20`); the
@@ -206,7 +206,7 @@ needs your own node on the CAM0 I2C bus and a `csi20` endpoint.
 | IMX219 | `imx219` (in 6.1) | 2 | Bayer modes of the 6.1 driver | BENCH-UNVERIFIED (#1149) |
 | IMX296 (mono / colour) | `imx296` (v6.6 backport, patch 0028) | 1 | 1456x1088; `Y10_1X10` mono, `SBGGR10_1X10` colour | IMX296LQ (colour) bench-proven 2026-10-08 on E1M-V2M103 CAM0/J5 (generated fragment; 60.38 fps, zero CSI/CRU errors); colour / AWB is not tuned. No external trigger (XTRIG) in the driver: free-running only. No `sony,imx296.yaml` binding in 6.1, so `dtbs_check` does not validate the node |
 | IMX335 | `imx335` (6.1 + patch 0029) | 2 or 4 | 2 lanes: 1296x972 `SRGGB10_1X10`; 4 lanes: 2592x1940 `SRGGB12_1X12` and 1296x972 `SRGGB10_1X10` | BENCH-UNVERIFIED. With 2 lanes the 12-bit full frame does not fit the link at the default HMAX, so it is hidden |
-| IMX568 (Vision Components module, mono / colour) | `vc_mipi` (vendor GPL-2.0, patch 0036) | 2 (X-EVK CAM0); the module also runs 4 | RAW8, RAW10, RAW12 at 2464x2064, with and without 2x2 binning, as `Y8`/`Y10` (mono) or Bayer (colour); mono `Y12` has no receiver entry | BENCH-UNVERIFIED. Mono/colour, lane rate and modes are read from the module at probe. Sensor `0x1a` is the DT node; the module controller `0x10` is found by the driver. External trigger and strobe go through the driver's V4L2 controls ("Trigger Mode", "IO Mode", "Single Trigger") and need the module's trigger input wired. 2-lane RAW8 may exceed the receiver's 2128 Mbps cap (computed from the vendor mode table, not measured) |
+| IMX568 (Vision Components module, mono / colour) | `vc_mipi` (vendor GPL-2.0, patch 0038) | 2 (X-EVK CAM0); the module also runs 4 | RAW8, RAW10, RAW12 at 2464x2064, with and without 2x2 binning, as `Y8`/`Y10` (mono) or Bayer (colour); mono `Y12` has no receiver entry | BENCH-UNVERIFIED. Mono/colour, lane rate and modes are read from the module at probe. Sensor `0x1a` is the DT node; the module controller `0x10` is found by the driver. External trigger and strobe go through the driver's V4L2 controls ("Trigger Mode", "IO Mode", "Single Trigger") and need the module's trigger input wired. 2-lane RAW8 may exceed the receiver's 2128 Mbps cap (computed from the vendor mode table, not measured) |
 
 Devicetree each driver needs (all on the sensor's I2C node and its `port`
 endpoint; lane polarity goes on the `csi20` endpoint, see patch 0017):

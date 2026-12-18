@@ -94,7 +94,7 @@ SRC_URI:append = " \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
     file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
-    file://0036-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch \
+    file://0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
@@ -180,7 +180,7 @@ python () {
 # offered (the 12-bit full frame cannot fit the link at the default HMAX).
 # 4-lane behaviour is unchanged.
 #
-# 0036 (Vision Components MIPI modules, IMX568): the 6.1 tree has no driver for
+# 0038 (Vision Components MIPI modules, IMX568): the 6.1 tree has no driver for
 # the VC camera modules.  The patch adds the vendor's GPL-2.0 vc_mipi driver
 # (drivers/media/i2c/vc_mipi, CONFIG_VIDEO_VC_MIPI), imported from the NXP flavour
 # that targets 6.1, with a V4L2_CID_PIXEL_RATE control so rzg2l-csi2 can derive the
