@@ -87,19 +87,14 @@ twin of its board-qualified overlay, with DT content identical to the
 AEN801 file beside it. After you set `som.sku: E1M-AEN803` in
 `board.yaml`, `tan build` applies
 [`boards/alp_e1m_aen803_m55_hp_ae822fa0e5597ls0_rtss_hp.overlay`](boards/alp_e1m_aen803_m55_hp_ae822fa0e5597ls0_rtss_hp.overlay)
-(this app declares only `cores: m55_hp`). There is an AEN801 M55-HE
-overlay but no AEN803 M55-HE twin: the
-AEN bench farm's default target
-(`scripts/bench/aen/bench-env.sh`'s `AEN_BOARD`) is M55-HE, an
-undeclared core for this app. `scripts/bench/aen/build.sh`, run with
-that default `AEN_BOARD`, refuses with exit 2 (its board-qualified
-preflight, alp-sdk#2094/#2235) rather than silently applying the
-M55-HP-derived config to the wrong core. For the bench, build M55-HP
-instead (`AEN_BOARD=alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`).
-The preflight guards only
-`build.sh` itself, though -- a raw `west build -b
-alp_e1m_aen803_m55_he/...` bypasses it, applies no overlay, and is
-unsupported.
+(this app declares only `cores: m55_hp`). Both SKUs also ship an M55-HE
+overlay with the same DT content
+([`boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay`](boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay)
+for E1M-AEN803). The LED pad is a SoM-level route, so either core can
+drive it. To run blink on M55-HE, move the app under `cores.m55_he` in
+`board.yaml`; `tan build` then applies the HE overlay for your SKU.
+Without that overlay the HE devicetree has no `alp,pin-array` node,
+and `alp_gpio_open()` on the LED fails (alp-sdk#3172).
 
 ### Inside an SDK checkout (twister / CI): native_sim, no hardware
 
