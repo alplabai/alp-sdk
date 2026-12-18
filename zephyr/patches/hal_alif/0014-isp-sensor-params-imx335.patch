@@ -1,0 +1,593 @@
+diff --git a/drivers/isp/CMakeLists.txt b/drivers/isp/CMakeLists.txt
+index 4577f41..b65add0 100644
+--- a/drivers/isp/CMakeLists.txt
++++ b/drivers/isp/CMakeLists.txt
+@@ -33,4 +33,9 @@ if (CONFIG_USE_ALIF_ISP_LIB)
+     zephyr_library_sources(isp_wrapper/src/imx296_isp_param_conf.c)
+     zephyr_library_sources(isp_wrapper/src/imx296_sensor_attributes.c)
+   endif()
++
++  if (CONFIG_ISP_SENSOR_IMX335)
++    zephyr_library_sources(isp_wrapper/src/imx335_isp_param_conf.c)
++    zephyr_library_sources(isp_wrapper/src/imx335_sensor_attributes.c)
++  endif()
+ endif()
+diff --git a/drivers/isp/Kconfig b/drivers/isp/Kconfig
+index 808ca1b..90a8a83 100644
+--- a/drivers/isp/Kconfig
++++ b/drivers/isp/Kconfig
+@@ -86,6 +86,7 @@ choice ISP_SENSOR_PARAMS
+ 	prompt "ISP sensor parameter set"
+ 	default ISP_SENSOR_OV5647 if VIDEO_ISP_VSI_CALIB_OV5647
+ 	default ISP_SENSOR_IMX296 if VIDEO_ISP_VSI_CALIB_IMX296
++	default ISP_SENSOR_IMX335 if VIDEO_ISP_VSI_CALIB_IMX335
+ 	default ISP_SENSOR_OV5675 if VIDEO_OV5675
+ 	default ISP_SENSOR_ARX3A0 if VIDEO_ARX3A0
+ 	default ISP_SENSOR_MT9M114 if VIDEO_MT9M114
+@@ -141,6 +142,16 @@ config ISP_SENSOR_IMX296
+ 	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
+ 	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX296.
+ 
++config ISP_SENSOR_IMX335
++	bool "IMX335"
++	depends on VIDEO_ISP_VSI_CALIB_IMX335
++	help
++	  Compile IMX335-specific ISP calibration parameters and sensor
++	  attributes (imx335_isp_param_conf.c, imx335_sensor_attributes.c, AE
++	  envelope in imx335_ae_envelope.h) when the IMX335 sensor is connected
++	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
++	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX335.
++
+ endchoice # ISP_SENSOR_PARAMS
+ 
+ endif # USE_ALIF_ISP_LIB
+diff --git a/drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h b/drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h
+new file mode 100644
+index 0000000..a5f454d
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h
+@@ -0,0 +1,111 @@
++/*
++ * Copyright (C) 2026 Alif Semiconductor.
++ * Copyright (c) 2026 Alp Lab AB
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++#ifndef DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H
++#define DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H
++
++#include "vsios_type.h"
++
++/*
++ * alp-sdk fix (Alp Lab AB, #2327 Stage B): IMX335's AE envelope, same
++ * sharing mechanism as imx296_ae_envelope.h and
++ * ov5647_ae_envelope.h -- see either header's own comment for
++ * why SetCalib() loading isp_param_conf.h's compiled-in calibration before
++ * isp_apply_ae() ever runs forces this duplication between this header's
++ * macros and sensor_attributes.h's AE_SNS_DEFAULT_S table. This header
++ * follows the same shape deliberately (same macro names, same round-trip
++ * assert band); it is NOT bench-derived like IMX296's -- IMX335 Stage B is
++ * BUILD-ONLY, no bench run backs any figure below. Every figure is either
++ * an upstream Zephyr driver constant (zephyr/drivers/video/imx335.c,
++ * v4.4.1) or a public Sony IMX335 datasheet-flyer figure; do not read any
++ * of these as bench-verified.
++ *
++ * Sourcing (2x2-binned mode, 24 MHz INCK, this shield's configuration):
++ *   - fullLines (VMAX, imx335.c's IMX335_VMAX_DEFAULT): 4500 lines/frame --
++ *     the driver never reprograms VMAX for either mode, so this is the
++ *     SAME value in binned and full-resolution mode.
++ *   - fps: 30 fps, upstream Zephyr's own default for this VMAX/HMAX pair
++ *     (IMX335_HMAX 0x0226 = 550) -- NOT independently measured; bench
++ *     runs 316-331 (#2327 Stage A) explicitly did not measure frame rate.
++ *   - minIntLine/maxIntLine: exposure LINES (VIDEO_CID_EXPOSURE, this
++ *     driver's own control unit -- the driver writes SHR0 = VMAX - val
++ *     itself, imx335.c's imx335_set_ctrl(), so nothing here ever computes
++ *     or writes an SHR0 value directly), 1 and VMAX - IMX335_SHR0_MIN_BINNING
++ *     = 4500 - 17 = 4483 -- imx335.c's own binned-mode control-range ceiling
++ *     (imx335_set_fmt()'s ctrls->exposure.range.max for the 2x2-binned
++ *     format), reused here rather than re-derived, since it is the exact
++ *     ceiling video_set_ctrl() itself already enforces.
++ *   - minAgain/maxAgain: GAIN register (0x30e8, imx335.c's IMX335_GAIN,
++ *     0.3 dB/count, 0..240 = 0.0..72.0 dB, VIDEO_CID_ANALOGUE_GAIN in
++ *     milli-dB with a 300 mdB step -- IMX335_GAIN_UNIT_MDB) is NOT capped
++ *     at its full range here: the public Sony IMX335 product-flyer figure
++ *     is analog gain 0-30 dB, with anything above 30 dB layered as DIGITAL
++ *     gain on the same register (same analog/digital-bend reasoning
++ *     imx296_ae_envelope.h's own MAX_AGAIN comment documents for that
++ *     sensor's GAIN register, and the same caution applies: digital gain
++ *     multiplies read noise along with signal, so it is plausibly noisier
++ *     per dB for a dim scene, but this has NOT been bench-confirmed for
++ *     IMX335 the way IMX296's run 312/313 pair confirmed it for that
++ *     sensor). 30.0 dB = register code 100 (100 * IMX335_GAIN_UNIT_MDB/
++ *     100 = 100 * 3 tenths-of-dB = 300 tenths); library units 32382 =
++ *     isp_gain_db_tenths_table[300] (zephyr/drivers/video/
++ *     isp_sns_gain_conv.h, alp-sdk-side, not reachable from this hal_alif
++ *     header, hence the separate literal here -- same by-hand-invariant
++ *     status ov5647_ae_envelope.h/imx296_ae_envelope.h's own comments
++ *     document for their own duplicated figures). isp_pico.c's
++ *     isp_apply_ae() clamps its PUSHED ceiling to this same figure via
++ *     Kconfig VIDEO_ISP_VSI_AE_AGAIN_MAX_DB_TENTHS=300, same mechanism
++ *     IMX296 uses at =240 -- see that Kconfig's own help text.
++ *   - dgain: pinned to 1024 (unity), same convention as OV5647/IMX296's
++ *     envelopes -- IMX335 has no register this library treats as a
++ *     SEPARATE digital-gain control; the digital half of GAIN's own range
++ *     is excluded entirely by the AE-library ceiling above instead.
++ */
++#define IMX335_AE_FULL_LINES 4500 /* VMAX, imx335.c IMX335_VMAX_DEFAULT (unreprogrammed by either mode) */
++#define IMX335_AE_FPS_X10    300  /* 30.0 fps * 10 -- upstream driver default, not bench-measured */
++#define IMX335_AE_MAX_INT_LINE                                                                   \
++	4483 /* VMAX - IMX335_SHR0_MIN_BINNING (4500 - 17), imx335.c's own binned-mode ctrl ceiling */
++#define IMX335_AE_MIN_AGAIN 1024  /* 1x floor, library units (1x = 1024) */
++#define IMX335_AE_MAX_AGAIN 32382 /* 30.0 dB analog-only ceiling (Sony flyer) -- see header comment */
++#define IMX335_AE_MIN_DGAIN 1024  /* unity -- no separate digital-gain register this library owns */
++#define IMX335_AE_MAX_DGAIN 1024  /* unity, matching MIN */
++
++_Static_assert(IMX335_AE_FULL_LINES == 4500, "drifted from sensor_attributes.fullLines");
++_Static_assert(IMX335_AE_MAX_INT_LINE == 4483, "drifted from sensor_attributes.maxIntLine");
++_Static_assert(IMX335_AE_MAX_AGAIN == 32382, "drifted from sensor_attributes.maxAgain");
++_Static_assert(IMX335_AE_MIN_AGAIN == 1024, "drifted from sensor_attributes.minAgain");
++_Static_assert(IMX335_AE_MAX_DGAIN == 1024, "drifted from sensor_attributes.minDgain");
++_Static_assert(IMX335_AE_MIN_DGAIN == 1024, "drifted from sensor_attributes.minDgain");
++
++/*
++ * Exposure ceiling in MICROSECONDS -- same derivation imx296_ae_envelope.h's
++ * IMX296_AE_EXP_TIME_MAX_US uses (see that header's own comment): line-time_us
++ * = 1e7 / (fullLines * fps_x10), exp_time_max_us = maxIntLine * that.
++ */
++#define IMX335_AE_EXP_TIME_MAX_US                                                                \
++	((vsi_u32_t)((vsi_u64_t)IMX335_AE_MAX_INT_LINE * 10000000 /                              \
++		      ((vsi_u64_t)IMX335_AE_FULL_LINES * IMX335_AE_FPS_X10)))
++
++/*
++ * Round-trip guard, same [ceiling-1, ceiling] band rationale as
++ * imx296_ae_envelope.h/ov5647_ae_envelope.h's own (integer truncation only
++ * ever rounds the forward conversion DOWN, so an upper-only check can never
++ * fail -- the lower bound is what actually catches a unit/order slip).
++ */
++_Static_assert(((vsi_u64_t)IMX335_AE_EXP_TIME_MAX_US *
++		 ((vsi_u64_t)IMX335_AE_FULL_LINES * IMX335_AE_FPS_X10) / 10000000) <=
++		       IMX335_AE_MAX_INT_LINE,
++	       "IMX335_AE_EXP_TIME_MAX_US round-trips to more lines than IMX335_AE_MAX_INT_LINE");
++_Static_assert(((vsi_u64_t)IMX335_AE_EXP_TIME_MAX_US *
++		 ((vsi_u64_t)IMX335_AE_FULL_LINES * IMX335_AE_FPS_X10) / 10000000) >=
++		       IMX335_AE_MAX_INT_LINE - 1,
++	       "IMX335_AE_EXP_TIME_MAX_US round-trips to far fewer lines than "
++	       "IMX335_AE_MAX_INT_LINE -- check for a unit or operand-order slip");
++_Static_assert((vsi_u64_t)IMX335_AE_MAX_INT_LINE <= 0xFFFFF,
++	       "IMX335_AE_MAX_INT_LINE (isp_api_wrapper.c's VIDEO_CID_EXPOSURE writeback scale, "
++	       "1 ctrl unit per line for IMX335) overflows the 20-bit video-ctrl exposure field");
++
++#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H */
+diff --git a/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c b/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c
+new file mode 100644
+index 0000000..0ba2fd6
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c
+@@ -0,0 +1,378 @@
++/*
++ * Copyright (C) 2026 Alif Semiconductor.
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * alp-sdk (Alp Lab AB): IMX335 ISP calibration (ISP_SENSOR_IMX335).
++ */
++#include "vsi_comm_calib.h"
++#include "imx335_ae_envelope.h"
++
++#ifdef __cplusplus
++extern "C"{
++#endif
++
++ISP_CALIB_DATA_S isp_calib_param = {
++	.head = {
++		.name = "ARX3A0_560P_LINEAR",
++		.date = "2024_10_14",
++		.version = "ISPNANO_V2401",
++	},
++	.modules = {
++		.autoRoute = {
++			.autoRoute = {100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200,
++					102400, 204800, 409600, 819200, 1638400, 3276800},
++		},
++
++#if defined(CONFIG_ISP_LIB_BLS_MODULE)
++		.bls = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.blackLevel = {64, 64, 64, 64},
++			},
++			.autoAttr = {
++				.blackLevel  = {
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_BLS_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_EXPOSUREM_MODULE)
++		.aem = {
++			.enable = 1,
++			.expAltMode = 0,
++			.blockWin = {
++				.hOffs = 0,
++				.vOffs = 0,
++				.hSize = 1920,
++				.vSize = 1080,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_EXPOSUREM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_AE_MODULE)
++		.ae = {
++			.opType = OP_TYPE_AUTO,
++			/*
++			 * alp-sdk fix (Alp Lab AB, #2327 Stage B): same mechanism as the
++			 * IMX296 arm above, IMX335's own envelope instead
++			 * (imx335_ae_envelope.h's IMX335_AE_* macros -- see that header's
++			 * comment). AWB/CCM stay on the ARX3A0 #else arm for IMX335 below
++			 * (this #elif only replaces the .ae block) -- there is no
++			 * IMX335-fitted colour calibration; BUILD-ONLY, no bench run
++			 * backs any figure this arm uses.
++			 */
++			.manualAttr = {
++				.intTime = IMX335_AE_EXP_TIME_MAX_US / 2,
++				.again = IMX335_AE_MIN_AGAIN,
++				.dgain = IMX335_AE_MIN_DGAIN,
++			},
++			.autoAttr = {
++				.expTimeRange = {
++					.min =  32,
++					.max =  IMX335_AE_EXP_TIME_MAX_US,
++				},
++				.againRange = {
++					.min = IMX335_AE_MIN_AGAIN,
++					.max = IMX335_AE_MAX_AGAIN,
++				},
++				.dgainRange = {
++					.min = IMX335_AE_MIN_DGAIN,
++					.max = IMX335_AE_MAX_DGAIN,
++				},
++				.aeRunInterval = 1,
++				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
++				.dampOver = 0x40,
++				.dampUnder = 0x40,
++				.tolerance = 1,
++				.antiflicker = {
++					.enable = 0,
++					.flickerFreq = 100,
++				},
++				.aeMode = AE_MODE_FIX_FRAME_RATE,
++				.gainThreshold = 1024,
++				.aeRoute = {
++					.totalNum = 0,
++				},
++				.aeDelayAttr = {
++					.blackDelayFrame = 0,
++					.whiteDelayFrame = 0,
++				},
++				.weight = {
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1}
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_AE_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_WBM_MODULE)
++		.wbm = {
++			.enable = 1,
++			.measMode = ISP_AWB_MEAS_MODE_RGB,
++			.measRect = {
++				.hOffs = 0,
++				.vOffs = 0,
++				.hSize = 560,
++				.vSize = 560,
++			},
++			.wpRange = {
++				.maxY = 0xEB,
++				.refCr_MaxR = 0x80,
++				.minY_MaxG = 0xC0,
++				.refCb_MaxB = 0x80,
++				.maxCSum = 0x14,
++				.minC = 0x14,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_WBM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_WB_MODULE)
++		.wb = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.wbGain = {0x100, 0x100, 0x100, 0x100},
++			},
++			.autoAttr = {
++				.runInterval = 1,
++				.speed = 64,
++				.tolerance = 1,
++				.initColorTemp = 5000,
++				.calibParam = {
++					.centLine = {-766376, -642393, -2921800},
++					.rgMin = 1086700,
++					.rgMax = 3050800,
++					.wpRange0 = {
++						.wpLCurve = {
++							.rg = { 790659, 953496, 1087350, 1277770,
++								1427190, 1521530, 1594220, 1791900,
++								1965800, 2113520, 2264770, 2450610,
++								2600660, 2750720, 2818650,
++								3050800 },
++							.dist = { 560682, 506246, 480332, 408497,
++								256789, 269600, 317996, 416285,
++								245149, 80289, -42413, -71649,
++								-4396, 111498, 229011, 453350 },
++						},
++						.wpRCurve = {
++							.rg = { 796080, 971478, 1096380, 1295500,
++								1423700, 1550280, 1700330, 1850390,
++								2000440, 2150500, 2300550, 2450610,
++								2630520, 2750720, 2900770,
++								3050800 },
++							.dist = { -48178, 37442, 108593, 173398,
++								161051, 170806, 219416, 259086,
++								288821, 304528, 301610, 271649,
++								266912,  88502,  -67514,
++								-253350 },
++						},
++					},
++					.wpRange1 = {
++						.wpLCurve = {
++							.rg = { 791651, 1289310, 1508700, 1631550,
++								1762950, 1861430, 1976370, 2091310,
++								2206250, 2321190, 2490840, 2629990,
++								2687900, 2780950, 2895890,
++								3010800 },
++							.dist = { -178231, 46924, 124591, 108020,
++								168323, 171752, 194948, 210209,
++								216012, 209423, 225067, 235329,
++								111501, -30197, -152124, -292180 },
++						},
++
++						.wpRCurve = {
++							.rg =  { 797383, 1275640, 1482030, 1601860,
++								1792600, 1869890, 1959780, 2076980,
++								2281190, 2332430, 2431000, 2574250,
++								2654400, 2765620, 2839520,
++								3010800 },
++							.dist = { 449646, 289261, 93411, 142743,
++								266621, 286629, 206521, 53599,
++								-134047, -144737, -124515, -148586,
++								-49479,  73539,  227056, 312180 },
++						},
++					},
++					.illuminant[ILLUMINANT_A] = {
++						.illuType = ILLUMINANT_A,
++						.colorTemp = 2856,
++						.wbGain = { 0x15e, 0x100, 0x100, 0x301 },
++					},
++					.illuminant[ILLUMINANT_TL84] = {
++						.illuType = ILLUMINANT_TL84,
++						.colorTemp = 4000,
++						.wbGain = { 0x1b5, 0x100, 0x100, 0x23D },
++					},
++					.illuminant[ILLUMINANT_CWF] = {
++						.illuType = ILLUMINANT_CWF,
++						.colorTemp = 4100,
++						.wbGain = { 0x216, 0x100, 0x100, 0x25c },
++					},
++					.illuminant[ILLUMINANT_D50] = {
++						.illuType = ILLUMINANT_D50,
++						.colorTemp = 5000,
++						.wbGain = { 0x245, 0x100, 0x100, 0x1AE },
++					},
++					.illuminant[ILLUMINANT_D65] = {
++						.illuType = ILLUMINANT_D65,
++						.colorTemp = 6500,
++						.wbGain = { 0x286, 0x100, 0x100, 0x15E },
++					},
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_WB_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_DMSC_MODULE)
++		.dmsc = {
++			.enable = 1,
++			.threshold = 4,
++			.cacAttr = {
++				.enable = 0,
++				.hClipMode = 0,
++				.vClipMode = 0,
++				.hStart = 0,
++				.vStart = 0,
++				.aBlue = 0,
++				.aRed = 0,
++				.bBlue = 0,
++				.bRed = 0,
++				.cBlue = 0,
++				.cRed = 0,
++				.xNormShift = 7,
++				.xNormFactor = 29,
++				.yNormShift = 7,
++				.yNormFactor = 29,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_DMSC_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_FLT_MODULE)
++		.flt = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.denoiseLevel = 0,
++				.sharpenLevel = 0,
++			},
++			.autoAttr = {
++				.denoiseLevel = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
++				.sharpenLevel = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_FLT_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_CCM_MODULE)
++		.ccm = {
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.colorMatrix = {
++					0x80, 0x00, 0x00,
++					0x00, 0x80, 0x00,
++					0x00, 0x00, 0x80
++				},
++				.rOffset = 0,
++				.gOffset = 0,
++				.bOffset = 0,
++			},
++			.autoAttr = {
++				.illuminantCCM[ILLUMINANT_A] = {
++					.colorTemp = 2856,
++					.colorMatrix = {
++						192, -6, -57,
++						-70, 230, -24,
++						11, -149, 276
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_TL84] = {
++					.colorTemp = 4000,
++					.colorMatrix = {
++						222, -60, -32,
++						-64, 236, -35,
++						1, -78, 222
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_CWF] = {
++					.colorTemp = 4100,
++					.colorMatrix = {
++						257, -90, -37,
++						-65, 219, -18,
++						2, -82, 223
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_D50] = {
++					.colorTemp = 5000,
++					.colorMatrix = {
++						207, -55, -23,
++						-48, 224, -34,
++						6, -89, 222
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_D65] = {
++					.colorTemp = 6500,
++					.colorMatrix = {
++						229, -82, -17,
++						-39, 215, -47,
++						0, -68, 207
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_CCM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_GAMMAOUT_MODULE)
++		.gammaOut = {
++			.enable = 1,
++			.gammaY = {
++				0x000, 0x049, 0x089, 0x0B7, 0x0DF, 0x11F, 0x154, 0x183, 0x1AD,
++				0x1F6, 0x235, 0x26F, 0x2D3, 0x32A, 0x378, 0x3BF, 0x3FF
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_GAMMAOUT_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_CSM_MODULE)
++		.csm = {
++			.type = ISP_CSM_TYPE_601,
++			.quantization = ISP_CSM_LIM_RANGE,
++		},
++#endif /* defined(CONFIG_ISP_LIB_CSM_MODULE) */
++	},
++};
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/drivers/isp/isp_wrapper/src/imx335_sensor_attributes.c b/drivers/isp/isp_wrapper/src/imx335_sensor_attributes.c
+new file mode 100644
+index 0000000..b9b8797
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/src/imx335_sensor_attributes.c
+@@ -0,0 +1,43 @@
++/*
++ * Copyright (C) 2026 Alif Semiconductor.
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * alp-sdk (Alp Lab AB): IMX335 AE sensor attributes (ISP_SENSOR_IMX335).
++ */
++#include "vsi_comm_isp.h"
++#include "vsi_comm_sns.h"
++#include "imx335_ae_envelope.h"
++
++#ifdef __cplusplus
++extern "C"{
++#endif
++
++AE_SNS_DEFAULT_S sensor_attributes = {
++	.fullLinesMax = 0xFFFF,
++	.fullLinesStd = 4500,
++	.fullLines = 4500,
++	.fps = 30 * ISP_SNS_FPS_ACCU, /* upstream driver default, not bench-measured -- see imx335_ae_envelope.h */
++	.maxIntLine = 4483,
++	.minIntLine = 0x1,
++	.intLineStep = 1,
++	.maxAgain = 32382, /* 30.0 dB analog-only ceiling (Sony flyer) -- see imx335_ae_envelope.h */
++	.minAgain = 1024,
++	.againStep = 1,
++	.maxDgain = 1024,
++	.minDgain = 1024,
++	.dgainStep = 1,
++	.aeRunInterval = 1,
++	.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
++
++	.dampOver = 0x40,
++	.dampUnder = 0x40,
++	.tolerance = 1,
++
++	.initExposure = 80,
++	.aeMode = AE_MODE_FIX_FRAME_RATE,
++	.gainThreshold = 1024,
++};
++
++#ifdef __cplusplus
++}
++#endif

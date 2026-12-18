@@ -54,7 +54,7 @@
  * The captured frame is copied into a separate static SRAM0 buffer
  * (frame_copy, below) right after the last dequeue, before the bench hold.
  *
- * CALIBRATION STATUS: hal_alif patch 0008 + CONFIG_VIDEO_ISP_VSI_CALIB_OV5647
+ * CALIBRATION STATUS: hal_alif patch 0006 + CONFIG_VIDEO_ISP_VSI_CALIB_OV5647
  * (default y for this board) ship an OV5647 AWB table fitted to this
  * INNO-MAKER module -- scaled from Raspberry Pi libcamera's ov5647.json
  * reference onto the untouched ARX3A0 table's own internal gain relation,
@@ -78,7 +78,7 @@
  * sensor -> csi -> cam -> isp graph with IMX296's 1280x960 ROI crop (SRGGB10P) in place of
  * OV5647's 640x480 (SBGGR10P) -- see the FRAME_WIDTH/HEIGHT/N_FRAMES/ISP_INPUT_FOURCC #if
  * ladder below. AWB stays manual/off for this variant regardless of AE mode (no IMX296-fitted
- * AWB/CCM calibration exists yet, unlike OV5647's patches 0008/0011, #2287 unit 4).
+ * AWB/CCM calibration exists yet, unlike OV5647's patch 0006, #2287 unit 4).
  *
  *   - AE off (default -- layer overlay-no-ae.conf, CONFIG_ISP_LIB_AE_MODULE=n): ONE frame
  *     captured, this driver's original first-light proof that hal_alif patch 0012
@@ -630,7 +630,7 @@ int main(void)
 #if defined(AEN_ISP_CROP_SENSOR)
 	/*
 	 * issue #2287/#2327 Stage B: AWB OFF (manual) for this first IMX296/IMX335-through-ISP pass -- there is
-	 * no IMX296-fitted AWB/CCM calibration (hal_alif patch 0008/0011's tables are OV5647-only,
+	 * no IMX296-fitted AWB/CCM calibration (hal_alif patch 0006's tables are OV5647-only,
 	 * gated on CONFIG_VIDEO_ISP_VSI_CALIB_OV5647), so running the auto loop against the stock
 	 * ARX3A0 calibration would tune against facts that don't describe this sensor, the same
 	 * mismatch #2271's OV5647 AE fix addressed for exposure/gain. The WB module itself stays

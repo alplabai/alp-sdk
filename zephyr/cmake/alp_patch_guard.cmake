@@ -124,30 +124,24 @@ _alp_pg_check(hal_alif/0004 alif "${ZEPHYR_ALIF_MODULE_DIR}"
 _alp_pg_check(hal_alif/0005 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c gain_write_err_logged
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0006 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/sensor_attributes.h CONFIG_VIDEO_ISP_VSI_AE_TARGET
-  CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
 _alp_pg_check(hal_alif/0007 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_calib_loaded
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0008 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/isp_param_conf.h "{-881824, -471580, -1441613}"
+_alp_pg_check(hal_alif/0006 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/ov5647_isp_param_conf.c "{-881824, -471580, -1441613}"
   CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
-_alp_pg_check(hal_alif/0016 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/isp_param_conf.h "static ISP_CALIB_DATA_S isp_calib_param"
-  CONFIG_VIDEO_ISP_VSI)
 _alp_pg_check(hal_alif/0010 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_clamp_ctrl_val
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0011 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/ov5647_ae_envelope.h OV5647_AE_
-  CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
 _alp_pg_check(hal_alif/0012 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c "case VIDEO_PIX_FMT_SRGGB10P:"
   CONFIG_VIDEO_ISP_VSI)
 _alp_pg_check(hal_alif/0013 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h IMX296_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
+_alp_pg_check(hal_alif/0018 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_sns_gain_ctrl_from_lib
+  CONFIG_VIDEO_ISP_VSI)
 
 # AEN MCUboot (mcuboot module).  Without 0002/0004 an erased swap_size /
 # unscrambled trailer reads as "nothing to do" on the 0x00-erase MRAM.  (The
