@@ -641,8 +641,8 @@ jobs:
               ;;
             failure|cancelled|abandoned)
               # `abandoned` is what GitHub reports for the matrix when a leg
-              # never got a runner, even beside a leg that really failed, so
-              # the legs themselves decide.
+              # never got a runner, even beside legs that really failed
+              # (tan-cli run 50254201420), so the legs themselves decide.
               # A macOS leg that GitHub cancelled without ever assigning a
               # runner (runner_name empty: hosted macOS capacity, not our
               # code) does not block, as long as every other leg passed.
@@ -651,11 +651,15 @@ jobs:
               legs="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
                 --jq '.jobs[] | select(.name | startswith("python-smoke (")) | [.name, .conclusion, (.runner_name // "")] | @tsv')"
               echo "${legs}"
-              bad=0; waived=0
+              bad=0; waived=0; linux=0; windows=0
               while IFS=$'\t' read -r name conclusion runner; do
                 [ -n "${name}" ] || continue
                 case "${conclusion}" in
-                  success) ;;
+                  success)
+                    case "${name}" in
+                      "python-smoke (ubuntu-latest)") linux=1 ;;
+                      "python-smoke (windows-latest)") windows=1 ;;
+                    esac ;;
                   cancelled)
                     if [[ "${name}" == *macos* ]] && [ -z "${runner}" ]; then
                       echo "::warning::${name} was cancelled before GitHub assigned a runner -- hosted macOS capacity, not a test failure; not blocking"
@@ -667,8 +671,11 @@ jobs:
                   *) echo "::error::${name} concluded '${conclusion}'"; bad=1 ;;
                 esac
               done <<< "${legs}"
-              if [ "${bad}" -eq 0 ] && [ "${waived}" -gt 0 ]; then
-                echo "PASS: every leg that got a runner succeeded; ${waived} macOS leg(s) never got one"
+              # An incomplete listing must not pass: both other legs have to be
+              # listed as passed, not merely absent from the failures.
+              if [ "${bad}" -eq 0 ] && [ "${waived}" -gt 0 ] \
+                 && [ "${linux}" -eq 1 ] && [ "${windows}" -eq 1 ]; then
+                echo "PASS: the Linux and Windows legs succeeded; ${waived} macOS leg(s) never got a runner"
                 exit 0
               fi
               echo "::error::python-smoke concluded '${MATRIX_RESULT}' -- at least one leg did not run and pass"

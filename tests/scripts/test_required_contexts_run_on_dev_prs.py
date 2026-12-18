@@ -230,14 +230,16 @@ def test_distro_context_passes_on_real_work_or_a_proven_skip(
 # --- python-smoke · all: a macOS leg that never got a runner ----------------
 
 
+_OK = {"ubuntu-latest": ("success", "r1"), "windows-latest": ("success", "r2")}
+_NO_RUNNER = {"macos-latest": ("cancelled", "")}
+
+
 def _smoke_verdict(
-    rollup: str, macos: tuple[str, str], windows: tuple[str, str] = ("success", "r2")
+    rollup: str, legs: dict[str, tuple[str, str]], gh_exit: int = 0
 ) -> subprocess.CompletedProcess:
-    """Verdict for (conclusion, runner_name) legs, with `gh` listing them."""
-    legs = [("ubuntu-latest", ("success", "r1")), ("windows-latest", windows),
-            ("macos-latest", macos)]
-    rows = "\n".join(f"python-smoke ({os_})\t{c}\t{r}" for os_, (c, r) in legs)
-    prelude = f"gh() {{ cat <<'LEGS'\n{rows}\nLEGS\n}}\n"
+    """Verdict for {os: (conclusion, runner_name)} legs, with `gh` listing them."""
+    rows = "\n".join(f"python-smoke ({os_})\t{c}\t{r}" for os_, (c, r) in legs.items())
+    prelude = f"gh() {{ cat <<'LEGS'\n{rows}\nLEGS\nreturn {gh_exit}\n}}\n"
     job = _load("cross-platform-zephyr.yml")["jobs"]["summary"]
     assert job["name"] == "python-smoke · all"
     return _verdict(job, _pr("dev", **{
@@ -250,22 +252,39 @@ def _smoke_verdict(
 def test_a_macos_leg_without_a_runner_does_not_block() -> None:
     """GitHub rolls the matrix up to `abandoned` here, as in the first attempt
     of run 50326591647; #3158 matched only `failure` and `cancelled`."""
-    done = _smoke_verdict("abandoned", ("cancelled", ""))
+    done = _smoke_verdict("abandoned", {**_OK, **_NO_RUNNER})
     assert done.returncode == 0, done.stdout + done.stderr
     assert b"python-smoke (macos-latest) was cancelled before" in done.stdout
 
 
-@pytest.mark.parametrize("macos,windows", [
-    (("failure", "r3"), ("success", "r2")),
-    (("failure", ""), ("success", "r2")),
-    (("cancelled", "r3"), ("success", "r2")),
-    (("cancelled", ""), ("failure", "r2")),
-    (("cancelled", ""), ("cancelled", "")),
+@pytest.mark.parametrize("legs", [
+    {**_OK, "macos-latest": ("failure", "r3")},
+    {**_OK, "macos-latest": ("failure", "")},
+    {**_OK, "macos-latest": ("cancelled", "r3")},
+    {**_OK, **_NO_RUNNER, "windows-latest": ("failure", "r2")},
+    {**_OK, **_NO_RUNNER, "windows-latest": ("cancelled", "")},
+    {**_OK, **_NO_RUNNER, "ubuntu-latest": ("skipped", "")},
 ])
 def test_abandoned_still_fails_on_any_other_leg_problem(
-    macos: tuple[str, str], windows: tuple[str, str]
+    legs: dict[str, tuple[str, str]]
 ) -> None:
-    done = _smoke_verdict("abandoned", macos, windows)
+    done = _smoke_verdict("abandoned", legs)
+    assert done.returncode != 0, done.stdout
+
+
+@pytest.mark.parametrize("missing", [
+    ("ubuntu-latest",), ("windows-latest",), ("macos-latest",),
+    ("ubuntu-latest", "windows-latest"),
+    ("ubuntu-latest", "windows-latest", "macos-latest"),
+])
+def test_abandoned_fails_on_an_incomplete_listing(missing: tuple[str, ...]) -> None:
+    legs = {k: v for k, v in {**_OK, **_NO_RUNNER}.items() if k not in missing}
+    done = _smoke_verdict("abandoned", legs)
+    assert done.returncode != 0, done.stdout
+
+
+def test_abandoned_fails_when_the_jobs_api_fails() -> None:
+    done = _smoke_verdict("abandoned", {**_OK, **_NO_RUNNER}, gh_exit=1)
     assert done.returncode != 0, done.stdout
 
 
