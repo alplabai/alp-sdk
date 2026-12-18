@@ -43,7 +43,7 @@ void viewer_ui_build(void)
 		lv_obj_set_style_bg_opa(s_box_widgets[i], LV_OPA_TRANSP, 0);
 		lv_obj_set_style_border_color(s_box_widgets[i], lv_color_hex(0x00FF80), 0);
 		lv_obj_set_style_border_width(s_box_widgets[i], 2, 0);
-		lv_obj_add_flag(s_box_widgets[i], LV_OBJ_FLAG_HIDDEN);
+		lv_obj_set_hidden(s_box_widgets[i], true);
 	}
 
 	/* Stats strip. */
@@ -68,9 +68,9 @@ void viewer_ui_apply(const viewer_state_t *s)
 			const viewer_box_t *b = &s->boxes[i];
 			lv_obj_set_pos(s_box_widgets[i], b->x, b->y);
 			lv_obj_set_size(s_box_widgets[i], b->w, b->h);
-			lv_obj_clear_flag(s_box_widgets[i], LV_OBJ_FLAG_HIDDEN);
+			lv_obj_set_hidden(s_box_widgets[i], false);
 		} else {
-			lv_obj_add_flag(s_box_widgets[i], LV_OBJ_FLAG_HIDDEN);
+			lv_obj_set_hidden(s_box_widgets[i], true);
 		}
 	}
 

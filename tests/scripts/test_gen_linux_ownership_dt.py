@@ -35,15 +35,20 @@ def test_committed_fragment_is_in_sync():
     assert r.returncode == 0, r.stderr
 
 
-def test_default_fragment_enables_nothing_new():
-    """The shipped default must change no Linux behaviour: no node is turned
-    on, no pinctrl group is added -- only the CM33 clock hold is emitted."""
+RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3"}  # #3096: carrier parts are 1.8 V I/O
+
+
+def test_default_fragment_enables_only_the_released_buses():
+    """The shipped default turns on exactly the buses released by #3096 (SPI0,
+    I3C, SCI-B SPI1/SPI2) and nothing else -- plus the CM33 clock hold."""
     text, labels = lo.render(DOC, SOC, LINKS)
     assert "GENERATED (scripts/gen_linux_ownership_dt.py" in text and "DO NOT EDIT" in text
-    assert 'status = "okay"' not in text and "&pinctrl" not in text and "PORT_PINMUX" not in text
-    assert {l for l in labels if "/" not in l} == {"cpg"}  # + disabled canfd channels
-    assert not any(e.get("linux_enable") for e in DOC["assignable"].values())
-    assert "3.3 V tolerant" in text  # rspi0: hw_blocked reason quoted
+    assert text.count('status = "okay"') == len(RELEASED)
+    assert {l for l in labels if "/" not in l} == {"cpg"} | RELEASED  # + disabled canfd channels
+    assert {i for i, e in DOC["assignable"].items() if e.get("linux_enable")} == {
+        "e1m_spi0", "e1m_i3c0", "e1m_spi1", "e1m_spi2"}
+    assert 'pinctrl-names = "master"' in text and "num-cs = <2>;" in text
+    assert "RZV2N_GPIO(5, 7)" in text  # SPI1 CS0 = P57 as a GPIO
     assert "left at the vendor status" in text
 
 
@@ -53,7 +58,7 @@ def test_enabled_uart0_gets_pinctrl_from_the_soc_metadata():
     soc["linux_dt"]["UART0"]["label"] = "sciX"
     text, labels = lo.render(_enabled(DOC, "e1m_uart0"), soc, LINKS)
     assert "RZV2N_PORT_PINMUX(5, 0, 7)" in text and "&sciX {" in text and 'status = "okay"' in text
-    assert {l for l in labels if "/" not in l} == {"sciX", "cpg"}
+    assert {l for l in labels if "/" not in l} == {"sciX", "cpg"} | RELEASED
 
 
 def test_linux_enable_needs_evidence_and_a_pfc_code_is_never_guessed():
@@ -77,6 +82,7 @@ def test_can_channel_and_m33_owner():
 
 def test_hw_blocked_wins_over_linux_enable():
     doc = _enabled(DOC, "e1m_spi0")
+    doc["assignable"]["e1m_spi0"]["hw_blocked"] = {"reason": "P90-P92 not 3.3 V tolerant"}
     soc = copy.deepcopy(SOC)
     soc["linux_dt"]["RSPI0"]["pinmux"] = {r["peripheral"]: 1 for r in doc["assignable"]["e1m_spi0"]["rows"]}
     text, _ = lo.render(doc, soc, LINKS)
@@ -126,7 +132,7 @@ def test_main_emits_the_cm33_clock_hold_for_an_m33_default(tmp_path):
     sci7 = ", ".join(f'"{c}"' for c in SOC["linux_dt"]["SCI7"]["cpg_clocks"])
     uart0 = ", ".join(f'"{c}"' for c in SOC["linux_dt"]["UART0"]["cpg_clocks"])
     assert f"renesas,cm33-owned-clocks = {sci7}, {uart0};" in text
-    assert '&sci0 {\n\tstatus = "disabled";' in text and 'status = "okay"' not in text
+    assert '&sci0 {\n\tstatus = "disabled";' in text and "e1m_uart0_pins" not in text
     # the real default holds the GD32 link only
     real = (REPO / g.OUT).read_text(encoding="utf-8")
     assert f"renesas,cm33-owned-clocks = {sci7};" in real
@@ -151,7 +157,8 @@ def test_project_emit_cli_and_fragment_verification(tmp_path):
     assert out.read_text(encoding="utf-8") == (REPO / g.OUT).read_text(encoding="utf-8")
     v = tmp_path / "r9a09g056.dtsi"
     v.write_text("\t\tcpg: clock-controller@10420000 {\n\t\t};\n\t\tcanfd: can@12440000 {\n"
-                 + "".join(f"\t\t\tchannel{c} {{\n\t\t\t}};\n" for c in range(6)) + "\t\t};\n",
+                 + "".join(f"\t\t\tchannel{c} {{\n\t\t\t}};\n" for c in range(6)) + "\t\t};\n"
+                 + "".join(f"\t\t{l}: node@0 {{\n\t\t}};\n" for l in sorted(RELEASED | {"pinctrl"})),
                  encoding="utf-8")
     cmd = [sys.executable, GEN, "--fragment", str(out), "--vendor-dtsi", str(v)]
     assert subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8").returncode == 0
@@ -273,3 +280,10 @@ def test_can_unused_channels_are_forced_disabled_so_rank_is_enabled_order():
     for c in (0, 1, 2, 4, 5):
         assert f'channel{c} {{\n\t\tstatus = "disabled";' in text
     assert 'channel3 {\n\t\tstatus = "okay";' in text and 'channel3 {\n\t\tstatus = "disabled"' not in text
+
+
+def test_cs_gpio_pad_must_be_a_digit_port_pad():
+    doc = copy.deepcopy(DOC)
+    doc["assignable"]["e1m_spi1"]["linux_cs_gpios"] = ["PA7"]
+    with pytest.raises(lo.GenError, match="not P<digit port><pin>"):
+        lo.render(doc, SOC, LINKS)

@@ -8,7 +8,7 @@
 #include <zephyr/device.h>
 #include <stddef.h>
 #include <zephyr/types.h>
-#include <zephyr/drivers/video-controls.h>
+#include <zephyr/video/controls.h>
 #include <zephyr/drivers/video.h>
 
 #ifdef __cplusplus

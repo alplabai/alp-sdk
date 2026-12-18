@@ -88,7 +88,7 @@
 /* The RV-3028 node lives in boards/alp_e1m_aen801_m55_he_..._rtss_he.overlay as
  * a child of i2c0 (BRD_I2C).  DEVICE_DT_GET on a missing node is a BUILD error,
  * not a silent runtime NULL, so a dropped overlay cannot slip through. */
-#define RTC_NODE DT_NODELABEL(rv3028)
+#define RTC_NODE DT_NODELABEL(rv3028_rtc)
 
 static const struct device *const rtc = DEVICE_DT_GET(RTC_NODE);
 

@@ -4,7 +4,7 @@
 # fetched after parse.  scripts/bump_version.py rewrites this line and
 # scripts/check_version_doc_sync.py fails on drift.  A SemVer pre-release
 # uses "~" (0.17.0~rc2 sorts BEFORE 0.17.0 under opkg/dpkg/rpm).
-PV      = "0.18.0"
+PV      = "0.19.0~rc1"
 
 # One pinned SRCREV for every recipe that builds from this repo, so an image
 # rebuilds bit-for-bit and libalp_sdk, libalp_chips and the examples can never

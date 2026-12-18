@@ -14,7 +14,7 @@
 # such assets, which would 404 the signed `Filename:` lines) and on more assets
 # than a release can hold.
 #
-# Scope: the feed holds NO tune-arch (cortexa55/aarch64) packages, so it can only
+# Scope: the feed holds NO tune-arch (cortexa55-nocrypto on N44, cortexa55 on N48, aarch64) packages, so it can only
 # upgrade packages already in the image whose dependencies are already installed;
 # a new RDEPENDS from the tune-arch closure cannot be resolved from it.
 #

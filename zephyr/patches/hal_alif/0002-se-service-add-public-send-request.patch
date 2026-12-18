@@ -1,10 +1,12 @@
 diff --git a/se_services/zephyr/include/se_service.h b/se_services/zephyr/include/se_service.h
+index b5c1ed1..3b55afc 100644
 --- a/se_services/zephyr/include/se_service.h
 +++ b/se_services/zephyr/include/se_service.h
-@@ -294,6 +294,26 @@
- int se_service_boot_cpu(uint32_t cpu_id, uint32_t address);
+@@ -297,6 +297,26 @@ int se_service_boot_reset_soc(void);
+  */
+ int se_service_boot_reset_cpu(uint32_t cpu_id);
  
- /**
++/**
 + * @brief Send a fully populated SE service request packet and block for
 + *        the response.
 + *
@@ -24,14 +26,14 @@ diff --git a/se_services/zephyr/include/se_service.h b/se_services/zephyr/includ
 + */
 +int se_service_send_request(uint32_t *packet, uint32_t size);
 +
-+/**
+ /**
   * @brief Update the ALIF STOC using the provided image.
   *
-  * @param img_addr Pointer to the image data.
 diff --git a/se_services/zephyr/src/se_service.c b/se_services/zephyr/src/se_service.c
+index 9498de1..5f4867c 100644
 --- a/se_services/zephyr/src/se_service.c
 +++ b/se_services/zephyr/src/se_service.c
-@@ -1388,6 +1388,37 @@
+@@ -1649,6 +1649,37 @@ int se_service_boot_reset_cpu(uint32_t cpu_id)
  	return 0;
  }
  

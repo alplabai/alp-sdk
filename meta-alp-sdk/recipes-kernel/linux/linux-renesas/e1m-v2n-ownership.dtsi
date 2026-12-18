@@ -9,14 +9,72 @@
  * are explicitly disabled.  Regenerate after editing either source.
  */
 
+&pinctrl {
+	e1m_i3c0_pins: e1m-i3c0 {
+		pinmux = <RZV2N_PORT_PINMUX(2, 1, 1)>, /* P21 = I3C_SCL30 */
+			 <RZV2N_PORT_PINMUX(2, 0, 1)>; /* P20 = I3C_SDA30 */
+	};
+
+	e1m_spi0_pins: e1m-spi0 {
+		pinmux = <RZV2N_PORT_PINMUX(9, 1, 1)>, /* P91 = RSPI0_MISOA */
+			 <RZV2N_PORT_PINMUX(9, 0, 1)>, /* P90 = RSPI0_MOSIA */
+			 <RZV2N_PORT_PINMUX(9, 2, 1)>, /* P92 = RSPI0_RSPCKA */
+			 <RZV2N_PORT_PINMUX(9, 3, 1)>, /* P93 = RSPI0_SSLA0 */
+			 <RZV2N_PORT_PINMUX(9, 4, 1)>; /* P94 = RSPI0_SSLA1 */
+	};
+
+	e1m_spi1_pins: e1m-spi1 {
+		pinmux = <RZV2N_PORT_PINMUX(5, 5, 1)>, /* P55 = RSCI2_MISO2 */
+			 <RZV2N_PORT_PINMUX(5, 4, 1)>, /* P54 = RSCI2_MOSI2 */
+			 <RZV2N_PORT_PINMUX(5, 6, 2)>; /* P56 = RSCI2_SCK2 */
+	};
+
+	e1m_spi2_pins: e1m-spi2 {
+		pinmux = <RZV2N_PORT_PINMUX(6, 3, 6)>, /* P63 = RSCI3_MISO3 */
+			 <RZV2N_PORT_PINMUX(6, 2, 6)>, /* P62 = RSCI3_MOSI3 */
+			 <RZV2N_PORT_PINMUX(6, 6, 1)>; /* P66 = RSCI3_SCK3 */
+	};
+};
+
 /* e1m_can0 (CANFD3, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
  * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
 
 /* e1m_can1 (CANFD2, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
  * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
 
-/* e1m_spi0 (RSPI0, &rspi0): left disabled -- hardware-blocked on every core:
- * P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1) and the carrier parts on E1M SPI0 are not yet confirmed 1.8 V (audit IO-05 / IO-M2 / CM33-13) */
+/* e1m_i3c0 (I3C, &i3c): owned by a55. */
+&i3c {
+	pinctrl-0 = <&e1m_i3c0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* e1m_spi0 (RSPI0, &rspi0): owned by a55. */
+&rspi0 {
+	pinctrl-0 = <&e1m_spi0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* e1m_spi1 (RSCI2, &rsci_spi2): owned by a55. */
+&rsci_spi2 {
+	pinctrl-0 = <&e1m_spi1_pins>;
+	pinctrl-names = "master";
+	status = "okay";
+	cs-gpios = <&pinctrl RZV2N_GPIO(5, 7) GPIO_ACTIVE_LOW>,
+		   <&pinctrl RZV2N_GPIO(1, 4) GPIO_ACTIVE_LOW>;
+	num-cs = <2>;
+};
+
+/* e1m_spi2 (RSCI3, &rsci_spi3): owned by a55. */
+&rsci_spi3 {
+	pinctrl-0 = <&e1m_spi2_pins>;
+	pinctrl-names = "master";
+	status = "okay";
+	cs-gpios = <&pinctrl RZV2N_GPIO(6, 0) GPIO_ACTIVE_LOW>,
+		   <&pinctrl RZV2N_GPIO(6, 1) GPIO_ACTIVE_LOW>;
+	num-cs = <2>;
+};
 
 /* e1m_uart0 (UART0, &sci0): owned by a55; left at the vendor status (no `linux_enable` in
  * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */

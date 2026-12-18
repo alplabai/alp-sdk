@@ -62,8 +62,7 @@ LOG_MODULE_REGISTER(spi_dw_alif);
 #endif
 
 #include <zephyr/drivers/spi.h>
-#include <zephyr/drivers/spi/alp_spi_compat.h>
-#include <zephyr/drivers/spi/rtio.h>
+#include "spi_rtio.h"
 #include <zephyr/irq.h>
 
 #include "spi_dw_alif.h"
@@ -110,8 +109,8 @@ LOG_MODULE_REGISTER(spi_dw_alif);
 
 static inline bool spi_dw_is_slave(struct spi_dw_data *spi)
 {
-	return (IS_ENABLED(CONFIG_SPI_SLAVE) &&
-		ALP_SPI_CTX_IS_PERIPHERAL(&spi->ctx));
+	return (IS_ENABLED(CONFIG_SPI_PERIPHERAL) &&
+		spi_context_is_peripheral(&spi->ctx));
 }
 
 static void completed(const struct device *dev, int error)
@@ -892,7 +891,7 @@ static int spi_dw_configure(const struct device *dev,
 		/* Baud rate and Slave select, for master only */
 		write_baudr(dev, SPI_DW_CLK_DIVIDER(clk_freq,
 						    config->frequency));
-		write_ser(dev, 1 << ALP_SPI_CFG_PERIPHERAL_NUM(config));
+		write_ser(dev, 1 << config->peripheral);
 	}
 
 	if (spi_dw_is_slave(spi)) {
@@ -919,7 +918,7 @@ static int spi_dw_configure(const struct device *dev,
 			     SPI_MODE_CPHA) ? 1 : 0,
 			    (SPI_MODE_GET(config->operation) &
 			     SPI_MODE_LOOP) ? 1 : 0,
-			    ALP_SPI_CFG_PERIPHERAL_NUM(config));
+			    config->peripheral);
 	}
 
 	return 0;
@@ -1444,7 +1443,7 @@ static int transceive(const struct device *dev,
 		if (spi_cs_is_gpio(config)) {
 			spi_context_cs_control(&spi->ctx, true);
 		} else {
-			write_ser(dev, BIT(ALP_SPI_CFG_PERIPHERAL_NUM(config)));
+			write_ser(dev, BIT(config->peripheral));
 		}
 	}
 

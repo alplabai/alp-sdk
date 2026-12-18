@@ -5,19 +5,16 @@
 #
 # Grounding (pinned Zephyr v4.4.0 workspace):
 #   * west module `cmsis-dsp`, path modules/lib/cmsis-dsp,
-#     west.yml revision 97512610ec92058f0119450b9e743eeb7e95b5c8
+#     west.yml revision 45d23287f5b41be49612281a5e7c802c6a415388
 #   * umbrella symbol CONFIG_CMSIS_DSP + per-component switches
-#     ($ZEPHYR_BASE/modules/cmsis-dsp/Kconfig: `menuconfig CMSIS_DSP`,
-#     `config CMSIS_DSP_BASICMATH` ... `config CMSIS_DSP_TRANSFORM`).
-#     Enabling CMSIS_DSP alone only pulls in BASICMATH; the component groups
-#     below are turned on so kernels like arm_rfft_fast_* (TRANSFORM),
-#     arm_biquad_cascade_* (FILTERING), arm_correlate_* (STATISTICS) link
-#     cleanly -- LD --gc-sections drops the unused ones.  This mirrors the
-#     SDK's established per-core cmsis_dsp enable (the manifest's own
-#     `integration.zephyr.kconfig` array, transcribed by
-#     scripts/alp_orchestrate/libraries.py:321 `zephyr_kconfig_lines`;
-#     a prior version of this note cited `_LIBRARY_KCONFIG` in
-#     scripts/alp_project.py, which no longer contains that symbol).
+#     ($ZEPHYR_BASE/modules/cmsis-dsp/Kconfig: `config CMSIS_DSP`).  From
+#     Zephyr 4.5 the module's own zephyr/Kconfig has no per-component
+#     switches (the old `CMSIS_DSP_BASICMATH` ... `CMSIS_DSP_TRANSFORM`
+#     groups are gone and every kernel group is built), so enabling
+#     CMSIS_DSP alone links arm_rfft_fast_*, arm_biquad_cascade_*,
+#     arm_correlate_* and the rest -- LD --gc-sections drops the unused
+#     ones.  The manifest's own `integration.zephyr.kconfig` array is
+#     transcribed by scripts/alp_orchestrate/libraries.py `zephyr_kconfig_lines`.
 #   * licence Apache-2.0  (modules/lib/cmsis-dsp/Include/arm_math.h:
 #     "SPDX-License-Identifier: Apache-2.0")
 #
@@ -29,7 +26,7 @@ schema_version: 1
 name: cmsis-dsp
 description: "Arm CMSIS-DSP -- fixed/floating-point DSP kernels (FFT, filters, matrix, statistics)."
 tier: A
-version: "97512610ec92058f0119450b9e743eeb7e95b5c8"
+version: "45d23287f5b41be49612281a5e7c802c6a415388"
 license: Apache-2.0
 
 integration:
@@ -37,16 +34,6 @@ integration:
     module: cmsis-dsp
     kconfig:
       - CONFIG_CMSIS_DSP=y
-      - CONFIG_CMSIS_DSP_BASICMATH=y
-      - CONFIG_CMSIS_DSP_COMPLEXMATH=y
-      - CONFIG_CMSIS_DSP_CONTROLLER=y
-      - CONFIG_CMSIS_DSP_FASTMATH=y
-      - CONFIG_CMSIS_DSP_FILTERING=y
-      - CONFIG_CMSIS_DSP_INTERPOLATION=y
-      - CONFIG_CMSIS_DSP_MATRIX=y
-      - CONFIG_CMSIS_DSP_STATISTICS=y
-      - CONFIG_CMSIS_DSP_SUPPORT=y
-      - CONFIG_CMSIS_DSP_TRANSFORM=y
     hw_backends:
       class: DSP / math
       upstream_source: "github.com/ARM-software/CMSIS-DSP (in Zephyr west.yml already)"

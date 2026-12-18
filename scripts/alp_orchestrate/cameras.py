@@ -160,7 +160,10 @@ def zephyr_camera_enable_dts(project: BoardProject, slice_: Slice,
     if not mine or slice_.os != "zephyr":
         return ""
     connectors = _connectors(project)
-    routes = ((project.board_preset or {}).get("e1m_routes")
+    # The carrier revision's routes (#3163): an r<N> `route_overrides:` may
+    # move a camera-enable macro to another pad.
+    from gen_board_header import board_rev_routes
+    routes = (board_rev_routes(project.board_preset or {}, project.board_hw_rev)
               or project.raw.get("e1m_routes") or {})
     gpio = {e.get("macro"): e for e in routes.get("gpio") or []}
     nodes: list[str] = []

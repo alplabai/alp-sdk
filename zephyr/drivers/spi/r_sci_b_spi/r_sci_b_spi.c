@@ -355,7 +355,7 @@ fsp_err_t R_SCI_B_SPI_WriteRead (spi_ctrl_t * const    p_api_ctrl,
  **********************************************************************************************************************/
 fsp_err_t R_SCI_B_SPI_CallbackSet (spi_ctrl_t * const          p_api_ctrl,
                                    void (                    * p_callback)(spi_callback_args_t *),
-                                   void const * const          p_context,
+                                   void * const                p_context,
                                    spi_callback_args_t * const p_callback_memory)
 {
     sci_b_spi_instance_ctrl_t * p_ctrl = (sci_b_spi_instance_ctrl_t *) p_api_ctrl;

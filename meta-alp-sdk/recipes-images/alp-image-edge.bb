@@ -8,7 +8,7 @@
 #   networkd) with EVERY opt-in feature group turned on -- the dev kitchen-sink:
 #     - alp-camera:  libcamera + GStreamer
 #     - alp-display: Weston/Wayland
-#     - alp-ros:     ROS 2 Humble + alp-perception
+#     - alp-ros:     ROS 2 Jazzy + alp-perception
 #   PLUS developer conveniences:
 #     - debug-tweaks: empty root password / passwordless console + SSH login
 #       (bench convenience -- the production image, alp-image-prod, strips it).
@@ -89,11 +89,11 @@ IMAGE_INSTALL += "${@' alp-drpai-inference' if d.getVar('ALP_ENABLE_DRPAI') == '
 #      backend in; it installs no userspace package and neither this
 #      file nor alp-image-common.inc touches it.
 #
-# drpai_1.4.0 is NOT covered by mechanism 1 above either: it is a
-# headers-only recipe (${includedir}/linux/drpai.h) and belongs in
-# DEPENDS, which alp-sdk's PACKAGECONFIG[drpai] already carries. The
-# DRP-AI kernel driver itself is not a package either -- it is patched
-# into linux-renesas by the layer's 0002-enable-drpai-driver.patch.
+# The DRP-AI kernel driver is the out-of-tree module recipe
+# kernel-module-drpai (meta-rz-drpai, driver V1.50; AI SDK v6.30 patched it
+# into linux-renesas instead).  Mechanism 1 installs it, and its -dev
+# package carries ${includedir}/linux/drpai.h, which alp-sdk's
+# PACKAGECONFIG[drpai] DEPENDS pulls in for the build.
 # mmngr{,buf}-user-module arrive via mera2-drpai-tvm's own RDEPENDS.
 #
 # meta-rz-codecs / meta-rz-opencva (hardware video codec, OpenCV-DRP

@@ -90,7 +90,7 @@ IMAGE_INSTALL = " \
 # citation that is the concrete failure this closes. Settled by
 # inspection only; unverified by an actual `bitbake` run.
 ALP_RZ_DRPAI_INSTALL = "${@bb.utils.contains('BBFILE_COLLECTIONS', 'rz-drpai', \
-    bb.utils.contains('MACHINE_FEATURES', 'v2n', 'kernel-module-mmngr', '', d), '', d)}"
+    bb.utils.contains('MACHINE_FEATURES', 'v2n', 'kernel-module-mmngr kernel-module-drpai', '', d), '', d)}"
 ALP_RZ_DRPAI_INSTALL[vardepvalue] = "${ALP_RZ_DRPAI_INSTALL}"
 
 IMAGE_INSTALL += " ${ALP_RZ_DRPAI_INSTALL}"
@@ -143,7 +143,8 @@ python () {
 # deeper (the SDK task graph, not the rootfs). README.md corrected in
 # the same change.
 #
-# Quoted verbatim from the vendor sources (RZ/V2N AI SDK BSP v6.30):
+# Quoted verbatim from the vendor sources (RZ/V2N AI SDK BSP v6.30; in v8.00
+# meta-rz-drpai's entry names kernel-module-drpai-dev instead of drpai):
 #   meta-rz-drpai/recipes-core/images/core-image-%.bbappend:21-22
 #     TOOLCHAIN_TARGET_TASK:append = " drpai ... " (drpai's sibling
 #     python3-* SDK entries are the same vendor Python-demo tooling
@@ -152,8 +153,8 @@ python () {
 #     TOOLCHAIN_TARGET_TASK:append = " drp "
 #   meta-rz-opencva/recipes-core/images/core-image-%.bbappend:3
 #     TOOLCHAIN_TARGET_TASK:append = " drp "
-# "drpai" -> meta-rz-drpai's drpai_1.4.0.bb, a header-only recipe
-# installing <linux/drpai.h> (the DRP-AI3 ioctls). "drp" -> the drp_1.3.0.bb
+# "kernel-module-drpai-dev" -> the DRP-AI driver module recipe in meta-rz-drpai
+# (V1.50); its -dev package installs <linux/drpai.h> (the DRP-AI3 ioctls). "drp" -> the drp_1.3.0.bb
 # recipe (present, byte-identical, in BOTH meta-rz-codecs and
 # meta-rz-opencva) installing <linux/drp.h> (the DRP compute-unit ioctls
 # drp-fw / oca build against). Each is gated on its own layer's
@@ -161,7 +162,7 @@ python () {
 # when both layers are present is harmless (TOOLCHAIN_TARGET_TASK is a
 # package-name list, and a repeated name is a no-op), so no dedup logic
 # is added for it.
-ALP_RZ_DRPAI_SDK_TASK = "${@bb.utils.contains('BBFILE_COLLECTIONS', 'rz-drpai', 'drpai', '', d)}"
+ALP_RZ_DRPAI_SDK_TASK = "${@bb.utils.contains('BBFILE_COLLECTIONS', 'rz-drpai', 'kernel-module-drpai-dev', '', d)}"
 ALP_RZ_DRPAI_SDK_TASK[vardepvalue] = "${ALP_RZ_DRPAI_SDK_TASK}"
 
 ALP_RZ_CODECS_SDK_TASK = "${@bb.utils.contains('BBFILE_COLLECTIONS', 'meta-rz-codecs', 'drp', '', d)}"
@@ -176,7 +177,7 @@ TOOLCHAIN_TARGET_TASK:append = " ${ALP_RZ_DRPAI_SDK_TASK} ${ALP_RZ_CODECS_SDK_TA
 # maps to an IMAGE_FEATURES token so an image pulls only what it needs:
 #   IMAGE_FEATURES += "alp-camera"   -> libcamera + GStreamer
 #   IMAGE_FEATURES += "alp-display"  -> Weston/Wayland compositor
-#   IMAGE_FEATURES += "alp-ros"      -> ROS 2 Humble + alp-perception
+#   IMAGE_FEATURES += "alp-ros"      -> ROS 2 Jazzy + alp-perception
 # alp-image-base ships none of them; alp-image-edge enables all three
 # (+ debug tooling); alp-image-prod enables camera+display (vision
 # appliance) but NOT ros. A new capability lands as another packagegroup
@@ -190,24 +191,22 @@ FEATURE_PACKAGES_alp-multimedia = "packagegroup-alp-multimedia"
 # ROS 2 opt-in switch.  `alp-ros` (requested by alp-image-edge, or by a
 # customer image via IMAGE_FEATURES += "alp-ros") only takes effect when
 # ALP_ENABLE_ROS2 = "1".  The default follows the layer: on when upstream
-# meta-ros2-humble (collection `ros2-humble-layer`) is in bblayers.conf, off
+# meta-ros2-jazzy (collection `ros2-jazzy-layer`) is in bblayers.conf, off
 # otherwise -- so a bblayers.conf without meta-ros still builds every
 # alp-image-* (ROS-free) instead of failing on rclcpp.  Set it to "0" in
 # local.conf to leave ROS out with the layer present; "1" without the layer is
 # a parse-time error (python() block below).  Same shape as ALP_ENABLE_DRPAI.
-# Recommended (not required): Renesas' meta-rzv2-ros-humble (collection
-# `rzv2-ros-humble`) from github.com/renesas-rz/rzv_ros -- see
-# docs/bring-up-ros2.md.
-ALP_ENABLE_ROS2 ?= "${@'1' if 'ros2-humble-layer' in (d.getVar('BBFILE_COLLECTIONS') or '').split() else '0'}"
+# See docs/bring-up-ros2.md.
+ALP_ENABLE_ROS2 ?= "${@'1' if 'ros2-jazzy-layer' in (d.getVar('BBFILE_COLLECTIONS') or '').split() else '0'}"
 ALP_ROS2_FEATURE_OFF = "${@'' if d.getVar('ALP_ENABLE_ROS2') == '1' else 'alp-ros'}"
 
 python () {
     collections = (d.getVar('BBFILE_COLLECTIONS') or '').split()
-    if d.getVar('ALP_ENABLE_ROS2') == '1' and 'ros2-humble-layer' not in collections:
-        bb.fatal('ALP_ENABLE_ROS2 = "1" but upstream meta-ros2-humble '
-                 '(collection ros2-humble-layer) is not in bblayers.conf. '
+    if d.getVar('ALP_ENABLE_ROS2') == '1' and 'ros2-jazzy-layer' not in collections:
+        bb.fatal('ALP_ENABLE_ROS2 = "1" but upstream meta-ros2-jazzy '
+                 '(collection ros2-jazzy-layer) is not in bblayers.conf. '
                  'Add meta-ros/meta-ros-common, meta-ros/meta-ros2 and '
-                 'meta-ros/meta-ros2-humble (branch scarthgap), or set '
+                 'meta-ros/meta-ros2-jazzy (branch scarthgap), or set '
                  'ALP_ENABLE_ROS2 = "0". See docs/bring-up-ros2.md.')
 }
 

@@ -8,8 +8,8 @@
  * (zephyr/dts/alif/ensemble_e8_peripherals.dtsi) status="disabled" by
  * default (they are SoC-fixed: the RTSS-HE <-> SE MHUv2 mailbox pair + the
  * se_service root node).  This overlay enables them for the RTSS-HE core:
- *   - seservice0r (arm,mhuv2 @ 0x40040000, IRQ 37, "rx") -- SE -> RTSS in
- *   - seservice0s (arm,mhuv2 @ 0x40050000, IRQ 38, "tx") -- RTSS -> SE out
+ *   - seservice0r (alif,mhuv2-ipm @ 0x40040000, IRQ 37, "rx") -- SE -> RTSS in
+ *   - seservice0s (alif,mhuv2-ipm @ 0x40050000, IRQ 38, "tx") -- RTSS -> SE out
  *   - se_service  (alif,secure-enclave-services) -- ties the two via phandles
  *
  * Identical SE transport DT to aen-se-service-query; the SE-CryptoCell

@@ -152,10 +152,10 @@ index 0000000..e1ad509
 +
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX296_AE_ENVELOPE_H */
 diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index 525217d..e8f2e8b 100644
+index 0ed75a2..a71977f 100644
 --- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
 +++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -23,6 +23,16 @@
+@@ -28,6 +28,16 @@
   */
  #include "ov5647_ae_envelope.h"
  
@@ -172,7 +172,7 @@ index 525217d..e8f2e8b 100644
  #ifdef __cplusplus
  extern "C"{
  #endif
-@@ -126,6 +136,40 @@ static ISP_CALIB_DATA_S isp_calib_param = {
+@@ -131,6 +141,40 @@ static ISP_CALIB_DATA_S isp_calib_param = {
  				.aeRunInterval = 1,
  				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
  				.dampOver = 0x40,
@@ -286,13 +286,13 @@ index 369cc27..e7343f6 100644
  #ifdef __cplusplus
  }
 diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index 0442cea..d193d34 100644
+index e28cad8..b62e9f6 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 @@ -64,6 +64,23 @@
- #include "vsios_log.h"
+ #include "mpi_isp_binning.h"
+ #endif
  
- #include <zephyr/logging/log.h>
 +
 +/*
 + * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): the AE gain/exposure
@@ -310,10 +310,10 @@ index 0442cea..d193d34 100644
 + */
 +extern uint32_t isp_sns_gain_ctrl_from_lib(uint32_t total_1024);
 +extern uint32_t isp_sns_exposure_ctrl_from_lines(uint32_t lines);
- LOG_MODULE_REGISTER(isp_wrapper, CONFIG_VIDEO_LOG_LEVEL);
+ #include "vsios_log.h"
  
- #if defined(CONFIG_ISP_LIB_WB_MODULE)
-@@ -793,8 +810,12 @@ void isp_vsi_bottom_half(const struct device *dev,
+ #include <zephyr/logging/log.h>
+@@ -822,8 +839,12 @@ void isp_vsi_bottom_half(const struct device *dev,
  		 * generic VIDEO_CID_GAIN (no alp-sdk sensor driver registers
  		 * it) to VIDEO_CID_ANALOGUE_GAIN, which ov5647.c does.
  		 * totalGain is in this library's own fixed-point scale
@@ -328,7 +328,7 @@ index 0442cea..d193d34 100644
  		 */
  		struct video_control ctrl;
  		struct video_ctrl_query cq = {
-@@ -807,7 +828,7 @@ void isp_vsi_bottom_half(const struct device *dev,
+@@ -836,7 +857,7 @@ void isp_vsi_bottom_half(const struct device *dev,
  				sns_config.dGain) / ISP_SNS_GAIN_ACCU;
  
  		ctrl.id  = VIDEO_CID_ANALOGUE_GAIN;
@@ -337,7 +337,7 @@ index 0442cea..d193d34 100644
  		computed_val = ctrl.val;
  		/*
  		 * alp-sdk fix (Alp Lab AB): saturate to the sensor's registered
-@@ -846,9 +867,13 @@ void isp_vsi_bottom_half(const struct device *dev,
+@@ -875,9 +896,13 @@ void isp_vsi_bottom_half(const struct device *dev,
  		/*
  		 * alp-sdk v4.4 video-API port (Alp Lab AB): same 3-arg ->
  		 * struct video_control port as above. sns_config.intLine is
@@ -354,7 +354,7 @@ index 0442cea..d193d34 100644
  		 */
  		struct video_control ctrl;
  		struct video_ctrl_query cq = {
-@@ -858,7 +883,7 @@ void isp_vsi_bottom_half(const struct device *dev,
+@@ -887,7 +912,7 @@ void isp_vsi_bottom_half(const struct device *dev,
  		int32_t computed_val;
  
  		ctrl.id  = VIDEO_CID_EXPOSURE;

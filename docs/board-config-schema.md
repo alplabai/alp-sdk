@@ -97,7 +97,7 @@ firmware -- got os: '<os>'.
 
 **"Determined by the core class" is how the SDK reports it, not why it
 is true.**  Zephyr runs on Cortex-A: upstream Zephyr at the pinned
-[v4.4.1](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
+[v4.5.0](zephyr-version-policy.md) ships `arch/arm/core/cortex_a_r/` and
 `include/zephyr/arch/arm/cortex_a_r/`.  So `zephyr` on an A-class core
 is not physically impossible — **alp-sdk has chosen not to support that
 combination**.  We carry exactly two OSes, Yocto for Linux and Zephyr
@@ -222,7 +222,11 @@ som:
                             # is the app's call, not automatic.
                             # There is no SoM-side ADC cross-check; a
                             # carrier BOARD_ID divider is a separate
-                            # path.
+                            # path.  Omitting it while the family has
+                            # more than one buildable revision prints
+                            # an `alp-sdk: WARNING:` naming the
+                            # resolved default; set it to the revision
+                            # of your module.
 
   overrides:                # rare -- only for custom SoM variants
     secure_element: none    # custom AEN without the OPTIGA Trust M
@@ -340,7 +344,7 @@ self-contained and grep-able.
 ```yaml
 pins:
   - { e1m: E1M_GPIO_IO4,  macro: EVK_PIN_ENCODER_SW, doc: "user button" }
-  - { e1m: E1M_GPIO_PWM3, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM3 pad driven as GPIO)" }
+  - { e1m: E1M_GPIO_PWM0, macro: EVK_PIN_LED_RED,    doc: "red status LED (PWM0 pad driven as GPIO)" }
   - E1M_I2C0                                                       # bare form OK
 ```
 
@@ -360,7 +364,11 @@ The loader cross-checks every entry against the resolved board's
 is supplied it must match the board's macro for that pad
 (catches drift if the demo references `EVK_PIN_LED_RED` but the
 preset moved it).  Bare-string and object entries can mix in the
-same list.
+same list.  The check uses the carrier revision's routes: with a
+top-level `hw_rev:` whose `hw_revisions` entry carries
+`route_overrides:` / `route_removals:`, entries are matched against
+those, not the base block (see
+[board-config-hardware.md](board-config-hardware.md)).
 
 #### `cameras:` and `camera_connectors:` (camera modules)
 
@@ -786,15 +794,15 @@ the wrong peer and emit fails naming the `os` / `core_class` constraint.
 Two honest limits are recorded in the manifest headers rather than
 hidden:
 
-- **micro-ROS is not yet pinned** in the Zephyr v4.4.1 `west.yml`. Its
+- **micro-ROS is not yet pinned** in the Zephyr v4.5.0 `west.yml`. Its
   manifest names the upstream `micro_ros_zephyr_module` (branch
   `humble`) as a west prerequisite and enables **by module presence**
   (no invented Kconfig); emit renders the selection tag with no
   `CONFIG_` line until the module is added to `west.yml`.
 - **ROS 2 is Tier B (recipe-only)**: its wiring is grounded in
-  `meta-alp-sdk` (`rclcpp`; collection `ros2-humble-layer` as a `LAYERRECOMMENDS`),
+  `meta-alp-sdk` (`rclcpp`; collection `ros2-jazzy-layer` as a `LAYERRECOMMENDS`),
   but alp-sdk CI does not build it, and a build must add
-  `meta-ros2-humble` to `bblayers.conf`.
+  `meta-ros2-jazzy` to `bblayers.conf`.
 - The **cross-core RMW bridge** that carries ROS topics between the two
   peers (UDP-on-virtio, or a custom RMW over the RPMsg transport of
   [ADR 0016](adr/0016-cross-core-peripheral-proxy-wire-schema.md)) is

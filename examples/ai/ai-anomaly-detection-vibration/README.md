@@ -20,7 +20,7 @@ Three customer questions get one answer:
   the 1D-CNN flags departures from the baseline learnt at
   commissioning.
 - **"Without a cloud round-trip?"** -- yes, the model runs on
-  the on-die Ethos-U (AEN) or DEEPX DX-M1 (V2M101/102/103); only the score
+  the on-die Ethos-U (AEN) or DEEPX DX-M1 (V2M101..V2M106); only the score
   leaves the device, so the customer's plant network never sees
   raw vibration.
 - **"Cheap enough to deploy on every machine?"** -- yes, the

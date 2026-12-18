@@ -8,7 +8,7 @@ sample:
     / MKT_EXCEEDED / CONDENSATION_RISK) + AI anomaly score (deterministic
     fallback).  native_sim runs synthetic environment data covering the states.
 common:
-  tags: ai inference industrial environmental cold-chain marketing showcase
+  tags: [ai, inference, industrial, environmental, cold-chain, marketing, showcase]
 tests:
   alp_sdk.example.cold_chain_monitor.e1m_evk:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf

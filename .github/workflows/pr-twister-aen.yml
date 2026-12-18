@@ -387,7 +387,7 @@ jobs:
       # it builds pull in hal_alif's se_service.c, which calls
       # ipm_poll_out()/ipm_poll_in() -- fields
       # zephyr/patches/zephyr/0002-ipm-add-poll-out-poll-in.patch adds to
-      # upstream Zephyr's ipm_driver_api; vanilla v4.4.1 doesn't have them.
+      # upstream Zephyr's ipm_driver_api; vanilla v4.5.0 doesn't have them.
       # Without them a clean-checkout CI run fails on `.poll_out`/`.poll_in`
       # with no member by that name.
       #

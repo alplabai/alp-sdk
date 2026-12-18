@@ -55,7 +55,7 @@ Getting NCHW right is entirely the caller's job.
 
 What goes in each plane is fixed by the vendor sample that ships
 this model, RUHMI's `how-to/sample_app_v2h/app_yolox_cam` (DRP-AI TVM
-v2.7.0), which the bundle's own `preprocess/` step implements on the
+v2.7.0; the sample sources are identical in v2.8.0-hotfix2), which the bundle's own `preprocess/` step implements on the
 device:
 
 - **Letterbox to a square, image at the top, pad 114.** The app copies
@@ -243,7 +243,7 @@ gcc -I include -o v2n-drpai-inference \
   every RZ/V2N-family SKU, per
   [`docs/bring-up-drpai-v2n.md`](../../../docs/bring-up-drpai-v2n.md)'s
   intro (DEEPX on V2M is an addition, not a replacement), so
-  E1M-V2N102/103 and E1M-V2M101/102/103 should run it too, but this
+  E1M-V2N102..106 and E1M-V2M101..106 should run it too, but this
   example is neither built nor checked against them.
 - E1M-X-EVK carrier.
 - An `alp-image-edge` bake with `meta-rz-drpai` in `bblayers.conf` and

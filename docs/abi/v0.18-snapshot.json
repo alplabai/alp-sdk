@@ -2990,16 +2990,16 @@
           "signature": "alp_status_t cc3501e_ble_gatt_notify(cc3501e_t *ctx, uint16_t handle, const uint8_t *data, size_t len, uint32_t timeout_ms);"
         },
         "cc3501e_ble_gatt_read": {
-          "hash": "359e46cb16264146",
-          "signature": "alp_status_t cc3501e_ble_gatt_read(cc3501e_t *ctx, uint16_t handle, uint8_t *out, size_t cap, size_t *out_len, uint32_t timeout_ms, const bool *cancel);"
+          "hash": "8ae7be08ff3c1ab0",
+          "signature": "alp_status_t cc3501e_ble_gatt_read(cc3501e_t *ctx, uint16_t handle, uint8_t *out, size_t cap, size_t *out_len, uint32_t timeout_ms);"
         },
         "cc3501e_ble_gatt_register": {
           "hash": "cc1dfeee7c99dd1a",
           "signature": "alp_status_t cc3501e_ble_gatt_register(cc3501e_t *ctx, const uint8_t *descriptor, size_t len, uint16_t *handles_out, size_t handles_cap, size_t *num_handles_out, uint32_t timeout_ms);"
         },
         "cc3501e_ble_gatt_write": {
-          "hash": "f72070663e1e2c1d",
-          "signature": "alp_status_t cc3501e_ble_gatt_write(cc3501e_t *ctx, uint16_t handle, const uint8_t *data, size_t len, uint32_t timeout_ms, const bool *cancel);"
+          "hash": "2f85524f7e1a32fe",
+          "signature": "alp_status_t cc3501e_ble_gatt_write(cc3501e_t *ctx, uint16_t handle, const uint8_t *data, size_t len, uint32_t timeout_ms);"
         },
         "cc3501e_ble_scan": {
           "hash": "86e2819557a0c4b3",
@@ -9207,8 +9207,8 @@
           "value": "{ [DA9292_CH1] = { .min_mv = 0u, .max_mv = 0u, .critical = true, .voltage_writable = false, .enable_writable = false }, [DA9292_CH2] = { .min_mv = 715u, .max_mv = 785u, .critical = false, .voltage_writable = true, .enable_writable = true }, }"
         },
         "V2N_M1_POWER_DA9292_CH_NETS_INIT": {
-          "hash": "d5853154a6b928c7",
-          "value": "{ [DA9292_CH1] = \"TBD\", [DA9292_CH2] = \"VDD_0P75\", }"
+          "hash": "b496b65f3fe9f3f9",
+          "value": "{ [DA9292_CH1] = \"VDD3G_0P8\", [DA9292_CH2] = \"VDD_0P75\", }"
         },
         "V2N_M1_POWER_TPS628640_DDR5_VDD2H_1V05_ADDR": {
           "hash": "b771cc7501a38d29",
@@ -9287,8 +9287,8 @@
           "value": "{ [DA9292_CH1] = { .min_mv = 0u, .max_mv = 0u, .critical = true, .voltage_writable = false, .enable_writable = false }, [DA9292_CH2] = { .min_mv = 0u, .max_mv = 0u, .critical = false, .voltage_writable = false, .enable_writable = false }, }"
         },
         "V2N_POWER_DA9292_CH_NETS_INIT": {
-          "hash": "ec96f934fbe2f9c4",
-          "value": "{ [DA9292_CH1] = \"TBD\", [DA9292_CH2] = \"\", }"
+          "hash": "8ee3e21597fe807d",
+          "value": "{ [DA9292_CH1] = \"VDD3G_0P8\", [DA9292_CH2] = \"\", }"
         },
         "V2N_POWER_DA9292_DEV_ID": {
           "hash": "2214578a2430e74e",

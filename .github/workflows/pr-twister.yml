@@ -249,7 +249,13 @@ jobs:
         # 20min: generous for a slow package mirror, finite so a
         # HUNG fetch fails here and names this step (#1549).
         timeout-minutes: 20
-        run: pip3 install west
+        # jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+        # (end of the `west init` step) imports
+        # scripts/pylib/build_helpers/domains.py, which imports jsonschema.
+        # The Alp SDK Python deps step installs it too late, so every shard
+        # died with `ModuleNotFoundError: No module named 'jsonschema'`
+        # (same fix as pr-tier-a-libraries.yml, #3173).
+        run: pip3 install west jsonschema
 
       # #1319: actions/cache@ makes its own network round trip to the
       # cache service and can hang on a backend issue.  Worst successful
@@ -267,7 +273,7 @@ jobs:
           path: |
             ${{ github.workspace }}/zephyrproject/modules
             ${{ github.workspace }}/zephyrproject/zephyr
-          key: zephyr-v4.4.1-host-${{ runner.os }}
+          key: zephyr-v4.5.0-host-${{ runner.os }}
 
       # Zephyr workspace lives next to alp-sdk.  We use west init
       # from a temporary topdir so alp-sdk itself isn't relocated.
@@ -325,7 +331,7 @@ jobs:
             west init -l zephyr
           else
             rm -rf zephyr modules
-            west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 .
+            west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 .
           fi
           # `west init` is deliberately OUTSIDE the retry loop: it is not
           # idempotent -- it refuses on an already-initialised workspace
@@ -489,7 +495,7 @@ jobs:
       # pure-Python checkouts, so the gate pytest.skip'd on every PR
       # and reported green while enforcing nothing.
       #
-      # This job already west-init'd the pinned v4.4.1 tree above, so
+      # This job already west-init'd the pinned v4.5.0 tree above, so
       # the oracle is free here -- run it on shard 1 only (the matrix
       # would otherwise run it 4x identically).  ALP_REQUIRE_ZEPHYR_ORACLE=1
       # turns the gate's skip into a hard failure: this job PROMISES
@@ -582,7 +588,7 @@ jobs:
           ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
         run: |
           # #1549: `west sdk install` IS safely re-runnable -- verified
-          # against zephyr v4.4.1's scripts/west_commands/sdk.py, not
+          # against zephyr v4.5.0's scripts/west_commands/sdk.py, not
           # assumed.  It downloads and extracts inside a
           # tempfile.TemporaryDirectory and only shutil.move()s into
           # --install-dir as the very last action, after the sha256
@@ -644,7 +650,7 @@ jobs:
 
       # gen_soc_peripheral_instances.py's --check does NOT run in this
       # job (moved out in PR review on #1212): this job's Zephyr pin
-      # (`--mr v4.4.1` above) is the FULL twister oracle -- any future
+      # (`--mr v4.5.0` above) is the FULL twister oracle -- any future
       # bump that happens to touch dts/arm/renesas/rz/rzv/r9a09g056.dtsi
       # would make `--check` go STALE here, failing `twister-shard 1/8`,
       # which fails the required aggregator `twister ·

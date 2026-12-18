@@ -46,10 +46,10 @@ Non-Alif clock controllers are unaffected.
 Signed-off-by: Alp Lab AB <contact@alplab.ai>
 ---
 diff --git a/drivers/clock_control/clock_control_alif.c b/drivers/clock_control/clock_control_alif.c
-index 4a7e002..3358974 100644
+index 0e67e20b0..6f16f9445 100644
 --- a/drivers/clock_control/clock_control_alif.c
 +++ b/drivers/clock_control/clock_control_alif.c
-@@ -124,6 +124,93 @@ struct alif_clock_control_config {
+@@ -155,6 +155,92 @@ struct alif_clock_control_config {
  #define ALIF_CLOCK_CFG_PARENT_CLK(id) \
  	(((id) >> ALIF_CLOCK_PARENT_CLK_SHIFT) & ALIF_CLOCK_PARENT_CLK_MASK)
  
@@ -117,11 +117,10 @@ index 4a7e002..3358974 100644
 + * them here whenever an audio peripheral clock is turned on.  No-op for every
 + * non-audio clock.
 + *
-+ * @param config Clock controller configuration (for the register bases)
++ * @param dev Clock controller device (for the register bases)
 + * @param clk_id Encoded clock ID being enabled
 + */
-+static void alif_clock_enable_audio_master(const struct alif_clock_control_config *config,
-+					   uint32_t clk_id)
++static void alif_clock_enable_audio_master(const struct device *dev, uint32_t clk_id)
 +{
 +	bool is_i2s = alif_clk_is_i2s(clk_id);
 +	bool is_expmst0 = alif_clk_is_expmst0(clk_id);
@@ -131,11 +130,11 @@ index 4a7e002..3358974 100644
 +	}
 +
 +	/* CGU master 76.8 MHz (HFOSCx2) -- required by both I2S and HP PDM. */
-+	sys_set_bit(config->cgu_base + ALIF_CGU_CLK_ENA_REG_OFF, ALIF_CGU_CLK76P8M_BIT);
++	sys_set_bit(DEVICE_MMIO_NAMED_GET(dev, cgu) + ALIF_CGU_CLK_ENA_REG_OFF, ALIF_CGU_CLK76P8M_BIT);
 +
 +	/* EXPMST0 IPCLK/PCLK force -- required by the EXPMST0-domain HP PDM. */
 +	if (is_expmst0) {
-+		sys_set_bits(config->clkctl_per_slv_base + ALIF_EXPMST0_CTRL_REG_OFF,
++		sys_set_bits(DEVICE_MMIO_NAMED_GET(dev, clkctl_per_slv) + ALIF_EXPMST0_CTRL_REG_OFF,
 +			     ALIF_EXPMST0_IPCLK_FORCE | ALIF_EXPMST0_PCLK_FORCE);
 +	}
 +}
@@ -143,27 +142,21 @@ index 4a7e002..3358974 100644
  /**
   * @brief Get the register address for a clock ID
   * @param dev Clock control device
-@@ -205,11 +292,19 @@ static uint32_t alif_get_clock_freq(uint
- static int alif_clock_control_on(const struct device *dev,
- 			clock_control_subsys_t sub_system)
- {
-+	const struct alif_clock_control_config *config = dev->config;
- 	uint32_t clk_id = (uint32_t)sub_system;
+@@ -251,6 +337,13 @@ static int alif_clock_control_on(const struct device *dev,
  	mem_addr_t reg_addr;
  	uint32_t reg_value;
- 	uint32_t enable_mask;
  
 +	/*
 +	 * alp-sdk: enable the audio master source (CGU 76.8 MHz, and the EXPMST0
 +	 * IPCLK/PCLK force for the HP PDM) BEFORE the per-peripheral gate below.
 +	 * No-op for every non-audio clock.
 +	 */
-+	alif_clock_enable_audio_master(config, clk_id);
++	alif_clock_enable_audio_master(dev, clk_id);
 +
- 	if (!ALIF_CLOCK_CFG_EN_MASK(clk_id)) {
- 		/* Clock is always-on, already enabled */
+ 	if (!ALIF_CLOCK_CFG_EN_MASK(clk_id) && !ALIF_CLOCK_CFG_SRC_FIELD_WIDTH(clk_id)) {
+ 		/* Always-on clock with a fixed source, nothing to program */
  		return 0;
-@@ -268,15 +363,147 @@ static int alif_clock_control_off(const
+@@ -310,15 +403,147 @@ static int alif_clock_control_off(const struct device *dev,
  	return 0;
  }
  
@@ -314,7 +307,7 @@ index 4a7e002..3358974 100644
   */
  static int alif_clock_control_get_rate(const struct device *dev,
  				clock_control_subsys_t sub_system,
-@@ -284,13 +511,105 @@ static int alif_clock_control_get_rate(c
+@@ -326,13 +551,105 @@ static int alif_clock_control_get_rate(const struct device *dev,
  {
  	uint32_t clk_id = (uint32_t)sub_system;
  
@@ -421,7 +414,7 @@ index 4a7e002..3358974 100644
  /**
   * @brief Get the status of a peripheral clock
   *
-@@ -326,6 +645,8 @@ static DEVICE_API(clock_control, alif_cl
+@@ -368,6 +685,8 @@ static DEVICE_API(clock_control, alif_clock_control_driver_api) = {
  	.on = alif_clock_control_on,
  	.off = alif_clock_control_off,
  	.get_rate = alif_clock_control_get_rate,
@@ -430,4 +423,3 @@ index 4a7e002..3358974 100644
  	.get_status = alif_clock_control_get_status,
  };
  
--- 2.43.0
