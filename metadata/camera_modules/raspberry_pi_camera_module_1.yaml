@@ -7,4 +7,6 @@ chip:           ov5647
 i2c_addr_7bit:  0x36
 xclk_hz:        25000000
 lanes:          2
+lane_polarity:  [0, 0, 0]   # no swap; bench 2026-12-18 on V2M103 + X-EVK J5 (30 fps, 1296x972 SBGGR10); <1 1 1> gives no frames
+linux_bench:    verified    # generated fragment streamed 30 fps on V2M103 CAM0/J5 2026-12-18
 zephyr_shield:  raspberry_pi_camera_module_1

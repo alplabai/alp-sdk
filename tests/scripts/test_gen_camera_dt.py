@@ -227,9 +227,9 @@ def test_schemas_accept_the_new_fields_and_reject_bad_ones():
 
 def test_only_bench_verified_modules_omit_the_unverified_header(want):
     marker = "BENCH-UNVERIFIED"
-    assert marker not in want[GS]
+    assert marker not in want[GS] and marker not in want[OV5647]
     for k, v in want.items():
-        if k.endswith(".dtsi") and k != GS:
+        if k.endswith(".dtsi") and k not in (GS, OV5647):
             assert marker in v, k
 
 
@@ -239,7 +239,7 @@ def test_imx335_two_lane_fragment_details(want):
     assert "link-frequencies = /bits/ 64 <594000000>;" in t
     for s in ("avdd", "ovdd", "dvdd"):
         assert f"{s}-supply = <&cam0_supply>;" in t
-    assert "reset-gpios" not in t and "lane-polarities = <1 1 1>;" in t
+    assert "reset-gpios" not in t
 
 
 def test_ov5647_fragment(want):
@@ -247,6 +247,15 @@ def test_ov5647_fragment(want):
     assert 'compatible = "ovti,ov5647";' in t and "clock-frequency = <25000000>;" in t
     assert "-supply" not in t and "reset-gpios" not in t and "link-frequencies" not in t
     assert "alp-camera0 = &cam0_sensor;" in t
+
+
+def test_lane_polarity_follows_the_module_not_the_connector(want):
+    """Same J5 connector: the OV9281 and IMX296 modules invert, the OV5647
+    (bench 2026-12-18, 30 fps) and a module that names no polarity do not (#3178)."""
+    assert "lane-polarities = <1 1 1>;" in want[OV9281]
+    assert "lane-polarities = <1 1>;" in want[GS]
+    assert "lane-polarities" not in want[OV5647]
+    assert "lane-polarities" not in want[IMX335]
 
 
 def _add_connector(tree, name, conn_fn=None):
