@@ -145,7 +145,7 @@ Cortex-A55 cluster — that is a separate flow with different
 constraints, worth knowing before you allocate an afternoon:
 
 - **The Renesas BSP is license-gated.**  The build consumes the
-  RZ/V2N AI SDK BSP Source Code package (`RTK0EF0189F06300SJ`),
+  RZ/V2N AI SDK BSP Source Code package (v8.00; take the file name from your Renesas download page),
   fetched from your own Renesas account.  alp-sdk does not (and
   cannot) redistribute it.
 - **Disk + host:** budget **~60 GB free** and a **Linux host or

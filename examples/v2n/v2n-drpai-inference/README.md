@@ -55,7 +55,7 @@ Getting NCHW right is entirely the caller's job.
 
 What goes in each plane is fixed by the vendor sample that ships
 this model, RUHMI's `how-to/sample_app_v2h/app_yolox_cam` (DRP-AI TVM
-v2.7.0), which the bundle's own `preprocess/` step implements on the
+v2.7.0; the sample sources are identical in v2.8.0-hotfix2), which the bundle's own `preprocess/` step implements on the
 device:
 
 - **Letterbox to a square, image at the top, pad 114.** The app copies
