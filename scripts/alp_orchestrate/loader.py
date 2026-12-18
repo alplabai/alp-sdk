@@ -672,6 +672,16 @@ def _check_hw_rev_exists(
             f"SoM {sku} hw_rev {som_hw_rev!r} is not a known hardware "
             f"revision. Available hw_rev(s) for {sku}: {available}.")
 
+    check_board_hw_rev_known(board_name, board_hw_rev, board_preset)
+
+
+def check_board_hw_rev_known(
+    board_name: Optional[str],
+    board_hw_rev: Optional[str],
+    board_preset: Optional[dict[str, Any]],
+) -> None:
+    """The carrier half of `_check_hw_rev_exists`, shared with the
+    composed-route-table emit, which resolves the board on its own (#3163)."""
     known = sdk_compat.revision_known(board_preset, board_hw_rev)
     if known is False:
         available = sorted((board_preset or {}).get("hw_revisions", {}).keys())
@@ -721,6 +731,16 @@ def _check_hw_rev_buildable(
             f"SoM {sku} hw_rev {som_hw_rev!r} exists but is not buildable "
             f"({_status_repr(status)}).")
 
+    check_board_hw_rev_buildable(board_name, board_hw_rev, board_preset)
+
+
+def check_board_hw_rev_buildable(
+    board_name: Optional[str],
+    board_hw_rev: Optional[str],
+    board_preset: Optional[dict[str, Any]],
+) -> None:
+    """The carrier half of `_check_hw_rev_buildable`, shared with the
+    composed-route-table emit (#3163)."""
     buildable = sdk_compat.revision_buildable(board_preset, board_hw_rev)
     if buildable is False:
         status = sdk_compat.board_revision(board_preset, board_hw_rev).get("status")
@@ -869,6 +889,8 @@ def _validate_topology_cores(
     board_preset: dict[str, Any],
     board_name: Optional[str],
     metadata_root: Path,
+    *,
+    board_hw_rev: Optional[str],
 ) -> tuple[dict[str, Slice], list[IpcEntry]]:
     """Stage 3 of the #673 Phase-1 `load_board_yaml` split: per-core
     topology resolution + OS/class enforcement, IPC endpoint
@@ -1029,7 +1051,11 @@ def _validate_topology_cores(
     # name) or a `{e1m, macro?, doc?}` mapping.
     used_pins = list(project.get("pins") or [])
     if used_pins:
-        routes = (board_preset or {}).get("e1m_routes") or {}
+        # The carrier revision's routes, not the base block: on e1m-evk r3
+        # the LED macros sit on other pads and EVK_PIN_ENCODER_SW is gone
+        # (#3163).
+        from gen_board_header import board_rev_routes
+        routes = board_rev_routes(board_preset or {}, board_hw_rev)
         # Build a {pad -> [macros]} index; one pad can have several
         # macros aliasing it (e.g. E1M_PWM1 maps to EVK_PWM_LED_BLUE
         # AND EVK_ARD_PWM1 on the EVK).
@@ -1415,7 +1441,7 @@ def load_board_yaml(path: Path, *,
 
     cores, ipc_entries = _validate_topology_cores(
         project, som_preset, soc_spec, sku, silicon, board_preset,
-        board_name, metadata_root)
+        board_name, metadata_root, board_hw_rev=board_hw_rev)
 
     storage_entries = _resolve_storage(project, som_preset, sku, metadata_root)
 

@@ -341,8 +341,11 @@ def _run_v2_per_core_emit(args: argparse.Namespace) -> int:
             from alp_project_loader import _resolve_inline_or_preset_board
             board = _resolve_inline_or_preset_board(
                 project.raw, args.metadata_root)
+            # The carrier revision's routes, as every other route surface
+            # applies them (#3163).
+            from gen_board_header import board_rev_routes
             files = emit_zephyr_board(project.sku, args.core, args.metadata_root,
-                                      board.get("e1m_routes"))
+                                      board_rev_routes(board, project.board_hw_rev))
         except ZephyrBoardEmitError as e:
             print(f"alp_project: {e}", file=sys.stderr)
             return 1

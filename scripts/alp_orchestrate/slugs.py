@@ -41,6 +41,22 @@ def _som_define_slug(sku: str) -> str:
     return _board_define_slug(sku)
 
 
+def _board_hw_rev_define(project) -> str | None:
+    """The carrier-revision selector for the generated board routes header,
+    e.g. `ALP_E1M_EVK_HW_REV_R3`, from board.yaml's resolved carrier
+    `hw_rev:` (#3163).
+
+    `None` unless that revision overrides or removes routes: the default
+    revision and any revision without route changes emit nothing, so their
+    build output stays byte-identical.  A hand-added `-D` of the same macro
+    still works; this only makes declaring `hw_rev:` enough.
+    """
+    # Lazy: gen_board_header owns the macro spelling and the "does this
+    # revision change routes" rule; importing it keeps the two in step.
+    from gen_board_header import board_rev_selector
+    return board_rev_selector(project.board_preset, project.board_hw_rev)
+
+
 # on_module fields that carry non-chip-slug values — skip them when
 # walking the block for chip-driver enables.  Numeric fields, silicon
 # identifiers, and structured sub-blocks are excluded by name rather

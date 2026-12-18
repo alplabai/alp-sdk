@@ -184,9 +184,13 @@ def _xref_pass(
                        camera_module_dir=camera_module_dir, inline=True,
                        som_doc=som_doc, routes=data.get("e1m_routes"))
     elif board_doc is not None:
+        # The carrier revision's routes, as the build resolves them (#3163).
+        from gen_board_header import board_rev_routes
+        routes = board_rev_routes(
+            board_doc, data.get("hw_rev") or board_doc.get("default_hw_rev"))
         _check_cameras(data, path, collector, board_doc.get("camera_connectors"),
                        camera_module_dir=camera_module_dir, som_doc=som_doc,
-                       routes=board_doc.get("e1m_routes"))
+                       routes=routes)
 
 
 def camera_connector_problems(connectors: Any, e1m_routes: Any, *,

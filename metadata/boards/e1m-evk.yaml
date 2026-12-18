@@ -487,9 +487,13 @@ hw_revisions:
     status: preview
     board_id:
       adc_channel:    TBD
-    # Routes that differ from the default (2626-R2) block above.  Builds
-    # opt in with -DALP_E1M_EVK_HW_REV_R3 (see gen_board_header.py); the
-    # default revision stays r2.  Source: UG-E1M-001 (2641-R3 netlist).
+    # Routes that differ from the default (2626-R2) block above.  A
+    # board.yaml with top-level `hw_rev: r3` selects them: the build
+    # orchestrator then defines ALP_E1M_EVK_HW_REV_R3 for every backend and
+    # --emit composed-route-table / dts-overlay apply them (#3163).  A
+    # hand-added -DALP_E1M_EVK_HW_REV_R3 still works (see
+    # gen_board_header.py); the default revision stays r2.  Source:
+    # UG-E1M-001 (2641-R3 netlist).
     # No R3 board has been bench-tested; the r2 LED map above is the
     # bench-verified one (2026-07-28) and is not changed.
     route_overrides:
