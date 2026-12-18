@@ -241,6 +241,19 @@ config ALP_SDK_HW_REV_MISMATCH_FATAL
 	  alp_sdk_banner()'s hw_rev check in src/zephyr/alp_banner.c for why
 	  a per-pad dispatch refusal is not implemented here.
 
+	  Timing: the check runs at APPLICATION init level, so the halt
+	  stops main() and every pad the application dispatches, but not
+	  what ran earlier -- most device pinctrl defaults and POST_KERNEL
+	  SYS_INITs (camera enable, som_power boot restore) have already
+	  configured their pads.  The halt holds only under Zephyr's
+	  default fatal-error handler: with RESET_ON_FATAL_ERROR=y or an
+	  app-overridden k_sys_fatal_error_handler() it becomes a reboot
+	  loop that re-applies those early pad drives on every cycle.
+	  It also does not fire when the manifest
+	  is unreadable or unprovisioned.  Runtime hw_rev selection
+	  (issue #3162) is the design that configures revision-dependent
+	  pads only after the EEPROM read.
+
 	  Note: this depends on CONFIG_ALP_SDK_BANNER because the whole
 	  check lives inside the boot banner's manifest read.  A footprint-
 	  conscious production build that disables ALP_SDK_BANNER loses

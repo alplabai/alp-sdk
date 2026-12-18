@@ -77,6 +77,13 @@ EXTRA_OECMAKE:append = "${@' -DALP_SDK_INFERENCE_AUTO_ORDER=' + d.getVar('ALP_SD
 ALP_SDK_SOC ?= ""
 EXTRA_OECMAKE:append = "${@' -DALP_SOC=' + d.getVar('ALP_SDK_SOC') if d.getVar('ALP_SDK_SOC') else ''}"
 
+# Carrier hardware-revision selector for the generated board routes header,
+# e.g. ALP_E1M_EVK_HW_REV_R3 (#3163).  Generated from board.yaml's carrier
+# `hw_rev:` into local.conf by `--emit yocto-conf`, only for a revision that
+# changes routes; empty keeps the default revision's routes.
+ALP_SDK_BOARD_HW_REV_DEFINE ?= ""
+EXTRA_OECMAKE:append = "${@' -DALP_BOARD_HW_REV_DEFINE=' + d.getVar('ALP_SDK_BOARD_HW_REV_DEFINE') if d.getVar('ALP_SDK_BOARD_HW_REV_DEFINE') else ''}"
+
 # Regenerate the CMake toolchain file as a do_configure prefunc.
 #
 # cmake.bbclass sequences its generator as `addtask generate_toolchain_file

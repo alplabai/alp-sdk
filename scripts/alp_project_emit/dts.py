@@ -124,21 +124,66 @@ def _read_board_header_with_includes(header_path: Path) -> str:
     return "\n".join(pieces)
 
 
+_UNDEF_RE = re.compile(r"^\s*#\s*undef\s+(\w+)\s*$")
+
+
+def _board_rev_define(project: dict[str, Any],
+                      board_preset: dict[str, Any] | None) -> str | None:
+    """`ALP_<BOARD>_HW_REV_<REV>` for board.yaml's carrier `hw_rev:` when
+    that revision changes routes, else None (#3163)."""
+    from gen_board_header import board_rev_selector
+    board = board_preset or {}
+    # The emit callers hand over the v1-shaped project (`board.hw_rev`,
+    # already defaulted by the loader); accept a raw top-level `hw_rev:` too.
+    rev_id = ((project.get("board") or {}).get("hw_rev")
+              or project.get("hw_rev") or board.get("default_hw_rev"))
+    return board_rev_selector(board, rev_id)
+
+
 def _parse_board_macros(
     header_path: Path,
+    rev_define: str | None = None,
 ) -> dict[str, list[tuple[str, int]]]:
     """Return {class_name: [(macro_name, channel_index), ...]} for
-    each ALP_E1M_<CLASS><N> reference in the board header."""
+    each ALP_E1M_<CLASS><N> reference in the board header.
+
+    `rev_define` (e.g. `ALP_E1M_EVK_HW_REV_R3`) selects that carrier
+    revision's `#ifdef` block, applying its `#undef`/`#define` lines on top
+    of the base routes, as the compiler does when the build defines it."""
     raw = _read_board_header_with_includes(header_path)
     text = _strip_c_comments(_collapse_line_continuations(raw))
-    # Per-revision route overrides (`#ifdef ALP_<BOARD>_HW_REV_<REV>` ...
-    # `#endif`, see gen_board_header.py) are opt-in; the default view is the
-    # un-guarded base routes.
-    text = re.sub(r"^#ifdef ALP_\w+_HW_REV_\w+$.*?^#endif$", "", text,
-                  flags=re.MULTILINE | re.DOTALL)
     out: dict[str, list[tuple[str, int]]] = {
         "I2C": [], "SPI": [], "UART": [], "PWM": [], "GPIO_IO": [],
     }
+    if rev_define:
+        # Unwrap the selected block, drop every other revision's block,
+        # then replay the lines in order so `#undef` removes a base route.
+        text = re.sub(rf"^#ifdef {re.escape(rev_define)}$(.*?)^#endif$",
+                      r"\1", text, flags=re.MULTILINE | re.DOTALL)
+        text = re.sub(r"^#ifdef ALP_\w+_HW_REV_\w+$.*?^#endif$", "", text,
+                      flags=re.MULTILINE | re.DOTALL)
+        # Assign in place: an `#undef` + `#define` pair keeps the macro's
+        # base position (a dict keeps first-insertion order), so only the
+        # value moves; an `#undef` left standing drops the macro.
+        live: dict[str, tuple[str, int] | None] = {}
+        for line in text.splitlines():
+            undef = _UNDEF_RE.match(line)
+            if undef:
+                if undef.group(1) in live:
+                    live[undef.group(1)] = None
+                continue
+            m = _DEFINE_E1M_RE.match(line)
+            if m:
+                live[m.group(1)] = (m.group(2), int(m.group(3)))
+        for macro_name, val in live.items():
+            if val is not None:
+                out.setdefault(val[0], []).append((macro_name, val[1]))
+        return out
+    # Per-revision route overrides (`#ifdef ALP_<BOARD>_HW_REV_<REV>` ...
+    # `#endif`, see gen_board_header.py) apply only when the build selects
+    # them; the default view is the un-guarded base routes.
+    text = re.sub(r"^#ifdef ALP_\w+_HW_REV_\w+$.*?^#endif$", "", text,
+                  flags=re.MULTILINE | re.DOTALL)
     for m in _DEFINE_E1M_RE.finditer(text):
         macro_name = m.group(1)
         cls = m.group(2)
@@ -409,7 +454,8 @@ def _emit_dts_overlay(
                  f"{header_path.relative_to(REPO)} for board '{board_name}' "
                  f"-- DTS overlay emission requires one.")
 
-    macros = _parse_board_macros(header_path)
+    macros = _parse_board_macros(header_path,
+                                 _board_rev_define(project, board_preset))
 
     lines.append(f"/ {{")
     lines.append(f"    /* Board: {board_name} (SoM SKU {sku}) */")
