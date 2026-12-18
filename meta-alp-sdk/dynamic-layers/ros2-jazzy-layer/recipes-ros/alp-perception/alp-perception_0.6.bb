@@ -2,9 +2,9 @@
 #
 # Builds the ROS 2 alp_perception node from
 # alp-sdk/examples/v2n/v2n-m1-ros-perception/ and installs it
-# under /opt/ros/humble/share/alp_perception/.
+# under /opt/ros/jazzy/share/alp_perception/.
 
-inherit ros_distro_humble
+inherit ros_distro_jazzy
 inherit ros_superflore_generated
 
 # Build type: ament_cmake.  meta-ros names the build-type class

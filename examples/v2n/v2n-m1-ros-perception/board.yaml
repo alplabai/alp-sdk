@@ -25,7 +25,7 @@ preset: e1m-x-evk
 cores:
   a55_cluster:
     app: ./src                # the colcon workspace + ROS 2 recipes
-    recipe: alp-perception    # meta-alp-sdk/dynamic-layers/ros2-humble-layer/ packages
+    recipe: alp-perception    # meta-alp-sdk/dynamic-layers/ros2-jazzy-layer/ packages
                                 # `app:` above -- a source path is never a valid
                                 # bitbake target on its own (issue #597).
     # ROS 2 is brought in via the Yocto image's meta-ros layer, not

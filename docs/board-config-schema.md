@@ -796,9 +796,9 @@ hidden:
   (no invented Kconfig); emit renders the selection tag with no
   `CONFIG_` line until the module is added to `west.yml`.
 - **ROS 2 is Tier B (recipe-only)**: its wiring is grounded in
-  `meta-alp-sdk` (`rclcpp`; collection `ros2-humble-layer` as a `LAYERRECOMMENDS`),
+  `meta-alp-sdk` (`rclcpp`; collection `ros2-jazzy-layer` as a `LAYERRECOMMENDS`),
   but alp-sdk CI does not build it, and a build must add
-  `meta-ros2-humble` to `bblayers.conf`.
+  `meta-ros2-jazzy` to `bblayers.conf`.
 - The **cross-core RMW bridge** that carries ROS topics between the two
   peers (UDP-on-virtio, or a custom RMW over the RPMsg transport of
   [ADR 0016](adr/0016-cross-core-peripheral-proxy-wire-schema.md)) is
