@@ -97,8 +97,9 @@ This is the path that matches GitHub Actions exactly.
    export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
    ```
 
-5. **Run twister.**  `-i` makes the shell read the variables from
-   your `~/.bashrc`, which Ubuntu skips for other shells:
+5. **Run twister.**  `-i` starts an interactive shell. Ubuntu's
+   default rc file returns early in any other shell, so the variables
+   from step 4 would be missing:
    ```sh
    wsl -d Ubuntu -- bash -ic '
      source ~/zephyrproject/.venv/bin/activate &&
