@@ -520,6 +520,17 @@ jobs:
           ALP_REQUIRE_ZEPHYR_ORACLE: '1'
         run: python3 scripts/check_bootstrap_manifest.py
 
+      # Same oracle again (#3188): follows the `-r` includes of the
+      # requirements file bootstrap installs, in the PINNED Zephyr.  The
+      # bare-checkout pytest sweeps skip that test.
+      - name: check · bootstrap's requirements exclude Zephyr's compliance file (#3188)
+        if: matrix.shard == 1
+        working-directory: ${{ github.workspace }}/alp-sdk
+        env:
+          ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
+          ALP_REQUIRE_ZEPHYR_ORACLE: '1'
+        run: python3 -m pytest tests/scripts/test_bootstrap_python_requirements.py -q
+
       # --emit kconfig (#893) is the SDK's first WORKSPACE-dependent emit
       # mode -- it needs a real board's Kconfig tree resolved by Zephyr's
       # own CMake, which (unlike native_sim) needs a real cross-toolchain.

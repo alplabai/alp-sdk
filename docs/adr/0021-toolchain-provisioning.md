@@ -6,6 +6,13 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-18 — bootstrap installs `requirements-base.txt`)
+
+Where the Context below says `tan bootstrap` installs Zephyr's
+`requirements.txt`, it now installs `requirements-base.txt` plus the
+`pip.sdkExtras` list, both named in `metadata/bootstrap.json`. Since Zephyr
+v4.5.0 the full file needs a C compiler on Linux and macOS (#3188).
+
 ## Amendment (2026-10-21 — Lane 1 P1: tan downloads the pinned archives itself, not `west sdk install --install-dir`)
 
 Since tan-cli#1558 (tan-cli#1556), `tan bootstrap`'s toolchain phase downloads

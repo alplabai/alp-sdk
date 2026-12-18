@@ -71,8 +71,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # west + the Zephyr/Alp Python deps go in an isolated venv so we don't
 # fight ubuntu 24.04's PEP-668 externally-managed-environment guard.
+# jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+# below imports it.
 RUN python3 -m venv "$VIRTUAL_ENV" \
-    && pip install --no-cache-dir --upgrade pip west
+    && pip install --no-cache-dir --upgrade pip west jsonschema
 
 # ---------------------------------------------------------------------
 # Bake the pinned Zephyr workspace INTO the image so `podman run` is a

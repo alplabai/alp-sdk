@@ -73,7 +73,7 @@ device:
 
 A camera/video capture path is explicitly **out of scope** here (that is
 issue #1149). A host-side generator that follows the same steps, using
-Pillow + NumPy:
+Pillow + NumPy (`pip install pillow numpy`):
 
 ```python
 import numpy as np
