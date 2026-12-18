@@ -15,6 +15,7 @@ Pins four review findings against `.github/workflows/`:
 
 from __future__ import annotations
 
+import ast
 import re
 import shutil
 import subprocess
@@ -79,6 +80,79 @@ def test_metadata_validate_triggers_on_public_headers() -> None:
         patterns = _paths("pr-metadata-validate.yml", trigger)
         for probe in probes:
             assert _covered(probe, patterns), f"{trigger} paths do not cover {probe}"
+
+
+def _detect_filter(name: str) -> list[str]:
+    step = next(
+        s
+        for s in _load(name)["jobs"]["detect"]["steps"]
+        if s.get("uses", "").startswith("dorny/paths-filter@")
+    )
+    return list(yaml.safe_load(step["with"]["filters"])["relevant"])
+
+
+def test_metadata_validate_covers_every_workflow_and_gate_script() -> None:
+    """#3184: the job hosts two gates that scan every workflow, so an edit to
+    any of them must run it, and so must an edit to any gate script it runs."""
+    runs = " ".join(
+        s.get("run", "")
+        for s in _load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"]
+    )
+    patterns = _detect_filter("pr-metadata-validate.yml")
+    for gate in ("scripts/check_workflow_expressions.py", "scripts/check_apt_bounded.py"):
+        assert gate in runs, f"{gate} moved; update this test"
+    gates = sorted(set(re.findall(r"scripts/check_\w+\.py", runs)))
+    assert [g for g in gates if not _covered(g, patterns)] == []
+    workflows = [p.relative_to(_REPO_ROOT).as_posix() for p in _WF.glob("*.y*ml")]
+    assert workflows
+    assert [w for w in workflows if not _covered(w, patterns)] == []
+
+
+def _import_closure(entries: list[str]) -> set[str]:
+    """Repo-relative scripts/ files `entries` import, transitively, counting
+    lazy (in-function) imports."""
+    scripts = _REPO_ROOT / "scripts"
+    seen: set[Path] = set()
+    todo = [_REPO_ROOT / e for e in entries]
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        package = path.relative_to(scripts).parent.parts
+        names = []
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names += [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = list(package[: len(package) - node.level + 1]) if node.level else []
+                base += [node.module] if node.module else []
+                names += [".".join([*base, a.name]) for a in node.names]
+        for name in names:
+            parts = name.split(".")
+            for i in range(1, len(parts) + 1):
+                target = scripts.joinpath(*parts[:i])
+                todo += [
+                    c
+                    for c in (target.with_suffix(".py"), target / "__init__.py")
+                    if c.is_file()
+                ]
+    return {p.relative_to(_REPO_ROOT).as_posix() for p in seen}
+
+
+def test_generated_files_filter_covers_every_generator_import() -> None:
+    """#3184: a generator's output can change through any module it imports, so
+    the filter must list those modules, not only the generator."""
+    runs = " ".join(
+        s.get("run", "") for s in _load("pr-generated-files.yml")["jobs"]["check"]["steps"]
+    )
+    generators = sorted(set(re.findall(r"scripts/gen_\w+\.py", runs)))
+    assert "scripts/gen_portability_matrix.py" in generators
+    # gen_portability_matrix.py runs alp_project.py as a subprocess.
+    closure = _import_closure([*generators, "scripts/alp_project.py"])
+    assert "scripts/alp_project_emit/dts.py" in closure, "import tracing is broken"
+    patterns = _detect_filter("pr-generated-files.yml")
+    assert sorted(f for f in closure if not _covered(f, patterns)) == []
 
 
 def test_alp_build_matrix_cells_use_existing_examples_and_distinct_soms() -> None:

@@ -15,14 +15,16 @@
 # ubuntu-latest).  This workflow ADDS Mac + Win coverage; it does
 # not replace any existing gate.
 #
-# `merge_group`: `python-smoke` runs its ubuntu-latest leg on this event
+# `merge_group` (inactive: the `dev merge queue` ruleset is disabled, #3184;
+# the trigger and the caps below are kept so it can be re-enabled):
+# `python-smoke` runs its ubuntu-latest leg on this event
 # when `detect` (git diff against the queue's base_sha) finds a watched path
 # (alp-sdk#2972) because `python-smoke · all` is a required context on
-# `dev`, so the queue tests the rebased content, not only the PR head.
+# `dev`, so a queue tests the rebased content, not only the PR head.
 # macOS/Windows legs stay pull_request/push-only to keep the shared runner
 # pool free for the REQUIRED `twister-shard`/`distro-install` jobs
-# (merge-queue-ejection-alarm.yml exists because of a real runner-starvation
-# ejection, alp-sdk#1952/#1887). `loader-smoke` still skips on merge_group;
+# (runner starvation has ejected a queued PR before,
+# alp-sdk#1952/#1887). `loader-smoke` still skips on merge_group;
 # it is not required. See each job's own `if:` comment for the mechanics.
 # The `merge_group:` trigger below stays --
 # removing it would reopen #1415 now that `python-smoke · all` is required.
@@ -89,31 +91,23 @@
 #     OSes x two jobs, surfaced only via a `loader-smoke · all`
 #     aggregator someone still has to add) or only the two
 #     ubuntu-latest ones, is a separate follow-up requiring the
-#     maintainer's decision (alp-sdk#1528 leaves this open). `dev`
-#     runs an active merge-queue ruleset ("dev merge queue", confirmed
-#     via `gh api repos/alplabai/alp-sdk/rulesets`), so before that
-#     promotion happens the workflow ALSO needs `merge_group` in its
-#     own trigger list -- otherwise a queued PR would wait on a check
+#     maintainer's decision (alp-sdk#1528 leaves this open). `dev`'s
+#     merge-queue ruleset ("dev merge queue") is disabled (#3184), but
+#     the `merge_group` trigger below must stay: if the queue is
+#     re-enabled without it, a queued PR would wait on a check
 #     this workflow can never raise on a `merge_group` ref (#1415),
 #     exactly the trap `pr-twister.yml` and `pr-static-analysis.yml`
-#     already document for their own required contexts. Added below,
-#     but capped to the ubuntu-latest leg on `merge_group` (see the
+#     already document for their own required contexts. It is
+#     capped to the ubuntu-latest leg on `merge_group` (see the
 #     trigger comment) to avoid billing the full 3-OS matrix on every
 #     queue entry -- that cap PRESUMES the ubuntu-latest-only
 #     promotion. If the maintainer instead requires the macOS/Windows
 #     contexts too, this cap must be widened to run those legs on
 #     `merge_group` FIRST, or the queue will hang in AWAITING_CHECKS
 #     on the four contexts that can then never report on a queue ref
-#     -- the same #1415 trap, reintroduced by the cap itself. This cap
-#     has never actually been exercised by a `merge_group` run of this
-#     workflow (none exists yet in this repo's Actions history, and
-#     `grep -rn fromJSON .github/workflows/*.yml` shows no other
-#     precedent to cross-check against) -- do not read the reasoning
-#     above as proof it works, only as the intended behaviour. Its
-#     failure mode if wrong is fail-OPEN (the full 3-OS matrix bills
-#     on `merge_group` after all), not a hang -- the queue-hang class
-#     this whole trigger addition exists to avoid stays avoided either
-#     way, so a wrong cap costs money, not correctness.
+#     -- the same #1415 trap, reintroduced by the cap itself. The cap
+#     works: merge_group run 50066002307 (2026-12-17) ran only
+#     `python-smoke (ubuntu-latest)` and skipped `loader-smoke`.
 #
 #     What #1528 previously left unfixed -- `pull_request`/`push`
 #     `paths:`-filtering this workflow so a PR touching none of those
@@ -172,9 +166,10 @@ on:
     branches: [main, dev]
   push:
     branches: [main]
-  # Load-bearing: `python-smoke · all` is a required context on `dev`
-  # (see the NOTE above, alp-sdk#1528). `dev` runs an active merge-queue
-  # ruleset, and GitHub raises `merge_group` -- not `push` or
+  # Inactive while the `dev merge queue` ruleset is disabled (#3184), kept so
+  # the queue can be re-enabled: `python-smoke · all` is a required context on
+  # `dev` (see the NOTE above, alp-sdk#1528), and GitHub raises
+  # `merge_group` -- not `push` or
   # `pull_request` -- for a queued entry. pr-twister.yml and
   # pr-static-analysis.yml already needed this for their own required
   # contexts (#1415); a future required-context here would hit the same
@@ -194,10 +189,8 @@ on:
   # requires the macOS/Windows contexts, widen this cap to include those
   # legs FIRST -- promoting them as required while they're capped out of
   # `merge_group` reproduces the #1415 AWAITING_CHECKS hang this trigger
-  # exists to avoid. UNVERIFIED: no `merge_group` run of this workflow
-  # exists in this repo's Actions history yet, so this cap's runtime
-  # behaviour has never actually been observed -- its failure mode if
-  # wrong is fail-OPEN (bills the full 3-OS matrix), not a hang.
+  # exists to avoid. Verified on merge_group run 50066002307 (2026-12-17):
+  # only the ubuntu-latest leg ran.
   merge_group:
   workflow_dispatch:
 
@@ -258,17 +251,12 @@ jobs:
               - 'tests/scripts/**'
               - 'docs/**/*.md'
               - 'README.md'
-              # `pytest tests/scripts/` also runs in
-              # pr-metadata-validate.yml's `validate` job, but that
-              # workflow's `pull_request` `paths:` list has exactly one
-              # '.github/workflows/' entry -- its own file -- and its
-              # `push` `paths:` list has none at all, not even its own
-              # file. This is the only workflow where an edit to ANY
-              # workflow file reaches test_workflows_are_loadable.py,
-              # which lives under tests/scripts/ and is exercised by
-              # python-smoke's pytest step. Narrowing this back to a
+              # An edit to ANY workflow file must reach
+              # test_workflows_are_loadable.py, which python-smoke's
+              # `pytest tests/scripts/` step runs. Narrowing this to a
               # single filename is how two unparseable workflows reached
-              # `dev` unnoticed before.
+              # `dev` unnoticed before. pr-metadata-validate.yml's filter
+              # lists the same glob for the same reason (#3184).
               - '.github/workflows/**'
 
   # ---------------------------------------------------------------
@@ -651,7 +639,10 @@ jobs:
               echo "::error::python-smoke reported 'skipped' but event=${EVENT_NAME} detect.result=${DETECT_RESULT} detect.relevant=${DETECT_RELEVANT} does not match the one legitimate-skip condition -- treating this as a broken gate, not a pass"
               exit 1
               ;;
-            failure|cancelled)
+            failure|cancelled|abandoned)
+              # `abandoned` is what GitHub reports for the matrix when a leg
+              # never got a runner, even beside legs that really failed
+              # (tan-cli run 50254201420), so the legs themselves decide.
               # A macOS leg that GitHub cancelled without ever assigning a
               # runner (runner_name empty: hosted macOS capacity, not our
               # code) does not block, as long as every other leg passed.
@@ -660,11 +651,15 @@ jobs:
               legs="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
                 --jq '.jobs[] | select(.name | startswith("python-smoke (")) | [.name, .conclusion, (.runner_name // "")] | @tsv')"
               echo "${legs}"
-              bad=0; waived=0
+              bad=0; waived=0; linux=0; windows=0
               while IFS=$'\t' read -r name conclusion runner; do
                 [ -n "${name}" ] || continue
                 case "${conclusion}" in
-                  success) ;;
+                  success)
+                    case "${name}" in
+                      "python-smoke (ubuntu-latest)") linux=1 ;;
+                      "python-smoke (windows-latest)") windows=1 ;;
+                    esac ;;
                   cancelled)
                     if [[ "${name}" == *macos* ]] && [ -z "${runner}" ]; then
                       echo "::warning::${name} was cancelled before GitHub assigned a runner -- hosted macOS capacity, not a test failure; not blocking"
@@ -676,8 +671,11 @@ jobs:
                   *) echo "::error::${name} concluded '${conclusion}'"; bad=1 ;;
                 esac
               done <<< "${legs}"
-              if [ "${bad}" -eq 0 ] && [ "${waived}" -gt 0 ]; then
-                echo "PASS: every leg that got a runner succeeded; ${waived} macOS leg(s) never got one"
+              # An incomplete listing must not pass: both other legs have to be
+              # listed as passed, not merely absent from the failures.
+              if [ "${bad}" -eq 0 ] && [ "${waived}" -gt 0 ] \
+                 && [ "${linux}" -eq 1 ] && [ "${windows}" -eq 1 ]; then
+                echo "PASS: the Linux and Windows legs succeeded; ${waived} macOS leg(s) never got a runner"
                 exit 0
               fi
               echo "::error::python-smoke concluded '${MATRIX_RESULT}' -- at least one leg did not run and pass"

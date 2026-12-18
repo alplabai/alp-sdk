@@ -228,8 +228,8 @@ keep it short:
   registry unit test, and `hello-world`), about 2-3 minutes on a warm
   `ccache`. The stage row reads `PASS (smoke; full set runs in CI)` and the
   summary ends with a note, so a local green is never mistaken for full
-  twister coverage. The full set is CI's job: `pr-twister.yml` runs it in six
-  shards in the merge queue (CI never uses the smoke mode). Pass `--full` to
+  twister coverage. The full set is CI's job: `pr-twister.yml` runs it in eight
+  shards on the PR (CI never uses the smoke mode). Pass `--full` to
   run the whole set locally; `--target main` always does. See what it
   decided, and why:
 

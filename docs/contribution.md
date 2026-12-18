@@ -26,7 +26,7 @@ signatures), if you have one.
 
 1. Fork and branch from `dev`: `git checkout -b feat/peripherals/whatever`.
    Feature / fix / doc branches branch off `dev` and merge back into
-   `dev` via PR (`--no-ff`).  Use a type prefix (`feat/`, `fix/`,
+   `dev` via PR (squash merge).  Use a type prefix (`feat/`, `fix/`,
    `docs/`, ...).  `dev` is the shared integration branch; `main` is
    the tested, releasable baseline that `dev` is promoted to at the
    release gate.  See
