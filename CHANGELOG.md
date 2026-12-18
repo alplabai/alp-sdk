@@ -7,6 +7,22 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Added — CI pins the E1M-AEN R2 pad routing so adding R3 cannot change it by accident (#3155)
+
+**`scripts/check_emit_snapshots.py` now carries one `--emit composed-route-table` golden per AEN SKU (E1M-AEN301, 401, 501, 601, 701, 801, 803), each from a fixture board.yaml that names `som.hw_rev: r2` itself, plus an E1M-AEN801 `r1` golden that must differ from r2 at exactly the r1 `pad_route_overrides` pads.** A change to R2 routing, or a `default_hw_rev` move, now fails the gate.
+
+### Fixed — a board.yaml carrier `hw_rev:` now selects that revision's routes in every build (#3163)
+
+**Behaviour change: a board.yaml with top-level `hw_rev: r3` on `preset: e1m-evk` now builds the 2641-R3 routes (RGB LED on `E1M_GPIO_PWM3`/`PWM0`/`PWM1`, PWM channels `E1M_PWM3`/`PWM0`/`PWM1`, no `EVK_PIN_ENCODER_SW`), and its `pins:` list is checked against them, so an r2 LED pad or `EVK_PIN_ENCODER_SW` there is now refused.** The build orchestrator defines `ALP_E1M_EVK_HW_REV_R3` for Zephyr (`CONFIG_COMPILER_OPT`), baremetal and Yocto (`ALP_SDK_BOARD_HW_REV_DEFINE`), and the camera-enable DT, `--emit zephyr-board`, `composed-route-table`, `carrier-netlist` and `dts-overlay` apply the same `route_overrides:`/`route_removals:` and refuse an undeclared carrier revision; builds on the default `r2`, and a hand-added `-DALP_E1M_EVK_HW_REV_R3`, are unchanged.
+
+### Fixed: `tier-a-libraries` CI again gets past Zephyr workspace setup
+
+**The `tier-a-libraries` CI jobs install `jsonschema` together with `west`.** Since the Zephyr v4.5.0 bump (#3164), `west zephyr-export` imports `scripts/pylib/build_helpers/domains.py`, which needs `jsonschema`. In `pr-tier-a-libraries.yml` that step ran before the requirements install, so every matrix leg (E1M-AEN801, E1M-V2M101, E1M-V2N101) failed with `ModuleNotFoundError: No module named 'jsonschema'`.
+
+### Fixed — update-log persist test overlay on Zephyr v4.5.0
+
+**The `alp.unit.update_log.persist` test builds again on Zephyr v4.5.0.** Zephyr v4.5.0 only recognises a partition node that carries its own `zephyr,mapped-partition` compatible, so the test overlay's `alp_ulog_partition` stopped existing and the persist-only test hook failed to link. The native_sim overlays now set the compatible. A board that carves its own `alp_ulog_partition` needs the same property, or the update log quietly falls back to the RAM store.
+
 ### Fixed — RK055 5.5" DSI panel lights up on V2N with the E1M-X EVK (#23)
 
 **The HX8394 panel driver now sends the RK055HDMIPI4MA0 init sequence from `prepare()`, before the RZ/V2N DSI host starts video, and runs the panel as non-burst video with an RGB888 link.** Kernel patch `0036` moves the init and sleep-out ahead of video (with `prepare_prev_first`) because the host only gets LP command packets out in the blanking gaps once video runs; `e1m-x-evk.dtsi` adds the `reg_lcd1_pwr` regulator so Linux drives `LCD1_PWR_EN` (E1M-X IO15) instead of assuming a carrier pull-up. Verified on E1M-V2M103 with colour bars at 720x1280, 62 Hz. X-EVK V2 also needs hand-fitted pull-ups on the panel side of the `LCD1_PWR_EN` and `CK_PWM0` level shifters, now recorded in `docs/boards/e1m-x-evk.md`.
