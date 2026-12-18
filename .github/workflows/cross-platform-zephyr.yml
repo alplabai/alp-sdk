@@ -255,8 +255,7 @@ jobs:
               # test_workflows_are_loadable.py, which python-smoke's
               # `pytest tests/scripts/` step runs. Narrowing this to a
               # single filename is how two unparseable workflows reached
-              # `dev` unnoticed before. pr-metadata-validate.yml's filter
-              # lists the same glob for the same reason (#3184).
+              # `dev` unnoticed before.
               - '.github/workflows/**'
 
   # ---------------------------------------------------------------

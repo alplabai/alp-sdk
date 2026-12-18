@@ -328,13 +328,10 @@ jobs:
         timeout-minutes: 20
         run: pip install click jsonschema pyyaml pytest
 
-      # #1274: this job's `pytest` invocation is the only lane that runs
-      # on a PR touching *only* this workflow file (the two lanes that run
-      # the full `tests/scripts/` sweep -- pr-metadata-validate.yml and
-      # cross-platform-zephyr.yml -- do not trigger on
-      # `.github/workflows/pr-tier-a-libraries.yml`). Naming
-      # test_tier_a_workflow_step_timeouts.py here is what makes the
-      # regression gate itself run when someone edits this file.
+      # #1274: test_tier_a_workflow_step_timeouts.py is named here so that
+      # editing this file runs the gate on its own step timeouts. The full
+      # `tests/scripts/` sweep in pr-metadata-validate.yml (every PR, #3186)
+      # and cross-platform-zephyr.yml runs it as well.
       - name: Validate Tier-A library metadata and emit tests
         working-directory: ${{ github.workspace }}/alp-sdk
         run: |

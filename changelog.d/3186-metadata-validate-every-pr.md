@@ -1,0 +1,5 @@
+### Fixed — `metadata-validate · all` runs its checks on every PR (#3186)
+
+**The required check `metadata-validate · all` no longer passes without running.** Its `validate` job skipped when none of the changed files matched a path list, but its checks read files across the whole repository, so a PR that changed only an unlisted input passed unchecked. Examples are `zephyr/drivers/**`, `keys/*.pub.pem`, most of `tests/**` and several shared modules under `scripts/`. `.github/workflows/pr-metadata-validate.yml` now has no path filter: `validate` runs on every PR into and push to `dev` and `main`, and the context passes only when `validate` succeeded. Expect the full job, including the `tests/scripts` pytest suite, on PRs that used to skip it.
+
+`docs/branching-and-merge-policy.md` and `CODEOWNERS` now state the branch protection settings that are live. Both had described settings for `main` that are off: required approvals, CODEOWNERS review, dismissal of stale approvals and resolved conversations. No repository setting was changed.

@@ -17,10 +17,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _metadata_validate_support import filter_reasons  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / ".github" / "workflows"
@@ -286,6 +290,66 @@ def test_abandoned_fails_on_an_incomplete_listing(missing: tuple[str, ...]) -> N
 def test_abandoned_fails_when_the_jobs_api_fails() -> None:
     done = _smoke_verdict("abandoned", {**_OK, **_NO_RUNNER}, gh_exit=1)
     assert done.returncode != 0, done.stdout
+
+
+# --- metadata-validate · all: no filter, only success passes (#3186) --------
+
+
+_MV_EVENTS = [
+    _pr("dev"),
+    _pr("main"),
+    {"github.event_name": "push"},
+    {"github.event_name": "merge_group"},
+    {"github.event_name": "workflow_dispatch"},
+]
+
+
+@pytest.mark.parametrize("event", _MV_EVENTS, ids=lambda e: "-".join(e.values()))
+def test_metadata_validate_runs_on_every_event(event: dict[str, str]) -> None:
+    jobs = _load("pr-metadata-validate.yml")["jobs"]
+    assert _job_runs(jobs["validate"], event)
+    assert _job_runs(jobs["summary"], {**event, "needs.validate.result": "failure"})
+
+
+def test_metadata_validate_has_no_path_filter() -> None:
+    assert filter_reasons(_load("pr-metadata-validate.yml")) == []
+
+
+@pytest.mark.parametrize("seed", [
+    "paths", "paths-ignore", "branches-ignore", "dorny", "if", "needs",
+])
+def test_a_returning_metadata_validate_filter_is_caught(seed: str) -> None:
+    doc = _load("pr-metadata-validate.yml")
+    if seed == "dorny":
+        doc["jobs"]["detect"] = {"steps": [{"uses": "dorny/paths-filter@v4"}]}
+    elif seed in ("if", "needs"):
+        doc["jobs"]["validate"][seed] = "detect"
+    else:
+        doc.get("on", doc.get(True))["pull_request"][seed] = ["docs/**"]
+    assert filter_reasons(doc)
+
+
+def test_only_the_pytest_steps_of_metadata_validate_are_conditional() -> None:
+    """Both skip only on `merge_group`; every other step always runs."""
+    steps = _load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"]
+    conditional = {s["run"].strip(): s["if"] for s in steps if "if" in s}
+    assert conditional == {
+        'python3 -m pytest tests/scripts/ -n auto -m "not repo_writes" -v --tb=short':
+            "github.event_name != 'merge_group'",
+        "python3 -m pytest tests/scripts/ -m repo_writes -v --tb=short":
+            "${{ !cancelled() && github.event_name != 'merge_group' }}",
+    }
+
+
+@pytest.mark.parametrize("event", _MV_EVENTS, ids=lambda e: "-".join(e.values()))
+def test_metadata_validate_context_passes_only_on_success(event: dict[str, str]) -> None:
+    job = _load("pr-metadata-validate.yml")["jobs"]["summary"]
+    assert job["name"] == "metadata-validate · all"
+    done = _verdict(job, {**event, "needs.validate.result": "success"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    for result in ("failure", "cancelled", "skipped", "abandoned", "timed_out", ""):
+        done = _verdict(job, {**event, "needs.validate.result": result})
+        assert done.returncode != 0, f"passed on {result!r}: {done.stdout!r}"
 
 
 # --- changelog citations on a queue ref -------------------------------------

@@ -4,9 +4,8 @@
 Pins four review findings against `.github/workflows/`:
 
 * pr-metadata-validate.yml hosts `check_vendor_ext_tags.py` and
-  `check_public_header_purity.py`; its `paths:` filter must cover
-  `include/alp/ext/**` and the root `include/alp/*.h`, or a header-only PR never
-  runs either gate.
+  `check_public_header_purity.py`; nothing may skip either gate, or a
+  header-only PR never runs it.
 * pr-alp-build.yml matrix cells must name examples that exist, and every cell
   must carry its own `som` so each leg builds its own SoM.
 * coverity.yml must not splice `secrets.*` into `run:` shell source.
@@ -19,10 +18,14 @@ import ast
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _metadata_validate_support import filter_reasons, skip_reasons  # noqa: E402
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _WF = _REPO_ROOT / ".github" / "workflows"
@@ -30,20 +33,6 @@ _WF = _REPO_ROOT / ".github" / "workflows"
 
 def _load(name: str) -> dict:
     return yaml.safe_load((_WF / name).read_text(encoding="utf-8"))
-
-
-def _paths(name: str, trigger: str) -> list[str]:
-    data = _load(name)
-    triggers = data.get("on", data.get(True))
-    if name == "pr-metadata-validate.yml":
-        # Unfiltered trigger + `detect` job's paths-filter (#2972).
-        step = next(
-            s
-            for s in data["jobs"]["detect"]["steps"]
-            if s.get("uses", "").startswith("dorny/paths-filter@")
-        )
-        return list(yaml.safe_load(step["with"]["filters"])["relevant"])
-    return list(triggers[trigger]["paths"])
 
 
 def _pattern_to_regex(pattern: str) -> re.Pattern[str]:
@@ -69,17 +58,13 @@ def _covered(probe: str, patterns: list[str]) -> bool:
     )
 
 
-def test_metadata_validate_triggers_on_public_headers() -> None:
-    probes = [
-        "include/alp/ext/renesas/drpai.h",
-        "include/alp/gpio.h",
+def test_metadata_validate_runs_the_header_gates_on_every_change() -> None:
+    data = _load("pr-metadata-validate.yml")
+    for gate in (
         "scripts/check_vendor_ext_tags.py",
         "scripts/check_public_header_purity.py",
-    ]
-    for trigger in ("pull_request", "push"):
-        patterns = _paths("pr-metadata-validate.yml", trigger)
-        for probe in probes:
-            assert _covered(probe, patterns), f"{trigger} paths do not cover {probe}"
+    ):
+        assert skip_reasons(data, gate) == []
 
 
 def _detect_filter(name: str) -> list[str]:
@@ -91,21 +76,19 @@ def _detect_filter(name: str) -> list[str]:
     return list(yaml.safe_load(step["with"]["filters"])["relevant"])
 
 
-def test_metadata_validate_covers_every_workflow_and_gate_script() -> None:
-    """#3184: the job hosts two gates that scan every workflow, so an edit to
-    any of them must run it, and so must an edit to any gate script it runs."""
-    runs = " ".join(
-        s.get("run", "")
-        for s in _load("pr-metadata-validate.yml")["jobs"]["validate"]["steps"]
-    )
-    patterns = _detect_filter("pr-metadata-validate.yml")
-    for gate in ("scripts/check_workflow_expressions.py", "scripts/check_apt_bounded.py"):
+def test_metadata_validate_runs_every_gate_on_every_change() -> None:
+    """#3184, #3186: the job hosts two gates that scan every workflow, and one
+    that scans every tracked file, so nothing may skip any gate it runs."""
+    data = _load("pr-metadata-validate.yml")
+    runs = " ".join(s.get("run", "") for s in data["jobs"]["validate"]["steps"])
+    for gate in (
+        "scripts/check_workflow_expressions.py",
+        "scripts/check_apt_bounded.py",
+        "scripts/check_local_paths.py",
+    ):
         assert gate in runs, f"{gate} moved; update this test"
     gates = sorted(set(re.findall(r"scripts/check_\w+\.py", runs)))
-    assert [g for g in gates if not _covered(g, patterns)] == []
-    workflows = [p.relative_to(_REPO_ROOT).as_posix() for p in _WF.glob("*.y*ml")]
-    assert workflows
-    assert [w for w in workflows if not _covered(w, patterns)] == []
+    assert {g: r for g in gates if (r := skip_reasons(data, g))} == {}
 
 
 def _import_closure(entries: list[str]) -> set[str]:
@@ -259,32 +242,27 @@ def test_test_coverage_audit_uses_fail_on_gaps() -> None:
 def test_metadata_validate_summary_is_requireable() -> None:
     """#2972: `metadata-validate · all` must report on pull_request, push and
     merge_group, so branch protection can require it without hanging the queue
-    (#1415) or blocking PRs that touch no filtered path (#1474)."""
+    (#1415) or blocking PRs (#1474). #3186: `validate` runs on all of them.
+    The verdict script itself is executed in
+    test_required_contexts_run_on_dev_prs.py."""
     data = _load("pr-metadata-validate.yml")
-    triggers = data.get("on", data.get(True))
-    assert "merge_group" in triggers
-    for t in ("pull_request", "push"):
-        assert "paths" not in triggers[t], f"{t} must be unfiltered; use detect"
+    assert filter_reasons(data) == []
 
     jobs = data["jobs"]
+    # No `detect` or other job whose result could excuse a skip.
+    assert set(jobs) == {"validate", "summary"}
     summary = jobs["summary"]
     assert summary["name"] == "metadata-validate · all"
     assert "${{" not in summary["name"], "required context name must be static"
     assert summary["if"].replace(" ", "") == "always()"
-    gate_jobs = set(jobs) - {"summary", "detect"}
-    assert gate_jobs, "no gate jobs found"
-    assert set(summary["needs"]) == gate_jobs | {"detect"}
+    assert set(summary["needs"]) == {"validate"}
 
-    verdict = next(s for s in summary["steps"] if "VALIDATE_RESULT" in s.get("env", {}))
+    (verdict,) = summary["steps"]
+    assert verdict["env"] == {"VALIDATE_RESULT": "${{ needs.validate.result }}"}
     run = verdict["run"]
     assert "exit 1" in run
-    assert "failure|cancelled" in run  # detect failed/cancelled -> fail
-    # a gate job result other than success/legit-skip falls through to exit 1
+    # any result other than success falls through to exit 1
     assert re.search(r"\*\)\s+echo \"::error::validate concluded", run)
-    # validate re-runs the cross-file parity gates on EVERY queue entry (cheap;
-    # a neighbour's merge can break parity); path filter is PR/push only.
-    for name in gate_jobs:
-        assert "github.event_name == 'merge_group'" in jobs[name]["if"]
 
 
 def test_doc_drift_summary_is_requireable() -> None:
@@ -425,7 +403,7 @@ def test_every_push_or_queue_detect_checks_out_before_dorny() -> None:
     goes red on every push. Every `detect` that can run on those events must
     check out (full history) BEFORE the filter step; merge_group must also
     pass the queue's base_sha."""
-    checked = 0
+    checked = set()
     for wf in sorted(_WF.glob("*.yml")):
         data = yaml.safe_load(wf.read_text(encoding="utf-8"))
         job = (data.get("jobs") or {}).get("detect")
@@ -448,7 +426,7 @@ def test_every_push_or_queue_detect_checks_out_before_dorny() -> None:
         )
         if not (runs_on_push or runs_on_queue):
             continue
-        checked += 1
+        checked.add(wf.name)
         co = [
             s for s in steps[: idx[0]]
             if s.get("uses", "").startswith("actions/checkout@")
@@ -462,4 +440,11 @@ def test_every_push_or_queue_detect_checks_out_before_dorny() -> None:
         if runs_on_push:
             # an empty base on push diffs the default branch, false-passing main
             assert "github.event.before" in str(with_.get("base", "")), wf.name
-    assert checked >= 6, "expected the six push/merge_group detect jobs"
+    # pr-metadata-validate.yml has no detect job (#3186).
+    assert checked >= {
+        "cross-platform-zephyr.yml",
+        "pr-doxygen.yml",
+        "pr-generated-files.yml",
+        "pr-plain-cmake.yml",
+        "pr-tan-build.yml",
+    }

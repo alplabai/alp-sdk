@@ -389,13 +389,11 @@ jobs:
 
       # #1319: the regression gate for this file's own step timeouts.
       # #1274 put it on pr-tier-a-libraries.yml's `cmsis-nn-metadata`
-      # pytest invocation for exactly this reason -- otherwise a PR that
-      # touches ONLY a workflow file never runs the test that guards it
-      # (pr-metadata-validate.yml triggers on `tests/scripts/**` and its
-      # own filename, not on `.github/workflows/pr-twister.yml`).  This
-      # workflow has no `paths:` filter at all, so putting it here means
-      # it runs on every PR, and it runs BEFORE the ~20-minute twister
-      # step so a bad timeout edit fails in seconds.  pytest + PyYAML
+      # pytest invocation because no other lane ran it on a PR that touched
+      # ONLY a workflow file.  pr-metadata-validate.yml now runs the whole
+      # tests/scripts suite on every PR (#3186); this copy runs BEFORE the
+      # ~20-minute twister step, so a bad timeout edit fails in seconds.
+      # pytest + PyYAML
       # come from `pip3 install -r zephyr/scripts/requirements.txt`
       # above (requirements-build-test.txt / requirements-base.txt) --
       # the same source the shard-1 pytest steps below already rely on.
