@@ -12,6 +12,8 @@
 # R01DS0466EJ0130 Table 1.3-1) they are expected to bind -- build-unverified,
 # no N48 unit benched.
 #
-# Tune: the stock cortexa55 tune already gives EVERY RZ/V2N machine, N44
-# included, -mcpu=cortex-a55+crypto.  Not changed here; tracked in #3120.
+# Tune: N48 keeps poky's stock cortexa55 tune (-mcpu=cortex-a55+crypto, package
+# arch "cortexa55"); the N44 confs this one builds on set cortexa55-nocrypto
+# (e1m-n44.inc), so put the stock tune back (#3120).
+DEFAULTTUNE = "cortexa55"
 MACHINEOVERRIDES =. "e1m-n48:"

@@ -297,7 +297,7 @@ fsp_err_t R_MHU_B_NS_MsgSend (mhu_ctrl_t * const p_ctrl, uint32_t const msg)
  **********************************************************************************************************************/
 fsp_err_t R_MHU_B_NS_CallbackSet (mhu_ctrl_t * const          p_api_ctrl,
                                   void (                    * p_callback)(mhu_callback_args_t *),
-                                  void const * const          p_context,
+                                  void * const                p_context,
                                   mhu_callback_args_t * const p_callback_memory)
 {
     mhu_b_ns_instance_ctrl_t * p_ctrl = (mhu_b_ns_instance_ctrl_t *) p_api_ctrl;

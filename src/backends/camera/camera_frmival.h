@@ -61,7 +61,7 @@
 #include <stdint.h>
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 #include <zephyr/logging/log.h>
 
 #include <alp/peripheral.h>

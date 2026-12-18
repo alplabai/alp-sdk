@@ -49,6 +49,11 @@ into the topic-specific docs.
 - [architecture.md](architecture.md) — SDK overview, repository
   layout, per-core slice fan-out, sparse capabilities flow,
   on_module: auto-enable, generators inventory.
+- [supported-hardware.md](supported-hardware.md) — per-SKU table: silicon,
+  AI throughput, OS targets, M33 status.
+- [alp-platform.md](alp-platform.md) — Alp Platform releases (versioning,
+  pinning, `alp.lock`, support window).
+- [project-status.md](project-status.md) — verification status and backlog.
 - [board-config.md](board-config.md) — `board.yaml` v2 reference
   (landing page: quick start, single-source-of-truth model, file
   location, cross-field validation, versioning).
@@ -89,6 +94,9 @@ into the topic-specific docs.
 - [aen-bench-bringup.md](aen-bench-bringup.md) — E1M-AEN801 (E8)
   on-silicon bench bring-up: Flow A/C/D flashing, the validated
   peripheral matrix, and the NPU-from-MRAM path.
+- [aen-a32-linux.md](aen-a32-linux.md) — E1M-AEN803 A32 Linux boot chain
+  (TF-A BL32 + XIP kernel + cramfs, HyperRAM as RAM; needs the OSPI0
+  HyperRAM clock-pair correction, a reworked R2 module).
 - [aen-power-domains.md](aen-power-domains.md) — AEN SoM power domains:
   quiesce / restore of the Wi-Fi, PHY, flash, sensor and backlight around STOP.
 - [aen-provisioning.md](aen-provisioning.md) — provisioning an
@@ -105,7 +113,7 @@ into the topic-specific docs.
   symptom + recovery.
 - [bring-up-v2n.md](bring-up-v2n.md) — Renesas RZ/V2N.
 - [bring-up-v2n-m1.md](bring-up-v2n-m1.md) — V2N + DEEPX.
-- [bring-up-ros2.md](bring-up-ros2.md) — ROS 2 Humble on the V2N/V2M A55
+- [bring-up-ros2.md](bring-up-ros2.md) — ROS 2 Jazzy on the V2N/V2M A55
   (upstream meta-ros + Renesas rzv_ros, opt-in `ALP_ENABLE_ROS2`,
   portable-API example node).  BENCH-UNVERIFIED.
 - [v2n-mali-gpu.md](v2n-mali-gpu.md) — the RZ/V2N Mali-G31: kernel +

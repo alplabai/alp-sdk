@@ -54,6 +54,10 @@ som:
   hw_rev: r2               # optional; defaults to default_hw_rev in the family
 ```
 
+Omitting `hw_rev` while the family has more than one buildable
+revision prints an `alp-sdk: WARNING:` naming the default the build
+used.  Set it to the revision of your module.
+
 `sku` resolves to a preset at
 `metadata/e1m_modules/E1M-<MPN>.yaml`.  The SDK ships presets
 for production SoMs plus placeholder presets for active bring-up:

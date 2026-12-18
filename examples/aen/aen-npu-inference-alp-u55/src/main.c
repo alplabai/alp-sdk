@@ -97,19 +97,25 @@ int main(void)
 	printk(
 	    "input      : %u bytes @ %p (%s)\n", (unsigned)in.size_bytes, in.data, alp_status_name(s));
 
+	/* Clear the OUTPUT tensor before invoking.  The arena lives in SRAM0, which
+	 * gets no load-copy and holds power-on garbage (or the previous run's result)
+	 * at boot, so "output is non-zero" proves nothing unless the output starts at
+	 * a known value.  The descriptor is valid before invoke; zero it here so any
+	 * non-zero byte afterwards was written by the NPU during this invoke. */
+	alp_inference_tensor_t out = { 0 };
+	s                          = alp_inference_get_output(inf, 0, &out);
+	if (s != ALP_OK || out.data == NULL) {
+		printk("RESULT FAIL: alp_inference_get_output -> %s\n", alp_status_name(s));
+		alp_inference_close(inf);
+		return 0;
+	}
+	memset(out.data, 0, out.size_bytes);
+
 	/* Run inference -- the fused Ethos-U custom op dispatches onto the NPU. */
 	s               = alp_inference_invoke(inf);
 	g_invoke_status = (int)s;
 	if (s != ALP_OK) {
 		printk("RESULT FAIL: alp_inference_invoke -> %s\n", alp_status_name(s));
-		alp_inference_close(inf);
-		return 0;
-	}
-
-	alp_inference_tensor_t out = { 0 };
-	s                          = alp_inference_get_output(inf, 0, &out);
-	if (s != ALP_OK || out.data == NULL) {
-		printk("RESULT FAIL: alp_inference_get_output -> %s\n", alp_status_name(s));
 		alp_inference_close(inf);
 		return 0;
 	}

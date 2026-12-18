@@ -133,6 +133,16 @@ _ALLOWLIST: set[str] = {
     # (stage overlap / job caps / memory guard, #2439): shell-only, never
     # in headers, Kconfig or generators.
     "ALP_GATE_STAGE_JOBS",
+    # scripts/aen_a32/build.sh environment knobs documented in
+    # docs/aen-a32-linux.md (#1972): shell-only, never in headers, Kconfig
+    # or generators.
+    "ALP_AEN_A32_HW",
+    "ALP_SDK_INTERNAL",
+    # TF-A make variables defined by the A32 TF-A patch carried in
+    # alp-sdk-internal and passed by scripts/aen_a32/build.sh (#1970);
+    # the patch is not in this repo, so nothing here can harvest them.
+    "ALP_HYPERRAM_EN",
+    "ALP_HYPERRAM_DIAG_ONLY",
     "ALP_GATE_MIN_MEM_KB",
     "ALP_GATE_SERIAL",
     "ALP_TWISTER_JOBS",

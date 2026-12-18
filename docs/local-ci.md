@@ -15,12 +15,12 @@ iteration cycle for the same checks.
 
 | Piece                          | Why                                                 |
 |--------------------------------|-----------------------------------------------------|
-| Zephyr v4.4.2 (pinned)         | Twister, board files, the kernel itself.            |
+| Zephyr v4.5.0 (pinned)         | Twister, board files, the kernel itself.            |
 | Zephyr SDK 1.0.1 (arm-eabi)    | Cross-compiler for the `*.aen` scenarios — optional for native_sim. |
 | System gcc + g++               | `native_sim/native/64` builds use host gcc (CI does the same). |
 | `dtc` (devicetree compiler)    | Preprocesses board `.dts` files.                    |
 | `gperf`                        | Kconfig hash tables.                                |
-| Python (3.12+ to actually build; 3.10+ runs `west`/project loader/pytest) | Zephyr v4.4.2's own `cmake/modules/python.cmake` hardcodes a 3.12 floor -- twister and any real `west build` configure through it and refuse below that, independent of `metadata/bootstrap.json`'s `prerequisites.pythonMinVersion` (still 3.10 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1 for why it isn't raised to match). |
+| Python (3.12+ to actually build; 3.10+ runs `west`/project loader/pytest) | Zephyr v4.5.0's own `cmake/modules/python.cmake` hardcodes a 3.12 floor -- twister and any real `west build` configure through it and refuse below that, independent of `metadata/bootstrap.json`'s `prerequisites.pythonMinVersion` (still 3.10 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1 for why it isn't raised to match). |
 | `west` (`pip install west`)    | Manifest tool that owns the workspace.              |
 
 The SDK supports two host layouts:
@@ -51,11 +51,11 @@ This is the path that matches GitHub Actions exactly.
    pip3 install --user west
    ```
 
-3. **Clone Zephyr v4.4.2 into your home directory.**  This keeps
+3. **Clone Zephyr v4.5.0 into your home directory.**  This keeps
    the workspace on WSL's native ext4 (Linux file-system speed),
    not the slower 9P mount of `C:\`:
    ```sh
-   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.2 ~/zephyrproject
+   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 ~/zephyrproject
    cd ~/zephyrproject
    west update
    pip3 install --user -r zephyr/scripts/requirements.txt
@@ -144,7 +144,7 @@ builds are not supported on Windows by upstream Zephyr.
 4. **Initialise the Zephyr workspace** somewhere off `C:\`'s root
    (Windows MAX_PATH bites long build paths):
    ```pwsh
-   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.2 C:\dev\zephyrproject
+   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 C:\dev\zephyrproject
    cd C:\dev\zephyrproject
    west update
    python -m pip install --user -r zephyr\scripts\requirements.txt
@@ -282,6 +282,6 @@ the metadata schema violations, the loader's emitter logic.
   walkthrough for the **consumer** path (you're using the SDK in
   an application).  This page is the **contributor** equivalent.
 - [`docs/zephyr-version-policy.md`](zephyr-version-policy.md) --
-  why we pin to v4.4.2.
+  why we pin to v4.5.0.
 - [`docs/troubleshooting.md`](troubleshooting.md) -- diagnostic
   cookbook for common build failures.

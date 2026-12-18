@@ -13,6 +13,7 @@ som:
                             # (generative) this example dispatches inference
                             # to, plus the on-die VeriSilicon ISP Pico
                             # (vsi,isp-pico) + JPEG encoder.
+  hw_rev: r2
 
 preset: e1m-evk            # Forks the EVK preset.  lsm6dso + ssd1306 are
                            # NOT soldered on the EVK -- this demo attaches

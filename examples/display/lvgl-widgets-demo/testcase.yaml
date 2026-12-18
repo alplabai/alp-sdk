@@ -8,7 +8,7 @@ sample:
     knob.  native_sim builds the UI against the dummy display; AEN
     target build verifies the cross-compile.
 common:
-  tags: lvgl demo example
+  tags: [lvgl, demo, example]
 tests:
   alp_sdk.examples.lvgl_widgets_demo.native_sim:
     platform_allow: native_sim/native/64

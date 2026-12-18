@@ -184,7 +184,7 @@ jobs:
           git config --global http.lowSpeedTime 30
           mkdir -p zephyrproject
           cd zephyrproject
-          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.2 .
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 .
           # `west init` stays OUTSIDE the loop -- it refuses on an
           # already-initialised workspace, so retrying it would fail
           # attempt 2 at `init` instead of at whatever stalled.
@@ -211,7 +211,7 @@ jobs:
           path: |
             ${{ github.workspace }}/zephyrproject/modules
             ${{ github.workspace }}/zephyrproject/zephyr
-          key: zephyr-v4.4.2-tier-a-${{ runner.os }}
+          key: zephyr-v4.5.0-tier-a-${{ runner.os }}
 
       - name: Cache ccache objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

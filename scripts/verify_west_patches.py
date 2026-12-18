@@ -20,11 +20,9 @@ every layer under it also succeeds: `bootstrap.sh` succeeds, the build succeeds,
 the flash succeeds. The first symptom is a board that does not boot the
 application, which reads as a hardware fault and costs bench time.
 
-`zephyr/patches/mcuboot/0001-flash_map_extended-alif-mram-base.patch` is the
-load-bearing one: without it `flash_device_base()` has no
-`alif_mram_flash_controller` handling, so MCUboot computes the chainload vector
-table as `0x0 + 0x10000 + 0x800` -- an address in unused ITCM -- and cannot
-chainload the application from MRAM.
+`zephyr/patches/mcuboot/0002-bootutil_misc-reject-erased-swap_size-trailer.patch`
+is the kind that matters here: without it an erased `swap_size` reads back as a
+valid 0 on the 0x00-erase MRAM and a swap silently does nothing.
 
 HOW IT CHECKS
 -------------

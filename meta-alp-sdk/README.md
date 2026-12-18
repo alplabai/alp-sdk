@@ -40,9 +40,9 @@ meta-alp-sdk/
 │       └── include/
 │           └── e1m-v2m-deepx.inc        # Shared DEEPX block `require`d by the three V2M confs above.
 ├── dynamic-layers/
-│   ├── ros2-humble-layer/               # parsed ONLY with upstream meta-ros2-humble in bblayers.
+│   ├── ros2-jazzy-layer/               # parsed ONLY with upstream meta-ros2-jazzy in bblayers.
 │   │   ├── recipes-core/packagegroups/packagegroup-alp-ros.bb
-│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Humble).
+│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Jazzy).
 │   ├── meta-alif-ensemble/
 │   │   └── recipes-kernel/linux/
 │   │       └── linux-alif_%.bbappend    # E1M-AEN console routing (parsed only when meta-alif-ensemble is in bblayers.conf).
@@ -246,18 +246,15 @@ bitbake-layers add-layer ../meta-rz-features/meta-rz-opencva
 bitbake-layers add-layer ../meta-rz-features/meta-rz-codecs
 bitbake-layers add-layer ../meta-econsys
 
-# 4b. ROS 2 (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not in
-#     the BSP tarball.  Without these layers every alp-image-* still builds,
-#     ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Optional Renesas compat layer
-#     from rzv_ros: add it ONLY together with meta-ros AND meta-rz-graphics
-#     (its bbappends are not dynamic and fail the parse otherwise; its licence
-#     is unasserted upstream -- docs/bring-up-ros2.md).
+# 4b. ROS 2 Jazzy (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not
+#     in the BSP tarball.  Without these layers every alp-image-* still
+#     builds, ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Pinned like the
+#     other layers (see the layer table): scarthgap @ 8ac866be.
 git clone -b scarthgap https://github.com/ros/meta-ros ../meta-ros
+git -C ../meta-ros checkout 8ac866be53a95427e8bec772a07361a529cea3bc
 bitbake-layers add-layer ../meta-ros/meta-ros-common
 bitbake-layers add-layer ../meta-ros/meta-ros2
-bitbake-layers add-layer ../meta-ros/meta-ros2-humble
-git clone https://github.com/renesas-rz/rzv_ros ../rzv_ros
-bitbake-layers add-layer ../rzv_ros/yocto/meta-rz-features-ros/meta-rzv2-ros-humble
+bitbake-layers add-layer ../meta-ros/meta-ros2-jazzy
 
 # 5. Add meta-alp-sdk:
 git clone https://github.com/alplabai/alp-sdk ../alp-sdk
@@ -307,25 +304,27 @@ See the edge-vs-prod posture table + `DISTRO=alp` notes in
 
 The one supported command for a ROS 2-carrying image is steps 4b + 7 + 8
 above: `MACHINE = "e1m-v2n101-a55"` (or `e1m-v2m101-a55`), then
-`bitbake alp-image-edge`, with `meta-ros2-humble` added to `bblayers.conf`
+`bitbake alp-image-edge`, with `meta-ros2-jazzy` added to `bblayers.conf`
 (`ALP_ENABLE_ROS2` then defaults to `1`).
 `alp-image-edge.bb` turns on `IMAGE_FEATURES += "alp-ros"`, which
 `alp-image-common.inc`'s `FEATURE_PACKAGES_alp-ros` maps to
 `packagegroup-alp-ros` -- whose `RDEPENDS:${PN}` names both `rclcpp` and
-`alp-perception` (`dynamic-layers/ros2-humble-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
-Host build 2026-11-08 (MACHINE `e1m-v2n101-a55`): `bitbake alp-perception`
-and `bitbake alp-image-edge` both exit 0, and the image's `.rootfs.manifest`
-lists `rclcpp` 16.0.19+1 and `alp-perception` 0.18.0. `e1m-v2m101-a55` was not
-built. meta-ros revision: the tree used (`meta-ros`, `meta-ros2-humble`,
-`LAYERSERIES_COMPAT` `scarthgap`) is a plain directory copy with no `.git`, so
-no commit SHA can be recovered; its superflore stamp is
-`ROS_SUPERFLORE_GENERATION_DATETIME = "20260328170608"`. To repeat the build
-reproducibly, use a git clone of meta-ros on `scarthgap` and record its commit.
+`alp-perception` (`dynamic-layers/ros2-jazzy-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
+Host build 2026-12-17 (ROS 2 Jazzy, meta-ros `8ac866be53a95427e8bec772a07361a529cea3bc`,
+MACHINE `e1m-v2m103-a55`): `bitbake -k packagegroup-alp-ros alp-perception
+-c package_write_rpm` exits 0 (4924 tasks, none failed); it writes
+`packagegroup-alp-ros-1.0-r0.noarch.rpm` and
+`alp-perception-0.18.0-r0.e1m_v2m103_a55.rpm` (rclcpp 28.1.22-1 in the closure). The full
+`bitbake alp-image-edge` image (and `e1m-v2n101-a55`) was not re-run on
+Jazzy. A board smoke test: `ros2 pkg list | grep alp_perception`,
+`ros2 launch alp_perception perception.launch.py`, `ros2 topic list`
+(expects `/alp/imu`, `/alp/rail_3v3`, `/alp/image`, `/alp/detections`).
 `tests/scripts/test_library_layer.py`
 (`test_ros2_edge_image_pulls_rclcpp_and_alp_perception`) pins the dependency
 chain so it cannot silently drift. `ros2.yaml` stays Tier B: ADR 0018 Tier A
-requires a CI build, and only this one-off host build exists. Tier A needs an
-internal `bitbake` `workflow_dispatch` CI lane.
+requires a CI build, and only this one-off host build exists. Tier A needs the
+internal `bitbake` lane's layer set (`alp-sdk-internal` `ci/templateconf/bblayers.conf.sample`)
+moved to `meta-ros2-jazzy` and that lane green.
 
 The resulting `alp-image-edge-<machine>.wic[.gz]` is the kernel +
 rootfs (the bootloader is production-flashed by Alp).  See

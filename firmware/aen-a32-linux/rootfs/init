@@ -1,0 +1,14 @@
+#!/bin/sh
+mount -t proc     proc     /proc
+mount -t sysfs    sysfs    /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+echo
+echo "==============================================="
+echo " Alp E1M-AEN EVK -- Linux on the Alif E8 A32"
+echo "==============================================="
+uname -a
+echo "memory : $(grep MemTotal /proc/meminfo)"
+echo "root   : $(mount | grep ' / ')"
+echo
+exec /bin/sh

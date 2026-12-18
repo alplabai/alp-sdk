@@ -8,7 +8,7 @@ sample:
     (lv_demo_music() only animates).  native_sim builds the UI
     against the dummy display; AEN target verifies the cross-compile.
 common:
-  tags: lvgl demo example display
+  tags: [lvgl, demo, example, display]
 tests:
   alp_sdk.examples.lvgl_music_player.native_sim:
     platform_allow: native_sim/native/64

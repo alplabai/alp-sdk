@@ -345,7 +345,7 @@ incompatible library into an app linked against the old one: moving to the next
 line means a new image, not `opkg upgrade`. The feed publishes only an
 allowlist of our packages (`alp-sdk`, `alp-sdk-dev`,
 `alp-devkit-feed-config`) from the `all` and machine-arch dirs; it carries no
-tune-arch (`cortexa55`/`aarch64`) packages and no poky/BSP packages. It can
+tune-arch (`cortexa55-nocrypto` on N44 machines, `cortexa55` on N48, `aarch64`) packages and no poky/BSP packages. It can
 therefore only **upgrade packages already in the image** whose dependencies are
 already installed: a package that adds a new dependency, or `alp-sdk-dev` when the
 image lacks its tune-arch RDEPENDS, cannot be resolved from it. The example

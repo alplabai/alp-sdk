@@ -6,7 +6,8 @@
 #   e1m-v2n-som.dtsi    on-module V2N: dual GbE PHYs, eMMC, xSPI NOR,
 #                       DRP-AI reserved memory, core rails.
 #   e1m-v2n-ownership.dtsi  GENERATED (scripts/gen_linux_ownership_dt.py): the
-#                       per-product core-ownership nodes (UART0/1, SPI0, CAN-FD).
+#                       per-product core-ownership nodes (UART0/1, SPI0, I3C, SCI-B
+#                       SPI1/SPI2, CAN-FD).
 #   e1m-v2n-drpai.dtsi  the &drpai0 enable that claims that reserved memory.
 #                       Installed ONLY when meta-rz-drpai is in bblayers
 #                       (it creates the label); stubbed out otherwise --

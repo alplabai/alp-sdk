@@ -83,7 +83,7 @@
 #include <zephyr/sys/crc.h>
 
 #if defined(CONFIG_VIDEO)
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/video.h>
 #endif
 
 /* The ISP node (status + tpg-* properties set by the board overlay). */

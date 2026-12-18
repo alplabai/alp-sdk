@@ -11,9 +11,9 @@
  * phy-handle at it instead of the default fixed-link eth_phy.
  *
  * COMPILE-PROOF in CI (see the mdio-managed test entry in testcase.yaml):
- * closes that the mdio_dwmac_alif driver binds, phy_ti_dp83825 binds on the
- * bus, and the upstream eth_dwmac core's phy_link path compiles with a
- * managed PHY.
+ * closes that the upstream snps,dwmac-mdio driver binds, phy_ti_dp83825
+ * binds on the bus, and the upstream DWC Ethernet QoS core's phy_link path
+ * compiles with a managed PHY.
  *
  * The MDIO layer itself HAS since been exercised on real E8 silicon by a
  * Flow C ITCM RAM-run of this variant (#1244):

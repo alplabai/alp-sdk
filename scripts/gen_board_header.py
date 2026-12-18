@@ -405,6 +405,47 @@ def apply_rev_routes(routes: dict[str, Any], rev: dict[str, Any]) -> dict[str, A
     return out
 
 
+def rev_changes_routes(rev: dict[str, Any] | None) -> bool:
+    """True when a `hw_revisions.<rN>` entry overrides or removes routes,
+    i.e. when the generated header carries an `#ifdef` block for it."""
+    rev = rev or {}
+    return bool(rev.get("route_overrides") or rev.get("route_removals"))
+
+
+def rev_selector_define(board_name: str, rev_id: str) -> str:
+    """`E1M-EVK`, `r3` -> `ALP_E1M_EVK_HW_REV_R3`: the macro the generated
+    header's per-revision block keys on.  The build orchestrator derives
+    the same name from board.yaml's carrier `hw_rev:` (#3163), so the two
+    sides read it from here and cannot spell it differently.  A rev key may
+    carry `-` (schema `^[a-z0-9_-]+$`), which is not a C identifier
+    character, so it maps to `_` (`r3-a` -> `..._HW_REV_R3_A`)."""
+    rev = rev_id.upper().replace("-", "_")
+    return f"ALP_{_board_slug(board_name).upper()}_HW_REV_{rev}"
+
+
+def board_rev_selector(board: dict[str, Any] | None,
+                       rev_id: str | None) -> str | None:
+    """The selector macro a build must define for carrier revision `rev_id`
+    of `board` (a resolved board preset), or None when that revision does
+    not change routes -- the default revision and route-identical ones emit
+    nothing, so their builds stay byte-identical (#3163)."""
+    board = board or {}
+    if not (board.get("name") and rev_id):
+        return None
+    if not rev_changes_routes((board.get("hw_revisions") or {}).get(rev_id)):
+        return None
+    return rev_selector_define(board["name"], rev_id)
+
+
+def board_rev_routes(board: dict[str, Any], rev_id: str | None) -> dict[str, Any]:
+    """`e1m_routes:` as carrier revision `rev_id` sees them (base routes when
+    `rev_id` is unset or names no revision).  Shared by the composed route
+    table so it applies the same overrides as the generated header."""
+    routes = board.get("e1m_routes") or {}
+    rev = (board.get("hw_revisions") or {}).get(rev_id) if rev_id else None
+    return apply_rev_routes(routes, rev) if rev_changes_routes(rev) else routes
+
+
 def _emit_rev_overrides(slug: str, routes: dict[str, Any],
                         revisions: dict[str, Any]) -> list[str]:
     """One `#ifdef ALP_<BOARD>_HW_REV_<REV>` block per revision that
@@ -412,7 +453,7 @@ def _emit_rev_overrides(slug: str, routes: dict[str, Any],
     Builds that do not define the selector see the base routes only."""
     out: list[str] = []
     for rev_id, rev in sorted(revisions.items()):
-        if not (rev.get("route_overrides") or rev.get("route_removals")):
+        if not rev_changes_routes(rev):
             continue
         base = {e["macro"]: e for es in routes.values() for e in es}
         eff = {e["macro"]: e for es in apply_rev_routes(routes, rev).values()
@@ -421,7 +462,7 @@ def _emit_rev_overrides(slug: str, routes: dict[str, Any],
                 f"/* Hardware revision {rev_id}: routes that differ from the default */",
                 "/* ------------------------------------------------------------------ */",
                 "",
-                f"#ifdef ALP_{slug.upper()}_HW_REV_{rev_id.upper()}"]
+                f"#ifdef {rev_selector_define(slug, rev_id)}"]
         for macro in base:
             if macro not in eff:
                 out.append(f"#undef {macro}")

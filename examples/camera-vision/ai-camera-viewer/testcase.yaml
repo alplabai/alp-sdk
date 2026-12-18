@@ -9,7 +9,7 @@ sample:
     bounding-box overlay.  Customers swap som.sku to compare
     NPU variants without app-source changes.
 common:
-  tags: lvgl ai inference demo example marketing showcase
+  tags: [lvgl, ai, inference, demo, example, marketing, showcase]
 tests:
   alp_sdk.examples.ai_camera_viewer.native_sim:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf
