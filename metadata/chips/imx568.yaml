@@ -24,7 +24,7 @@ notes: |
   controller (I2C 0x10) in front of the sensor (I2C 0x1a) and describes the
   sensor type, mono/colour variant, lane counts, lane data rates and mode table
   in the module's descriptor.  The Linux driver (kernel patch
-  0036-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch,
+  0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch,
   vendor GPL-2.0 vc_mipi) reads that at probe, so the mono and colour modules
   share one DT node and one driver.
 

@@ -92,7 +92,7 @@ SRC_URI:append = " \
     file://0031-gpio-gd32-bridge-gate-IO15-IO26-on-protocol-minor-16.patch \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
-    file://0036-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch \
+    file://0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
