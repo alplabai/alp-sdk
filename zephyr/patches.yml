@@ -567,7 +567,7 @@ patches:
       The bench history behind the figures is kept as comments in the files. Silicon
       re-bench of the moved calibration is tracked by alp-sdk#3150.
   - path: hal_alif/0014-isp-sensor-params-imx335.patch
-    sha256sum: c6a0af3b9148266e8089f751ecd8135f676eac87d90045997b9d38c5c6db1eae
+    sha256sum: e74c096aed2186b35499b0746f2a49f69c7d47f6a31532b4f9224e1692ddfe4b
     # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB

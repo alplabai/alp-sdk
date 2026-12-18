@@ -13,10 +13,10 @@ index 4577f41..b65add0 100644
 +  endif()
  endif()
 diff --git a/drivers/isp/Kconfig b/drivers/isp/Kconfig
-index 808ca1b..90a8a83 100644
+index 808ca1b..61cc432 100644
 --- a/drivers/isp/Kconfig
 +++ b/drivers/isp/Kconfig
-@@ -86,6 +86,7 @@ choice ISP_SENSOR_PARAMS
+@@ -86,9 +86,11 @@
  	prompt "ISP sensor parameter set"
  	default ISP_SENSOR_OV5647 if VIDEO_ISP_VSI_CALIB_OV5647
  	default ISP_SENSOR_IMX296 if VIDEO_ISP_VSI_CALIB_IMX296
@@ -24,7 +24,27 @@ index 808ca1b..90a8a83 100644
  	default ISP_SENSOR_OV5675 if VIDEO_OV5675
  	default ISP_SENSOR_ARX3A0 if VIDEO_ARX3A0
  	default ISP_SENSOR_MT9M114 if VIDEO_MT9M114
-@@ -141,6 +142,16 @@ config ISP_SENSOR_IMX296
++	default ISP_SENSOR_ARX3A0 if VIDEO_ISP_VSI
+ 	help
+ 	  Select exactly one sensor whose ISP calibration parameters
+ 	  (isp_calib_param) and AE sensor attributes (sensor_attributes)
+@@ -107,11 +109,13 @@
+ 
+ config ISP_SENSOR_ARX3A0
+ 	bool "ARX3A0"
+-	depends on VIDEO_ARX3A0
++	depends on VIDEO_ARX3A0 || VIDEO_ISP_VSI
+ 	help
+ 	  Compile ARX3A0-specific ISP calibration parameters and sensor
+ 	  attributes (arx3a0_isp_param_conf.c, arx3a0_sensor_attributes.c)
+-	  when the ARX3A0 sensor is connected to the ISP pipeline.
++	  when the ARX3A0 sensor is connected to the ISP pipeline. Also the
++	  fallback (alp-sdk addition) for a VIDEO_ISP_VSI build that selects no
++	  sensor calibration, e.g. one driven by the ISP test-pattern generator.
+ 
+ config ISP_SENSOR_MT9M114
+ 	bool "MT9M114"
+@@ -141,6 +145,16 @@
  	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
  	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX296.
  
