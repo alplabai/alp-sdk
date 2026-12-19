@@ -35,7 +35,7 @@
 		 * authoritative per-SKU DRAM size lives in the firmware
 		 * pack (U-Boot dts + TF-A DDR parameters), not here.  This
 		 * value is only the no-fixup fallback. */
-		reg = <0x0 0x48000000 0x1 0xf8000000>;
+		reg = <0x0 0x48000000 0x0 0xf8000000>;
 	};
 };
 
