@@ -22,7 +22,8 @@
  *
  * Backends:
  *   - **CMSIS-DSP** when `ALP_HAS_CMSIS_DSP=1` (preferred — `arm_fir_*`,
- *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`).
+ *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`, `arm_cmplx_mag_f32`,
+ *     `arm_q31_to_float`).
  *   - **Portable C fallback** otherwise (naive convolution + radix-2
  *     Cooley-Tukey).  Documented as O(N*M) / O(N^2) — fine for unit
  *     tests and small (~< 256-point) chains; not suitable for the hot
@@ -31,8 +32,9 @@
  *     today; AEN once the wave-2 bridge ships).
  *
  * @ref alp_dsp_decimator_t (streaming integer-ratio decimator) is
- * separate from the chain above: plain portable C on every target, no
- * backend selection.
+ * separate from the chain above, with no backend selection: it runs
+ * CMSIS-DSP's `arm_fir_decimate_q15` when `ALP_HAS_CMSIS_DSP=1` and
+ * portable C otherwise, and both give bit-identical output.
  *
  * Chain validation rules (enforced at @ref alp_dsp_chain_open):
  *   - 1..@ref ALP_DSP_MAX_STAGES stages.
@@ -609,6 +611,9 @@ alp_status_t alp_dsp_decimator_init(alp_dsp_decimator_t *dec, uint32_t ratio, ui
  * 256, ... frames per call) produces EXACTLY the same output samples,
  * in the same order, as feeding it in one call -- no dropped or
  * duplicated output frame at a block boundary.
+ *
+ * @par Stack: with `ALP_HAS_CMSIS_DSP=1` this call uses about 0.7 KB
+ *      of stack for the CMSIS state and de-interleave scratch.
  *
  * @param[in]  dec       Decimator from @ref alp_dsp_decimator_init.
  * @param[in]  in        Interleaved input samples, `in_frames *

@@ -10,3 +10,15 @@ tests:
     tags:
       - alp-sdk
       - dsp
+  # Same tests on the CMSIS-DSP kernels (#3203).
+  alp_sdk.dsp.chain.cmsis:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags:
+      - alp-sdk
+      - dsp

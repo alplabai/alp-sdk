@@ -11,13 +11,18 @@
  * Per-chain state (per-stage state + window samples + FFT scratch)
  * is struct dsp_be, owned by the backend and reached via
  * state->be_data; the dispatcher's handle (in dsp_ops.h) is a thin
- * wrapper.  CMSIS-DSP gating: ALP_HAS_CMSIS_DSP -> arm_fir /
- * arm_rfft_fast; otherwise portable-C convolution + radix-2 FFT.
+ * wrapper.  CMSIS-DSP gating: ALP_HAS_CMSIS_DSP -> arm_fir_f32,
+ * arm_biquad_cascade_df1_f32, arm_rfft_fast_f32 (length-specific init),
+ * arm_cmplx_mag_f32 and arm_q31_to_float; otherwise portable-C
+ * convolution, DF1 biquad loop, radix-2 FFT and sqrtf magnitudes.
  *
  * @par Cost: ROM varies with CMSIS-DSP linkage (8-30 KB).  RAM =
  *      sizeof(struct dsp_be) per backend slot = ~17 KB worst case
  *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 2 floats scratch
  *      + one window-sample buffer); two pool slots = ~34 KB static.
+ *      Helium builds with CMSIS-DSP add the biquad kernel's 1 KB
+ *      rearranged-coefficient table to every stage slot (about +5.4 KB
+ *      across the pool).
  * @par Performance: CMSIS-DSP soft-FP on M-class cores with FPU; on
  *      Cortex-M55 + Helium a future vendor backend will be ~5-10x
  *      faster.  On Cortex-M33 / native_sim this is the best portable
@@ -47,6 +52,23 @@
 #define ALP_DSP_USE_CMSIS 0
 #endif
 
+/* The Helium biquad kernel reads a per-section 8x4 table of rearranged
+ * coefficients that arm_biquad_cascade_df1_mve_init_f32 builds, not the
+ * plain {b0, b1, b2, a1, a2} array.  CONFIG_CMSIS_DSP_AUTOVECTORIZE is
+ * checked too: it reaches only the CMSIS-DSP library's own compile flags,
+ * so this file would otherwise build the table for a library running the
+ * plain-coefficient kernel. */
+#if ALP_DSP_USE_CMSIS && defined(ARM_MATH_MVEF) && !defined(ARM_MATH_AUTOVECTORIZE) && \
+    !defined(CONFIG_CMSIS_DSP_AUTOVECTORIZE)
+#define ALP_DSP_IIR_MVE_COEFFS 1
+#else
+#define ALP_DSP_IIR_MVE_COEFFS 0
+#endif
+
+#if ALP_DSP_USE_CMSIS && (ALP_DSP_MIN_FFT_POINTS != 32u || ALP_DSP_MAX_FFT_POINTS != 1024u)
+#error "rfft_fast_init() below dispatches 32..1024 points; update it with the FFT limits"
+#endif
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -67,7 +89,8 @@ typedef struct {
 	union {
 		struct {
 			uint16_t n_taps;
-			/* Taps stored f32 regardless of caller-supplied format. */
+			/* Taps stored f32 regardless of caller-supplied format, and
+			 * time-reversed on the CMSIS path (see copy_fir_taps). */
 			float taps[ALP_DSP_MAX_FIR_TAPS];
 			/* Portable path: delay line state[k] = x[n-1-k].  CMSIS path:
 			 * arm_fir_f32's state ring, sized n_taps + FIR_CMSIS_BLOCK - 1.
@@ -82,10 +105,20 @@ typedef struct {
 		} fir;
 		struct {
 			uint16_t n_sections;
-			/* coeffs[s] = { b0, b1, b2, a1, a2 } for section s. */
+			/* coeffs[s] = { b0, b1, b2, a1, a2 } for section s.  The CMSIS
+			 * path stores a1 and a2 negated: CMSIS adds a1*y[n-1] and
+			 * a2*y[n-2] where <alp/dsp.h> subtracts them. */
 			float coeffs[ALP_DSP_MAX_IIR_SECTIONS][5];
-			/* state[s] = { x[n-1], x[n-2], y[n-1], y[n-2] } (DF1). */
+			/* state[s] = { x[n-1], x[n-2], y[n-1], y[n-2] } (DF1) -- the
+			 * same layout arm_biquad_cascade_df1_f32 keeps. */
 			float state[ALP_DSP_MAX_IIR_SECTIONS][4];
+#if ALP_DSP_USE_CMSIS
+			/* Persistent instance, init'd once at open like the FIR's. */
+			arm_biquad_casd_df1_inst_f32 inst;
+#endif
+#if ALP_DSP_IIR_MVE_COEFFS
+			arm_biquad_mod_coef_f32 coeffs_mve[ALP_DSP_MAX_IIR_SECTIONS];
+#endif
 		} iir;
 		struct {
 			alp_dsp_window_kind_t shape;
@@ -165,11 +198,13 @@ static bool dsp_is_power_of_two(uint32_t v)
 	return (v != 0u) && ((v & (v - 1u)) == 0u);
 }
 
+#if !ALP_DSP_USE_CMSIS
 static float q31_to_f32(int32_t q)
 {
 	/* Q31 full-scale = 2^31; map to +/-1.0. */
 	return (float)q * (1.0f / 2147483648.0f);
 }
+#endif
 
 /* Saturating cast from float (sample magnitude in mV-scale) to int16. */
 static int16_t f32_to_i16_sat(float f)
@@ -259,6 +294,11 @@ static void fir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
  * safe if out == in.  Updates per-section state. */
 static void iir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *out)
 {
+#if ALP_DSP_USE_CMSIS
+	/* Persistent instance (init'd at open, a1/a2 already negated).  CMSIS
+	 * reads each input before writing its output, so in-place is safe. */
+	arm_biquad_cascade_df1_f32(&stage->u.iir.inst, in, out, (uint32_t)in_n);
+#else
 	for (size_t n = 0u; n < in_n; n++) {
 		float v = in[n];
 		for (uint16_t s = 0u; s < stage->u.iir.n_sections; s++) {
@@ -274,7 +314,35 @@ static void iir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 		}
 		out[n] = v;
 	}
+#endif
 }
+
+#if ALP_DSP_USE_CMSIS
+/* Length-specific rfft init: each arm_rfft_fast_init_<N>_f32 references
+ * only its own twiddle and bit-reversal tables, so the image carries the
+ * tables for 32..1024 points.  The generic arm_rfft_fast_init_f32 also
+ * pulls in the 2048- and 4096-point tables, which <alp/dsp.h> never
+ * accepts. */
+static arm_status rfft_fast_init(arm_rfft_fast_instance_f32 *inst, uint16_t n)
+{
+	switch (n) {
+	case 32u:
+		return arm_rfft_fast_init_32_f32(inst);
+	case 64u:
+		return arm_rfft_fast_init_64_f32(inst);
+	case 128u:
+		return arm_rfft_fast_init_128_f32(inst);
+	case 256u:
+		return arm_rfft_fast_init_256_f32(inst);
+	case 512u:
+		return arm_rfft_fast_init_512_f32(inst);
+	case 1024u:
+		return arm_rfft_fast_init_1024_f32(inst);
+	default:
+		return ARM_MATH_ARGUMENT_ERROR;
+	}
+}
+#endif
 
 /* Portable in-place radix-2 Cooley-Tukey FFT.  N MUST be a
  * power-of-two; chain validation already enforces this.
@@ -349,9 +417,13 @@ static alp_status_t copy_fir_taps(const alp_dsp_fir_params_t *src, dsp_stage_t *
 		}
 	} else if (src->coeff_format == ALP_DSP_COEFF_FORMAT_Q31) {
 		const int32_t *p = (const int32_t *)src->taps;
+#if ALP_DSP_USE_CMSIS
+		arm_q31_to_float(p, dst->u.fir.taps, src->n_taps);
+#else
 		for (uint16_t i = 0u; i < src->n_taps; i++) {
 			dst->u.fir.taps[i] = q31_to_f32(p[i]);
 		}
+#endif
 	} else {
 		return ALP_ERR_INVAL;
 	}
@@ -360,6 +432,14 @@ static alp_status_t copy_fir_taps(const alp_dsp_fir_params_t *src, dsp_stage_t *
 		dst->u.fir.state[i] = 0.0f;
 	}
 #if ALP_DSP_USE_CMSIS
+	/* arm_fir_f32 applies pCoeffs[0] to the OLDEST sample in its window,
+	 * so it wants the taps time-reversed ({b[N-1], ..., b[0]}); <alp/dsp.h>
+	 * taps[0] multiplies the newest.  Reverse once here. */
+	for (uint16_t i = 0u, j = (uint16_t)(dst->u.fir.n_taps - 1u); i < j; i++, j--) {
+		const float t      = dst->u.fir.taps[i];
+		dst->u.fir.taps[i] = dst->u.fir.taps[j];
+		dst->u.fir.taps[j] = t;
+	}
 	/* Init the persistent CMSIS instance ONCE (state carries across
 	 * apply calls thereafter).  State buffer holds n_taps + block - 1
 	 * floats, which fits the enlarged state[] above. */
@@ -401,6 +481,25 @@ static alp_status_t copy_iir_coeffs(const alp_dsp_iir_params_t *src, dsp_stage_t
 			dst->u.iir.state[s][k] = 0.0f;
 		}
 	}
+#if ALP_DSP_USE_CMSIS
+	/* Negate a1/a2 once here so the per-sample kernel needs no sign fix. */
+	for (uint16_t s = 0u; s < dst->u.iir.n_sections; s++) {
+		dst->u.iir.coeffs[s][3] = -dst->u.iir.coeffs[s][3];
+		dst->u.iir.coeffs[s][4] = -dst->u.iir.coeffs[s][4];
+	}
+#if ALP_DSP_IIR_MVE_COEFFS
+	arm_biquad_cascade_df1_mve_init_f32(&dst->u.iir.inst,
+	                                    (uint8_t)dst->u.iir.n_sections,
+	                                    &dst->u.iir.coeffs[0][0],
+	                                    dst->u.iir.coeffs_mve,
+	                                    &dst->u.iir.state[0][0]);
+#else
+	arm_biquad_cascade_df1_init_f32(&dst->u.iir.inst,
+	                                (uint8_t)dst->u.iir.n_sections,
+	                                &dst->u.iir.coeffs[0][0],
+	                                &dst->u.iir.state[0][0]);
+#endif
+#endif
 	return ALP_OK;
 }
 
@@ -699,10 +798,28 @@ static alp_status_t fft_apply_core(struct dsp_be *be, float *out_bins, size_t ou
          * bins packed into N floats with DC and Nyquist real-valued
          * in slots 0 and 1.  Unpack into our full N-bin layout. */
 		arm_rfft_fast_instance_f32 inst;
-		if (arm_rfft_fast_init_f32(&inst, n) != ARM_MATH_SUCCESS) {
+		if (rfft_fast_init(&inst, n) != ARM_MATH_SUCCESS) {
 			return ALP_ERR_IO;
 		}
 		arm_rfft_fast_f32(&inst, be->fft_re, be->fft_scratch, 0u);
+		if (fft->u.fft.output != ALP_DSP_FFT_OUTPUT_COMPLEX) {
+			/* Magnitudes straight from the packed layout: bins 1..N/2-1
+			 * are interleaved (re, im) pairs from slot 2 on, which is
+			 * what arm_cmplx_mag_f32 takes; DC and Nyquist are real. */
+			out_bins[0] = fabsf(be->fft_scratch[0]);
+			arm_cmplx_mag_f32(&be->fft_scratch[2], &out_bins[1], (uint32_t)(n / 2u - 1u));
+			out_bins[n / 2u] = fabsf(be->fft_scratch[1]);
+			if (fft->u.fft.output == ALP_DSP_FFT_OUTPUT_MAGNITUDE_ONESIDED) {
+				*got = (size_t)half1;
+				return ALP_OK;
+			}
+			/* Two-sided: |X[N-k]| == |X[k]| for real input. */
+			for (uint16_t k = 1u; k < n / 2u; k++) {
+				out_bins[n - k] = out_bins[k];
+			}
+			*got = (size_t)n;
+			return ALP_OK;
+		}
 		/* Re-spread CMSIS's packed layout into our (re, im) arrays. */
 		be->fft_re[0]      = be->fft_scratch[0]; /* DC re   */
 		be->fft_im[0]      = 0.0f;               /* DC im=0 */
@@ -720,6 +837,7 @@ static alp_status_t fft_apply_core(struct dsp_be *be, float *out_bins, size_t ou
 	fft_radix2_inplace(be->fft_re, be->fft_im, n);
 #endif
 
+	/* The CMSIS path returns its magnitudes above; only COMPLEX gets here. */
 	switch (fft->u.fft.output) {
 	case ALP_DSP_FFT_OUTPUT_COMPLEX:
 		for (uint16_t k = 0u; k < n; k++) {

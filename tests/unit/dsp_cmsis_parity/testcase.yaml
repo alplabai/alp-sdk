@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Each scenario checks the SDK against the same reference model of the
+# portable C.  .portable proves the model matches the portable path;
+# .cmsis proves the CMSIS-DSP path matches the model (CMSIS-DSP builds
+# as scalar C on native_sim).
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp
+    - dsp
+    - audio
+    - unit
+tests:
+  alp.unit.dsp_cmsis_parity.portable: {}
+  alp.unit.dsp_cmsis_parity.cmsis:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y

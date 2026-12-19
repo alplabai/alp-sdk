@@ -10,3 +10,16 @@ tests:
       - alp
       - dsp
       - unit
+  # Same tests on the arm_fir_decimate_q15 path (#3203).
+  alp.unit.dsp_decimator.cmsis:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags:
+      - alp
+      - dsp
+      - unit

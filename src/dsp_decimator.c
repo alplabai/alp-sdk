@@ -3,9 +3,14 @@
  *
  * Streaming integer-ratio decimator for <alp/dsp.h> (#2134).
  *
- * Plain portable C with no backend and no pool, so it lives apart from the
+ * No backend and no pool, so it lives apart from the
  * chain dispatcher (dsp_dispatch.c): the audio-in backend links it to
  * resample PDM capture without paying for the chain API's handle pool.
+ *
+ * With CMSIS-DSP linked (ALP_HAS_CMSIS_DSP=1) the filter runs through
+ * arm_fir_decimate_q15 (Helium on Cortex-M55); otherwise the portable C
+ * loop below.  Both produce the same output, bit for bit: see
+ * decim_process_cmsis() for why.
  */
 
 #include <stddef.h>
@@ -13,6 +18,15 @@
 #include <string.h>
 
 #include <alp/dsp.h>
+
+#include "alp_sat.h"
+
+#if defined(ALP_HAS_CMSIS_DSP) && (ALP_HAS_CMSIS_DSP == 1)
+#include <arm_math.h>
+#define ALP_DECIM_USE_CMSIS 1
+#else
+#define ALP_DECIM_USE_CMSIS 0
+#endif
 
 /* ================================================================== */
 /* Streaming integer-ratio decimator (#2134)                           */
@@ -176,6 +190,107 @@ alp_status_t alp_dsp_decimator_reset(alp_dsp_decimator_t *dec)
 	return ALP_OK;
 }
 
+#if ALP_DECIM_USE_CMSIS
+/* Output frames per arm_fir_decimate_q15 call.  Bounds the stack scratch
+ * below (about 0.7 KB at ratio 6) while spreading CMSIS's per-call
+ * (taps - 1)-sample state shift over 16 outputs. */
+#define DECIM_CMSIS_BLOCK_OUT 16u
+/* Largest ratio _alp_dsp_decim_lookup() accepts. */
+#define DECIM_CMSIS_MAX_RATIO 6u
+
+/*
+ * CMSIS-DSP decimator, bit-identical to the portable loop in
+ * alp_dsp_decimator_process():
+ *  - arm_fir_decimate_q15 (not the _fast_ variant, whose 32-bit
+ *    accumulator can wrap) sums q15 x q15 products in 64 bits on every
+ *    build (scalar C, SMLALD, Helium VMLALDAV), shifts right by 15 and
+ *    saturates to int16.  The portable loop does the same.  Integer
+ *    addition is exact and the sum cannot overflow 64 bits, so tap order
+ *    and the portable loop's symmetric-tap pairing do not change the
+ *    result.
+ *  - CMSIS applies pCoeffs[0] to the OLDEST window sample and the
+ *    portable loop applies coeffs[0] to the oldest too (the tables are
+ *    symmetric anyway).
+ *  - CMSIS emits an output for the FIRST sample of each `ratio`-sample
+ *    block; the portable loop emits one when the ratio-th sample arrives.
+ *    So the CMSIS input starts at the frame that completes this call's
+ *    first output, with the taps - 1 samples before it as the state.
+ * The persistent history ring and phase are then advanced exactly as the
+ * portable loop advances them, so either path can follow the other.
+ */
+static void decim_process_cmsis(alp_dsp_decimator_t *dec,
+                                const int16_t       *in,
+                                size_t               in_frames,
+                                int16_t             *out,
+                                size_t               n_out)
+{
+	const uint32_t taps  = ALP_DSP_DECIMATOR_TAPS;
+	const uint32_t ratio = dec->ratio;
+	const uint8_t  n_ch  = dec->n_channels;
+	/* Index (in frames) of the input whose arrival completes output 0. */
+	const size_t first = (size_t)(ratio - 1u - dec->phase);
+
+	q15_t state[ALP_DSP_DECIMATOR_TAPS - 1u + DECIM_CMSIS_BLOCK_OUT * DECIM_CMSIS_MAX_RATIO];
+	q15_t src[DECIM_CMSIS_BLOCK_OUT * DECIM_CMSIS_MAX_RATIO];
+	q15_t dst[DECIM_CMSIS_BLOCK_OUT];
+
+	for (uint8_t ch = 0u; ch < n_ch && n_out > 0u; ch++) {
+		/* The last `taps` samples before this call, oldest first. */
+		const int16_t *hist = &dec->history[ch][dec->write_idx[ch]];
+		/* Over the stream S = hist ++ (this channel of in[]), output 0's
+		 * window ends at S[taps + first], so the state is the taps - 1
+		 * samples S[first + 1 .. first + taps - 1]. */
+		for (uint32_t t = 0u; t < taps - 1u; t++) {
+			const size_t i = first + 1u + t;
+			state[t]       = (i < taps) ? hist[i] : in[(i - taps) * n_ch + ch];
+		}
+		arm_fir_decimate_instance_q15 inst = {
+			.M       = (uint8_t)ratio,
+			.numTaps = (uint16_t)taps,
+			.pCoeffs = dec->coeffs,
+			.pState  = state,
+		};
+		size_t next_in = first;
+		for (size_t done = 0u; done < n_out;) {
+			const size_t blk_out =
+			    ((n_out - done) < DECIM_CMSIS_BLOCK_OUT) ? (n_out - done) : DECIM_CMSIS_BLOCK_OUT;
+			const size_t blk_in = blk_out * ratio;
+			/* De-interleave this channel.  The last block runs up to
+			 * ratio - 1 frames past the end of in[]; those only enter the
+			 * state (never an output), so feed zeros. */
+			for (size_t t = 0u; t < blk_in; t++) {
+				const size_t i = next_in + t;
+				src[t]         = (i < in_frames) ? in[i * n_ch + ch] : 0;
+			}
+			arm_fir_decimate_q15(&inst, src, dst, (uint32_t)blk_in);
+			for (size_t j = 0u; j < blk_out; j++) {
+				out[(done + j) * n_ch + ch] = dst[j];
+			}
+			done += blk_out;
+			next_in += blk_in;
+		}
+	}
+
+	/* Advance the history ring as the portable loop would.  Only the last
+	 * `taps` frames survive, so earlier ones are skipped. */
+	const size_t skip = (in_frames > taps) ? (in_frames - taps) : 0u;
+	for (uint8_t ch = 0u; ch < n_ch; ch++) {
+		uint32_t widx = (uint32_t)((dec->write_idx[ch] + skip) % taps);
+		for (size_t i = skip; i < in_frames; i++) {
+			const int16_t x               = in[i * n_ch + ch];
+			dec->history[ch][widx]        = x;
+			dec->history[ch][widx + taps] = x;
+			widx++;
+			if (widx == taps) {
+				widx = 0u;
+			}
+		}
+		dec->write_idx[ch] = widx;
+	}
+	dec->phase = (uint32_t)((dec->phase + in_frames) % ratio);
+}
+#endif
+
 alp_status_t alp_dsp_decimator_process(alp_dsp_decimator_t *dec,
                                        const int16_t       *in,
                                        size_t               in_frames,
@@ -196,6 +311,11 @@ alp_status_t alp_dsp_decimator_process(alp_dsp_decimator_t *dec,
 		return ALP_ERR_OUT_OF_RANGE;
 	}
 
+#if ALP_DECIM_USE_CMSIS
+	decim_process_cmsis(dec, in, in_frames, out, exact_out);
+	*out_frames = exact_out;
+	return ALP_OK;
+#else
 	const uint32_t taps     = ALP_DSP_DECIMATOR_TAPS;
 	const uint32_t half     = taps / 2u; /* 67 symmetric pairs + 1 centre tap. */
 	const int16_t *coeffs   = dec->coeffs;
@@ -235,17 +355,13 @@ alp_status_t alp_dsp_decimator_process(alp_dsp_decimator_t *dec,
 			 * every toolchain this SDK targets), then saturate: the
 			 * Kaiser-windowed filter has unity DC gain but a transient
 			 * combination of taps can still nudge the sum a few counts
-			 * past full scale. */
-			int64_t y = acc >> 15;
-			if (y > INT16_MAX) {
-				y = INT16_MAX;
-			} else if (y < INT16_MIN) {
-				y = INT16_MIN;
-			}
-			out[produced * n_ch + ch] = (int16_t)y;
+			 * past full scale.  acc >> 15 is bounded by the tap table's
+			 * absolute sum (< 2^17), so it fits int32_t. */
+			out[produced * n_ch + ch] = alp_sat_s16((int32_t)(acc >> 15));
 		}
 		produced++;
 	}
 	*out_frames = produced;
 	return ALP_OK;
+#endif
 }
