@@ -380,6 +380,17 @@ FILES:${PN}-dev += "${libdir}/libalp_sdk.so    \
                     ${includedir}/alp/*.h      \
                     ${includedir}/alp/chips/*.h"
 
+# Keep the package names `alp-sdk` / `alp-sdk-dev`. debian.bbclass would
+# otherwise rename them after the library soname (`libalp-sdk0.18`,
+# `libalp-sdk-dev`), so the name would change every minor and never match
+# the dev-kit feed allowlist in scripts/package_devkit_feed.sh or the
+# package names in docs/build-yocto-v2n.md (#2854).
+DEBIAN_NOAUTONAME:${PN} = "1"
+DEBIAN_NOAUTONAME:${PN}-dev = "1"
+DEBIAN_NOAUTONAME:${PN}-dbg = "1"
+DEBIAN_NOAUTONAME:${PN}-src = "1"
+DEBIAN_NOAUTONAME:${PN}-staticdev = "1"
+
 # Runtime library deps (libc, the libgcc_s package, and libstdc++ when
 # the C++ DEEPX backend is compiled in) are derived automatically by
 # OE's shlibs packaging step from what libalp_sdk.so actually links --
