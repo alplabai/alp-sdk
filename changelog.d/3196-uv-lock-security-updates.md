@@ -1,0 +1,3 @@
+### Security — `uv.lock` pins patched PyJWT, mcp and opentelemetry-api (#3196)
+
+**The lockfile now resolves PyJWT 2.15.1, mcp 2.3.0 (Python 3.10) or 2.4.0 (Python 3.11 and later), and opentelemetry-api 1.46.2.** These packages come in through the optional `mcp` extra of `alp-sdk-cli`. The previous pins, PyJWT 2.13.0, mcp 2.1.1 and opentelemetry-api 1.44.0, had 22 open Dependabot advisories between them, one of them critical. Apart from these three, only `mcp-types` follows mcp, and `pydantic` 2.14.4 with `pydantic-core` 2.50.5 is added for Python 3.15 and later. The lock's own `alp-sdk-cli` entry now reads 0.19.0, the version in `pyproject.toml`; `pyproject.toml` itself is unchanged.
