@@ -31,7 +31,7 @@ not used; the Alp images pick ROS packages through the `alp-ros` feature group.
 collection `ros2-jazzy-layer` is in `bblayers.conf`, so builds without
 `meta-ros` parse and build as before (no `BBMASK` needed).
 
-Add to the build, after the RZ AI SDK BSP v6.30 layers (see
+Add to the build, after the RZ AI SDK BSP v8.00 layers (see
 [`../meta-alp-sdk/README.md`](../meta-alp-sdk/README.md) steps 1-5):
 
 ```bash

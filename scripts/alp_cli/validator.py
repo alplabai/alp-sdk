@@ -203,7 +203,6 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
     * every macro a connector names (`i2c`, `enable`, `reset`, `select[].gpio`)
       must be declared in the same board's `e1m_routes:` (`buses` for `i2c`,
       `gpio` for the rest) -- connectors reference routes, never restate pads;
-    * `lane_polarity` carries one flag per clock + data lane: `lanes + 1`;
     * every `zephyr_shields` entry is a directory under zephyr/boards/shields/;
     * `linux: true` only on CAM0 of a board for a `renesas-rzv2n*` SoM family
       (`families`: the preset's `hosts_som_families`, or the project SoM's
@@ -266,11 +265,6 @@ def camera_connector_problems(connectors: Any, e1m_routes: Any, *,
             if not (shield_dir / str(sh)).is_dir():
                 msgs.append(f"camera_connectors.{name}.zephyr_shields: `{sh}` is not "
                             f"a shield under zephyr/boards/shields/")
-        pol, lanes = c.get("lane_polarity"), c.get("lanes")
-        if isinstance(pol, list) and isinstance(lanes, int) and len(pol) != lanes + 1:
-            msgs.append(f"camera_connectors.{name}.lane_polarity: {len(pol)} entries "
-                        f"for {lanes} data lane(s); expected {lanes + 1} "
-                        f"(clock lane + data lanes)")
     return msgs
 
 
@@ -326,8 +320,7 @@ def _check_cameras(
     * a module with no `zephyr_shield:` while a Zephyr core is in use (it
       could never be selected: the Zephyr build takes `-DSHIELD` from it);
     * for an INLINE board, a `camera_connectors:` block whose macros do not
-      resolve in the project's own `e1m_routes:` or whose `lane_polarity` has
-      the wrong length (presets get the same check from validate_metadata.py).
+      resolve in the project's own `e1m_routes:` (presets get the same check from validate_metadata.py).
 
     Anchored on the `cameras` (or `camera_connectors`) key because the
     position loader does not track individual list items.

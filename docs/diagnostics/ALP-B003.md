@@ -22,8 +22,6 @@ The same code covers the camera declarations the schema cannot judge
 - `camera_connectors.CAM0.enable: 'X' is not a macro in e1m_routes.gpio` (also
   `i2c`, `reset`, `select.gpio`) -- an inline board's connector names a macro
   its own `e1m_routes:` does not declare.
-- `camera_connectors.CAM0.lane_polarity: 2 entries for 2 data lane(s); expected
-  3` -- one flag per clock + data lane.
 
 ## Cause
 

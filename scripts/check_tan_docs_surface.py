@@ -563,6 +563,12 @@ _OPTION_LINE_RE = re.compile(
     r"(?:\s+(?P<metavar><[^>]*>?|\[[^]]+\]|[A-Z][A-Z0-9_-]*))?"
     r"(?:\s{2,}.*)?$"
 )
+# Typer 0.29 (tan-cli#1603) prints `<bool>` in the metavar column of every
+# on/off flag (`--offline <bool>`, `--help <bool>`); older Typer prints
+# nothing there. Both mean a switch that takes no value (alp-sdk#3176).
+# Uppercase `BOOLEAN` stays value-taking: Click prints that for a
+# `--x BOOLEAN` option that really consumes a token.
+_SWITCH_METAVARS = {"<bool>", "<boolean>"}
 # A shell chain/pipe operator that separates two independent commands on one
 # doc line (`cd my-app && tan build`, `tan flash --dry-run; tan flash`). Never
 # a `|` that isn't doubled -- a single pipe rarely appears in these docs, but
@@ -602,7 +608,8 @@ def _parse_option_arity(help_text: str) -> dict[str, bool]:
     for line in help_text.splitlines():
         m = _OPTION_LINE_RE.match(_clean_help_line(line))
         if m:
-            takes_value = m.group("metavar") is not None
+            metavar = m.group("metavar")
+            takes_value = metavar is not None and metavar.lower() not in _SWITCH_METAVARS
             # A single row can declare more than one long name for the same
             # option (`--board,--board-yaml`) -- both must resolve to the
             # SAME arity, or whichever alias a doc happens to use would be

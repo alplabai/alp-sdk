@@ -7,7 +7,7 @@
 schema_version: 1
 kernels:
   "6.1.141-cip43":
-    bsp: renesas-rzv2n   # Renesas RZ/V2N BSP (BSP v6.30)
+    bsp: renesas-rzv2n   # Renesas RZ/V2N BSP (BSP v8.00; same kernel as v6.30)
     drivers:
       - compatible: "sony,imx219"
         kconfig:    CONFIG_VIDEO_IMX219

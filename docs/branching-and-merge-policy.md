@@ -14,8 +14,9 @@ procedure, release-policy wins (it's the version-bearing source).
 
 ## The hard rules (TL;DR)
 
-1. **Nobody merges to `main` or `release/*` without a PR.**
-   No direct pushes.  Branch protection enforces this server-side.
+1. **Nobody merges to `main`, `dev` or `release/*` without a PR.**
+   No direct pushes.  Branch protection enforces this server-side on
+   `main` and `dev`; no `release/*` branch or rule exists yet.
 2. **Every PR requires at least one approving review.**  Including
    from a CODEOWNER for the touched paths.
 3. **CODEOWNERS auto-request applies.**  If your PR touches
@@ -38,13 +39,15 @@ procedure, release-policy wins (it's the version-bearing source).
    reviewer "Requesting changes" blocks merge until the threads
    they opened are marked resolved.
 8. **Signed commits required for `release/*` branches.**  On
-   `main` they're recommended but not blocking; on `release/*`
-   they're enforced.
+   `main` they're recommended but not blocking; the rule that
+   enforces them on `release/*` is created with the first such
+   branch.
 
 These rules apply uniformly to maintainers, contributors, and
-admins.  The repo's branch-protection settings are configured so
-the GitHub UI's "merge" button is disabled until all gates pass —
-there is no "force merge" path available to any human role.
+admins.  Branch protection enforces only some of them today: the PR,
+the required CI checks and the force-push ban.  Approvals, CODEOWNERS
+review and resolved conversations are followed by convention; see
+"PR requirements" below.
 
 ## Branch topology
 
@@ -65,8 +68,8 @@ main ───────────────●─────────
 dev ──●──────●──────●──────●──────●─────────●───────●─────── (shared integration; untested work)
       ▲      ▲             ▲      ▲                 ▲
       │      │             │      │                 │
+   squash squash        squash squash            squash
    merge  merge         merge  merge             merge
-  (--no-ff)(--no-ff)   (--no-ff)(--no-ff)       (--no-ff)
       │      │             │      │                 │
    feat/A  fix/B        feat/C  docs/D           feat/E   ─── (feature branches:
       │      │             │      │                 │           branch off dev,
@@ -75,7 +78,7 @@ dev ──●──────●──────●──────●─�
 ```
 
 Feature branches branch off `dev` and merge back into `dev` via PR
-(`--no-ff`, so each merge stays an auditable record).  `dev` is the
+(squash merge: one commit on `dev` per PR).  `dev` is the
 shared integration branch for not-yet-tested work.  Promotion of
 `dev` → `main` is the **release gate**: it is crossed only after the
 integrated work passes testing (bench / hardware / CI).  `main` is
@@ -87,11 +90,11 @@ cut on `main`.
 | Branch                                    | Purpose                                                                 | Direct push?            | Deletion policy                           |
 |-------------------------------------------|-------------------------------------------------------------------------|-------------------------|-------------------------------------------|
 | `main`                                    | Tested, releasable baseline.  Only `dev` merges in, after testing.      | **Forbidden**.  PR only. | Permanent.                                |
-| `dev`                                     | Shared integration branch for untested work.  Feature branches merge here first. | PR only (by convention).  | Permanent.                                |
+| `dev`                                     | Shared integration branch for untested work.  Feature branches merge here first. | **Forbidden**.  PR only. | Permanent.                                |
 | `release/v1.0`                            | LTS branch (first LTS).  Lives 24 months from v1.0.0 tag.                | **Forbidden**.  PR only. | Permanent until LTS retires; then archive. |
 | `release/v1.1`, `release/v1.2`, ...       | Future LTS branches once promoted.                                       | **Forbidden**.  PR only. | Permanent during their LTS window.         |
 | `release/v1.0-rc`, `release/v1.1-rc`, ... | Short-lived release-candidate branches.  Cut from `dev` for stabilisation before the `dev` → `main` promotion + tag. | **Forbidden**.  PR only. | Delete after final tag lands.              |
-| `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, ... | Feature / fix / doc branches.  Branch off `dev`, merge back into `dev` via PR (`--no-ff`).  Type prefix per the commit-message `<type>` set. | OK on the contributor's fork or branch. | Auto-deleted on PR merge.            |
+| `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, ... | Feature / fix / doc branches.  Branch off `dev`, merge back into `dev` via PR (squash merge).  Type prefix per the commit-message `<type>` set. | OK on the contributor's fork or branch. | Auto-deleted on PR merge.            |
 | `dependabot/...`                          | Bot-created dependency-bump branches.                                    | Bot push only.          | Auto-deleted on PR merge.                  |
 | `pre-1.0-archive/<tag>`                   | Frozen post-mortem snapshots of pre-1.0 tags.  Read-only.                | Read-only.              | Permanent.                                 |
 
@@ -124,7 +127,7 @@ release gate.
 ### Backport flow (post-1.0)
 
 ```
-1. Fix lands on dev (PR_A, --no-ff merge), and reaches main when
+1. Fix lands on dev (PR_A, squash merge), and reaches main when
    dev is next promoted at the release gate.
 2. Open PR_B against release/v1.0 with the same commit
    cherry-picked.  Title prefix: "[backport v1.0]".
@@ -137,39 +140,51 @@ release gate.
 
 ## Merge rules
 
-### PR requirements (gated by branch protection)
+### PR requirements
 
-The table below is gated server-side by branch protection on `main`
-and `release/*`.  The same review + CI gates also apply to PRs that
-merge a feature branch into `dev` (enforced by convention, since
-that is where work first lands); the `dev` → `main` promotion is a
-PR like any other and is held to the full `main` gate set.
+The table below is the intended policy for `main` and `release/*`.  The
+last column says what branch protection on `main` enforces today
+(measured 2026-12-18); the rest is followed by convention.  The same
+review + CI gates also apply to PRs that merge a feature branch into
+`dev`; the `dev` → `main` promotion is a PR like any other and is held to
+the full `main` gate set.
 
-For both `main` and `release/*` branches:
+| Gate                              | Policy for `main`   | Policy for `release/*`       | Enforced by the server on `main` today |
+|-----------------------------------|---------------------|------------------------------|-----------------------------------------|
+| At least 1 approving review       | Yes                 | Yes (LTS owner or maintainer). | **No**: a PR is required, with 0 approvals. |
+| CODEOWNERS approval               | Yes (auto-requested) | Yes.                        | **No**.                                 |
+| All required CI checks pass       | Yes (see list below) | Yes.                        | Yes.                                    |
+| Branch is up-to-date with target  | Yes                 | Yes.                         | Yes.                                    |
+| Conversations resolved            | Yes                 | Yes.                         | **No**.                                 |
+| Signed commits                    | Recommended; required for `release/*`. | Required. | **No** (only recommended on `main`).    |
+| Force-push to the protected branch | **Forbidden** (admins included). | **Forbidden**.  | Yes.                                    |
+| Direct push (non-PR) bypass        | **Forbidden** (admins included). | **Forbidden**.  | Yes.                                    |
 
-| Gate                              | Required for `main` | Required for `release/*`    |
-|-----------------------------------|---------------------|------------------------------|
-| At least 1 approving review       | Yes                 | Yes (LTS owner or maintainer). |
-| CODEOWNERS approval               | Yes (auto-requested) | Yes.                        |
-| All required CI checks pass       | Yes (see list below) | Yes.                        |
-| Branch is up-to-date with target  | Yes                 | Yes.                         |
-| Conversations resolved            | Yes                 | Yes.                         |
-| Signed commits                    | Recommended; required for `release/*`. | Required.        |
-| Force-push to the protected branch | **Forbidden** (admins included). | **Forbidden**.            |
-| Direct push (non-PR) bypass        | **Forbidden** (admins included). | **Forbidden**.            |
+No `release/*` branch exists yet, and neither does a protection rule for
+that pattern; it has to be created with the first one.
+
+`dev` has the same server settings as `main` with two differences.  It
+requires fewer CI contexts (see below), and a PR into `dev` does **not**
+have to be up to date with `dev` (`required_status_checks.strict` is
+`false`), so it can merge as soon as its required checks are green.
+There is no merge queue either: the `dev merge queue` ruleset is
+disabled (#3184).  The trade-off is that two PRs which are green on their
+own can still break `dev` together; the nightly full `pr-twister` run on
+`dev` is the backstop.
 
 ### Required CI checks
 
 Every PR targeting `dev`, `main`, or `release/*` must pass these
-workflows (on `dev` they catch problems before integration; on
-`main` / `release/*` they are enforced server-side):
+workflows.  This is the policy; "What the server enforces today" below
+lists the contexts that actually block a merge:
 
 - `pr-static-analysis` — lints, clang-tidy, shellcheck.
 - `pr-doxygen` — zero warnings across `include/alp/*.h`.
 - `pr-plain-cmake` — non-Zephyr build path stays clean.
 - `pr-twister` — Zephyr `native_sim` + matrix builds.
-- `pr-metadata-validate` — schema validation on every
-  `metadata/**` and `examples/**/board.yaml`.
+- `pr-metadata-validate` — metadata and `board.yaml` schema
+  validation, the `scripts/check_*.py` gates and the `tests/scripts`
+  pytest suite, on every PR into `dev` and `main`.
 - `pr-generated-files` — `soc_caps.h` + ABI snapshot in sync.
 - `pr-abi-snapshot` — **post-1.0 only**.  Flags removed /
   signature-changed `[ABI-STABLE]` symbols.
@@ -178,27 +193,39 @@ Pre-1.0 the `pr-abi-snapshot` gate is informational (allowed to
 break the seal alongside a CHANGELOG entry).  Post-1.0 it's a
 hard gate.
 
-**What the server enforces today.**  The list above is the intended
-gate set; branch protection currently makes only a subset of these
-checks *required contexts*: `clang-format · diff-only`,
-`distro install · all` and `twister · native_sim/native/64` on `dev`,
-and `twister · native_sim/native/64` plus `clang-format · diff-only` on
-`main`.  The pytest battery (`python-smoke · all`) and the
-`check_*.py` gates run on every PR but are advisory, and
-`python-smoke` is skipped on `merge_group` (the queue does not re-run
-it on the rebased content).  Promoting them to required contexts is a
-repository-settings change, not a workflow edit.
+**What the server enforces today.**  Branch protection names *required
+contexts* (job names), not workflows.  `dev` requires nine:
+`clang-format · diff-only`, `distro install · all`,
+`twister · native_sim/native/64`, `python-smoke · all`,
+`metadata-validate · all`, `doc-drift · all`, `generated-files · all`,
+`doxygen · all` and `tan-build · all`.  `main` requires the same nine plus
+`plain-cmake · all` and `abi-snapshot · all`.  `strict` (the PR must be up
+to date with its target) is `false` on `dev` and `true` on `main`.
+
+`clang-format · diff-only`, `doc-drift · all` and
+`metadata-validate · all` (#3186) run in full on every PR.  Each other
+context passes without its full check when its own filter finds no
+relevant changed file: a path list in the workflow's `detect` job, or
+`scripts/select_checks.py` for twister.  Such a skip is only as good as that
+filter, so a new input to a check must be added to it.  One more exception:
+`python-smoke · all` does not block on a macOS leg that was cancelled before
+GitHub gave it a runner, as long as every other leg passed (#3158).
+
+Changing this set is a repository-settings change,
+not a workflow edit; read the live value with
+`gh api repos/alplabai/alp-sdk/branches/<branch>/protection/required_status_checks`.
 
 ### Merge method
 
-- **Feature branch → `dev`**: **merge commit with `--no-ff`** by
-  default.  The non-fast-forward merge keeps an auditable record of
-  every integrated branch on `dev`.  One PR = one feature branch =
-  one CHANGELOG entry.  Exception: multi-§-step commit chains (e.g.
-  the §C.15a..d HAL bring-up batch where each opcode is a separate
-  commit) keep their individual commits via the `--no-ff` merge so
-  each step stays bisectable.  The CODEOWNER approving the PR picks
-  whether to squash the branch first.
+- **Feature branch → `dev`**: **squash merge**
+  (`gh pr merge --squash`).  One PR = one feature branch = one commit on
+  `dev` = one CHANGELOG entry.  This is a convention, not a server rule:
+  the repository allows all three merge methods, and nothing has forced
+  squash since the merge queue was disabled (#3184).
+- **`main` → `dev`** (the post-release back-merge): **merge commit**
+  (`gh pr merge --merge`), so the release stays an ancestor of `dev`.
+  See [`release-policy.md`](release-policy.md), "Back-merge `main` ->
+  `dev`".
 - **`dev` → `main`** (the release gate): **merge commit with
   `--no-ff`**, crossed only after the integrated work passes testing
   (bench / hardware / CI).  This is the promotion that keeps `main`
@@ -252,16 +279,17 @@ maintainer (or to whichever human ran the keyboard).
 
 ### Maintainers and contributors
 
-- Nobody — including admins — pushes directly to `main` or
-  `release/*`.  Branch protection enforces this server-side.
+- Nobody — including admins — pushes directly to `main`, `dev` or
+  `release/*`.  Branch protection enforces this server-side on
+  `main` and `dev`.
 - Fork-based or feature-branch pushes are unrestricted; CI
   runs on push for any branch.
 - Force-push to feature branches is fine while the PR is in
   draft; once review starts, prefer additional commits (the
-  branch is merged into `dev` with `--no-ff` at merge time).
-- Force-push to `main` / `release/*` is forbidden (server-side
-  enforced).  If a bad merge lands, **revert via PR** rather
-  than force-resetting.
+  branch is squashed into one commit on `dev` at merge time).
+- Force-push to `main`, `dev` or `release/*` is forbidden (enforced
+  server-side on `main` and `dev`).  If a bad merge lands, **revert
+  via PR** rather than force-resetting.
 
 ### Tags
 
@@ -286,81 +314,81 @@ required.
 
 ## Branch protection settings (GitHub-side)
 
-The settings below are what the maintainer should configure under
-Repository Settings → Branches.  Documented here so an audit-trail
-exists; the live settings are the authoritative copy.
+The tables below are the live settings, read from the GitHub API on
+2026-12-18.  The live settings are the authoritative copy; re-read them
+with `gh api repos/alplabai/alp-sdk/branches/<branch>/protection`.  Only
+`main` and `dev` are protected.  Where policy asks for more than the
+server enforces, see the table in "PR requirements" above.
 
-Server-side branch protection is applied to `main` and `release/*`.
-`dev` is the shared integration branch: the PR + review + CI flow
-into `dev` is followed by convention (it's where work first lands
-and is integrated), and the `dev` → `main` promotion is itself a PR
-held to the full `main` gate set below.
+### `main` and `dev`
 
-### `main`
+| Setting                                                | `main` | `dev` |
+|--------------------------------------------------------|--------|-------|
+| Require a pull request before merging                  | On     | On    |
+| Required approvals                                     | 0      | 0     |
+| Dismiss stale approvals when new commits are pushed    | Off    | Off   |
+| Require review from Code Owners                        | Off    | Off   |
+| Require approval of the most recent reviewable push    | Off    | Off   |
+| Require status checks to pass before merging           | On, 11 contexts | On, 9 contexts |
+| Require branches to be up to date before merging (`strict`) | On | Off  |
+| Require conversation resolution before merging         | Off    | Off   |
+| Require signed commits                                 | Off    | Off   |
+| Require linear history                                 | Off    | Off   |
+| Lock branch                                            | Off    | Off   |
+| Do not allow bypassing the above settings (`enforce_admins`) | On | On  |
+| Restrict who can push to matching branches             | Off    | Off   |
+| Allow force pushes                                     | Off    | Off   |
+| Allow deletions                                        | Off    | Off   |
 
-**Pull request requirements:**
+With a pull request required and `enforce_admins` on, nobody can push
+directly to either branch, admins included.
 
-- ✅ Require a pull request before merging
-  - ✅ Require approvals: **1** (must be a different account
-        than the PR author -- self-approval is forbidden)
-  - ✅ Dismiss stale pull request approvals when new commits are pushed
-  - ✅ Require review from Code Owners (auto-requested from
-        [`CODEOWNERS`](../CODEOWNERS) for the touched paths)
-  - ✅ Require approval of the most recent reviewable push (any
-        new commit after approval invalidates the approval)
-  - ❌ Allow specified actors to bypass required pull requests
-        (no bypass list; admins included)
+| Required context                 | `main` | `dev` |
+|----------------------------------|--------|-------|
+| `twister · native_sim/native/64` | Yes    | Yes   |
+| `clang-format · diff-only`       | Yes    | Yes   |
+| `distro install · all`           | Yes    | Yes   |
+| `python-smoke · all`             | Yes    | Yes   |
+| `metadata-validate · all`        | Yes    | Yes   |
+| `doc-drift · all`                | Yes    | Yes   |
+| `generated-files · all`          | Yes    | Yes   |
+| `doxygen · all`                  | Yes    | Yes   |
+| `tan-build · all`                | Yes    | Yes   |
+| `plain-cmake · all`              | Yes    | No    |
+| `abi-snapshot · all`             | Yes    | No    |
 
-**Status check requirements:**
+### `release/*` (not configured)
 
-- ✅ Require status checks to pass before merging
-  - ✅ Require branches to be up to date before merging
-  - **Required checks** (all must be green):
-    - `pr-static-analysis`
-    - `pr-doxygen`
-    - `pr-plain-cmake`
-    - `pr-twister`
-    - `pr-metadata-validate`
-    - `pr-generated-files`
-
-**Merge gates:**
-
-- ✅ Require conversation resolution before merging
-- ✅ Require signed commits (recommended; not blocking on `main`)
-- ❌ Require linear history (we accept rebase-merge for multi-step
-     chains)
-
-**Push restrictions:**
-
-- ✅ Lock branch: **off** (we want PRs to merge)
-- ✅ **Do not allow bypassing the above settings** (admins
-     included).  This is the load-bearing setting -- it removes
-     the "merge anyway" button from the GitHub UI for every role.
-- ✅ Restrict who can push to matching branches: **empty list**
-     (nobody pushes directly to `main`; merge is via PR only)
-- ❌ Allow force pushes (off; admins included)
-- ❌ Allow deletions (off; `main` is permanent)
-
-### `release/*`
-
-Same as `main` plus a stricter set:
+No `release/*` branch or protection rule exists yet.  The plan for the
+first one is the `release/*` column of "PR requirements" above, plus the
+settings below.  All of them are planned; none is configured:
 
 - ✅ Require signed commits (**required**, not optional)
 - ✅ Require approvals: **2** (one of which MUST be `@alpCaner`
-     or the LTS-owner-of-record).  Backport PRs to a live LTS
-     branch are visible enough that a second pair of eyes is
-     cheap insurance.
+     or the LTS-owner-of-record), from a different account than the
+     PR author.  Backport PRs to a live LTS branch are visible
+     enough that a second pair of eyes is cheap insurance.
+- ✅ Dismiss stale pull request approvals when new commits are pushed
+- ✅ Require approval of the most recent reviewable push
 - ✅ `pr-abi-snapshot` added to required checks (post-1.0)
+- ✅ Do not allow bypassing the above settings (admins included, no
+     bypass list)
+- ❌ Require linear history (off)
+- ❌ Lock branch (off)
+- ❌ Allow deletions (off)
 - ✅ Restrict who can push to matching branches: empty list (PR
-     only, same as `main`; the "restricted push list" is
-     belt-and-braces, not the primary gate)
+     only; the "restricted push list" is belt-and-braces, not the
+     primary gate)
 
 ### Tags
 
-- ✅ Restrict creation: tags matching `v*.*.*` may be created
-  only by `@alpCaner` (and trusted release runners).
-- ✅ Restrict updates: existing tags cannot be moved.
+The `release tags immutable` ruleset is active on `refs/tags/v*`, with no
+bypass actors:
+
+- ✅ Restrict updates: existing tags cannot be moved or force-pushed.
 - ✅ Restrict deletion: existing tags cannot be deleted.
+- ❌ Restrict creation: off.  By policy only `@alpCaner` (and trusted
+  release runners) creates `v*.*.*` tags; the server does not enforce it.
 
 ## Hotfix flow
 

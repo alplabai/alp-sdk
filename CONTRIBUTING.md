@@ -41,7 +41,7 @@ signatures), if you have one in mind.
 
 1. Fork the repo and branch from `dev`: `git checkout -b feat/my-feature`.
    Feature branches branch off `dev` and merge back into `dev` via PR
-   (`--no-ff`); use a type prefix (`feat/`, `fix/`, `docs/`, ...).
+   (squash merge); use a type prefix (`feat/`, `fix/`, `docs/`, ...).
    `dev` is the shared integration branch; `main` is the tested,
    releasable baseline `dev` is promoted to at the release gate.
 2. Keep changes scoped to one library or one SoM at a time.

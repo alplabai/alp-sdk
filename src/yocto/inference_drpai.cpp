@@ -9,7 +9,7 @@
  * MeraDrpRuntimeWrapper.h surface and cross-compiles to a valid .o with
  * every previously-missing symbol defined -- confirmed with `nm` by hand
  * on an x86_64 dev host, NOT by a bake (see
- * meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.7.0.bb).
+ * meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.8.0+hotfix2.bb).
  * The FINAL LINK against the real aarch64 obj/build_runtime/v2h
  * libraries has never been exercised: that same x86_64 host stops with
  * "skipping incompatible ... when searching for -lmera2_runtime", an
@@ -136,8 +136,9 @@
 
 /* Target-only.  <linux/drpai.h> is the DRP-AI driver uapi header; it ships
  * into the RZ/V sysroot as ${includedir}/linux/drpai.h from meta-rz-drpai's
- * drpai_1.4.0 recipe, so the ALP_SDK_USE_DRPAI_V2N=ON build must carry a
- * `drpai` DEPENDS (recipe-side; not this file's to add). */
+ * kernel-module-drpai (-dev package, driver V1.50), so the
+ * ALP_SDK_USE_DRPAI_V2N=ON build must carry a `kernel-module-drpai` DEPENDS
+ * (recipe-side; not this file's to add). */
 /* Before <linux/drpai.h>: the test fake of that header redefines open()/ioctl()
  * for the code that follows it, and drpai_arena.h opens its own lock file. */
 #include "drpai_arena.h"

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "zephyr": {
     "version": "v4.5.0",
-    "requirementsPath": "zephyr/scripts/requirements.txt",
+    "requirementsPath": "zephyr/scripts/requirements-base.txt",
     "pythonMinVersion": "3.12"
   },
   "halAlif": {
@@ -114,7 +114,7 @@
   },
   "pip": {
     "bootstrapUpgrade": ["pip", "wheel"],
-    "sdkExtras": ["jsonschema", "imgtool"],
+    "sdkExtras": ["jsonschema", "imgtool", "ply>=3.10", "natsort", "junitparser>=3.0.0", "pytest>=9.0.3"],
     "editableInstall": "${SDK_ROOT}"
   },
   "verdict": {

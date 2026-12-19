@@ -7,4 +7,5 @@ chip:           ov9281
 i2c_addr_7bit:  0x60
 xclk_hz:        24000000
 lanes:          2
+lane_polarity:  [1, 1, 1]   # clock + 2 data lanes inverted; bench 2026-10-02 (patch 0017, SWAPCTL=0x30) and 2026-12-18 on V2M103 + X-EVK J5
 zephyr_shield:  innomaker_cam_ov9281
