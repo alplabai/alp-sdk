@@ -178,6 +178,27 @@ config ALP_CMSIS_DSP_SCALAR
 	bool "CMSIS-DSP scalar kernels (SW fallback)"
 	default y
 
+# CMSIS-DSP is opt-in: `libraries: [cmsis-dsp]` in board.yaml (or
+# CONFIG_CMSIS_DSP=y in a prj.conf).  On any core with an FPU that one
+# choice also turns the FPU on, so CMSIS-DSP builds its fastest kernels for
+# that core: Helium on the E1M-AEN Cortex-M55, the DSP extension plus
+# hardware single-precision float on the E1M-X V2N Cortex-M33.  Without the
+# FPU, Zephyr builds soft-float, the compiler defines no __ARM_FEATURE_MVE
+# or __ARM_FP, and CMSIS-DSP's float kernels fall back to scalar code that
+# calls software float routines: the library is linked but slow.
+# Measured on E1M-AEN803 RTSS-HE (160 MHz): Q15 FIR 32 taps x 1024 samples
+# took 162901 cycles as portable C (GCC 14.3, -O2) and 23322 through
+# arm_fir_q15 with the FPU on, with bit-identical output.
+#
+# FPU=y brings the hard-float ABI (Zephyr's FP ABI choice defaults to
+# FP_HARDABI) and FPU_SHARING (implied by Zephyr's Cortex-M Kconfig), so
+# FP/Helium registers survive context switches and ISRs.  `configdefault`
+# only adds a default: it leaves FPU's own `depends on CPU_HAS_FPU` alone,
+# and an app that sets CONFIG_FPU=n keeps a soft-float build.  Cores with no
+# FPU, and native_sim, are unaffected.
+configdefault FPU
+	default y if CMSIS_DSP && CPU_HAS_FPU
+
 config ALP_LITTLEFS_SYNC_IO
 	bool "littlefs sync I/O (SW fallback)"
 	default y

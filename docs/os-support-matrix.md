@@ -271,7 +271,10 @@ hasn't been measured.
 Alp SDK does not re-export CMSIS-DSP -- application code includes
 `arm_math.h` directly when DSP/math primitives are needed.  Alp's
 own internals (e.g. filtering inside `<alp/audio.h>` ) optionally
-pull in CMSIS-DSP when the build sets `ALP_HAS_CMSIS_DSP`.  Either
+pull in CMSIS-DSP when the build sets `ALP_HAS_CMSIS_DSP`
+(`libraries: [cmsis-dsp]`).  On any Cortex-M core with an FPU that
+choice also turns the FPU on, so the Helium (M55) or DSP-extension (M33)
+kernels are used.  Either
 way the validated **feature groups** depend on each SoC's
 instruction set extensions:
 
