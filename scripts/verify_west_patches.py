@@ -146,16 +146,12 @@ def classify_module(patch_files: list[Path], module_dir: Path) -> dict[Path, str
 
     Per-patch `git apply --reverse --check` is UNSOUND when two patches touch
     the same file, and several of this repo's do:
-    `hal_alif/0016-isp-keep-calib-tables-in-headers.patch` and
-    `hal_alif/0006`/`0008`/`0011`/`0013`/`0014` all write
-    `drivers/isp/isp_wrapper/inc/isp_param_conf.h` and/or
-    `sensor_attributes.h`, and `hal_alif/0002` and `0015` both write
-    `se_services/zephyr/src/se_service.c`. With 0014 applied on top, reversing
-    0016 alone fails on changed context and reports a patch that IS applied as
-    DRIFTED. Measured on a pristine v2.4.0 with the whole stack applied
-    forward (`git apply -R --check` on the single patch):
-
-        0016 -> rc=1   (false DRIFTED; 0014 -> rc=0)
+    `hal_alif/0002` and `0015` both write `se_services/zephyr/src/se_service.c`,
+    and `0003`/`0005`/`0007`/`0010`/`0012`/`0018` all write
+    `drivers/isp/isp_wrapper/src/isp_api_wrapper.c`. With a later patch applied
+    on top, reversing an earlier one alone fails on changed context and reports
+    a patch that IS applied as DRIFTED (`git apply -R --check` on the single
+    patch returns rc=1).
 
     Checking several patches in one `--check` is no fix either: --check does
     not stage intermediate results.

@@ -180,4 +180,4 @@ def test_unpatched_isp_build_fails(tmp_path):
     assert r.returncode != 0
     for pid in ("hal_alif/0003", "hal_alif/0005", "hal_alif/0010", "hal_alif/0012"):
         assert pid in r.stderr
-    assert "hal_alif/0011" not in r.stderr  # OV5647 calib not selected
+    assert "hal_alif/0006" not in r.stderr  # OV5647 calib not selected

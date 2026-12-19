@@ -18,8 +18,8 @@ the `CHANGELOG.md` entries tagged (#2287) for the IMX296 bring-up's bench histor
 | Shield | `raspberry_pi_camera_module_1` | `raspberry_pi_global_shutter_camera` |
 | ISP input | `SBGGR10P`, 640x480 | `SRGGB10P`, 1280x960 ROI crop |
 | Frames captured | 30 | 1 (AE off) or 60 (AE on) — see `AEN_ISP_N_FRAMES` |
-| AWB/CCM calibration | hal_alif patch 0008, fitted to this module | **none — falls through to the stock ARX3A0 defaults; colour is NOT calibrated for IMX296** |
-| AE envelope | hal_alif patch 0011 | hal_alif patch 0013 |
+| AWB/CCM calibration | hal_alif patch 0006, fitted to this module | **none — falls through to the stock ARX3A0 defaults; colour is NOT calibrated for IMX296** |
+| AE envelope | hal_alif patch 0006 | hal_alif patch 0013 |
 | Bench status | bench-verified (see `docs/camera-shields.md`) | data path bench-verified (run 297, ISP-Pico + AE, runs 298-310); colour uncalibrated, image quality not verified |
 
 Standalone Zephyr bench app (no `board.yaml`, so it is not buildable with `tan build`); the commands below only work from an alp-sdk checkout. Targets shown are E1M-AEN803; the AEN801 overlay also exists (use `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`).
@@ -118,7 +118,7 @@ Proves: the ISP-Pico data path (input-format mapping, debayer/colour
 pipeline, DMA to memory) runs correctly for both sensors, and IMX296's
 own AE loop converges through the same `isp -> cam -> csi -> sensor`
 control chain OV5647 uses. Does **not** prove IMX296 colour is correct —
-there is no IMX296-fitted AWB/CCM calibration table yet (patches
-0008/0011 are OV5647-only), so an IMX296 build's U/V output reflects the
+there is no IMX296-fitted AWB/CCM calibration table yet (patch
+0006 are OV5647-only), so an IMX296 build's U/V output reflects the
 stock ARX3A0 calibration applied to data it was never fitted to, not a
 validated picture.

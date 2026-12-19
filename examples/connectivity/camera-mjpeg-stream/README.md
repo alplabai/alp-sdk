@@ -136,7 +136,7 @@ only a different `SHIELD`. AE is left ON (this example's own default —
 `src/main.c` never disables it) and AWB stays at the ISP's own default
 (`OP_TYPE_AUTO`, `isp_pico.c`'s `isp_init_controls()`) — there is **no
 IMX296-fitted AWB/CCM calibration yet** (`CONFIG_VIDEO_ISP_VSI_CALIB_OV5647`
-gates the only calibration tables that exist, `hal_alif` patches 0008/0011;
+gates the only calibration tables that exist, `hal_alif` patch 0006;
 an IMX296 build falls through to the stock ARX3A0 AWB/CCM defaults,
 `isp_param_conf.h`'s `#else` arm — colour will not be correct, only the
 capture/encode/serve pipeline itself is exercised here).

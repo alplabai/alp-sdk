@@ -1,6 +1,49 @@
+diff --git a/drivers/isp/CMakeLists.txt b/drivers/isp/CMakeLists.txt
+index cb67d87..4577f41 100644
+--- a/drivers/isp/CMakeLists.txt
++++ b/drivers/isp/CMakeLists.txt
+@@ -28,4 +28,9 @@ if (CONFIG_USE_ALIF_ISP_LIB)
+     zephyr_library_sources(isp_wrapper/src/ov5647_isp_param_conf.c)
+     zephyr_library_sources(isp_wrapper/src/ov5647_sensor_attributes.c)
+   endif()
++
++  if (CONFIG_ISP_SENSOR_IMX296)
++    zephyr_library_sources(isp_wrapper/src/imx296_isp_param_conf.c)
++    zephyr_library_sources(isp_wrapper/src/imx296_sensor_attributes.c)
++  endif()
+ endif()
+diff --git a/drivers/isp/Kconfig b/drivers/isp/Kconfig
+index cf7b7da..808ca1b 100644
+--- a/drivers/isp/Kconfig
++++ b/drivers/isp/Kconfig
+@@ -85,6 +85,7 @@ config ISP_LIB_WBM_MODULE
+ choice ISP_SENSOR_PARAMS
+ 	prompt "ISP sensor parameter set"
+ 	default ISP_SENSOR_OV5647 if VIDEO_ISP_VSI_CALIB_OV5647
++	default ISP_SENSOR_IMX296 if VIDEO_ISP_VSI_CALIB_IMX296
+ 	default ISP_SENSOR_OV5675 if VIDEO_OV5675
+ 	default ISP_SENSOR_ARX3A0 if VIDEO_ARX3A0
+ 	default ISP_SENSOR_MT9M114 if VIDEO_MT9M114
+@@ -130,6 +131,16 @@ config ISP_SENSOR_OV5647
+ 	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
+ 	  CONFIG_VIDEO_ISP_VSI_CALIB_OV5647.
+ 
++config ISP_SENSOR_IMX296
++	bool "IMX296"
++	depends on VIDEO_ISP_VSI_CALIB_IMX296
++	help
++	  Compile IMX296-specific ISP calibration parameters and sensor
++	  attributes (imx296_isp_param_conf.c, imx296_sensor_attributes.c, AE
++	  envelope in imx296_ae_envelope.h) when the IMX296 sensor is connected
++	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
++	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX296.
++
+ endchoice # ISP_SENSOR_PARAMS
+ 
+ endif # USE_ALIF_ISP_LIB
 diff --git a/drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h b/drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h
 new file mode 100644
-index 0000000..e1ad509
+index 0000000..4329ae4
 --- /dev/null
 +++ b/drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h
 @@ -0,0 +1,147 @@
@@ -16,8 +59,8 @@ index 0000000..e1ad509
 +/*
 + * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): IMX296's real AE envelope,
 + * shared between sensor_attributes.h's AE_SNS_DEFAULT_S table and
-+ * isp_param_conf.h's IMX296 .ae calibration block (patch 0013) -- same
-+ * mechanism as ov5647_ae_envelope.h (patch 0011), see that header's own
++ * imx296_isp_param_conf.c's .ae calibration block -- same
++ * mechanism as ov5647_ae_envelope.h, see that header's own
 + * comment for why SetCalib() loading isp_param_conf.h's compiled-in
 + * calibration before isp_apply_ae() ever runs makes this sharing necessary.
 + * This header follows ov5647_ae_envelope.h's shape deliberately (same macro
@@ -151,32 +194,83 @@ index 0000000..e1ad509
 +	       "1 ctrl unit per line for IMX296) overflows the 20-bit video-ctrl exposure field");
 +
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX296_AE_ENVELOPE_H */
-diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index 0ed75a2..a71977f 100644
---- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-+++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -28,6 +28,16 @@
-  */
- #include "ov5647_ae_envelope.h"
- 
+diff --git a/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c b/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c
+new file mode 100644
+index 0000000..b4f3b9a
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c
+@@ -0,0 +1,381 @@
 +/*
-+ * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): same reasoning as the
-+ * ov5647_ae_envelope.h include above, for IMX296's IMX296_AE_* macros
-+ * (imx296_ae_envelope.h) -- only pulled in when the IMX296 calibration is
-+ * actually selected, same guard pattern as the .ae block's #elif below.
++ * Copyright (C) 2026 Alif Semiconductor.
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * alp-sdk (Alp Lab AB): IMX296 ISP calibration (ISP_SENSOR_IMX296).
 + */
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
++#include "vsi_comm_calib.h"
 +#include "imx296_ae_envelope.h"
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
 +
- #ifdef __cplusplus
- extern "C"{
- #endif
-@@ -131,6 +141,40 @@ static ISP_CALIB_DATA_S isp_calib_param = {
- 				.aeRunInterval = 1,
- 				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
- 				.dampOver = 0x40,
-+#elif defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
++#ifdef __cplusplus
++extern "C"{
++#endif
++
++ISP_CALIB_DATA_S isp_calib_param = {
++	.head = {
++		.name = "ARX3A0_560P_LINEAR",
++		.date = "2024_10_14",
++		.version = "ISPNANO_V2401",
++	},
++	.modules = {
++		.autoRoute = {
++			.autoRoute = {100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200,
++					102400, 204800, 409600, 819200, 1638400, 3276800},
++		},
++
++#if defined(CONFIG_ISP_LIB_BLS_MODULE)
++		.bls = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.blackLevel = {64, 64, 64, 64},
++			},
++			.autoAttr = {
++				.blackLevel  = {
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++					{64, 64, 64, 64},
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_BLS_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_EXPOSUREM_MODULE)
++		.aem = {
++			.enable = 1,
++			.expAltMode = 0,
++			.blockWin = {
++				.hOffs = 0,
++				.vOffs = 0,
++				.hSize = 1920,
++				.vSize = 1080,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_EXPOSUREM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_AE_MODULE)
++		.ae = {
++			.opType = OP_TYPE_AUTO,
 +			/*
 +			 * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): same
 +			 * mechanism as the OV5647 arm above, IMX296's own
@@ -210,29 +304,304 @@ index 0ed75a2..a71977f 100644
 +				.aeRunInterval = 1,
 +				.aeTarget = CONFIG_VIDEO_ISP_VSI_AE_TARGET,
 +				.dampOver = 0x40,
- #else /* ARX3A0 (Alif's stock calibration, unchanged) */
- 			.manualAttr = {
- 				.intTime = 100000,
-diff --git a/drivers/isp/isp_wrapper/inc/sensor_attributes.h b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-index 369cc27..e7343f6 100644
---- a/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-+++ b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-@@ -79,6 +79,43 @@ extern "C"{
-  * left at this file's own defaults -- algorithm tuning constants, not
-  * sensor register facts, expect a bench pass.
-  */
++				.dampUnder = 0x40,
++				.tolerance = 1,
++				.antiflicker = {
++					.enable = 0,
++					.flickerFreq = 100,
++				},
++				.aeMode = AE_MODE_FIX_FRAME_RATE,
++				.gainThreshold = 1024,
++				.aeRoute = {
++					.totalNum = 0,
++				},
++				.aeDelayAttr = {
++					.blackDelayFrame = 0,
++					.whiteDelayFrame = 0,
++				},
++				.weight = {
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1},
++					{1, 1, 1, 1, 1}
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_AE_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_WBM_MODULE)
++		.wbm = {
++			.enable = 1,
++			.measMode = ISP_AWB_MEAS_MODE_RGB,
++			.measRect = {
++				.hOffs = 0,
++				.vOffs = 0,
++				.hSize = 560,
++				.vSize = 560,
++			},
++			.wpRange = {
++				.maxY = 0xEB,
++				.refCr_MaxR = 0x80,
++				.minY_MaxG = 0xC0,
++				.refCb_MaxB = 0x80,
++				.maxCSum = 0x14,
++				.minC = 0x14,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_WBM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_WB_MODULE)
++		.wb = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.wbGain = {0x100, 0x100, 0x100, 0x100},
++			},
++			.autoAttr = {
++				.runInterval = 1,
++				.speed = 64,
++				.tolerance = 1,
++				.initColorTemp = 5000,
++				.calibParam = {
++					.centLine = {-766376, -642393, -2921800},
++					.rgMin = 1086700,
++					.rgMax = 3050800,
++					.wpRange0 = {
++						.wpLCurve = {
++							.rg = { 790659, 953496, 1087350, 1277770,
++								1427190, 1521530, 1594220, 1791900,
++								1965800, 2113520, 2264770, 2450610,
++								2600660, 2750720, 2818650,
++								3050800 },
++							.dist = { 560682, 506246, 480332, 408497,
++								256789, 269600, 317996, 416285,
++								245149, 80289, -42413, -71649,
++								-4396, 111498, 229011, 453350 },
++						},
++						.wpRCurve = {
++							.rg = { 796080, 971478, 1096380, 1295500,
++								1423700, 1550280, 1700330, 1850390,
++								2000440, 2150500, 2300550, 2450610,
++								2630520, 2750720, 2900770,
++								3050800 },
++							.dist = { -48178, 37442, 108593, 173398,
++								161051, 170806, 219416, 259086,
++								288821, 304528, 301610, 271649,
++								266912,  88502,  -67514,
++								-253350 },
++						},
++					},
++					.wpRange1 = {
++						.wpLCurve = {
++							.rg = { 791651, 1289310, 1508700, 1631550,
++								1762950, 1861430, 1976370, 2091310,
++								2206250, 2321190, 2490840, 2629990,
++								2687900, 2780950, 2895890,
++								3010800 },
++							.dist = { -178231, 46924, 124591, 108020,
++								168323, 171752, 194948, 210209,
++								216012, 209423, 225067, 235329,
++								111501, -30197, -152124, -292180 },
++						},
++
++						.wpRCurve = {
++							.rg =  { 797383, 1275640, 1482030, 1601860,
++								1792600, 1869890, 1959780, 2076980,
++								2281190, 2332430, 2431000, 2574250,
++								2654400, 2765620, 2839520,
++								3010800 },
++							.dist = { 449646, 289261, 93411, 142743,
++								266621, 286629, 206521, 53599,
++								-134047, -144737, -124515, -148586,
++								-49479,  73539,  227056, 312180 },
++						},
++					},
++					.illuminant[ILLUMINANT_A] = {
++						.illuType = ILLUMINANT_A,
++						.colorTemp = 2856,
++						.wbGain = { 0x15e, 0x100, 0x100, 0x301 },
++					},
++					.illuminant[ILLUMINANT_TL84] = {
++						.illuType = ILLUMINANT_TL84,
++						.colorTemp = 4000,
++						.wbGain = { 0x1b5, 0x100, 0x100, 0x23D },
++					},
++					.illuminant[ILLUMINANT_CWF] = {
++						.illuType = ILLUMINANT_CWF,
++						.colorTemp = 4100,
++						.wbGain = { 0x216, 0x100, 0x100, 0x25c },
++					},
++					.illuminant[ILLUMINANT_D50] = {
++						.illuType = ILLUMINANT_D50,
++						.colorTemp = 5000,
++						.wbGain = { 0x245, 0x100, 0x100, 0x1AE },
++					},
++					.illuminant[ILLUMINANT_D65] = {
++						.illuType = ILLUMINANT_D65,
++						.colorTemp = 6500,
++						.wbGain = { 0x286, 0x100, 0x100, 0x15E },
++					},
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_WB_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_DMSC_MODULE)
++		.dmsc = {
++			.enable = 1,
++			.threshold = 4,
++			.cacAttr = {
++				.enable = 0,
++				.hClipMode = 0,
++				.vClipMode = 0,
++				.hStart = 0,
++				.vStart = 0,
++				.aBlue = 0,
++				.aRed = 0,
++				.bBlue = 0,
++				.bRed = 0,
++				.cBlue = 0,
++				.cRed = 0,
++				.xNormShift = 7,
++				.xNormFactor = 29,
++				.yNormShift = 7,
++				.yNormFactor = 29,
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_DMSC_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_FLT_MODULE)
++		.flt = {
++			.enable = 1,
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.denoiseLevel = 0,
++				.sharpenLevel = 0,
++			},
++			.autoAttr = {
++				.denoiseLevel = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
++				.sharpenLevel = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_FLT_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_CCM_MODULE)
++		.ccm = {
++			.opType = OP_TYPE_AUTO,
++			.manualAttr = {
++				.colorMatrix = {
++					0x80, 0x00, 0x00,
++					0x00, 0x80, 0x00,
++					0x00, 0x00, 0x80
++				},
++				.rOffset = 0,
++				.gOffset = 0,
++				.bOffset = 0,
++			},
++			.autoAttr = {
++				.illuminantCCM[ILLUMINANT_A] = {
++					.colorTemp = 2856,
++					.colorMatrix = {
++						192, -6, -57,
++						-70, 230, -24,
++						11, -149, 276
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_TL84] = {
++					.colorTemp = 4000,
++					.colorMatrix = {
++						222, -60, -32,
++						-64, 236, -35,
++						1, -78, 222
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_CWF] = {
++					.colorTemp = 4100,
++					.colorMatrix = {
++						257, -90, -37,
++						-65, 219, -18,
++						2, -82, 223
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_D50] = {
++					.colorTemp = 5000,
++					.colorMatrix = {
++						207, -55, -23,
++						-48, 224, -34,
++						6, -89, 222
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++				.illuminantCCM[ILLUMINANT_D65] = {
++					.colorTemp = 6500,
++					.colorMatrix = {
++						229, -82, -17,
++						-39, 215, -47,
++						0, -68, 207
++					},
++					.rOffset = 0,
++					.gOffset = 0,
++					.bOffset = 0,
++				},
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_CCM_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_GAMMAOUT_MODULE)
++		.gammaOut = {
++			.enable = 1,
++			.gammaY = {
++				0x000, 0x049, 0x089, 0x0B7, 0x0DF, 0x11F, 0x154, 0x183, 0x1AD,
++				0x1F6, 0x235, 0x26F, 0x2D3, 0x32A, 0x378, 0x3BF, 0x3FF
++			},
++		},
++#endif /* defined(CONFIG_ISP_LIB_GAMMAOUT_MODULE) */
++
++#if defined(CONFIG_ISP_LIB_CSM_MODULE)
++		.csm = {
++			.type = ISP_CSM_TYPE_601,
++			.quantization = ISP_CSM_LIM_RANGE,
++		},
++#endif /* defined(CONFIG_ISP_LIB_CSM_MODULE) */
++	},
++};
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/drivers/isp/isp_wrapper/src/imx296_sensor_attributes.c b/drivers/isp/isp_wrapper/src/imx296_sensor_attributes.c
+new file mode 100644
+index 0000000..7d57c42
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/src/imx296_sensor_attributes.c
+@@ -0,0 +1,43 @@
 +/*
-+ * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): this table used to be
-+ * ONE unconditional OV5647-derived literal block (patch 0006) regardless of
-+ * which sensor a build actually selects. IMX296_AE_* (imx296_ae_envelope.h)
-+ * gives IMX296 its OWN facts instead of inheriting OV5647's by accident --
-+ * see that header's own comment for the datasheet sourcing. The OV5647 arm
-+ * below (the #else) is UNCHANGED from patch 0006 -- same literals, same
-+ * comments -- so an OV5647 (or any non-IMX296) build's sensor_attributes
-+ * stays bit-identical to before this patch.
++ * Copyright (C) 2026 Alif Semiconductor.
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * alp-sdk (Alp Lab AB): IMX296 AE sensor attributes (ISP_SENSOR_IMX296).
 + */
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
-+static AE_SNS_DEFAULT_S sensor_attributes = {
++#include "vsi_comm_isp.h"
++#include "vsi_comm_sns.h"
++#include "imx296_ae_envelope.h"
++
++#ifdef __cplusplus
++extern "C"{
++#endif
++
++AE_SNS_DEFAULT_S sensor_attributes = {
 +	.fullLinesMax = 0xFFFF,
 +	.fullLinesStd = 1118,
 +	.fullLines = 1118,
@@ -257,109 +626,7 @@ index 369cc27..e7343f6 100644
 +	.aeMode = AE_MODE_FIX_FRAME_RATE,
 +	.gainThreshold = 1024,
 +};
-+#else
- static AE_SNS_DEFAULT_S sensor_attributes = {
- 	.fullLinesMax = 0xFFFF,
- 	.fullLinesStd = 3149,
-@@ -104,6 +141,7 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
- 	.aeMode = AE_MODE_FIX_FRAME_RATE,
- 	.gainThreshold = 1024,
- };
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
- 
- /*
-  * alp-sdk fix (Alp Lab AB, #2271): isp_param_conf.h's OV5647 .ae calibration
-@@ -121,6 +159,15 @@ static AE_SNS_DEFAULT_S sensor_attributes = {
-  * literals, not this struct silently drifting from either).
-  */
- #include "ov5647_ae_envelope.h"
-+#if defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
-+/*
-+ * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): same by-hand-invariant
-+ * status as ov5647_ae_envelope.h's own include above -- isp_param_conf.h's
-+ * IMX296 .ae calibration block (patch 0013) needs these SAME facts as the
-+ * AE_SNS_DEFAULT_S #if arm above.
-+ */
-+#include "imx296_ae_envelope.h"
-+#endif /* defined(CONFIG_VIDEO_ISP_VSI_CALIB_IMX296) */
- 
- #ifdef __cplusplus
- }
-diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index e28cad8..b62e9f6 100644
---- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-+++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-@@ -64,6 +64,23 @@
- #include "mpi_isp_binning.h"
- #endif
- 
 +
-+/*
-+ * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): the AE gain/exposure
-+ * writeback below used to hardcode OV5647's LINEAR "*16/ISP_SNS_GAIN_ACCU"
-+ * and "*16" scaling directly -- wrong for IMX296's LOGARITHMIC GAIN
-+ * register (0.1 dB/count). These two functions (implemented in alp-sdk's
-+ * zephyr/drivers/video/isp_pico.c, a DIFFERENT translation unit in the
-+ * SAME final link -- isp_pico.c is the portable, Kconfig-aware owner of
-+ * this conversion, this file just calls it) pick the right conversion at
-+ * runtime via CONFIG_VIDEO_ISP_VSI_SNS_GAIN_DB_TENTHS/_REG_PER_1X/
-+ * _EXPOSURE_CTRL_PER_LINE (zephyr/kconfigs/vendor-alif-peripherals.kconfig).
-+ * OV5647 (CONFIG_VIDEO_ISP_VSI_SNS_GAIN_DB_TENTHS=n, default REG_PER_1X=16,
-+ * default EXPOSURE_CTRL_PER_LINE=16) computes the SAME values these two
-+ * lines used to hardcode -- bit-identical output for that path.
-+ */
-+extern uint32_t isp_sns_gain_ctrl_from_lib(uint32_t total_1024);
-+extern uint32_t isp_sns_exposure_ctrl_from_lines(uint32_t lines);
- #include "vsios_log.h"
- 
- #include <zephyr/logging/log.h>
-@@ -822,8 +839,12 @@ void isp_vsi_bottom_half(const struct device *dev,
- 		 * generic VIDEO_CID_GAIN (no alp-sdk sensor driver registers
- 		 * it) to VIDEO_CID_ANALOGUE_GAIN, which ov5647.c does.
- 		 * totalGain is in this library's own fixed-point scale
--		 * (ISP_SNS_GAIN_ACCU = 1024 = 1x); OV5647's AGC_GAIN register
--		 * (0x350a) uses register value 0x10 = 1x -- scale by 16/1024.
-+		 * (ISP_SNS_GAIN_ACCU = 1024 = 1x); the sensor's own gain
-+		 * register scale (linear, e.g. OV5647's AGC_GAIN 0x350a =
-+		 * reg 0x10 = 1x, or logarithmic, e.g. IMX296's GAIN
-+		 * 0x3204-0x3205 = 0.1 dB/count) is converted by
-+		 * isp_sns_gain_ctrl_from_lib() (alp-sdk fix, #2287 Stage B
-+		 * unit 3) -- see its own comment above.
- 		 */
- 		struct video_control ctrl;
- 		struct video_ctrl_query cq = {
-@@ -836,7 +857,7 @@ void isp_vsi_bottom_half(const struct device *dev,
- 				sns_config.dGain) / ISP_SNS_GAIN_ACCU;
- 
- 		ctrl.id  = VIDEO_CID_ANALOGUE_GAIN;
--		ctrl.val = (int32_t)((vsi_u64_t)totalGain * 16 / ISP_SNS_GAIN_ACCU);
-+		ctrl.val = (int32_t)isp_sns_gain_ctrl_from_lib((uint32_t)totalGain);
- 		computed_val = ctrl.val;
- 		/*
- 		 * alp-sdk fix (Alp Lab AB): saturate to the sensor's registered
-@@ -875,9 +896,13 @@ void isp_vsi_bottom_half(const struct device *dev,
- 		/*
- 		 * alp-sdk v4.4 video-API port (Alp Lab AB): same 3-arg ->
- 		 * struct video_control port as above. sns_config.intLine is
--		 * in raw sensor LINES; ov5647.c's VIDEO_CID_EXPOSURE is in
--		 * 1/16-line units (see its OV5647_EXPOSURE_DEFAULT / manual
--		 * exposure convention) -- scale by 16.
-+		 * in raw sensor LINES; the sensor's own VIDEO_CID_EXPOSURE
-+		 * control scale (e.g. OV5647's, 1/16-line units, or IMX296's,
-+		 * whole lines -- NOT its SHS hardware register directly,
-+		 * which the sensor driver's own ctrl handler derives from
-+		 * this line count) is converted by
-+		 * isp_sns_exposure_ctrl_from_lines() (alp-sdk fix, #2287
-+		 * Stage B unit 3) -- see its own comment above.
- 		 */
- 		struct video_control ctrl;
- 		struct video_ctrl_query cq = {
-@@ -887,7 +912,7 @@ void isp_vsi_bottom_half(const struct device *dev,
- 		int32_t computed_val;
- 
- 		ctrl.id  = VIDEO_CID_EXPOSURE;
--		ctrl.val = (int32_t)(sns_config.intLine * 16);
-+		ctrl.val = (int32_t)isp_sns_exposure_ctrl_from_lines(sns_config.intLine);
- 		computed_val = ctrl.val;
- 		/* alp-sdk fix (Alp Lab AB): same clamp as the gain writeback above. */
- 		if (video_query_ctrl(&cq) == 0) {
++#ifdef __cplusplus
++}
++#endif
