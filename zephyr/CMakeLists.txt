@@ -11,6 +11,11 @@
 # without it.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_patch_guard.cmake)
 
+# Clang on Cortex-M (alp-sdk#3200): use GCC's enum size (-fshort-enums).  No
+# effect on a GCC build.  Before the CONFIG_ALP_SDK early return so every image
+# in a sysbuild gets the same enum ABI.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits
@@ -752,7 +757,8 @@ endif()
 # "verisilicon,hantro-vc9000e-jpeg"), vendored from the Apache-2.0 zephyr_alif
 # fork (drivers/video/jpeg_hantro_vc9000e.c) @ d8eed1926407087dff150a1c4d25ba586d775746
 # (branch main) and PORTED to the v4.4 video API by Alp Lab AB.  Links the
-# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB.
+# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB
+# (libjpeg_hantro_sw_llvm.a in a Clang build, zephyr/patches/hal_alif/0018).
 # ADR 0017 Tier-2 (INTERIM).
 zephyr_library_sources_ifdef(CONFIG_VIDEO_JPEG_HANTRO_VC9000E
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/video/jpeg_hantro_vc9000e.c)
