@@ -13,6 +13,7 @@ linux_bench:    verified   # generated fragment booted + captured on V2M103 2026
 i2c_addr_7bit:  0x1A
 xclk_hz:        54000000
 lanes:          1
+lane_polarity:  [1, 1]      # clock + 1 data lane inverted; bench 2026-10-08 on V2M103 + X-EVK J5 (60.38 fps)
 zephyr_shield:  raspberry_pi_global_shutter_camera
 # Host-node settings from the shield overlay (bench-proven IPI Controller-mode
 # timing, issue #2287).  csi-hline = hsa+hbp+hsd+hact = 3+10+503+1456;

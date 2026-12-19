@@ -111,7 +111,8 @@ camera_connectors:
     # avdd/dvdd/ovdd/... supplies, so a generator binds every `*-supply` to one
     # fixed-regulator node (regulator-always-on) instead of leaving them dummy.
     supply:        fixed-3v3
-    lane_polarity: [1, 1, 1]   # clock + 2 data lanes; physical segment TBD (bench-proven need on V2M103+J5)
+    # Lane P/N polarity is NOT a connector term: it follows the module / FFC
+    # (metadata/camera_modules/<module>.yaml `lane_polarity`; #3178).
 
 e1m_routes:
   gpio:

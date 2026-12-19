@@ -391,7 +391,7 @@ cameras:
   `populated:` and `e1m_routes:`).  Per connector: `refdes`, `csi` (E1M CSI
   receiver), `lanes`, `i2c` (an `e1m_routes.buses` macro), and optionally
   `select` (mux GPIO levels), `enable`, `reset` (`e1m_routes.gpio` macros),
-  `supply` (what feeds the module, e.g. `fixed-3v3`), `lane_polarity`,
+  `supply` (what feeds the module, e.g. `fixed-3v3`),
   `zephyr_shields` (Zephyr carrier shields) and `linux` (true if a Linux core can
   drive it) and `notes`.  Signals reference macros already declared in `e1m_routes:`;
   pads are never restated.
@@ -426,8 +426,10 @@ cameras:
   priority below 45 would still probe before the supply is on (the in-tree
   drivers use `CONFIG_VIDEO_INIT_PRIORITY`, 60).  `enable_delay_ms` without
   `enable` is a validation error.
-- `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
-  `lanes + 1` entries.
+- Lane P/N polarity is not a connector field: it is the camera module's
+  `lane_polarity` in `metadata/camera_modules/<module>.yaml` (one 0/1
+  inversion flag per lane, clock first, `lanes + 1` entries; omitted = no
+  swap), see [v2n-camera-csi.md](v2n-camera-csi.md).
 
 - **`cameras:` selects the camera in the build.**  One resolver
   (`scripts/alp_orchestrate/cameras.py`) turns each entry into the per-OS
@@ -475,8 +477,7 @@ cameras:
 
 `tan validate` rejects an unknown connector, an unknown module, a
 duplicated connector, a missing, ambiguous or non-candidate camera owner core, the Zephyr
-owner problems above, and (inline boards) an unresolvable macro or a wrong
-`lane_polarity` length, all as [ALP-B003](diagnostics/ALP-B003.md).
+owner problems above, and (inline boards) an unresolvable macro, all as [ALP-B003](diagnostics/ALP-B003.md).
 
 #### Pin direction (NOT in `board.yaml`)
 
