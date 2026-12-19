@@ -33,6 +33,10 @@ cores:
       - i2c         # `alp i2c`  -- scan / read / write an I2C bus
       - adc         # `alp adc`  -- read a raw ADC channel
       - spi         # required by the CC3501E companion bridge
+    runtime:
+      shell: true   # CONFIG_SHELL=y -- the `alp` command tree is a Zephyr
+                    # shell command set; the shell itself is a per-core
+                    # build choice, so it lives here, not in prj.conf.
 
 chips:
   - cc3501e           # on-module Wi-Fi 6 + BLE 5.4 coprocessor (AEN only).

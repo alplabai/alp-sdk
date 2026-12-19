@@ -134,8 +134,11 @@ class Slice:
     extra_libraries: list[dict[str, Any]] = field(default_factory=list)
     inference: dict[str, Any] = field(default_factory=dict)
     iot: dict[str, Any] = field(default_factory=dict)
-    memory: dict[str, Any] = field(default_factory=dict)   # stack_kib, heap_kib, isr_stack_kib
+    memory: dict[str, Any] = field(default_factory=dict)   # stack_kib, heap_kib, isr_stack_kib, workqueue_stack_kib
     power: dict[str, Any] = field(default_factory=dict)    # sleep_mode, wakeup_sources
+    build: dict[str, Any] = field(default_factory=dict)    # optimization, lto (#3204)
+    cache: dict[str, Any] = field(default_factory=dict)    # dcache, icache (#3204)
+    runtime: dict[str, Any] = field(default_factory=dict)  # cpp, full_libcpp, printf_float, shell, assert (#3204)
     # False when this core has no hardware UART console (headless -- e.g.
     # the RZ/V2N M33 system-manager, whose debug UART the A55 owns).  A
     # SoM-topology fact (`topology.<id>.hw_console:` in the SoM preset),

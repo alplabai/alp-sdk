@@ -1083,6 +1083,10 @@ A `hw_revisions.<rN>` entry in `metadata/e1m_modules/<family>/hw-revisions.yaml`
 
 **A `python-smoke (macos-latest)` leg that GitHub cancels before assigning it a runner no longer fails the required `python-smoke · all` check.** The verdict now lists the run's legs and waives only that case, with a warning; a leg that ran and failed, a leg cancelled after it started, or any Ubuntu or Windows leg that did not succeed still fails it.
 
+### Added — `board.yaml` fields for per-core build choices (#3204)
+
+**Build choices that apps set by hand in `prj.conf` now have typed `board.yaml` fields, emitted per core into `alp.conf`.** New per-core blocks `build:` (`optimization: size|speed|debug|none`, `lto`), `cache:` (`dcache`, `icache`) and `runtime:` (`cpp: off|c++17|c++20`, `full_libcpp`, `printf_float`, `shell`, `assert`), plus `memory.workqueue_stack_kib` and `diagnostics.log_mode: minimal|immediate|deferred`. Every field is optional and emits nothing when absent, so the `alp.conf` of every existing example and fixture is byte-identical. The new blocks are refused on a Yocto or bare-metal core, `cache.<x>: true` is refused on a core without that cache, and `lto: true` also sets `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, so no emitted symbol has an unmet Zephyr dependency (#874). `dcache: true` on a core whose `alp.conf` already forces `CONFIG_DCACHE=n` (shared `ipc:` carve-out or Ethos-U) is an error. `examples/peripheral-io/alp-console` now sets the shell through `runtime.shell`. `tan build` and the VS Code extension carry their own planner and schema copies and need the same change. Reference: `docs/board-config-features.md`.
+
 ## [v0.18.0] - 2026-11-05
 
 ### Added — E1M EVK 2641-R3 on-board RP2040 debug probe docs (Refs #405)

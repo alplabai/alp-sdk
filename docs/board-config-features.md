@@ -2,8 +2,9 @@
 
 Structured `board.yaml` blocks that replace hand-edited
 `prj.conf` / `local.conf` / sysbuild.conf options: the hardware-info
-EEPROM location, per-slice memory + power tuning, per-module log
-levels, the MCUboot bootloader block, OTA (Mender / hawkBit /
+EEPROM location, per-slice memory + power tuning, per-slice build
+choices (optimisation, LTO, caches, C++, printf float, shell, assert),
+per-module log levels and log mode, the MCUboot bootloader block, OTA (Mender / hawkBit /
 MCUmgr), fixed storage partitions, and PSA Crypto + TF-M.  All
 optional; the SoM family / SDK baseline supplies defaults when
 omitted.
@@ -49,10 +50,12 @@ cores:
       stack_kib:     8       # CONFIG_MAIN_STACK_SIZE  = 8192
       heap_kib:      4       # CONFIG_HEAP_MEM_POOL_SIZE = 4096
       isr_stack_kib: 2       # CONFIG_ISR_STACK_SIZE  = 2048
+      workqueue_stack_kib: 2 # CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE = 2048
 ```
 
-Zephyr slice only; ignored on Yocto / baremetal.  Replaces
-hand-edited `CONFIG_MAIN_STACK_SIZE` etc. in `prj.conf`.
+Zephyr slice only; `stack_kib` / `heap_kib` / `isr_stack_kib` are
+ignored on Yocto / baremetal, and `workqueue_stack_kib` is refused there.
+Replaces hand-edited `CONFIG_MAIN_STACK_SIZE` etc. in `prj.conf`.
 
 ### Per-slice power (`cores.<id>.power:`)
 
@@ -73,6 +76,70 @@ capability via the DT `wakeup-source;` property + a runtime
 `pm_device_wakeup_enable()` call rather than a Kconfig symbol, so the
 customer wires them by hand (per-silicon DT-overlay plumbing
 pending).
+
+### Per-slice build choices (`cores.<id>.build:` / `cache:` / `runtime:`)
+
+```yaml
+cores:
+  m55_hp:
+    app: ./src
+    build:
+      optimization: speed   # size | speed | debug | none
+      lto: true             # CONFIG_LTO=y + CONFIG_ISR_TABLES_LOCAL_DECLARATION=y
+    cache:
+      icache: true          # CONFIG_ICACHE=y
+      dcache: false         # CONFIG_DCACHE=n
+    runtime:
+      cpp: c++17            # off | c++17 | c++20
+      full_libcpp: true     # CONFIG_REQUIRES_FULL_LIBCPP=y (needs cpp)
+      printf_float: true    # CONFIG_CBPRINTF_FP_SUPPORT=y
+      shell: true           # CONFIG_SHELL=y
+      assert: true          # CONFIG_ASSERT=y
+```
+
+These replace symbols that apps used to set by hand in `prj.conf`
+(#3204). Every key is optional and emits only when set, so a
+`board.yaml` without them produces the same `alp.conf` as before and
+Zephyr's defaults stay in force (-Os, no LTO, caches on where the core
+has them).
+
+| Key | Emits |
+|---|---|
+| `build.optimization` | exactly one of `CONFIG_SIZE_OPTIMIZATIONS` / `SPEED_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` / `NO_OPTIMIZATIONS` `=y` |
+| `build.lto` | `true`: `CONFIG_LTO=y` + `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`; `false`: `CONFIG_LTO=n` |
+| `cache.dcache` / `cache.icache` | `CONFIG_DCACHE` / `CONFIG_ICACHE` `=y` or `=n` |
+| `runtime.cpp` | `c++17` / `c++20`: `CONFIG_CPP=y` + `CONFIG_STD_CPP17=y` / `CONFIG_STD_CPP20=y`; `off`: nothing |
+| `runtime.full_libcpp` | `true`: `CONFIG_REQUIRES_FULL_LIBCPP=y` (also pulls in a full C library); `false`: nothing |
+| `runtime.printf_float` | `CONFIG_CBPRINTF_FP_SUPPORT=y` or `=n` |
+| `runtime.shell` | `CONFIG_SHELL=y` or `=n` |
+| `runtime.assert` | `CONFIG_ASSERT=y` or `=n` |
+
+Rules the loader enforces:
+
+- **Zephyr slices only.** The three blocks (and
+  `memory.workqueue_stack_kib`) are refused on a `yocto` or `baremetal`
+  core, instead of being silently ignored. An `off` core is not built, so
+  they are ignored there.
+- **No symbol with an unmet dependency** (#874). LTO needs local ISR
+  table declarations on every Cortex-M slice, so `lto: true` sets both.
+  `cache.<x>: true` is refused on a core without that cache (the RZ/V2N
+  Cortex-M33 has none); `false` is always accepted. `full_libcpp: true`
+  needs `cpp: c++17` or `c++20` (schema error otherwise).
+- **No silent override.** The generator already forces `CONFIG_DCACHE=n`
+  on a core that shares a non-cacheable `ipc:` carve-out or drives the
+  Ethos-U NPU. `dcache: true` on such a core is an error; `dcache: false`
+  is accepted and not repeated.
+
+E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on
+this silicon (`scripts/bench/aen/aen-bench-shared.conf`), which is why the
+AEN bench fragments and many AEN examples turn the D-cache off. Leave
+`cache.dcache` unset or `false` on E1M-AEN until that is understood. A
+`diagnostics.link: itcm` RAM-run layers its own `CONFIG_DCACHE=n` after
+this fragment.
+
+LTO is for silicon builds: Zephyr does not allow it with `CONFIG_USERSPACE`
+or on native_sim (`CONFIG_NATIVE_LIBRARY`), and leaves it off there with a
+Kconfig warning.
 
 ### Per-module log levels (`diagnostics.modules:`)
 
@@ -105,6 +172,19 @@ That precision matters because the failure is silent, not loud: assigning a
 choice symbol Zephyr has not declared still leaves the configure at exit 0.
 It only warns `The choice symbol … was selected (set =y), but no symbol ended
 up as the choice selection`, and the log level is quietly discarded.
+
+### Log mode (`diagnostics.log_mode:`)
+
+```yaml
+diagnostics:
+  log_level: info
+  log_mode: minimal             # minimal | immediate | deferred
+```
+
+Emits one member of Zephyr's `LOG_MODE` choice into every Zephyr slice's
+`alp.conf`: `CONFIG_LOG_MODE_MINIMAL=y`, `CONFIG_LOG_MODE_IMMEDIATE=y` or
+`CONFIG_LOG_MODE_DEFERRED=y`. Omit it to keep Zephyr's default (deferred on
+silicon, immediate on native_sim). Ignored on Yocto slices, like `log_level`.
 
 ### Link target (`diagnostics.link:` -- AEN Flow C)
 

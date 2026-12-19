@@ -91,6 +91,10 @@ som:
 #                  backend set is silicon-determined by the SoM
 #                  preset's `capabilities:` block, not a knob)
 #   iot:         Connectivity feature toggles (per-slice)
+#   memory / power / build / cache / runtime:
+#                Per-slice Zephyr tuning (stack sizes, sleep,
+#                optimisation + LTO, caches, C++, printf float,
+#                shell, assert) -- see the commented block below
 #
 # Customers may declare a subset of cores; missing keys inherit
 # the SoM preset's `topology:` defaults.  Use `os: off` to skip a
@@ -106,6 +110,20 @@ cores:
                                              # (SoM preset's `capabilities:` block).
     # libraries: [...]
     # iot:       {...}
+    #
+    # Per-core build choices (Zephyr cores only; each key optional,
+    # omitted = Zephyr default).  See docs/board-config-features.md.
+    #
+    # memory:  { stack_kib: 8, heap_kib: 4, workqueue_stack_kib: 2 }
+    # build:   { optimization: speed, lto: true }   # size | speed | debug | none
+    # cache:   { icache: true, dcache: false }      # E1M-AEN: keep the D-cache
+    #                                               # off (known maintenance hang)
+    # runtime:
+    #   cpp: c++17                # off | c++17 | c++20
+    #   full_libcpp: true         # full C++ std library (needs cpp)
+    #   printf_float: true        # %f in printf / LOG
+    #   shell: false
+    #   assert: true
     #
     # Open-set escape hatch for libraries the SDK doesn't curate.
     # Each entry MUST declare exactly one of `kconfig:` (inline
@@ -263,6 +281,7 @@ e1m_routes:
 # -------------------------------------------------------------------
 diagnostics:
   log_level: info       # error | warn | info | debug | trace
+  # log_mode: deferred  # minimal | immediate | deferred (Zephyr LOG_MODE_*)
   # last_error: true    # alp_last_error() thread-local slot
 
 # -------------------------------------------------------------------
