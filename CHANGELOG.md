@@ -7,6 +7,10 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Changed — `libraries: [cmsis-dsp]` turns the FPU on, so CMSIS-DSP uses Helium and the DSP extension (#3202)
+
+**Behaviour change for projects that select CMSIS-DSP: on any Cortex-M core with an FPU (E1M-AEN Cortex-M55, E1M-X V2N Cortex-M33) `CONFIG_CMSIS_DSP=y` now also defaults `CONFIG_FPU=y`, so the build is hard-float with `CONFIG_FPU_SHARING=y` and CMSIS-DSP compiles its Helium or DSP-extension kernels.** Before, `libraries: [cmsis-dsp]` linked CMSIS-DSP's soft-float scalar fallback, because no Alp board turned the FPU on. On E1M-AEN803 RTSS-HE at 160 MHz a Q15 FIR, 32 taps x 1024 samples, took 162892 cycles as portable C (GCC 14.3, -O2) and 23322 through `arm_fir_q15` (16920 with Clang 19.1.7), with bit-identical output. Projects that do not select CMSIS-DSP are unchanged and stay soft-float; an app that selects it but needs soft-float sets `CONFIG_FPU=n`.
+
 ### Fixed — blink drives its LED on the E1M-AEN803 M55-HE core (#3172)
 
 `examples/peripheral-io/blink` shipped an `alp,pin-array` overlay for E1M-AEN801 M55-HE and for both SKUs' M55-HP core, but none for E1M-AEN803 M55-HE. A blink build with the app moved to `cores.m55_he` on `som.sku: E1M-AEN803` got no `alp-pins` node, so `ALP_PIN_AVAILABLE` was 0 and `alp_gpio_open()` on `EVK_PIN_LED_RED` (canonical pin 26, `E1M_GPIO_PWM0`) returned NULL. The new `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` carries the same DT body as the other three AEN overlays: E1M-AEN803 shares the E1M-AEN801 PCB, silicon and E1M pad table, and none of the LED pads sit on the OSPI bus that differs between the two SKUs. The example README and the AEN803 M55-HP overlay no longer say there is no HE twin.
