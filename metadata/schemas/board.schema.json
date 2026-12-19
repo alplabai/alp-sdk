@@ -214,7 +214,7 @@
         "log_mode": {
           "type": "string",
           "enum": ["minimal", "immediate", "deferred"],
-          "description": "Logging mode for every Zephyr slice.  Emits exactly one member of Zephyr's LOG_MODE choice: `minimal` -> CONFIG_LOG_MODE_MINIMAL=y (printk-backed, smallest footprint), `immediate` -> CONFIG_LOG_MODE_IMMEDIATE=y (formatted in the caller's context), `deferred` -> CONFIG_LOG_MODE_DEFERRED=y (buffered, processed by the log thread).  Omit to keep Zephyr's default (deferred on silicon, immediate on native_sim).  Ignored on Yocto slices."
+          "description": "Logging mode for every Zephyr slice.  Emits exactly one member of Zephyr's LOG_MODE choice: `minimal` -> CONFIG_LOG_MODE_MINIMAL=y (printk-backed, smallest footprint), `immediate` -> CONFIG_LOG_MODE_IMMEDIATE=y (formatted in the caller's context), `deferred` -> CONFIG_LOG_MODE_DEFERRED=y (buffered, processed by the log thread).  Omit to keep the board default: the generated E1M-AEN Zephyr boards default to `minimal` (zephyr/boards/alp/e1m_aen*/Kconfig.defconfig), other silicon boards to Zephyr's `deferred`, native_sim to `immediate`.  On E1M-AEN, `deferred` prints nothing at all when main() never yields: the log thread starves and printk goes through the same queue (issue #1373).  Refused when it contradicts a LOG_MODE_* assignment in the app's prj.conf / boards/*.conf.  Ignored on Yocto slices."
         },
         "console": {
           "type": "string",
@@ -841,7 +841,7 @@
         "build": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).",
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#TBD).",
           "properties": {
             "optimization": {
               "type": "string",
@@ -850,14 +850,14 @@
             },
             "lto": {
               "type": "boolean",
-              "description": "Link-time optimisation.  `true` emits CONFIG_LTO=y plus CONFIG_ISR_TABLES_LOCAL_DECLARATION=y: Zephyr only allows LTO next to the generated ISR tables when they are declared locally, and the Arm port with the Zephyr SDK / GNU Arm Embedded / LLVM toolchain supports that.  `false` emits CONFIG_LTO=n.  Not available with CONFIG_USERSPACE or on native_sim (CONFIG_NATIVE_LIBRARY), where Zephyr leaves LTO off and warns."
+              "description": "Link-time optimisation.  `true` emits CONFIG_LTO=y plus CONFIG_ISR_TABLES_LOCAL_DECLARATION=y: Zephyr only allows LTO next to the generated ISR tables when they are declared locally, and the Arm port with the Zephyr SDK / GNU Arm Embedded / LLVM toolchain supports that.  `false` emits CONFIG_LTO=n.  `true` is refused where the loader can tell LTO would stay off: CONFIG_USERSPACE, CONFIG_CODE_DATA_RELOCATION or CONFIG_NATIVE_LIBRARY set in the app's conf, a native_sim / POSIX slice board, or an Alif Ensemble slice with CONFIG_NETWORKING (the Ethernet glue's ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION selects CODE_DATA_RELOCATION; set it to n in prj.conf to use LTO).  Not checked: the toolchain, and a `--board native_sim` chosen at build time; there Zephyr keeps LTO off with a Kconfig warning."
             }
           }
         },
         "cache": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice CPU cache switches.  Optional; each key emits only when set (`true` -> =y, `false` -> =n), so an omitted key keeps the SoC default (Zephyr turns both caches on wherever the core has one).  Zephyr slices only.  `true` is accepted only on a core that has the cache (Cortex-M52 / M55 / M85; the RZ/V2N Cortex-M33 has none).  E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on this silicon (see scripts/bench/aen/aen-bench-shared.conf), which is why the AEN bench fragments and many AEN examples turn the D-cache off; the generator also forces CONFIG_DCACHE=n on a core that shares a non-cacheable `ipc:` carve-out or drives the Ethos-U NPU, and `dcache: true` on such a core is an error, not an override.  `diagnostics.link: itcm` RAM-run builds layer their own CONFIG_DCACHE=n after this fragment.",
+          "description": "Per-slice CPU cache switches.  Optional; each key emits only when set (`true` -> =y, `false` -> =n), so an omitted key keeps the SoC default (Zephyr turns both caches on wherever the core has one).  Zephyr slices only.  `true` is accepted only on a core that has the cache (Cortex-M52 / M55 / M85; the RZ/V2N Cortex-M33 has none).  E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on this silicon (see scripts/bench/aen/aen-bench-shared.conf), which is why the AEN bench fragments and many AEN examples turn the D-cache off; the generator also forces CONFIG_DCACHE=n on a core that shares a non-cacheable `ipc:` carve-out or drives the Ethos-U NPU, and `dcache: true` on such a core is an error, not an override; so is `dcache: true` over a CONFIG_DCACHE=n in the app's prj.conf / boards/*.conf.  `diagnostics.link: itcm` RAM-run builds layer their own CONFIG_DCACHE=n after this fragment.",
           "properties": {
             "dcache": {
               "type": "boolean",
@@ -885,11 +885,11 @@
             },
             "printf_float": {
               "type": "boolean",
-              "description": "Floating-point conversions (%f, %e, %g) in printf/printk/LOG.  Emits CONFIG_CBPRINTF_FP_SUPPORT=y|n.  Zephyr defaults it on when the FPU is enabled; it costs several KiB of code."
+              "description": "Floating-point conversions (%f, %e, %g) in printf/printk/LOG.  Emits CONFIG_CBPRINTF_FP_SUPPORT=y|n.  Zephyr defaults it on when the FPU is enabled; it costs several KiB of code.  `true` is refused with CONFIG_CBPRINTF_NANO=y in the app's conf (FP support needs CBPRINTF_COMPLETE)."
             },
             "shell": {
               "type": "boolean",
-              "description": "Zephyr shell.  Emits CONFIG_SHELL=y|n.  The shell needs a backend (the serial backend follows the `zephyr,shell-uart` chosen node)."
+              "description": "Zephyr shell.  `true` emits CONFIG_SHELL=y; the shell needs a backend (the serial backend follows the `zephyr,shell-uart` chosen node).  `false` emits CONFIG_SHELL=n plus CONFIG_ALP_SDK_CONSOLE=n: the SDK's `alp` console (default y) selects SHELL and is nothing but shell commands, so it goes off too.  `false` is refused when the app's conf sets CONFIG_ALP_SDK_CONSOLE=y and with `ota.provider: hawkbit` (CONFIG_HAWKBIT_SHELL depends on SHELL).  A `select SHELL` from outside the SDK still wins, with a Kconfig warning."
             },
             "assert": {
               "type": "boolean",

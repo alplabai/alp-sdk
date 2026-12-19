@@ -111,8 +111,14 @@ has them).
 | `runtime.cpp` | `c++17` / `c++20`: `CONFIG_CPP=y` + `CONFIG_STD_CPP17=y` / `CONFIG_STD_CPP20=y`; `off`: nothing |
 | `runtime.full_libcpp` | `true`: `CONFIG_REQUIRES_FULL_LIBCPP=y` (also pulls in a full C library); `false`: nothing |
 | `runtime.printf_float` | `CONFIG_CBPRINTF_FP_SUPPORT=y` or `=n` |
-| `runtime.shell` | `CONFIG_SHELL=y` or `=n` |
+| `runtime.shell` | `true`: `CONFIG_SHELL=y`; `false`: `CONFIG_SHELL=n` + `CONFIG_ALP_SDK_CONSOLE=n` |
 | `runtime.assert` | `CONFIG_ASSERT=y` or `=n` |
+
+**`tan build` does not apply these fields yet.** tan-cli carries its own
+copy of the planner, which does not know them, so a `tan build` ignores
+them until tan-cli is updated (tan-cli#TBD). Builds that read the SDK's
+`alp.conf` (twister, a bare `west build` with `generated/alp.conf`,
+`alp_project.py --emit zephyr-conf`) apply them.
 
 Rules the loader enforces:
 
@@ -120,15 +126,41 @@ Rules the loader enforces:
   `memory.workqueue_stack_kib`) are refused on a `yocto` or `baremetal`
   core, instead of being silently ignored. An `off` core is not built, so
   they are ignored there.
-- **No symbol with an unmet dependency** (#874). LTO needs local ISR
-  table declarations on every Cortex-M slice, so `lto: true` sets both.
-  `cache.<x>: true` is refused on a core without that cache (the RZ/V2N
-  Cortex-M33 has none); `false` is always accepted. `full_libcpp: true`
-  needs `cpp: c++17` or `c++20` (schema error otherwise).
-- **No silent override.** The generator already forces `CONFIG_DCACHE=n`
-  on a core that shares a non-cacheable `ipc:` carve-out or drives the
-  Ethos-U NPU. `dcache: true` on such a core is an error; `dcache: false`
-  is accepted and not repeated.
+- **board.yaml must agree with the app's Kconfig.** `alp.conf` is merged
+  after `prj.conf`, so a board.yaml value would otherwise win silently.
+  Instead the loader reads the app's `prj.conf`, `prj_*.conf` and
+  `boards/*.conf` and refuses the build when a field contradicts an
+  explicit assignment there. That covers every field here plus
+  `memory.workqueue_stack_kib` and `diagnostics.log_mode`, and another
+  member of the same Kconfig choice counts as a contradiction (a
+  `prj.conf` `CONFIG_SPEED_OPTIMIZATIONS=y` against `optimization: size`).
+  An agreeing value is fine. The same check runs against the generated
+  fragment: the generator forces `CONFIG_DCACHE=n` on a core that shares a
+  non-cacheable `ipc:` carve-out or drives the Ethos-U NPU, and sets
+  `CONFIG_STD_CPP17=y` for TFLM inference, so `dcache: true` or
+  `cpp: c++20` there is refused.
+- **Values that could not take effect are refused** where the loader can
+  see why:
+  - `cache.<x>: true` on a core without that cache (the RZ/V2N Cortex-M33
+    has none); `false` is always accepted.
+  - `lto: true` with `CONFIG_USERSPACE`, `CONFIG_CODE_DATA_RELOCATION` or
+    `CONFIG_NATIVE_LIBRARY` in the app's conf, on a native_sim / POSIX
+    slice board, or on an Alif Ensemble slice with `CONFIG_NETWORKING`
+    (the Ethernet glue's `ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION`, default
+    y, selects `CODE_DATA_RELOCATION`; set it to `n` in `prj.conf` to use
+    LTO there). `lto: true` also emits
+    `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, which LTO needs next to the
+    generated ISR tables on every Cortex-M slice.
+  - `printf_float: true` with `CONFIG_CBPRINTF_NANO=y`.
+  - `shell: false` with `CONFIG_ALP_SDK_CONSOLE=y` in the app's conf
+    (that console selects `SHELL`) or with `ota.provider: hawkbit`
+    (`CONFIG_HAWKBIT_SHELL` depends on `SHELL`).
+  - `full_libcpp: true` without `cpp: c++17` / `c++20` (schema error).
+
+  Not checked, because the build decides them later: toolchain support
+  for local ISR tables, a `--board native_sim` given at build time, and a
+  `select SHELL` from outside the SDK. Zephyr then keeps the value off and
+  prints a Kconfig warning.
 
 E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on
 this silicon (`scripts/bench/aen/aen-bench-shared.conf`), which is why the
@@ -136,10 +168,6 @@ AEN bench fragments and many AEN examples turn the D-cache off. Leave
 `cache.dcache` unset or `false` on E1M-AEN until that is understood. A
 `diagnostics.link: itcm` RAM-run layers its own `CONFIG_DCACHE=n` after
 this fragment.
-
-LTO is for silicon builds: Zephyr does not allow it with `CONFIG_USERSPACE`
-or on native_sim (`CONFIG_NATIVE_LIBRARY`), and leaves it off there with a
-Kconfig warning.
 
 ### Per-module log levels (`diagnostics.modules:`)
 
@@ -183,8 +211,21 @@ diagnostics:
 
 Emits one member of Zephyr's `LOG_MODE` choice into every Zephyr slice's
 `alp.conf`: `CONFIG_LOG_MODE_MINIMAL=y`, `CONFIG_LOG_MODE_IMMEDIATE=y` or
-`CONFIG_LOG_MODE_DEFERRED=y`. Omit it to keep Zephyr's default (deferred on
-silicon, immediate on native_sim). Ignored on Yocto slices, like `log_level`.
+`CONFIG_LOG_MODE_DEFERRED=y`. Omit it to keep the board's default:
+
+| Target | Default log mode |
+|---|---|
+| E1M-AEN boards (`zephyr/boards/alp/e1m_aen*`) | `minimal` (set in each board's `Kconfig.defconfig`) |
+| Other silicon boards (E1M-V2N / V2M M33) | `deferred` (Zephyr's default) |
+| native_sim | `immediate` |
+
+On E1M-AEN, `deferred` prints nothing at all when `main()` never yields: the
+log thread starves, `printk` goes through the same queue, and a healthy board
+shows an empty console (issue #1373). Choose `deferred` there only for an app
+that sleeps or yields.
+
+A `log_mode` that contradicts a `LOG_MODE_*` assignment in the app's conf is
+refused. Ignored on Yocto slices, like `log_level`.
 
 ### Link target (`diagnostics.link:` -- AEN Flow C)
 

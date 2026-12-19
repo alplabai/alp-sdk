@@ -49,6 +49,7 @@ from alp_project import (
 from alp_registries import peripheral_kconfig
 from sentinels import is_tbd
 
+from . import build_choices as _build_choices
 from . import cameras as _cameras
 from . import libraries as _library_layer
 from . import sdk_compat as _sdk_compat
@@ -567,19 +568,13 @@ def _emit_baseline(slice_: Slice, diagnostics: dict[str, Any]) -> list[str]:
         }
         if log_level in log_level_kc:
             lines.append(f"CONFIG_LOG_DEFAULT_LEVEL={log_level_kc[log_level]}")
-    # One member of Zephyr's LOG_MODE choice (#3204); absent keeps the default.
-    log_mode = _LOG_MODE_KCONFIG.get(diagnostics.get("log_mode"))
+    # One member of Zephyr's LOG_MODE choice (#3204); absent keeps the
+    # default.  Conflicts with the app's conf are checked in build_choices.
+    log_mode = _build_choices.LOG_MODE_KCONFIG.get(diagnostics.get("log_mode"))
     if log_mode is not None:
-        lines.append(f"{log_mode}=y")
+        lines.append(f"CONFIG_{log_mode}=y")
     lines.append("")
     return lines
-
-
-_LOG_MODE_KCONFIG = {
-    "minimal": "CONFIG_LOG_MODE_MINIMAL",
-    "immediate": "CONFIG_LOG_MODE_IMMEDIATE",
-    "deferred": "CONFIG_LOG_MODE_DEFERRED",
-}
 
 
 def _emit_console(diagnostics: dict[str, Any], slice_: Slice,
@@ -1661,110 +1656,6 @@ def _emit_power(slice_: Slice) -> list[str]:
     return lines
 
 
-# board.yaml `cores.<id>.build.optimization` -> the one member of Zephyr's
-# COMPILER_OPTIMIZATIONS choice it selects (#3204).
-_OPTIMIZATION_KCONFIG = {
-    "size": "SIZE_OPTIMIZATIONS",
-    "speed": "SPEED_OPTIMIZATIONS",
-    "debug": "DEBUG_OPTIMIZATIONS",
-    "none": "NO_OPTIMIZATIONS",
-}
-
-# `cores.<id>.runtime.cpp` -> the STD_CPP choice member (CONFIG_CPP=y too).
-_CPP_STD_KCONFIG = {"c++17": "STD_CPP17", "c++20": "STD_CPP20"}
-
-
-def _assigned_values(lines: list[str]) -> dict[str, str]:
-    """`SYMBOL -> value` for every live `CONFIG_<SYMBOL>=<value>` line."""
-    out: dict[str, str] = {}
-    for line in lines:
-        text = line.strip()
-        if not text.startswith("CONFIG_") or "=" not in text:
-            continue
-        symbol, _, value = text.partition("=")
-        out[symbol[len("CONFIG_"):]] = value.split("#", 1)[0].strip()
-    return out
-
-
-def _emit_build_choices(slice_: Slice, existing_lines: list[str]) -> list[str]:
-    """Per-slice build choices (board.yaml `cores.<id>.build:` / `cache:` /
-    `runtime:`, #3204).
-
-    Every key is optional and emits only when set, so a board.yaml without
-    these blocks renders a byte-identical fragment.  Only Zephyr slices reach
-    here; `validate._enforce_zephyr_build_choices` refuses the blocks on any
-    other OS and refuses `cache.<x>: true` on a core without that cache.
-
-    Each symbol's Zephyr v4.5.0 dependencies are met by what is emitted with
-    it (#874: no live line whose `depends on` is unmet):
-
-    - LTO `depends on !(GEN_ISR_TABLES || GEN_IRQ_VECTOR_TABLE) ||
-      ISR_TABLES_LOCAL_DECLARATION`; every Cortex-M slice generates ISR
-      tables, so `lto: true` also sets ISR_TABLES_LOCAL_DECLARATION (Arm port,
-      Zephyr SDK / GNU Arm Embedded / LLVM toolchains, no USERSPACE).
-    - STD_CPP17/20 and REQUIRES_FULL_LIBCPP live under `if CPP`; CPP=y goes
-      out with them.
-    - CBPRINTF_FP_SUPPORT depends on CBPRINTF_COMPLETE, Zephyr's default
-      CBPRINTF_IMPLEMENTATION.
-
-    A value that contradicts a line already in the fragment (the inference
-    or `ipc:` emitters force CONFIG_DCACHE=n on an Ethos-U or shared-memory
-    core) is refused rather than appended: the later line would win in
-    Kconfig and silently undo a coherence fix.  A matching value is not
-    repeated.
-    """
-    build = slice_.build or {}
-    cache = slice_.cache or {}
-    runtime = slice_.runtime or {}
-
-    wanted: list[tuple[str, str, str]] = []   # (symbol, value, board.yaml key)
-
-    def _bool(symbol: str, value: Any, key: str) -> None:
-        if value is not None:
-            wanted.append((symbol, "y" if value else "n", key))
-
-    optimization = _OPTIMIZATION_KCONFIG.get(build.get("optimization"))
-    if optimization is not None:
-        wanted.append((optimization, "y", "build.optimization"))
-    if build.get("lto") is True:
-        wanted.append(("LTO", "y", "build.lto"))
-        wanted.append(("ISR_TABLES_LOCAL_DECLARATION", "y", "build.lto"))
-    elif build.get("lto") is False:
-        wanted.append(("LTO", "n", "build.lto"))
-    _bool("DCACHE", cache.get("dcache"), "cache.dcache")
-    _bool("ICACHE", cache.get("icache"), "cache.icache")
-    std = _CPP_STD_KCONFIG.get(runtime.get("cpp"))
-    if std is not None:
-        wanted.append(("CPP", "y", "runtime.cpp"))
-        wanted.append((std, "y", "runtime.cpp"))
-        if runtime.get("full_libcpp") is True:
-            wanted.append(("REQUIRES_FULL_LIBCPP", "y", "runtime.full_libcpp"))
-    _bool("CBPRINTF_FP_SUPPORT", runtime.get("printf_float"),
-          "runtime.printf_float")
-    _bool("SHELL", runtime.get("shell"), "runtime.shell")
-    _bool("ASSERT", runtime.get("assert"), "runtime.assert")
-    if not wanted:
-        return []
-
-    assigned = _assigned_values(existing_lines)
-    body: list[str] = []
-    for symbol, value, key in wanted:
-        prior = assigned.get(symbol)
-        if prior == value:
-            continue
-        if prior is not None:
-            raise OrchestratorError(
-                f"core '{slice_.core_id}': cores.{slice_.core_id}.{key} asks "
-                f"for CONFIG_{symbol}={value}, but this core's alp.conf "
-                f"already sets CONFIG_{symbol}={prior} (forced by its "
-                f"inference / ipc: configuration).  Remove the {key} setting.")
-        body.append(f"CONFIG_{symbol}={value}")
-    if not body:
-        return []
-    return ["# Per-slice build choices (board.yaml cores.<id>.build: / "
-            "cache: / runtime:)", *body, ""]
-
-
 def _emit_storage(project: "BoardProject") -> list[str]:
     """Storage partitions (board.yaml `storage:` block).  Emits per-fs
     Kconfig for every resolved (non-blocked) partition.  Blocked
@@ -2309,7 +2200,9 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     lines.extend(_emit_memory(slice_))
     lines.extend(_emit_rpmsg_link(project, slice_))
     lines.extend(_emit_power(slice_))
-    lines.extend(_emit_build_choices(slice_, lines))
+    # board.yaml build:/cache:/runtime: (#3204); conflict checks need the
+    # fragment so far and the app's own conf files.
+    lines.extend(_build_choices.emit_build_choices(project, slice_, lines))
     lines.extend(_emit_storage(project))
     lines.extend(_emit_ota(project))
     # Passed the fragment built so far: a per-module log-level override is

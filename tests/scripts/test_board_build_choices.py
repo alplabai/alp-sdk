@@ -6,7 +6,8 @@ board.yaml per-core build choices (#3204): `cores.<id>.build:` /
 
 For each field: a valid value emits the right Kconfig into the core's
 alp.conf, an absent field emits nothing, and an invalid value is refused
-(by the schema, or by the loader where JSON Schema cannot see the core).
+(by the schema, or by the loader / emitter where JSON Schema cannot see the
+core, the generated fragment or the app's own prj.conf).
 
 Run locally:
 
@@ -38,8 +39,8 @@ _FIELD_SYMBOLS = (
     "CONFIG_DCACHE", "CONFIG_ICACHE",
     "CONFIG_CPP", "CONFIG_STD_CPP17", "CONFIG_STD_CPP20",
     "CONFIG_REQUIRES_FULL_LIBCPP", "CONFIG_CBPRINTF_FP_SUPPORT",
-    "CONFIG_SHELL", "CONFIG_ASSERT", "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE",
-    "CONFIG_LOG_MODE_",
+    "CONFIG_SHELL", "CONFIG_ALP_SDK_CONSOLE", "CONFIG_ASSERT",
+    "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE", "CONFIG_LOG_MODE_",
 )
 
 
@@ -56,6 +57,19 @@ def _aen_board(core_block: str = "", diagnostics: str = "",
         "  a32_cluster:\n    os: \"off\"\n"
         + (f"diagnostics:\n{diag}" if diag else "")
         + extra)
+
+
+def _with_app(tmp_path: Path, prj_conf: str = "",
+              board_conf: tuple[str, str] | None = None) -> None:
+    """A real ./src app dir so the emitter can read the app's conf files."""
+    src = tmp_path / "src"
+    src.mkdir(exist_ok=True)
+    (src / "CMakeLists.txt").write_text("# test app\n", encoding="utf-8")
+    (src / "prj.conf").write_text(prj_conf, encoding="utf-8")
+    if board_conf is not None:
+        (src / "boards").mkdir(exist_ok=True)
+        (src / "boards" / board_conf[0]).write_text(board_conf[1],
+                                                    encoding="utf-8")
 
 
 def _conf(tmp_path: Path, body: str, core: str = "m55_hp") -> str:
@@ -85,6 +99,12 @@ def test_empty_blocks_emit_nothing(tmp_path: Path) -> None:
     assert empty == base
 
 
+def test_absent_fields_ignore_contradicting_app_conf(tmp_path: Path) -> None:
+    """No field set -> the app's conf is not even consulted."""
+    _with_app(tmp_path, "CONFIG_DCACHE=n\nCONFIG_SPEED_OPTIMIZATIONS=y\n")
+    assert "build choices" not in _conf(tmp_path, _aen_board())
+
+
 # ---------------------------------------------------------------------
 # build.optimization / build.lto
 # ---------------------------------------------------------------------
@@ -99,9 +119,22 @@ def test_empty_blocks_emit_nothing(tmp_path: Path) -> None:
 def test_optimization_emits_one_choice_member(tmp_path: Path, value: str,
                                               symbol: str) -> None:
     live = _live(_conf(tmp_path, _aen_board(f"build: {{optimization: {value}}}")))
-    assert f"{symbol}=y" in live
     assert [line for line in live if line.endswith("_OPTIMIZATIONS=y")] \
         == [f"{symbol}=y"]
+
+
+def test_optimization_refused_against_other_choice_member(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_SPEED_OPTIMIZATIONS=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"build\.optimization.*SPEED_OPTIMIZATIONS=y "
+                             r"\(same Kconfig choice\)"):
+        _conf(tmp_path, _aen_board("build: {optimization: size}"))
+
+
+def test_optimization_agreeing_with_app_conf_ok(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_SPEED_OPTIMIZATIONS=y\n")
+    live = _live(_conf(tmp_path, _aen_board("build: {optimization: speed}")))
+    assert "CONFIG_SPEED_OPTIMIZATIONS=y" in live
 
 
 def test_lto_true_brings_local_isr_tables(tmp_path: Path) -> None:
@@ -117,14 +150,49 @@ def test_lto_false_emits_n_only(tmp_path: Path) -> None:
                    for line in live)
 
 
-@pytest.mark.parametrize("block", [
-    "build: {optimization: fast}",
-    "build: {optimization: O2}",
-    "build: {lto: yes-please}",
-    "build: {compiler: llvm}",
+@pytest.mark.parametrize("prj, blocker", [
+    ("CONFIG_USERSPACE=y\n", "USERSPACE"),
+    ("CONFIG_CODE_DATA_RELOCATION=y\n", "CODE_DATA_RELOCATION"),
 ])
-def test_build_invalid_rejected_by_schema(tmp_path: Path, block: str) -> None:
-    with pytest.raises(OrchestratorError):
+def test_lto_refused_by_app_conf(tmp_path: Path, prj: str, blocker: str) -> None:
+    _with_app(tmp_path, prj)
+    with pytest.raises(OrchestratorError, match=rf"build\.lto.*{blocker}=y"):
+        _conf(tmp_path, _aen_board("build: {lto: true}"))
+
+
+def test_lto_refused_on_alif_networking(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_NETWORKING=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"build\.lto.*ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION"):
+        _conf(tmp_path, _aen_board("build: {lto: true}"))
+
+
+def test_lto_alif_networking_with_relocation_off_ok(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_NETWORKING=y\n"
+                        "CONFIG_ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION=n\n")
+    assert "CONFIG_LTO=y" in _live(
+        _conf(tmp_path, _aen_board("build: {lto: true}")))
+
+
+def test_lto_refused_on_native_sim_board(tmp_path: Path) -> None:
+    """`board:` is a SoM-topology fact, not a board.yaml key; set it directly."""
+    project = load_board_yaml(_write_board(
+        tmp_path, _aen_board("build: {lto: true}")))
+    slice_ = project.cores["m55_hp"]
+    slice_.board = "native_sim/native/64"
+    with pytest.raises(OrchestratorError, match=r"build\.lto.*native_sim"):
+        _slice_alp_conf(project, slice_)
+
+
+@pytest.mark.parametrize("block, field", [
+    ("build: {optimization: fast}", "optimization"),
+    ("build: {optimization: O2}", "optimization"),
+    ("build: {lto: yes-please}", "lto"),
+    ("build: {compiler: llvm}", "compiler"),
+])
+def test_build_invalid_rejected_by_schema(tmp_path: Path, block: str,
+                                          field: str) -> None:
+    with pytest.raises(OrchestratorError, match=rf"(?s)schema.*{field}"):
         load_board_yaml(_write_board(tmp_path, _aen_board(block)))
 
 
@@ -149,7 +217,7 @@ def test_cache_true_refused_on_core_without_cache(tmp_path: Path) -> None:
         "cores:\n"
         "  a55_cluster:\n    os: \"off\"\n"
         "  m33_sm:\n    app: ./m33\n    cache: {dcache: true}\n")
-    with pytest.raises(OrchestratorError, match="no such cache"):
+    with pytest.raises(OrchestratorError, match=r"cache\.dcache: true.*no such cache"):
         load_board_yaml(_write_board(tmp_path, body))
 
 
@@ -160,6 +228,28 @@ def test_cache_false_allowed_on_core_without_cache(tmp_path: Path) -> None:
         "  a55_cluster:\n    os: \"off\"\n"
         "  m33_sm:\n    app: ./m33\n    cache: {dcache: false}\n")
     assert "CONFIG_DCACHE=n" in _live(_conf(tmp_path, body, core="m33_sm"))
+
+
+def test_dcache_true_refused_over_app_dcache_off(tmp_path: Path) -> None:
+    """The E8 D-cache maintenance hang case: prj.conf turned it off."""
+    _with_app(tmp_path, "CONFIG_DCACHE=n\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"cache\.dcache.*src/prj\.conf sets CONFIG_DCACHE=n"):
+        _conf(tmp_path, _aen_board("cache: {dcache: true}"))
+
+
+def test_dcache_true_refused_over_board_conf(tmp_path: Path) -> None:
+    _with_app(tmp_path, "", board_conf=("e1m_aen801_m55_hp.conf",
+                                        "CONFIG_DCACHE=n\n"))
+    with pytest.raises(OrchestratorError,
+                       match=r"cache\.dcache.*boards/e1m_aen801_m55_hp\.conf"):
+        _conf(tmp_path, _aen_board("cache: {dcache: true}"))
+
+
+def test_dcache_true_refused_over_not_set_line(tmp_path: Path) -> None:
+    _with_app(tmp_path, "# CONFIG_DCACHE is not set\n")
+    with pytest.raises(OrchestratorError, match=r"cache\.dcache.*CONFIG_DCACHE=n"):
+        _conf(tmp_path, _aen_board("cache: {dcache: true}"))
 
 
 _SHMEM_BOARD = (
@@ -175,7 +265,8 @@ _SHMEM_BOARD = (
 
 def test_dcache_true_conflicts_with_shared_memory(tmp_path: Path) -> None:
     """The ipc: emitter forces CONFIG_DCACHE=n; dcache: true must not undo it."""
-    with pytest.raises(OrchestratorError, match="CONFIG_DCACHE=n"):
+    with pytest.raises(OrchestratorError,
+                       match=r"cache\.dcache.*generated alp\.conf.*CONFIG_DCACHE=n"):
         _conf(tmp_path, _SHMEM_BOARD.format(dcache="true"))
 
 
@@ -184,8 +275,17 @@ def test_dcache_false_with_shared_memory_not_repeated(tmp_path: Path) -> None:
     assert live.count("CONFIG_DCACHE=n") == 1
 
 
+def test_dcache_true_conflicts_with_ethos_u(tmp_path: Path) -> None:
+    """The Ethos-U inference emitter forces CONFIG_DCACHE=n on the NPU core."""
+    body = _aen_board("inference: {default_arena_kib: 256}\n"
+                      "cache: {dcache: true}")
+    with pytest.raises(OrchestratorError,
+                       match=r"cache\.dcache.*generated alp\.conf.*CONFIG_DCACHE=n"):
+        _conf(tmp_path, body)
+
+
 def test_cache_invalid_rejected_by_schema(tmp_path: Path) -> None:
-    with pytest.raises(OrchestratorError):
+    with pytest.raises(OrchestratorError, match=r"(?s)schema.*l2"):
         load_board_yaml(_write_board(tmp_path, _aen_board("cache: {l2: true}")))
 
 
@@ -214,14 +314,32 @@ def test_cpp_off_emits_nothing(tmp_path: Path) -> None:
     assert _conf(tmp_path, _aen_board("runtime: {cpp: \"off\"}")) == base
 
 
-@pytest.mark.parametrize("block", [
-    "runtime: {full_libcpp: true}",
-    "runtime: {cpp: \"off\", full_libcpp: true}",
-    "runtime: {cpp: \"c++14\"}",
-    "runtime: {printf_float: maybe}",
+def test_cpp20_refused_against_inference_cpp17(tmp_path: Path) -> None:
+    """`_emit_inference` sets CONFIG_STD_CPP17=y for TFLM: another choice member."""
+    body = _aen_board("inference: {default_arena_kib: 256}\n"
+                      "runtime: {cpp: \"c++20\"}")
+    with pytest.raises(OrchestratorError,
+                       match=r"runtime\.cpp.*STD_CPP17=y \(same Kconfig choice\)"):
+        _conf(tmp_path, body)
+
+
+def test_cpp17_agrees_with_inference(tmp_path: Path) -> None:
+    body = _aen_board("inference: {default_arena_kib: 256}\n"
+                      "runtime: {cpp: \"c++17\"}")
+    live = _live(_conf(tmp_path, body))
+    assert live.count("CONFIG_STD_CPP17=y") == 1
+    assert live.count("CONFIG_CPP=y") == 1
+
+
+@pytest.mark.parametrize("block, field", [
+    ("runtime: {full_libcpp: true}", "cpp"),
+    ("runtime: {cpp: \"off\", full_libcpp: true}", "cpp"),
+    ("runtime: {cpp: \"c++14\"}", "cpp"),
+    ("runtime: {printf_float: maybe}", "printf_float"),
 ])
-def test_runtime_invalid_rejected_by_schema(tmp_path: Path, block: str) -> None:
-    with pytest.raises(OrchestratorError):
+def test_runtime_invalid_rejected_by_schema(tmp_path: Path, block: str,
+                                            field: str) -> None:
+    with pytest.raises(OrchestratorError, match=rf"(?s)schema.*{field}"):
         load_board_yaml(_write_board(tmp_path, _aen_board(block)))
 
 
@@ -237,6 +355,47 @@ def test_runtime_bools(tmp_path: Path, key: str, symbol: str,
     assert f"{symbol}={kc}" in live
 
 
+def test_printf_float_refused_with_cbprintf_nano(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_CBPRINTF_NANO=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"runtime\.printf_float.*CBPRINTF_NANO=y"):
+        _conf(tmp_path, _aen_board("runtime: {printf_float: true}"))
+
+
+def test_shell_false_turns_alp_console_off(tmp_path: Path) -> None:
+    """ALP_SDK_CONSOLE (default y) selects SHELL, so SHELL=n alone loses."""
+    live = _live(_conf(tmp_path, _aen_board("runtime: {shell: false}")))
+    assert "CONFIG_SHELL=n" in live
+    assert "CONFIG_ALP_SDK_CONSOLE=n" in live
+
+
+def test_shell_true_leaves_alp_console_alone(tmp_path: Path) -> None:
+    live = _live(_conf(tmp_path, _aen_board("runtime: {shell: true}")))
+    assert "CONFIG_SHELL=y" in live
+    assert not any(line.startswith("CONFIG_ALP_SDK_CONSOLE=") for line in live)
+
+
+def test_shell_false_refused_with_app_alp_console(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_ALP_SDK_CONSOLE=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"runtime\.shell.*ALP_SDK_CONSOLE=y"):
+        _conf(tmp_path, _aen_board("runtime: {shell: false}"))
+
+
+def test_shell_false_refused_with_hawkbit(tmp_path: Path) -> None:
+    extra = ("ota:\n  provider: hawkbit\n"
+             "  server:\n    url: \"https://hawkbit.example.com\"\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"runtime\.shell.*HAWKBIT_SHELL"):
+        _conf(tmp_path, _aen_board("runtime: {shell: false}", extra=extra))
+
+
+def test_assert_refused_against_app_conf(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_ASSERT=n\n")
+    with pytest.raises(OrchestratorError, match=r"runtime\.assert.*ASSERT=n"):
+        _conf(tmp_path, _aen_board("runtime: {assert: true}"))
+
+
 # ---------------------------------------------------------------------
 # memory.workqueue_stack_kib
 # ---------------------------------------------------------------------
@@ -247,9 +406,22 @@ def test_workqueue_stack(tmp_path: Path) -> None:
     assert "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=2048" in live
 
 
+def test_workqueue_stack_refused_against_app_conf(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"workqueue_stack_kib.*SYSTEM_WORKQUEUE_STACK_SIZE=4096"):
+        _conf(tmp_path, _aen_board("memory: {workqueue_stack_kib: 2}"))
+
+
+def test_workqueue_stack_hex_agreement_ok(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=0x800\n")
+    assert "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=2048" in _live(
+        _conf(tmp_path, _aen_board("memory: {workqueue_stack_kib: 2}")))
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "\"2k\""])
 def test_workqueue_stack_invalid(tmp_path: Path, value: str) -> None:
-    with pytest.raises(OrchestratorError):
+    with pytest.raises(OrchestratorError, match=r"(?s)schema.*workqueue_stack_kib"):
         load_board_yaml(_write_board(
             tmp_path, _aen_board(f"memory: {{workqueue_stack_kib: {value}}}")))
 
@@ -270,24 +442,31 @@ def test_log_mode(tmp_path: Path, mode: str, symbol: str) -> None:
         == [f"{symbol}=y"]
 
 
+def test_log_mode_refused_against_app_choice(tmp_path: Path) -> None:
+    _with_app(tmp_path, "CONFIG_LOG_MODE_MINIMAL=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"diagnostics\.log_mode.*LOG_MODE_MINIMAL=y"):
+        _conf(tmp_path, _aen_board(diagnostics="log_mode: deferred"))
+
+
 def test_log_mode_invalid(tmp_path: Path) -> None:
-    with pytest.raises(OrchestratorError):
+    with pytest.raises(OrchestratorError, match=r"(?s)schema.*log_mode"):
         load_board_yaml(_write_board(
             tmp_path, _aen_board(diagnostics="log_mode: async")))
 
 
 # ---------------------------------------------------------------------
-# Zephyr-only: refused on Yocto, ignored on an `off` core
+# Zephyr-only: refused on Yocto / bare metal, ignored on an `off` core
 # ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("block", [
-    "build: {optimization: speed}",
-    "cache: {dcache: false}",
-    "runtime: {shell: true}",
-    "memory: {workqueue_stack_kib: 2}",
+@pytest.mark.parametrize("block, field", [
+    ("build: {optimization: speed}", "build:"),
+    ("cache: {dcache: false}", "cache:"),
+    ("runtime: {shell: true}", "runtime:"),
+    ("memory: {workqueue_stack_kib: 2}", "memory.workqueue_stack_kib"),
 ])
-def test_refused_on_yocto_core(tmp_path: Path, block: str) -> None:
+def test_refused_on_yocto_core(tmp_path: Path, block: str, field: str) -> None:
     indented = "".join(f"    {line}\n" for line in block.splitlines())
     body = (
         "som:\n  sku: E1M-V2N101\n"
@@ -295,7 +474,23 @@ def test_refused_on_yocto_core(tmp_path: Path, block: str) -> None:
         "  a55_cluster:\n    app: ./linux\n    image: alp-image-edge\n"
         + indented +
         "  m33_sm:\n    os: \"off\"\n")
-    with pytest.raises(OrchestratorError, match="only a Zephyr slice"):
+    with pytest.raises(OrchestratorError,
+                       match=rf"os: yocto\) sets {field}.*only a Zephyr slice"):
+        load_board_yaml(_write_board(tmp_path, body))
+
+
+def test_refused_on_baremetal_core(tmp_path: Path) -> None:
+    (tmp_path / "bm").mkdir()
+    (tmp_path / "bm" / "CMakeLists.txt").write_text("# bm\n", encoding="utf-8")
+    body = (
+        "som:\n  sku: E1M-AEN801\n  hw_rev: r2\n"
+        "cores:\n"
+        "  m55_hp:\n    os: baremetal\n    app: ./bm\n"
+        "    build: {optimization: speed}\n"
+        "  m55_he:\n    os: \"off\"\n"
+        "  a32_cluster:\n    os: \"off\"\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"os: baremetal\) sets build:.*only a Zephyr slice"):
         load_board_yaml(_write_board(tmp_path, body))
 
 

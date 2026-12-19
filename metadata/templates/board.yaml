@@ -281,7 +281,8 @@ e1m_routes:
 # -------------------------------------------------------------------
 diagnostics:
   log_level: info       # error | warn | info | debug | trace
-  # log_mode: deferred  # minimal | immediate | deferred (Zephyr LOG_MODE_*)
+  # log_mode: minimal   # minimal | immediate | deferred (Zephyr LOG_MODE_*);
+  #                     # E1M-AEN boards default to minimal (issue #1373)
   # last_error: true    # alp_last_error() thread-local slot
 
 # -------------------------------------------------------------------
