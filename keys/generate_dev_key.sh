@@ -26,10 +26,10 @@ if [ -f "${KEY_PATH}" ]; then
 fi
 
 # imgtool is the canonical MCUboot key-management CLI; ships in
-# zephyrproject-rtos/mcuboot/scripts/imgtool.py and is on $PATH
-# once Zephyr's requirements.txt is installed (pip3 install
-# imgtool).  Prefer the imgtool entry point so the key format
-# matches what MCUboot's sysbuild step expects.
+# zephyrproject-rtos/mcuboot/scripts/imgtool.py.  Bootstrap installs
+# the `imgtool` package into the workspace venv, so it is on $PATH
+# once that venv is active.  Prefer the imgtool entry point so the key
+# format matches what MCUboot's sysbuild step expects.
 if ! command -v imgtool >/dev/null 2>&1; then
     echo "keys/generate_dev_key.sh: imgtool not found on PATH." >&2
     echo "  Install via 'pip3 install imgtool' or activate the Zephyr Python venv." >&2

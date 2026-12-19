@@ -9,7 +9,7 @@ sample:
     (manual / stabilise / GPS-hold / RTH / failsafe).
     Showcases the SDK's real-time control story.
 common:
-  tags: autopilot drone uav control marketing showcase
+  tags: [autopilot, drone, uav, control, marketing, showcase]
 tests:
   alp_sdk.examples.drone_autopilot.native_sim:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf

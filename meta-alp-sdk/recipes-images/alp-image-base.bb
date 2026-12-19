@@ -8,7 +8,7 @@
 # capabilities with IMAGE_FEATURES rather than editing a monolithic image --
 #   IMAGE_FEATURES += "alp-camera"    # libcamera + GStreamer
 #   IMAGE_FEATURES += "alp-display"   # Weston/Wayland
-#   IMAGE_FEATURES += "alp-ros"       # ROS 2 Humble + alp-perception
+#   IMAGE_FEATURES += "alp-ros"       # ROS 2 Jazzy + alp-perception
 # A shipped unit should additionally take alp-image-prod's hardening (key-only
 # SSH, trimmed daemons); this base carries no debug-tweaks but also no
 # hardening of its own -- it is the composition primitive.

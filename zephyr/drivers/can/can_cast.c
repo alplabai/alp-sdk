@@ -983,12 +983,6 @@ static int can_cast_send(const struct device *dev, const struct can_frame *frame
 		return -ENOTSUP;
 	}
 
-	/* If the error warning, then returns an error */
-	if (can_cast_err_warn_limit_reached(can_base)) {
-		LOG_ERR("Error Warning limit crossed");
-		return -EIO;
-	}
-
 	/* Checks for Tx queue free status */
 	if (!can_cast_stb_free(can_base)) {
 		fifo_free = false;
@@ -1280,26 +1274,6 @@ static int can_cast_get_state(const struct device *dev, enum can_state *state,
 	err_cnt->rx_err_cnt = can_cast_get_rx_error_count(can_base);
 
 	return 0;
-}
-
-/**
- * @fn      static int can_cast_set_state_change_cb(const struct device *dev,
- *                                               can_state_change_callback_t callback,
- *                                               void *user_data)
- * @brief   Store state change callback address
- * @param[in]   dev       : pointer to Runtime device structure
- * @param[in]   callback  : Callback function address
- * @param[in]   user_data : Callback user data pointer
- * @return  None
- */
-
-static void can_cast_set_state_change_cb(const struct device *dev,
-					 can_state_change_callback_t callback, void *user_data)
-{
-	struct can_cast_data *data = DEV_DATA(dev);
-
-	data->common.state_change_cb = callback;
-	data->common.state_change_cb_user_data = user_data;
 }
 
 /**
@@ -1598,10 +1572,7 @@ static void can_cast_handle_error(const struct device *dev, uint32_t event)
 
 	if (prev_state != state) {
 		data->err_state = state;
-		if (data->common.state_change_cb) {
-			data->common.state_change_cb(dev, data->err_state, err_cnt,
-						     data->common.state_change_cb_user_data);
-		}
+		can_fire_state_change_callbacks(dev, data->err_state, err_cnt);
 	}
 }
 
@@ -1757,7 +1728,6 @@ DEVICE_API(can, can_cast_driver_api) = {
 	.recover = can_cast_recover,
 #endif
 	.get_state = can_cast_get_state,
-	.set_state_change_callback = can_cast_set_state_change_cb,
 	.get_core_clock = can_cast_get_core_clk,
 	.get_max_filters = can_cast_get_max_filters,
 	.timing_min = CAN_MIN_BIT_TIME,

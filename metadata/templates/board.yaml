@@ -47,20 +47,23 @@ description: "..."            # optional, free-form
 som:
   # Stock SKU.  Recognised values:
   #   E1M-AEN301 / AEN401 / AEN501 / AEN601 / AEN701 / AEN801   (Alif Ensemble)
-  #   E1M-V2N101 / V2N102 / V2N103                              (Renesas RZ/V2N)
-  #   E1M-V2M101 / V2M102 / V2M103                              (V2N + DEEPX DX-M1)
+  #   E1M-V2N101 .. V2N106                                 (Renesas RZ/V2N)
+  #   E1M-V2M101 .. V2M106                                 (V2N + DEEPX DX-M1)
   #
   # The SDK ships per-SKU presets at:
   #   metadata/e1m_modules/<MPN>.yaml
   sku: E1M-AEN801
 
-  # SoM hardware revision the firmware is built for.  Optional --
-  # falls back to the SKU preset's `default_hw_rev`.  Validated
-  # against metadata/e1m_modules/<family>/hw-revisions.yaml at
-  # build time + against the on-module BOARD_ID ADC channel at
-  # runtime.  See docs/board-config-hardware.md "Hardware revision tracking".
-  #
-  # hw_rev: r1
+  # SoM hardware revision the firmware is built for.  Set it to the
+  # revision of the module you have (r2 is the current production
+  # revision; earlier units may be r1).  Validated against
+  # metadata/e1m_modules/<family>/hw-revisions.yaml at build time,
+  # and the boot banner compares it with the revision in the
+  # module's EEPROM manifest.  If omitted, the build falls back to
+  # the SKU preset's `default_hw_rev` and prints a warning, and a
+  # later SDK that moves that default would retarget your build.
+  # See docs/board-config-hardware.md "Hardware revision tracking".
+  hw_rev: r2
 
 # -------------------------------------------------------------------
 # Per-core runtime + app slices

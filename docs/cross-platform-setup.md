@@ -93,7 +93,7 @@ Every host workflow needs Python. Three contracts matter:
   the single source; every CI workflow's `actions/setup-python`
   reads it via `python-version-file`, so CI always runs exactly
   the pinned version.
-- **Zephyr's own build floor: 3.12.** Zephyr v4.4.1's
+- **Zephyr's own build floor: 3.12.** Zephyr v4.5.0's
   `cmake/modules/python.cmake` hardcodes
   `set(PYTHON_MINIMUM_REQUIRED 3.12)` and
   `find_package(Python3 3.12 REQUIRED)`, so a `west build`/CMake
@@ -175,8 +175,15 @@ sudo dnf install -y \
 
 ### 2.2 Python deps
 
+Create the workspace directory and install into a virtual environment
+inside it.  Ubuntu 24.04 refuses a `pip3 install` into the system Python
+(PEP 668).  The directory can be anywhere (`~/dev/`, `~/projects/`, etc.):
+
 ```bash
-pip3 install --user west pyyaml jsonschema imgtool pytest
+mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
+python3 -m venv .venv
+source .venv/bin/activate     # repeat in each new shell
+pip install west pyyaml jsonschema imgtool pytest
 ```
 
 ### 2.3 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
@@ -248,16 +255,19 @@ sudo apt install -y \
 
 ### 2.5 west workspace
 
-Pick a parent directory for the workspace; this can be anywhere
-(`~/dev/`, `~/projects/`, etc.):
+In the workspace directory from §2.2, with its environment active:
 
 ```bash
-mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
+cd ~/dev/alp-workspace && source .venv/bin/activate
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema
 west zephyr-export
 export ZEPHYR_BASE="$PWD/zephyr"
 ```
+
+Keep the `pip install` before `west zephyr-export`, which imports
+`jsonschema`.
 
 Persist `ZEPHYR_BASE` in your shell profile (typically
 `~/.bashrc` on Linux; on Fedora some setups use `~/.bash_profile`).
@@ -291,12 +301,20 @@ brew install \
     dfu-util
 ```
 
-`brew install python@3.12` puts `python3` + `pip3` on the path.
+`brew install python@3.12` puts `python3.12` + `pip3.12` on the path, but
+not `python3`, which can still be Apple's older Python.
 
 ### 3.3 Python deps
 
+Same as Linux: use a virtual environment in the workspace directory,
+because Homebrew's Python also refuses a system-wide `pip3 install`.
+Create it with `python3.12`; inside it, `python3` is that version:
+
 ```bash
-pip3 install --user west pyyaml jsonschema imgtool pytest
+mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
+python3.12 -m venv .venv
+source .venv/bin/activate     # repeat in each new shell
+pip install west pyyaml jsonschema imgtool pytest
 ```
 
 ### 3.4 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
@@ -364,9 +382,10 @@ If you have explicitly switched the login shell back to bash
 Same as Linux:
 
 ```bash
-mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
+cd ~/dev/alp-workspace && source .venv/bin/activate
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema
 west zephyr-export
 export ZEPHYR_BASE="$PWD/zephyr"
 ```
@@ -529,9 +548,13 @@ mkdir $HOME\dev\alp-workspace
 cd $HOME\dev\alp-workspace
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install --user -r zephyr\scripts\requirements-base.txt jsonschema
 west zephyr-export
 $env:ZEPHYR_BASE = "$PWD\zephyr"
 ```
+
+Keep the `pip install` before `west zephyr-export`, which imports
+`jsonschema`.
 
 ### 4.6 Native_sim on Windows — use WSL2
 
@@ -709,7 +732,10 @@ real SoM (`E1M-AEN801`) — it cross-compiles and needs the Zephyr SDK
 toolchain, it is not a `native_sim` build (`--native` selects how
 `tan` runs the build tooling, not the board target).  The actual
 `native_sim` build of this example runs through twister instead, the
-same way [`docs/testing.md`](testing.md)'s Zephyr suite does:
+same way [`docs/testing.md`](testing.md)'s Zephyr suite does.  If you
+set the workspace up by hand instead of with `tan bootstrap` or the
+bootstrap script, first install what twister imports:
+`pip install colorama ply natsort junitparser pytest`.
 
 ```bash
 # Linux / macOS / WSL2 (native_sim is Linux/macOS only; on Windows

@@ -79,6 +79,9 @@ ownership:
   e1m_uart0: a55
   e1m_uart1: a55
   e1m_spi0: a55
+  e1m_i3c0: a55
+  e1m_spi1: a55
+  e1m_spi2: a55
   e1m_can0: a55
   e1m_can1: a55
 

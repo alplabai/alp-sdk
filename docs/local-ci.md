@@ -15,12 +15,12 @@ iteration cycle for the same checks.
 
 | Piece                          | Why                                                 |
 |--------------------------------|-----------------------------------------------------|
-| Zephyr v4.4.1 (pinned)         | Twister, board files, the kernel itself.            |
+| Zephyr v4.5.0 (pinned)         | Twister, board files, the kernel itself.            |
 | Zephyr SDK 1.0.1 (arm-eabi)    | Cross-compiler for the `*.aen` scenarios — optional for native_sim. |
 | System gcc + g++               | `native_sim/native/64` builds use host gcc (CI does the same). |
 | `dtc` (devicetree compiler)    | Preprocesses board `.dts` files.                    |
 | `gperf`                        | Kconfig hash tables.                                |
-| Python (3.12+ to actually build; 3.10+ runs `west`/project loader/pytest) | Zephyr v4.4.1's own `cmake/modules/python.cmake` hardcodes a 3.12 floor -- twister and any real `west build` configure through it and refuse below that, independent of `metadata/bootstrap.json`'s `prerequisites.pythonMinVersion` (still 3.10 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1 for why it isn't raised to match). |
+| Python (3.12+ to actually build; 3.10+ runs `west`/project loader/pytest) | Zephyr v4.5.0's own `cmake/modules/python.cmake` hardcodes a 3.12 floor -- twister and any real `west build` configure through it and refuse below that, independent of `metadata/bootstrap.json`'s `prerequisites.pythonMinVersion` (still 3.10 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1 for why it isn't raised to match). |
 | `west` (`pip install west`)    | Manifest tool that owns the workspace.              |
 
 The SDK supports two host layouts:
@@ -43,23 +43,32 @@ This is the path that matches GitHub Actions exactly.
    `wsl --status` should report at least one Ubuntu distribution.
    If not: `wsl --install -d Ubuntu` from an elevated PowerShell.
 
-2. **Inside WSL Ubuntu, install the build deps** (once):
+2. **Inside WSL Ubuntu, install the build deps** (once), with `west` in a
+   virtual environment, because Ubuntu 24.04 refuses a `pip3 install` into
+   the system Python:
    ```sh
    sudo apt update
    sudo apt install -y python3-pip python3-venv git cmake ninja-build \
                        gcc g++ device-tree-compiler gperf
-   pip3 install --user west
+   python3 -m venv ~/zephyrproject/.venv
+   source ~/zephyrproject/.venv/bin/activate   # repeat in each new shell
+   pip install west
    ```
 
-3. **Clone Zephyr v4.4.1 into your home directory.**  This keeps
+3. **Clone Zephyr v4.5.0 into your home directory.**  This keeps
    the workspace on WSL's native ext4 (Linux file-system speed),
    not the slower 9P mount of `C:\`:
    ```sh
-   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 ~/zephyrproject
+   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 ~/zephyrproject
    cd ~/zephyrproject
    west update
-   pip3 install --user -r zephyr/scripts/requirements.txt
+   pip install -r zephyr/scripts/requirements-base.txt \
+               -r zephyr/scripts/requirements-build-test.txt \
+               -r zephyr/scripts/requirements-run-test.txt
    ```
+   Zephyr's full `requirements.txt` also installs its contributor checks,
+   one of which (`tree-sitter-cmake`) compiles from source and needs the
+   Python headers (`python3-dev`).  Twister does not use them.
 
 4. **Clone alp-sdk onto WSL's native ext4 and hook it in via
    `EXTRA_ZEPHYR_MODULES`.**  Keep the checkout under your WSL home
@@ -88,9 +97,12 @@ This is the path that matches GitHub Actions exactly.
    export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
    ```
 
-5. **Run twister.**  From the alp-sdk root:
+5. **Run twister.**  `-i` starts an interactive shell. Ubuntu's
+   default rc file returns early in any other shell, so the variables
+   from step 4 would be missing:
    ```sh
-   wsl -d Ubuntu -- bash -lc '
+   wsl -d Ubuntu -- bash -ic '
+     source ~/zephyrproject/.venv/bin/activate &&
      cd ~/dev/alp-sdk &&
      python3 scripts/gen_example_alp_conf.py &&
      python3 $ZEPHYR_BASE/scripts/twister \
@@ -144,7 +156,7 @@ builds are not supported on Windows by upstream Zephyr.
 4. **Initialise the Zephyr workspace** somewhere off `C:\`'s root
    (Windows MAX_PATH bites long build paths):
    ```pwsh
-   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 C:\dev\zephyrproject
+   west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 C:\dev\zephyrproject
    cd C:\dev\zephyrproject
    west update
    python -m pip install --user -r zephyr\scripts\requirements.txt
@@ -228,8 +240,8 @@ keep it short:
   registry unit test, and `hello-world`), about 2-3 minutes on a warm
   `ccache`. The stage row reads `PASS (smoke; full set runs in CI)` and the
   summary ends with a note, so a local green is never mistaken for full
-  twister coverage. The full set is CI's job: `pr-twister.yml` runs it in six
-  shards in the merge queue (CI never uses the smoke mode). Pass `--full` to
+  twister coverage. The full set is CI's job: `pr-twister.yml` runs it in eight
+  shards on the PR (CI never uses the smoke mode). Pass `--full` to
   run the whole set locally; `--target main` always does. See what it
   decided, and why:
 
@@ -282,6 +294,6 @@ the metadata schema violations, the loader's emitter logic.
   walkthrough for the **consumer** path (you're using the SDK in
   an application).  This page is the **contributor** equivalent.
 - [`docs/zephyr-version-policy.md`](zephyr-version-policy.md) --
-  why we pin to v4.4.1.
+  why we pin to v4.5.0.
 - [`docs/troubleshooting.md`](troubleshooting.md) -- diagnostic
   cookbook for common build failures.

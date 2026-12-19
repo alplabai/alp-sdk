@@ -1,0 +1,112 @@
+From 1ecab1385d562c5095f11dc1e57bb5a18fc3d1fc Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Thu, 17 Dec 2026 14:23:47 +0000
+Subject: [PATCH] arm: dts: alif: add Alp E1M-AEN EVK (A32 unicore) with 64 MiB
+ HyperRAM
+
+Carrier device tree for the Alp E1M-AEN SoM on the E1M EVK, as a thin layer
+over devkit-e8-unicore.dts: UART5 console (ttyS0), UART2 disabled, cramfs
+root on the MRAM physmap window, and the OSPI0 HyperRAM at 0xa0000000
+enabled as System RAM.
+
+The HyperRAM bank needs BL32 built with ALP_HYPERRAM_EN=1
+ALP_HYPERRAM_DIAG_ONLY=0 and a module with the OSPI0 HyperRAM clock-pair
+correction. On any other module the bank must stay disabled.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+ .../boot/dts/alif/ensemble/devkit/Makefile    |  3 +-
+ .../dts/alif/ensemble/devkit/e1m-aen-evk.dts  | 70 +++++++++++++++++++
+ 2 files changed, 72 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dts
+
+diff --git a/arch/arm/boot/dts/alif/ensemble/devkit/Makefile b/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
+index 918ce93eb..e88369c55 100644
+--- a/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
++++ b/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
+@@ -2,4 +2,5 @@
+ dtb-$(CONFIG_ARCH_ENSEMBLE) += \
+ 	devkit-e6.dtb \
+ 	devkit-e8-unicore.dtb \
+-	devkit-e8.dtb
++	devkit-e8.dtb \
++	e1m-aen-evk.dtb
+diff --git a/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dts b/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dts
+new file mode 100644
+index 000000000..075c8baab
+--- /dev/null
++++ b/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dts
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: (GPL-2.0+)
++/*
++ * Copyright (C) 2025 Alif Semiconductor
++ * Copyright (C) 2026 Alp Lab AB
++ *
++ * Alp E1M-AEN EVK (E1M-AEN803, Alif Ensemble E8, A32 unicore).
++ *
++ * The Alif DevKit unicore tree with the carrier differences applied on top:
++ * UART5 console, a cramfs root read in place from MRAM, and the OSPI0
++ * HyperRAM bank enabled as System RAM.
++ */
++#include "devkit-e8-unicore.dts"
++
++/ {
++	model = "Alp E1M-AEN EVK (Alif Ensemble E8, A32 unicore)";
++
++	aliases {
++		serial0 = &uart5;
++	};
++
++	chosen {
++		/*
++		 * init=/init is required: this is a real root filesystem, not an
++		 * initramfs, so without it the kernel runs the default /sbin/init
++		 * (busybox) which needs an /etc/inittab we do not want to depend on.
++		 */
++		bootargs = "console=ttyS0,115200n8 \
++		root=mtd:physmap-flash.0 \
++		rootfstype=cramfs ro init=/init loglevel=9";
++	};
++};
++
++&mem_hyperam {
++	/*
++	 * Enabled: only valid on a module whose OSPI0 HyperRAM clock pair is
++	 * corrected. BL32 must be built with ALP_HYPERRAM_EN=1
++	 * ALP_HYPERRAM_DIAG_ONLY=0 so the part is configured and XIP is armed
++	 * before the kernel touches it; BL32 panics if the part does not
++	 * answer, so this bank is never handed to Linux uninitialised.
++	 */
++	status = "okay";
++};
++
++/*
++ * UART2 is the DevKit console and its dct default is "okay". It is not routed
++ * on this carrier, and enabled it claims ttyS0 ahead of UART5, so
++ * `console=ttyS0` would land on a UART with no wire. Disabled so UART5 is
++ * ttyS0.
++ */
++&uart2 {
++	/delete-property/ pinctrl-names;
++	/delete-property/ pinctrl-0;
++	status = "disabled";
++};
++
++/* Carrier console: UART5 on P3_4/P3_5, forced "okay". */
++&uart5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_uart5>;
++	status = "okay";
++};
++
++&pinmux {
++	pinctrl_uart5: uart5grp {
++		pinmux = <
++			PIN_P3_4__UART5_RX_A	0x23
++			PIN_P3_5__UART5_TX_A	0x23
++		>;
++	};
++};
+-- 
+2.53.0
+

@@ -171,6 +171,14 @@ int main(void)
 	 *   copyOutput into the output DataPtr.
 	 * runJob returns FALSE on success, TRUE on any failure.
 	 */
+	/*
+	 * Clear the output region before the job.  output_sram is a static SRAM0
+	 * buffer, which gets no load-copy and holds power-on garbage (or a previous
+	 * run's result), so "output is non-zero" only proves runJob wrote it if the
+	 * buffer starts at zero.
+	 */
+	memset(output_sram, 0, sizeof(output_sram));
+
 	InferenceProcess::InferenceProcess inference(tensor_arena, TENSOR_ARENA_SIZE);
 	bool                               failed = inference.runJob(job);
 	g_runjob_failed                           = (int)failed;

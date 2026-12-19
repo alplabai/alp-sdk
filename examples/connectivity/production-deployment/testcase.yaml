@@ -13,7 +13,7 @@ sample:
     is DEFERRED on the qualified single-slot AEN801 target
     (#1069 -- see [STATUS] in board.yaml).
 common:
-  tags: production secure-boot ota attestation
+  tags: [production, secure-boot, ota, attestation]
   harness: console
   harness_config:
     type: one_line

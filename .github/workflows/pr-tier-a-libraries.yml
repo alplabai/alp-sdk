@@ -162,7 +162,12 @@ jobs:
         # 20min: generous for a slow package mirror, finite so a
         # HUNG fetch fails here and names this step (#1549).
         timeout-minutes: 20
-        run: pip3 install west
+        # jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+        # (end of the next step) imports scripts/pylib/build_helpers/domains.py,
+        # which imports jsonschema -- the requirements install further down
+        # comes too late and every matrix leg died with
+        # `ModuleNotFoundError: No module named 'jsonschema'`.
+        run: pip3 install west jsonschema
 
       # #1274: `west update` fetches every Zephyr module over the network,
       # so a slow mirror can hang here the same way. Cap it well short of
@@ -184,7 +189,7 @@ jobs:
           git config --global http.lowSpeedTime 30
           mkdir -p zephyrproject
           cd zephyrproject
-          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.4.1 .
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 .
           # `west init` stays OUTSIDE the loop -- it refuses on an
           # already-initialised workspace, so retrying it would fail
           # attempt 2 at `init` instead of at whatever stalled.
@@ -211,7 +216,7 @@ jobs:
           path: |
             ${{ github.workspace }}/zephyrproject/modules
             ${{ github.workspace }}/zephyrproject/zephyr
-          key: zephyr-v4.4.1-tier-a-${{ runner.os }}
+          key: zephyr-v4.5.0-tier-a-${{ runner.os }}
 
       - name: Cache ccache objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -323,13 +328,10 @@ jobs:
         timeout-minutes: 20
         run: pip install click jsonschema pyyaml pytest
 
-      # #1274: this job's `pytest` invocation is the only lane that runs
-      # on a PR touching *only* this workflow file (the two lanes that run
-      # the full `tests/scripts/` sweep -- pr-metadata-validate.yml and
-      # cross-platform-zephyr.yml -- do not trigger on
-      # `.github/workflows/pr-tier-a-libraries.yml`). Naming
-      # test_tier_a_workflow_step_timeouts.py here is what makes the
-      # regression gate itself run when someone edits this file.
+      # #1274: test_tier_a_workflow_step_timeouts.py is named here so that
+      # editing this file runs the gate on its own step timeouts. The full
+      # `tests/scripts/` sweep in pr-metadata-validate.yml (every PR, #3186)
+      # and cross-platform-zephyr.yml runs it as well.
       - name: Validate Tier-A library metadata and emit tests
         working-directory: ${{ github.workspace }}/alp-sdk
         run: |

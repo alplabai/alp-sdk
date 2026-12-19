@@ -13,10 +13,12 @@
 # EXERCISED is narrower: the recipe was parsed and version-resolved against the
 # `E1M-V2N101` layer stack (meta-renesas + meta-rz-features, MACHINE
 # `e1m-v2n101-a55`) via `bitbake -p` then `bitbake-layers show-recipes
-# onnxruntime` -> `onnxruntime: 1.28.0`.  See the PR for the state of the full
+# onnxruntime` -> `onnxruntime: 1.32.0`.  See the PR for the state of the full
 # `bitbake onnxruntime` build -- nothing here is a build claim.  The SDK's ORT
 # backend has run on E1M-V2M103 silicon (#1255, 2026-09-28), but against the
-# DEEPX layer's libonnxruntime 1.20.1, not this 1.28.0 recipe.
+# DEEPX layer's libonnxruntime 1.20.1.  A C API smoke test of the 1.32.0
+# library from this recipe passed on E1M-V2M103 (2026-12-17); the SDK backend
+# itself has not yet run against 1.32.0.
 # V2M101/102 and V2N102 are now wired into the image (alp-sdk `ort`
 # PACKAGECONFIG, ALP_ENABLE_ORT_CPU in their MACHINE confs, #1259) but await a
 # build + silicon pass of their own; V2N102 has no DX-M1, so its CPU floor sits
@@ -37,10 +39,10 @@
 #
 # KleidiAI (#1258): the recipe carries an opt-in PACKAGECONFIG[kleidiai]
 #   (-Donnxruntime_USE_KLEIDIAI, Arm micro-kernels for the CPU EP's MLAS
-#   path; KleidiAI v1.20.0 as pinned by ORT's cmake/deps.txt).  Default OFF:
+#   path; KleidiAI v1.30.0 as pinned by ORT's cmake/deps.txt).  Default OFF:
 #   no perf claim until a before/after on real E1M-V2N101 silicon.
 #
-# Version:  1.28.0 -- upstream `microsoft/onnxruntime` release tag `v1.28.0`
+# Version:  1.32.0 -- upstream `microsoft/onnxruntime` release tag `v1.32.0`
 #   (published 2026-07-25), pinned in meta-alp-sdk's own
 #   recipes-devtools/onnxruntime recipe.  Never a vendor fork version.
 # License:  MIT & Apache-2.0 -- upstream's own LICENSE is MIT, but the tree we
@@ -56,7 +58,7 @@ schema_version: 1
 name: onnxruntime
 description: "ONNX Runtime -- CPU inference floor for the Cortex-A / Yocto peer."
 tier: B
-version: "1.28.0"
+version: "1.32.0"
 license: "MIT & Apache-2.0"
 
 requires:
@@ -68,7 +70,7 @@ requires:
 integration:
   yocto:
     # libonnxruntime.so + the onnxruntime_c_api.h header, built by
-    # meta-alp-sdk/recipes-devtools/onnxruntime/onnxruntime_1.28.0.bb (own
+    # meta-alp-sdk/recipes-devtools/onnxruntime/onnxruntime_1.32.0.bb (own
     # recipe against upstream, never a vendor fork).
     image_install:
       - onnxruntime

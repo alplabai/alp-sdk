@@ -38,9 +38,10 @@ the V2N-specific BSP, deploy, and on-board verification detail.
 - The usual Yocto host deps
   (`gawk wget git diffstat unzip build-essential chrpath cpio …`).
 - **The Renesas RZ/V2N AI SDK BSP** (license-gated) — **AI SDK
-  platform 7.1 on BSP v6.30 (`RTK0EF0189F06300SJ`, linux-renesas
-  6.1.141-cip43)**.  Fetch the **Source Code** package
-  (`RTK0EF0189F06300SJ_linux-src.zip`) from your Renesas account and
+  v8.00 (linux-renesas 6.1.141-cip43, the same kernel as v6.30)**.  Fetch
+  the **Source Code** package (not the main AI SDK package `RTK0EF0189F08000SJ.zip`, which carries
+  the toolchain, DRP-AI Translator i8 and EVK images; use the file name on
+  your Renesas download page) from your Renesas account and
   extract it; it carries `meta-renesas` + `meta-rz-features/*`.  alp-sdk
   does **not** redistribute it.
 
@@ -57,7 +58,8 @@ from the extracted BSP, not a public clone.
 ```bash
 MACHINE=e1m-v2n101-a55 bitbake alp-image-edge
 # (V2N102: MACHINE=e1m-v2n102-a55;  V2N103: e1m-v2n103-a55;
-#  V2N-M1: e1m-v2m101-a55 / e1m-v2m102-a55 / e1m-v2m103-a55)
+#  V2N-M1: e1m-v2m101-a55 / e1m-v2m102-a55 / e1m-v2m103-a55;
+#  N48 (security option) twins: e1m-v2n104..106-a55 / e1m-v2m104..106-a55)
 ```
 
 Each `e1m-*` machine conf defaults `ALP_SDK_SOC ?= "ALP_SOC_..."` (V2N and
@@ -121,7 +123,7 @@ not the distro.
 
 > **Kernel version pin:** the VLP-v5 `local.conf` template defaults to
 > `PREFERRED_VERSION_linux-renesas = "6.12%"` — you **must** override this
-> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30.  Leaving it at
+> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30 and AI SDK v8.00.  Leaving it at
 > the template default causes a recipe mismatch and build failure.
 
 > **Core ownership (kernel `do_configure`):** the linux-renesas bbappend needs
@@ -323,8 +325,8 @@ opkg update && opkg upgrade alp-sdk
 unsigned fallback.
 
 **Where it lives.** One feed is built per MACHINE of the image:
-`e1m-v2n101-a55`, `e1m-v2n102-a55`, `e1m-v2n103-a55`, `e1m-v2m101-a55`,
-`e1m-v2m102-a55` and `e1m-v2m103-a55`. The feed of release line `0.17` for machine
+`e1m-v2n101-a55` .. `e1m-v2n103-a55` and `e1m-v2m101-a55` .. `e1m-v2m103-a55`
+(feeds for the N48 machines `e1m-v2n104..106-a55` / `e1m-v2m104..106-a55` are pending). The feed of release line `0.17` for machine
 `e1m-v2n101-a55` is the GitHub Release tagged `feed-v0.17-e1m-v2n101-a55`
 (`feed-v<major.minor>-<MACHINE>`). opkg needs `<base>/Packages.gz` and every
 `<base>/<ipk>` by name under one base URL, and a release's assets are a flat
@@ -343,7 +345,7 @@ incompatible library into an app linked against the old one: moving to the next
 line means a new image, not `opkg upgrade`. The feed publishes only an
 allowlist of our packages (`alp-sdk`, `alp-sdk-dev`,
 `alp-devkit-feed-config`) from the `all` and machine-arch dirs; it carries no
-tune-arch (`cortexa55`/`aarch64`) packages and no poky/BSP packages. It can
+tune-arch (`cortexa55-nocrypto` on N44 machines, `cortexa55` on N48, `aarch64`) packages and no poky/BSP packages. It can
 therefore only **upgrade packages already in the image** whose dependencies are
 already installed: a package that adds a new dependency, or `alp-sdk-dev` when the
 image lacks its tune-arch RDEPENDS, cannot be resolved from it. The example
@@ -368,6 +370,10 @@ internal `devkit-feed` workflow uploads the result to the release.
 
 ## Notes
 
+- **Multimedia (opt-in).** `IMAGE_FEATURES += "alp-multimedia"` adds GStreamer
+  good/bad/libav/rtsp-server, LGPL-only ffmpeg and the Renesas OMX codec stack; it
+  needs `LICENSE_FLAGS_ACCEPTED` lines. See [v2n-multimedia.md](v2n-multimedia.md).
+
 - **GigaDevice xSPI NOR (some SKUs).** Some production E1M V2N-family
   modules carry a GigaDevice LX-family octal xSPI NOR in the "NOR flash
   (variant per SKU)" slot — see [`soms/v2n.md`](soms/v2n.md).
@@ -382,9 +388,12 @@ internal `devkit-feed` workflow uploads the result to the release.
 - Audio is currently **disabled** in the DT (no DA7212 on the carrier);
   it returns once the TAS2563 routing lands (see the integration doc,
   gap 3).
-- **Validation:** `core-image-minimal` baked clean on WSL (BSP v6.30,
+- **Validation (AI SDK v6.30 bake below; v8.00 `alp-image-edge` since baked from this tree and bench-run piecewise on E1M-V2M103 on 2026-12-18, rootfs not reflashed, clean-flash boot unverified, see [`bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)):** `core-image-minimal` baked clean on WSL (BSP v6.30,
   bitbake-layers) 2026-05-26 — DT patches apply, carrier dtb + `.wic.gz`
   produced.  A `drpai`-OFF `alp-image-edge` bake has since completed too
   — see [`docs/bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)'s status
   banner for the task count and artefact.  On-bench boot and a
   `drpai`-enabled bake are the remaining gates.
+
+For a product's own carrier and downstream layer see
+[`v2n-custom-carrier.md`](v2n-custom-carrier.md).

@@ -208,16 +208,11 @@ how much that check is worth:
   whenever a `run:` body reads one, and do not treat a green run as having
   done it for you. (Covering it mechanically needs data-flow analysis across
   steps rather than substring matching, and the check does not attempt that.)
-- **It is advisory, not blocking.** On a workflow-only edit the sole job
-  running `pytest tests/scripts/` is `cross-platform-zephyr`'s
-  `python-smoke` (no other workflow's `paths:` filter matches
-  `.github/workflows/**`), and `python-smoke` is in neither branch's
-  required-status-check list. `main` requires exactly
-  `twister · native_sim/native/64` and `clang-format · diff-only`;
-  `dev` requires exactly `twister · native_sim/native/64` (the
-  aggregator over the `twister-shard i/8` jobs, since 2026-09-29, #2429),
-  `clang-format · diff-only` and `distro install · all`. A violation therefore posts a red,
-  non-required check; it does not block the merge.
+- **It blocks the merge on `dev` and `main` only.** `pr-metadata-validate.yml`
+  runs `pytest tests/scripts/` on every PR into those two branches, with no
+  path filter (#3186), and its `metadata-validate · all` context is required
+  on both. `python-smoke · all` runs the same suite and is required too. A PR
+  into any other branch gets neither.
 - **It covers the two direct source-text sinks, and nothing else.** `run:`
   bodies and `actions/github-script` `with: script:` bodies (alp-sdk#1529)
   are both walked. A `with: script:` on any *other* action is an input

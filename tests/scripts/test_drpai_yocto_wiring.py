@@ -9,14 +9,18 @@ def _t(rel: str) -> str:
     return (L / rel).read_text(encoding="utf-8")
 
 
-def test_0018_appended_last_and_gated_on_rz_drpai():
-    # Must be an anonymous-python append in the 6.1 bbappend: the wildcard
-    # bbappend is evaluated before meta-rz-drpai's, so a SRC_URI:append there
-    # would put 0018 ahead of the vendor drpai driver patches.
-    s = _t("recipes-kernel/linux/linux-renesas_6.1.bbappend")
-    assert "python ()" in s and "d.appendVar('SRC_URI'" in s
-    assert "file://0018-" in s and "ALP_DRPAI_LAYER" in s
-    assert "0018-" not in _t("recipes-kernel/linux/linux-renesas_%.bbappend")
+def test_drpai_driver_patches_ride_the_module_bbappend_in_a_dynamic_layer():
+    # DRP-AI driver V1.50 is the out-of-tree kernel-module-drpai, so the Alp fixes
+    # patch the module sources (patchdir=v2h), not linux-renesas.  The bbappend is
+    # loaded through BBFILES_DYNAMIC so a build without meta-rz-drpai has no
+    # dangling append.
+    d = "dynamic-layers/rz-drpai/recipes-kernel/kernel-module-drpai/"
+    s = _t(d + "kernel-module-drpai.bbappend")
+    assert "file://0018-" in s and "file://0035-" in s and "patchdir=v2h" in s
+    assert (L / d / "files").is_dir()
+    assert "rz-drpai:${LAYERDIR}/dynamic-layers/rz-drpai/" in _t("conf/layer.conf")
+    for rel in ("recipes-kernel/linux/linux-renesas_6.1.bbappend", "recipes-kernel/linux/linux-renesas_%.bbappend"):
+        assert "file://0018-" not in _t(rel) and "file://0035-" not in _t(rel)
 
 
 def test_drp1_stub_or_real_switch():

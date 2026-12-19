@@ -13,8 +13,20 @@ deep-link of whatever you're doing.
 | `E1M-V2N101`   | 32 Gbit LPDDR4X + 32 Gbit eMMC        | production |
 | `E1M-V2N102`   | 64 Gbit LPDDR4X + 128 Gbit eMMC       | production |
 | `E1M-V2N103`   | 32 Gbit LPDDR4X + 128 Gbit eMMC       | production |
+| `E1M-V2N104`   | 32 Gbit LPDDR4X + 32 Gbit eMMC, N48   | preliminary |
+| `E1M-V2N105`   | 64 Gbit LPDDR4X + 128 Gbit eMMC, N48  | preliminary |
+| `E1M-V2N106`   | 32 Gbit LPDDR4X + 128 Gbit eMMC, N48  | preliminary |
 
-All three SKUs share the same silicon + PCB.  Pick by memory budget.
+All six SKUs share the same PCB.  101-103 carry the `R9A09G056N44GBG` (GPU +
+ISP, no security option); 104-106 are the same memory tiers on the
+`R9A09G056N48GBG`, which adds the security IP -- the A55 Arm crypto extensions
+(`aes`/`sha`/`pmull` in `/proc/cpuinfo`; N44 reports none, measured on
+E1M-V2N101).  Every RZ/V2N image ships the arm64 CE kernel crypto drivers; on
+N44 they do not bind (no crypto extension), on N48 they are expected to bind
+(build-unverified: no N48 unit has been benched).  104-106 are `preliminary`
+until then.  Secure boot and the rest of the security IP need the Renesas
+RZ MPU Security Package (NDA) and are a follow-up, not wired yet.  Pick by
+memory budget and whether you need the security option.
 
 ## What's on the module
 
@@ -212,18 +224,18 @@ Bench tool: [`examples/v2n/v2n-pmic-inspect/`](../../examples/v2n/v2n-pmic-inspe
 **Fixed** rows (`core_ownership:`) never change per product (GD32 SPI on the
 CM33, RIIC8/BRD_I2C on the A55). **Assignable** resources (`assignable:`) are
 a per-product choice with a Linux/A55 default: `e1m_uart0`, `e1m_uart1`,
-`e1m_spi0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
+`e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
 
 ```yaml
 ownership:
-  e1m_spi0: m33   # allowed: the entry's `candidates`
+  e1m_spi0: a55   # any core in the entry's `candidates` (every instance is a55-only today)
 ```
 
 A core outside `candidates` is rejected at load time, and the resolved map
-appears as `ownership:` in `--emit system-manifest`. Today only `e1m_spi0`
-accepts `m33`. UART0 stays `a55` until the P51 RX pull-up is bench-proven,
-UART1 has no CM33 node, CAN-FD has no CM33 driver, and SPI0 pads P90-P92 are
-not 3.3 V tolerant.
+appears as `ownership:` in `--emit system-manifest`. No instance
+accepts `m33` today (an `m33:` block needs the CM33 node data). UART0 stays
+`a55` until the P51 RX pull-up is bench-proven, UART1 has no CM33 node,
+CAN-FD has no CM33 driver, and SPI0 / I3C / SCI-B SPI have no CM33 block yet.
 
 **CAN netdev numbering.** On Linux, `rcar_canfd` names netdevs `can0..` in probe
 order of the enabled channels, so the E1M bus ids are swapped: `E1M_X_CAN0`
@@ -248,17 +260,16 @@ Anything else is rejected with an explanation. `hw_blocked` instances reject
 every override. The CM33 board tree declares an assignable node `disabled` (pinctrl
 from the metadata rows and the SoC `linux_dt` PFC codes) once the entry carries
 an `m33:` block; a project whose resolved owner is `m33` enables it through
-`--emit dts-overlay` / `zephyr-conf`. No entry has that block yet (RSPI0/CAN-FD
-PFC codes are not in metadata), so assigning an instance without one to `m33`
-stops at emit with an explicit error. `e1m_spi0` is additionally `hw_blocked`
-(P90-P92 not 3.3 V tolerant) and is refused on every core.
+`--emit dts-overlay` / `zephyr-conf`. No entry has that block yet, so assigning an
+instance without one to `m33` stops at emit with an explicit error.
 
 The Linux tree follows the SoM defaults through the generated
 `meta-alp-sdk/recipes-kernel/linux/linux-renesas/e1m-v2n-ownership.dtsi`
 (`scripts/gen_linux_ownership_dt.py`): it enables an a55-owned node only with
-`linux_enable: true` + `linux_evidence`, and none has that today, so no node
-changes (`&sci0` in particular: no tty alias, floating RXD0); `&rspi0` is
-`hw_blocked`. The same fragment lists the M33-owned module clocks in
+`linux_enable: true` + `linux_evidence`. Four have it (#3096): `&rspi0`
+(E1M SPI0), `&i3c` (E1M I3C), `&rsci_spi2` (E1M SPI1) and `&rsci_spi3`
+(E1M SPI2); the rest keep the vendor status (`&sci0` in particular: no tty
+alias, floating RXD0). The same fragment lists the M33-owned module clocks in
 `renesas,cm33-owned-clocks` on the CPG node (RSCI7 for the GD32 link always,
 plus each instance whose SoM default owner is the M33), which
 the `0001-clk-renesas-rzv2h-cpg-cm33-owned-clocks.patch` kernel patch keeps on;
@@ -587,9 +598,11 @@ the pad metadata routes no RTS/CTS pad for either port, so hardware flow control
 Per the RZ/V2N hardware manual (pin-function notes, 4.2.3.1.1 Note 1), every
 `Pxx` pin has 3.3 V tolerance except `P2x`, `P90`, `P91`, `P92` and `PBx`.
 The E1M-facing ones are E1M I3C (`P20`/`P21`), E1M SPI0 MOSI/MISO/SCLK (`P90`-`P92`) and
-the on-module SDIO pads. Before enabling an `rspi0` or `i3c` node, confirm
-that no carrier part on those buses drives 3.3 V into the pad; driving it
-can damage the SoC. The per-pad IO-group rail mapping is not recorded in the
+the on-module SDIO pads. The E1M-X EVK carrier parts on E1M SPI0 and E1M I3C are 1.8 V I/O
+(carrier 2641-R3; the maintainer confirmed on 2026-12-17 that driving them
+from the current 2641-R2 carriers is safe too), so the `rspi0` and `i3c`
+Linux nodes are enabled (#3096). A custom carrier must not put 3.3 V on
+those pads: driving it can damage the SoC. The per-pad IO-group rail mapping is not recorded in the
 public metadata yet.
 
 ## Not available on E1M-V2N / E1M-V2M

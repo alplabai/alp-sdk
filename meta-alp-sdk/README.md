@@ -2,7 +2,8 @@
 
 # meta-alp-sdk
 
-> **Build-validated (partial), 2026-05-26.** The BSP v6.30
+> **Build-validated (partial), 2026-05-26 (on AI SDK v6.30; the layer now
+> targets v8.00, see below).** The BSP v6.30
 > `bitbake-layers` flow below was exercised on WSL: the carrier DT
 > patches apply to linux-renesas 6.1.141-cip43 and `core-image-minimal`
 > produces the kernel `Image` + carrier dtb + `.wic.gz`.  A `drpai`-OFF
@@ -39,9 +40,9 @@ meta-alp-sdk/
 │       └── include/
 │           └── e1m-v2m-deepx.inc        # Shared DEEPX block `require`d by the three V2M confs above.
 ├── dynamic-layers/
-│   ├── ros2-humble-layer/               # parsed ONLY with upstream meta-ros2-humble in bblayers.
+│   ├── ros2-jazzy-layer/               # parsed ONLY with upstream meta-ros2-jazzy in bblayers.
 │   │   ├── recipes-core/packagegroups/packagegroup-alp-ros.bb
-│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Humble).
+│   │   └── recipes-ros/                 # alp-perception + alp-ros2-temperature nodes (ROS 2 Jazzy).
 │   ├── meta-alif-ensemble/
 │   │   └── recipes-kernel/linux/
 │   │       └── linux-alif_%.bbappend    # E1M-AEN console routing (parsed only when meta-alif-ensemble is in bblayers.conf).
@@ -80,7 +81,7 @@ meta-alp-sdk/
 │       └── alp-drpai-inference_0.6.bb   # DRP-AI3 still-frame inference exhibition demo.
 ├── recipes-renesas/
 │   └── mera2-drpai-tvm/
-│       └── mera2-drpai-tvm_2.7.0.bb     # Stages + compiles the MERA2/TVM runtime from a builder-supplied RUHMI checkout.
+│       └── mera2-drpai-tvm_2.8.0+hotfix2.bb  # Stages + compiles the MERA2/TVM runtime from a builder-supplied RUHMI checkout.
 ├── recipes-images/
 │   ├── alp-image-common.inc            # Shared runtime for both images below.
 │   ├── alp-image-edge.bb                # Dev image: common + debug-tweaks + bench tooling.
@@ -117,22 +118,24 @@ to emit a `bitbake` command for either MACHINE for the same reason
 
 ## How customers consume it
 
-### V2N / V2N-M1 — via the Renesas RZ/V2N AI SDK (platform 7.1 / BSP v6.30)
+### V2N / V2N-M1 — via the Renesas RZ/V2N AI SDK (v8.00)
 
 Renesas distributes the **RZ/V2N AI SDK** through their own portal
 (start at the public [RZ/V2N product
 page](https://www.renesas.com/en/products/rz-v2n) under *Software &
-Tools*).  Mind the two version axes: the **AI SDK platform is 7.1**,
-while the **BSP it rides on is v6.30** (= linux-renesas
-`6.1.141-cip43`) -- v6.30 is the revision this carrier was
-bring-up-tested against.
+Tools*).  The layer targets **AI SDK v8.00** (released 2026-08-20; Yocto
+5.0.11 Scarthgap, linux-renesas `6.1.141-cip43`, DRP-AI driver V1.50,
+RUHMI Release-2026-06-30 = `v2.8.0-hotfix2`).  The kernel is the same
+`6.1.141-cip43` the carrier was bring-up-tested on under AI SDK v6.30
+(platform 7.1), so the carrier DT patches are unchanged; the DRP-AI
+driver is not -- see below.
 
 The AI SDK comes as two downloads -- an apps/binary package and a
 **Source Code** package.  To *build* an image you need the Source
 Code package, because that is the one carrying the
 `rzv2n_ai-sdk_yocto_recipe_*.tar.gz` tarball.  Extracting it gives
 the pre-arranged set of meta-layers below (each a git checkout
-pinned to the BSP v6.30 release; the tarball model is canonical
+pinned to the AI SDK v8.00 release; the tarball model is canonical
 because V2N silicon support may not yet be on the corresponding
 `meta-renesas` upstream branch):
 
@@ -147,7 +150,7 @@ because V2N silicon support may not yet be on the corresponding
 | `meta-openembedded`                            | <https://github.com/openembedded/meta-openembedded>                            | Standard OE recipe collection.                             |
 | `meta-renesas`                                 | <https://github.com/renesas-rz/meta-renesas>                                   | Renesas RZ base BSP — provides `rzv2n-evk` MACHINE.        |
 | `meta-rz-features/meta-rz-graphics`            | (bundled in `meta-rz-features` under Renesas)                                  | Mali GPU drivers + Weston compositor wiring.               |
-| `meta-rz-features/meta-rz-drpai`               | (bundled in `meta-rz-features`)                                                | **DRP-AI kernel driver + `drpai0` DT label + `<linux/drpai.h>`** (NOT the whole runtime — see below). |
+| `meta-rz-features/meta-rz-drpai`               | (bundled in `meta-rz-features`; the same layer is public at <https://github.com/renesas-rz/rzv2n_drp-ai_driver>, tag `V1.50`) | **DRP-AI kernel driver module (`kernel-module-drpai`) + `drpai0` DT label + `<linux/drpai.h>`** (NOT the whole runtime — see below). |
 | `meta-rz-features/meta-rz-opencva`             | (bundled in `meta-rz-features`)                                                | OpenCV acceleration via DRP.                               |
 | `meta-rz-features/meta-rz-codecs`              | (bundled in `meta-rz-features`)                                                | Hardware video codec recipes.                              |
 | `meta-econsys`                                 | (bundled; vendored from e-con Systems)                                         | Camera drivers.  Contact e-con Systems for `e-CAM22_CURZH` patch. |
@@ -155,11 +158,16 @@ because V2N silicon support may not yet be on the corresponding
 `meta-rz-drpai` does **not** cover all of DRP-AI.  It supplies three
 things:
 
-1. the DRP-AI kernel driver (its `0002-*` patch),
-2. the `drpai0` DT node + label in `r9a09g056.dtsi` (its
-   `0001-add-drpai-property-to-devicetree.patch`) — the label does
-   **not** exist in the pristine linux-renesas tree,
-3. the `<linux/drpai.h>` UAPI header (recipe `drpai`, 1.4.0).
+1. the DRP-AI kernel driver, V1.50, as the out-of-tree module recipe
+   `kernel-module-drpai` (`drpai.ko`, autoloaded).  Through AI SDK v6.30
+   it was instead a kernel patch (`0002-enable-drpai-driver.patch`) and
+   there was no `.ko`,
+2. the `drpai0` DT node + label (its
+   `0001-add-drpai-property-to-devicetree-RZV2N.patch`, now in
+   `r9a09g056-drpai.dtsi` included from `r9a09g056.dtsi`) — the label
+   does **not** exist in the pristine linux-renesas tree,
+3. the `<linux/drpai.h>` UAPI header (the `-dev` package of
+   `kernel-module-drpai`; the header-only `drpai` 1.4.0 recipe is gone).
 
 Everything else the alp-sdk DRP-AI3 backend compiles and links against
 — `MeraDrpRuntimeWrapper.h`, `mera2_runtime`, `mera2_plan_io`,
@@ -238,18 +246,15 @@ bitbake-layers add-layer ../meta-rz-features/meta-rz-opencva
 bitbake-layers add-layer ../meta-rz-features/meta-rz-codecs
 bitbake-layers add-layer ../meta-econsys
 
-# 4b. ROS 2 (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not in
-#     the BSP tarball.  Without these layers every alp-image-* still builds,
-#     ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Optional Renesas compat layer
-#     from rzv_ros: add it ONLY together with meta-ros AND meta-rz-graphics
-#     (its bbappends are not dynamic and fail the parse otherwise; its licence
-#     is unasserted upstream -- docs/bring-up-ros2.md).
+# 4b. ROS 2 Jazzy (opt-in; docs/bring-up-ros2.md).  Upstream meta-ros is not
+#     in the BSP tarball.  Without these layers every alp-image-* still
+#     builds, ROS-free (ALP_ENABLE_ROS2 defaults to 0).  Pinned like the
+#     other layers (see the layer table): scarthgap @ 8ac866be.
 git clone -b scarthgap https://github.com/ros/meta-ros ../meta-ros
+git -C ../meta-ros checkout 8ac866be53a95427e8bec772a07361a529cea3bc
 bitbake-layers add-layer ../meta-ros/meta-ros-common
 bitbake-layers add-layer ../meta-ros/meta-ros2
-bitbake-layers add-layer ../meta-ros/meta-ros2-humble
-git clone https://github.com/renesas-rz/rzv_ros ../rzv_ros
-bitbake-layers add-layer ../rzv_ros/yocto/meta-rz-features-ros/meta-rzv2-ros-humble
+bitbake-layers add-layer ../meta-ros/meta-ros2-jazzy
 
 # 5. Add meta-alp-sdk:
 git clone https://github.com/alplabai/alp-sdk ../alp-sdk
@@ -258,7 +263,7 @@ bitbake-layers add-layer ../alp-sdk/meta-alp-sdk
 # 6. For V2N-M1 / V2M, also add DEEPX's own official meta-deepx-m1
 #    layer, pinned to the verified commit:
 git clone -b scarthgap https://github.com/DEEPX-AI/meta-deepx-m1.git ../meta-deepx-m1
-git -C ../meta-deepx-m1 checkout 8d09b25f20f81104c16c7de90928ff8920eb482d
+git -C ../meta-deepx-m1 checkout a2864d9f9756d0e9f87ad7d52dc48fcb211dc883
 bitbake-layers add-layer ../meta-deepx-m1
 
 # 7. Pick the MACHINE in conf/local.conf:
@@ -273,6 +278,7 @@ MACHINE = "e1m-v2m101-a55"     # V2N + DEEPX
 #     RUHMI checkout; point at one and PACKAGECONFIG[drpai] turns on by
 #     itself (see "Model compilation toolchain (RUHMI / DRP-AI TVM)"
 #     below and docs/bring-up-drpai-v2n.md section 4).  BENCH-UNVERIFIED.
+#     The checkout must be rzv_drp-ai_tvm branch v2.8.0-hotfix2.
 RUHMI_DRPAI_TVM_DIR = "/path/to/built/rzv_drp-ai_tvm"
 
 # 8. The DEEPX runtime (dx-driver + dx-rt + dx-rt-cli) is installed
@@ -298,25 +304,27 @@ See the edge-vs-prod posture table + `DISTRO=alp` notes in
 
 The one supported command for a ROS 2-carrying image is steps 4b + 7 + 8
 above: `MACHINE = "e1m-v2n101-a55"` (or `e1m-v2m101-a55`), then
-`bitbake alp-image-edge`, with `meta-ros2-humble` added to `bblayers.conf`
+`bitbake alp-image-edge`, with `meta-ros2-jazzy` added to `bblayers.conf`
 (`ALP_ENABLE_ROS2` then defaults to `1`).
 `alp-image-edge.bb` turns on `IMAGE_FEATURES += "alp-ros"`, which
 `alp-image-common.inc`'s `FEATURE_PACKAGES_alp-ros` maps to
 `packagegroup-alp-ros` -- whose `RDEPENDS:${PN}` names both `rclcpp` and
-`alp-perception` (`dynamic-layers/ros2-humble-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
-Host build 2026-11-08 (MACHINE `e1m-v2n101-a55`): `bitbake alp-perception`
-and `bitbake alp-image-edge` both exit 0, and the image's `.rootfs.manifest`
-lists `rclcpp` 16.0.19+1 and `alp-perception` 0.18.0. `e1m-v2m101-a55` was not
-built. meta-ros revision: the tree used (`meta-ros`, `meta-ros2-humble`,
-`LAYERSERIES_COMPAT` `scarthgap`) is a plain directory copy with no `.git`, so
-no commit SHA can be recovered; its superflore stamp is
-`ROS_SUPERFLORE_GENERATION_DATETIME = "20260328170608"`. To repeat the build
-reproducibly, use a git clone of meta-ros on `scarthgap` and record its commit.
+`alp-perception` (`dynamic-layers/ros2-jazzy-layer/recipes-core/packagegroups/packagegroup-alp-ros.bb`).
+Host build 2026-12-17 (ROS 2 Jazzy, meta-ros `8ac866be53a95427e8bec772a07361a529cea3bc`,
+MACHINE `e1m-v2m103-a55`): `bitbake -k packagegroup-alp-ros alp-perception
+-c package_write_rpm` exits 0 (4924 tasks, none failed); it writes
+`packagegroup-alp-ros-1.0-r0.noarch.rpm` and
+`alp-perception-0.18.0-r0.e1m_v2m103_a55.rpm` (rclcpp 28.1.22-1 in the closure). The full
+`bitbake alp-image-edge` image (and `e1m-v2n101-a55`) was not re-run on
+Jazzy. A board smoke test: `ros2 pkg list | grep alp_perception`,
+`ros2 launch alp_perception perception.launch.py`, `ros2 topic list`
+(expects `/alp/imu`, `/alp/rail_3v3`, `/alp/image`, `/alp/detections`).
 `tests/scripts/test_library_layer.py`
 (`test_ros2_edge_image_pulls_rclcpp_and_alp_perception`) pins the dependency
 chain so it cannot silently drift. `ros2.yaml` stays Tier B: ADR 0018 Tier A
-requires a CI build, and only this one-off host build exists. Tier A needs an
-internal `bitbake` `workflow_dispatch` CI lane.
+requires a CI build, and only this one-off host build exists. Tier A needs the
+internal `bitbake` lane's layer set (`alp-sdk-internal` `ci/templateconf/bblayers.conf.sample`)
+moved to `meta-ros2-jazzy` and that lane green.
 
 The resulting `alp-image-edge-<machine>.wic[.gz]` is the kernel +
 rootfs (the bootloader is production-flashed by Alp).  See
@@ -432,13 +440,14 @@ dependency of the recipe.
 | `e1m-v2m101-a55`     | DRP-AI3 — node on by default with `meta-rz-drpai`; backend (`PACKAGECONFIG[drpai]`) on when `RUHMI_DRPAI_TVM_DIR` is set; BENCH-UNVERIFIED + DEEPX DX-M1 — opt-in (`ALP_ENABLE_DEEPX_DXM1`) | DRP-AI3 as above; `dx-driver`/`dx-rt` via `meta-deepx-m1` (`ALP_ENABLE_DEEPX_DXM1`) |
 | `e1m-v2m102-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
 | `e1m-v2m103-a55`     | Same as V2M101                       | Same as V2M101 (memory variant)                                       |
+| `e1m-v2n104-a55` .. `e1m-v2n106-a55` | Same as V2N101..V2N103 (R9A09G056N48GBG twins) | Same as V2N101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
+| `e1m-v2m104-a55` .. `e1m-v2m106-a55` | Same as V2M101..V2M103 (R9A09G056N48GBG twins) | Same as V2M101; adds `include/e1m-n48.inc` (the `e1m-n48` override only) |
 
 | `e1m-aen801-a32`     | Ethos-U85 + 2x U55                   | Ethos-U path inside the alp-sdk library                               |
 | `e1m-aen701-a32`     | 2x Ethos-U55                         | Ethos-U path inside the alp-sdk library                               |
 
 The Mali-G31 GPU backend of `<alp/gpu2d.h>` (`PACKAGECONFIG[gles]`) is on for
-the six RZ/V2N machines (`e1m-v2n101-a55`, `e1m-v2n102-a55`, `e1m-v2n103-a55`,
-`e1m-v2m101-a55`, `e1m-v2m102-a55`, `e1m-v2m103-a55`) when the Renesas
+the twelve RZ/V2N machines (`e1m-v2n101..106-a55`, `e1m-v2m101..106-a55`) when the Renesas
 `meta-rz-graphics` layer is in `bblayers.conf`; see
 [`docs/v2n-mali-gpu.md`](../docs/v2n-mali-gpu.md).
 
@@ -495,7 +504,7 @@ install it on their workstation and ship the compiled output
 as a model asset.
 
 The image build needs more than `meta-rz-drpai` alone.  That layer
-supplies `<linux/drpai.h>` (recipe `drpai`), but the rest of the MERA2 runtime closure is
+supplies the driver and `<linux/drpai.h>` (recipe `kernel-module-drpai`), but the rest of the MERA2 runtime closure is
 staged by `recipes-renesas/mera2-drpai-tvm`, which reads it out of a
 BUILT `rzv_drp-ai_tvm` (RUHMI) checkout the builder points at with
 `RUHMI_DRPAI_TVM_DIR`.  That recipe fetches and vendors nothing.  All
@@ -503,6 +512,14 @@ three are pulled in together by the `alp-sdk` recipe's
 `PACKAGECONFIG[drpai]`; see `docs/bring-up-drpai-v2n.md` section 4 for
 the full procedure and section 3 for the separate `ALP_ENABLE_DRPAI`
 switch that enables the kernel-side node.
+
+> **Known issue — RUHMI end-of-life.** Renesas retires "RUHMI for RZ/V
+> R2026-06-30 release (DRP-AI TVM)" — the line `v2.8.0-hotfix2` belongs to
+> — effective **2026-11-27**, and names **RUHMI MPU DRP-AI3** as the tool
+> for future development.  No public release of that successor was found as
+> of 2026-12-17, so the layer stays on `v2.8.0-hotfix2`.  See
+> [`docs/bring-up-drpai-v2n.md`](../docs/bring-up-drpai-v2n.md) "Known
+> issues".
 
 ## OTA via Mender (opt-in)
 
@@ -652,7 +669,7 @@ DEEPX section for the full licensing detail.
 - The DRP-AI3 backend (`PACKAGECONFIG[drpai]`) is auto-enabled by
   `alp-sdk_git.bb` on an `rzv2n-family` MACHINE when `ALP_ENABLE_DRPAI` is
   `"1"` and `RUHMI_DRPAI_TVM_DIR` is set;
-  `mera2-drpai-tvm_2.7.0.bb`'s `do_compile` and packaging have run in a
+  `mera2-drpai-tvm_2.8.0+hotfix2.bb`'s `do_compile` and packaging have run in a
   `drpai`-enabled `alp-image-edge` bake (#2400, which found and fixed the
   missing `-lfmt` link gap there).  See
   [`docs/bring-up-drpai-v2n.md`](../docs/bring-up-drpai-v2n.md) section 4
@@ -701,3 +718,7 @@ hardware.
   — DEEPX DX-M1 integration notes (covers V2M101 / V2M102 / V2M103).
 - `docs/superpowers/specs/2026-05-15-heterogeneous-os-orchestration-design.md`
   — the orchestrator spec this layer is wired to.
+
+For a downstream product layer and custom carrier on V2N / V2N-M1, start from
+[`templates/meta-example-product/`](templates/meta-example-product/) and
+[`docs/v2n-custom-carrier.md`](../docs/v2n-custom-carrier.md).

@@ -111,6 +111,12 @@ extras, and reports any missing host prerequisites -- native Windows gets
 Windows-specific guidance (7-Zip on PATH for `west sdk install`, the
 `arm-zephyr-eabi` toolchain stays a separate manual step everywhere).
 
+The Zephyr packages installed are the ones that building, signing, flashing
+and running `twister` need (Zephyr's `requirements-base.txt` plus a few
+extras). Zephyr's optional tools, such as `pyocd`, `gcovr` and `spsdk`, are
+not included; install one into the workspace venv when you need it, for
+example `pip install pyocd`.
+
 `scripts/bootstrap.sh` (and its PowerShell twin `scripts/bootstrap.ps1`
 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §4)
 does the same job without `tan`, which is what CI and a host that has
@@ -145,7 +151,7 @@ Cortex-A55 cluster — that is a separate flow with different
 constraints, worth knowing before you allocate an afternoon:
 
 - **The Renesas BSP is license-gated.**  The build consumes the
-  RZ/V2N AI SDK BSP Source Code package (`RTK0EF0189F06300SJ`),
+  RZ/V2N AI SDK BSP Source Code package (v8.00; take the file name from your Renesas download page),
   fetched from your own Renesas account.  alp-sdk does not (and
   cannot) redistribute it.
 - **Disk + host:** budget **~60 GB free** and a **Linux host or
@@ -178,10 +184,10 @@ instead -- see
 
 | Tool        | Version          | Notes                                                    |
 |-------------|------------------|----------------------------------------------------------|
-| Zephyr      | v4.4.1 (stable)  | Pinned by `west.yml`; see [`docs/zephyr-version-policy.md`](zephyr-version-policy.md). |
-| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.4.1's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
+| Zephyr      | v4.5.0 (stable)  | Pinned by `west.yml`; see [`docs/zephyr-version-policy.md`](zephyr-version-policy.md). |
+| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.5.0's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
 | Python deps | `pyyaml`, `jsonschema`, `imgtool` | All installed by `scripts/bootstrap.sh`; manual install: `pip install pyyaml jsonschema imgtool`. |
-| CMake       | 3.28+            | Floor set for Zephyr 4.5 (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`); v4.4.1 itself still configures with 3.20. Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
+| CMake       | 3.28+            | Zephyr v4.5.0 refuses to configure with an older CMake (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`). Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
 | C compiler  | GCC 11+ / Clang 14+ | `native_sim` builds; cross-toolchain for real silicon. |
 | west        | 1.2+             | `pip install west` if your distro doesn't ship it.       |
 
@@ -310,18 +316,30 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
-modules, and the SDK in one go via `west`.
+modules, and the SDK in one go via `west`.  The steps use a virtual
+environment, because a system-wide `pip3 install` is refused on
+Ubuntu 24.04 and with Homebrew's Python (see §1):
 
 ```bash
 mkdir alp-workspace && cd alp-workspace
+python3 -m venv .venv         # Windows PowerShell: python -m venv .venv
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install west
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema imgtool
 west zephyr-export
 ```
 
+Keep that order: `west zephyr-export` imports `jsonschema` and fails
+without it.  Activate the environment again in each new shell.  The
+environment needs Python 3.12 or newer: check `python3 --version` first,
+and if it is older (macOS ships its own), create the environment with a
+versioned command such as `python3.12 -m venv .venv`.
+
 After this:
 
-- `alp-workspace/zephyr/`    Zephyr v4.4.1 (pinned via the SDK's `west.yml`).
+- `alp-workspace/zephyr/`    Zephyr v4.5.0 (pinned via the SDK's `west.yml`).
 - `alp-workspace/modules/`   Zephyr's standard modules (HAL, libs).
 - `alp-workspace/alp-sdk/`   This repo, mounted as a Zephyr module.
 
@@ -412,7 +430,7 @@ not this one) — flash it and open a serial monitor to see illustrative
 output like this (exact ordering/timing may vary):
 
 ```
-*** Booting Zephyr OS build v4.4.1 ***
+*** Booting Zephyr OS build v4.5.0 ***
 [gpio] init button=BOARD_PIN_ENCODER_SW, led=BOARD_PIN_LED_RED
 [gpio] led=0 status=0
 [gpio] led=1 status=0
@@ -616,7 +634,7 @@ default `west update` skips it.
 | Vendor   | Zephyr v4.4 import path                            | What you need to do                                                                                     |
 |----------|----------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | **Renesas (RZ/V)** | `hal_renesas` (in Zephyr's own west.yml)   | Nothing extra.  Our `name-allowlist` lets Zephyr import it; `drivers/rz/fsp/src/rzv/bsp/mcu/rzv2n/` is what the V2N + V2N-M1 paths consume. |
-| **Alif (Ensemble)** | `hal_alif` (in our west.yml, from Alif's own GitHub) + upstream Zephyr `boards/alif/` | **Simpler than v3.7.**  HAL drivers come from `alifsemi/hal_alif v2.3.0` (Apache-2.0) which we pin as a top-level project — fetched on every `west update`.  Upstream Zephyr v4.4 also ships the stock Alif Ensemble board files under `boards/alif/` (`ensemble_e8_dk`, `ensemble_e1c_dk`, `balletto_b1_dk`) -- those target Alif's own EVKs, not the E1M board.  The AEN-specific board files (`alp_e1m_aen801_m55_he`, `alp_e1m_aen801_m55_hp`, `alp_e1m_aen803_m55_he`, `alp_e1m_aen803_m55_hp`, `alp_e1m_aen401_m55_hp`, `alp_e1m_aen601_m55_hp`) ship in-tree at [`zephyr/boards/alp/`](../zephyr/boards/alp/) -- no separate overlay or repo needed.  Two Alif drivers (`alif_dave2d-driver`, `alif_image-processing-lib`) are vendor-licensed and sit in the `vendor-sdks` opt-in group; enable when you need DAVE2D / Helium image kernels.  See `docs/vendor-partnerships.md` §Alif for the migration history. |
+| **Alif (Ensemble)** | `hal_alif` (in our west.yml, from Alif's own GitHub) + upstream Zephyr `boards/alif/` | **Simpler than v3.7.**  HAL drivers come from `alifsemi/hal_alif v2.4.0` (Apache-2.0) which we pin as a top-level project — fetched on every `west update`.  Upstream Zephyr v4.4 also ships the stock Alif Ensemble board files under `boards/alif/` (`ensemble_e8_dk`, `ensemble_e1c_dk`, `balletto_b1_dk`) -- those target Alif's own EVKs, not the E1M board.  The AEN-specific board files (`alp_e1m_aen801_m55_he`, `alp_e1m_aen801_m55_hp`, `alp_e1m_aen803_m55_he`, `alp_e1m_aen803_m55_hp`, `alp_e1m_aen401_m55_hp`, `alp_e1m_aen601_m55_hp`) ship in-tree at [`zephyr/boards/alp/`](../zephyr/boards/alp/) -- no separate overlay or repo needed.  Two Alif drivers (`alif_dave2d-driver`, `alif_image-processing-lib`) are vendor-licensed and sit in the `vendor-sdks` opt-in group; enable when you need DAVE2D / Helium image kernels.  See `docs/vendor-partnerships.md` §Alif for the migration history. |
 | **DEEPX (DX-M1)**  | Out of Zephyr scope (Linux-side runtime).  | The on-device NPU runs from a Linux PCIe driver, not a Zephyr backend.  `chips/deepx_dxm1/` is the **host-side** Zephyr code that brings up the M1 from the Renesas A55 cluster; `dx_rt` itself rides on Linux/Yocto.  See `examples/v2n/v2n-m1-deepx-inference/` and the customer-side integration notes in `docs/vendor-partnerships.md` §DEEPX. |
 
 ### Bare-metal / non-Zephyr customers

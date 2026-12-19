@@ -9,7 +9,11 @@
  * NVS needs >= 2 sectors, one of which is reserved for garbage
  * collection) right after them.
  *
- * Real boards opt in the same way: add an `alp_ulog_partition` fixed
+ * Since Zephyr v4.5.0 each partition node needs its own
+ * "zephyr,mapped-partition" compatible; without it PARTITION_EXISTS() is
+ * false and the persist scenario silently builds the RAM store.
+ *
+ * Real boards opt in the same way: add an `alp_ulog_partition` mapped
  * partition to a writable flash device (offsets are board-specific and
  * bench-verified -- see the CONFIG_ALP_SDK_UPDATE_LOG_PERSIST help).
  * Without the partition the software tier falls back to the RAM store.
@@ -18,6 +22,7 @@
 &flash0 {
     partitions {
         alp_ulog_partition: partition@100000 {
+            compatible = "zephyr,mapped-partition";
             label = "alp-ulog";
             reg = <0x00100000 0x00004000>;
         };

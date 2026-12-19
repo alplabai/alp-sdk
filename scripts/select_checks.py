@@ -36,9 +36,9 @@ So do a failed git call, an empty diff, a base revision that does not
 resolve, and a missing PyYAML.
 
 Used by scripts/test-all.sh (local; ``--full`` and ``--target main`` bypass
-it) and .github/workflows/pr-twister.yml (pull_request + merge_group only;
-push to dev/main, the nightly schedule and workflow_dispatch always run
-full).  Locally the answer is called with ``--local``, which turns ``full``
+it) and .github/workflows/pr-twister.yml (every pull_request, into dev or
+main, plus merge_group if the disabled merge queue is ever re-enabled; push
+to main, the nightly schedule and workflow_dispatch always run full).  Locally the answer is called with ``--local``, which turns ``full``
 into ``smoke`` (the changed suites plus SMOKE_SUITES): the full set is CI's
 job.  CI never passes ``--local`` and keeps the two-answer contract above.
 """
@@ -102,7 +102,7 @@ _SUITE_YAML = ("testcase.yaml", "sample.yaml")
 
 # The one place the LOCAL smoke set is defined (test-all.sh reads it through
 # ``--local``).  A local gate never runs the full ~270-config native_sim set --
-# CI's 6-shard pr-twister does, in the merge queue -- so when a change cannot be
+# CI's 8-shard pr-twister does, on the PR -- so when a change cannot be
 # proven irrelevant the local run builds the suites the changed files sit in
 # plus these: core peripheral API, one chip-driver suite, the console, one
 # registry unit test, one errno unit test and one example.  Sized for ~2-3 min

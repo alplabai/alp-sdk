@@ -1,8 +1,8 @@
 diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index cffd1b1..cea902f 100644
+index 49211a6..f83d229 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-@@ -574,11 +574,35 @@ int isp_vsi_update_cfg(struct isp_config_params *init_cfg)
+@@ -620,11 +620,35 @@ int isp_vsi_update_cfg(struct isp_config_params *init_cfg)
  		return isp_err_2_errno(ret);
  	}
  

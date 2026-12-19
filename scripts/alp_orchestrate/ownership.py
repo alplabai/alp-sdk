@@ -137,7 +137,9 @@ def validate_assignable(doc: dict, pinmux_pairs: set[tuple[str, str]],
     function for every row."""
     msgs: list[str] = []
     fixed = {(r["peripheral"], r["pad"]) for r in doc.get("core_ownership") or []}
+    fixed_pads = {r["pad"] for r in doc.get("core_ownership") or []}
     seen: dict[tuple[str, str], str] = {}
+    pad_owner: dict[str, str] = {}  # pad -> instance, over rows and linux_cs_gpios
     for inst, e in (doc.get("assignable") or {}).items():
         if e.get("hw_blocked") and e["default"] != "a55":
             msgs.append(f"assignable.{inst}: hw_blocked instance must default to a55 (Linux leaves it disabled)")
@@ -155,6 +157,17 @@ def validate_assignable(doc: dict, pinmux_pairs: set[tuple[str, str]],
             if k in seen:
                 msgs.append(f"assignable.{inst}: row {k} already assigned to {seen[k]}")
             seen[k] = inst
+            if pad_owner.get(r["pad"], inst) != inst:
+                msgs.append(f"assignable.{inst}: row pad {r['pad']} already used by {pad_owner[r['pad']]}")
+            pad_owner[r["pad"]] = inst
+        # Chip-select GPIO pads are not rows: check them against the fixed pads
+        # and every other instance's row/CS pads (either order).
+        for p in e.get("linux_cs_gpios") or []:
+            if p in fixed_pads:
+                msgs.append(f"assignable.{inst}: linux_cs_gpios pad {p} is also a FIXED core_ownership row")
+            if pad_owner.get(p, inst) != inst:
+                msgs.append(f"assignable.{inst}: linux_cs_gpios pad {p} already used by {pad_owner[p]}")
+            pad_owner[p] = inst
         if linux_dt is not None:
             if e.get("soc_instance") not in linux_dt:
                 msgs.append(f"assignable.{inst}: soc_instance {e.get('soc_instance')!r} is not a key of the SoC linux_dt")

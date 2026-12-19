@@ -3,6 +3,10 @@
 Status: Proposed
 Date: 2026-08-16
 
+## Amendment (2026-12-18 — merge queue disabled)
+
+The `dev merge queue` ruleset is disabled (alp-sdk#3184), so a release back-merge is no longer forced to be a squash and can land as a merge commit, as #3182 did. Read observation 9 and clause 4 below as the state when this ADR was written. Clause 4's rule is unchanged: ancestry is computed at gate time, never stated.
+
 ## Context
 
 Nine failures over the last 48 hours, all real, all pin-related:

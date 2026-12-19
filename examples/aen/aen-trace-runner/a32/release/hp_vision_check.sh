@@ -212,7 +212,7 @@ ALLOW = {
 	'2000000', '2400000', '80000000',                            # SRAM0, SRAM1, MRAM/flash
 	'e000e100', 'e000e010',                                      # ARM core: NVIC, SysTick
 	'42001000',                                                  # lptimer0 -- see the scan below's own check
-	# The Secure-Enclave service mailbox pair (seservice0r/s, arm,mhuv2): okay on
+	# The Secure-Enclave service mailbox pair (seservice0r/s, alif,mhuv2-ipm): okay on
 	# EVERY Ensemble image since #2192 because it backs the SE TRNG entropy source
 	# that seeds the CSPRNG. The pair is core-local -- each M55 reaches the SE through
 	# its own alias of 0x40040000/0x40050000, bench-verified from both the HE and the

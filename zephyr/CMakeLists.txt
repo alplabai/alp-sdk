@@ -292,17 +292,6 @@ if(CONFIG_ALP_SDK_STORAGE_ZEPHYR_LITTLEFS)
     endif()
 endif()
 
-# Renesas RZ SPI_B (RSPI) controller driver -- carried here (not upstream
-# Zephyr) so it survives a `west update`.  Upstream Zephyr ships no driver
-# for the SPI_B IP the rzv FSP serves; this one wraps FSP r_spi_b and adds
-# the RZ/V2N CM33 INTSEL selectable-interrupt routing.  Needs Zephyr's
-# private drivers/spi/spi_context.h on the include path.
-if(CONFIG_SPI_RENESAS_RZ_SPI_B)
-    zephyr_library_sources(
-        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/spi_renesas_rz_spi_b.c)
-    zephyr_library_include_directories(${ZEPHYR_BASE}/drivers/spi)
-endif()
-
 # Renesas RZ SCI-B Simple-SPI controller driver + vendored FSP module.
 # The on-module GD32 supervisor SPI fast path is wired to SCI7 (P76/P77/P96/P97
 # = MOSI7/MISO7/SCK7/SS7), an SCI channel in clock-synchronous Simple-SPI mode,
@@ -428,18 +417,18 @@ endif()
 # (TRM §3.17.4), so a master driver is a dead end; the housekeeping trio is
 # Tier-3 (Alif SE services), edge I2C is Tier-1 upstream i2c_dw.
 
-# Alif Ensemble Ethernet (GMAC) platform glue backing upstream eth_dwmac
-# (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
+# Alif Ensemble Ethernet (GMAC) platform glue backing upstream's DWC Ethernet
+# QoS core (compatible alif,ethernet); driver: zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c,
 # binding: zephyr/dts/bindings/ethernet/alif,ethernet.yaml.  The clock id it
 # enables (ALIF_ETHERNET_CLK) is re-encoded for the upstream alif,clockctrl in
 # zephyr/include/zephyr/dt-bindings/clock/alif-ensemble-clocks-ext.h.
 # BENCH-VERIFIED E8 2026-06-17 (real DHCP lease, server-side REACHABLE).
 zephyr_library_sources_ifdef(CONFIG_ETH_DWMAC_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/eth_dwmac_alif_ensemble.c)
-# The glue uses the eth_dwmac core's private header (struct dwmac_priv); upstream
-# keeps it co-located in drivers/ethernet/, so expose that dir on the include path.
+# The glue uses the core's private header (struct dwmac_priv); upstream keeps it
+# in drivers/ethernet/dwc_mac/, so expose that dir on the include path.
 if(CONFIG_ETH_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
+    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet/dwc_mac)
 endif()
 
 # Silicon-verified on E1M-AEN803 (bench run 202: DHCP lease + ping, rings/pools
@@ -537,19 +526,6 @@ if(CONFIG_SDHC_DWC_BOUNCE_BUFFER OR CONFIG_SDHC_DESCRIPTOR_USE_SECTION)
     endif()
 endif()
 
-# Alif Ensemble GMAC embedded Clause-22 MDIO (compatible snps,designware-mdio);
-# driver: zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c, binding:
-# zephyr/dts/bindings/mdio/snps,designware-mdio.yaml.  Reuses eth_dwmac_priv.h's
-# MAC_MDIO_Address/Data field macros, so it needs the same drivers/ethernet
-# include dir as CONFIG_ETH_DWMAC_ALIF above (guarded separately since the mdio
-# node's own DT status doesn't formally imply its parent MAC node is enabled).
-# BUILD-ONLY this batch -- see ADR 0017 Tier-1.5 note in the driver header.
-zephyr_library_sources_ifdef(CONFIG_MDIO_DWMAC_ALIF
-    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/ethernet/mdio/mdio_dwmac_alif.c)
-if(CONFIG_MDIO_DWMAC_ALIF)
-    zephyr_include_directories(${ZEPHYR_BASE}/drivers/ethernet)
-endif()
-
 # Alif Ensemble DWC_ssi SPI (compatible alif,dwc-ssi-spi), vendored from the
 # Apache-2.0 zephyr_alif fork; distinct compatible so it doesn't collide with
 # upstream spi_dw.  The driver reuses upstream's private spi_context.h, so put
@@ -575,7 +551,7 @@ endif()
 zephyr_library_sources_ifdef(CONFIG_OSPI_ALIF
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/flash/flash_ospi_alif.c)
 
-# Arm MHUv2 mailbox IPM driver (compatible "arm,mhuv2"), vendored from the
+# Arm MHUv2 mailbox IPM driver (compatible "alif,mhuv2-ipm"), vendored from the
 # Apache-2.0 zephyr_alif fork (drivers/ipm/ipm_arm_mhuv2.c + ipm_arm_mhuv2.h).
 # Upstream Zephyr v4.4 ships only the MHUv1 ipm_mhu.c.  This is the v2 mailbox
 # the Ensemble Secure-Enclave service channel rides on: the Apache-2.0 hal_alif
@@ -1001,6 +977,31 @@ zephyr_library_sources_ifdef(CONFIG_MBEDTLS
 
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_SECURITY_SW_FALLBACK
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/security/sw_fallback.c)
+
+# Refuse the silent MBEDTLS drop (alp-sdk#2995).  Zephyr 4.5's `menuconfig
+# MBEDTLS` depends on PSA_CRYPTO, so a conf fragment that says CONFIG_MBEDTLS=y
+# without CONFIG_PSA_CRYPTO=y is dropped by Kconfig with only a warning, the
+# build still links, and every <alp/security.h> open then fails with "no
+# backend".  If any conf file this build read asks for CONFIG_MBEDTLS=y and the
+# resolved .config has no MBEDTLS, say so here.
+if(NOT CONFIG_MBEDTLS)
+    set(_alp_mbedtls_confs ${CONF_FILE} ${EXTRA_CONF_FILE})
+    foreach(_alp_conf IN LISTS _alp_mbedtls_confs)
+        if(NOT IS_ABSOLUTE "${_alp_conf}")
+            set(_alp_conf "${APPLICATION_SOURCE_DIR}/${_alp_conf}")
+        endif()
+        if(EXISTS "${_alp_conf}")
+            file(STRINGS "${_alp_conf}" _alp_mbedtls_req REGEX "^CONFIG_MBEDTLS=y")
+            if(_alp_mbedtls_req)
+                message(FATAL_ERROR
+                    "${_alp_conf} sets CONFIG_MBEDTLS=y but the resolved "
+                    "configuration has no MBEDTLS: since Zephyr 4.5 MBEDTLS "
+                    "depends on PSA_CRYPTO and Kconfig drops it silently.  Add "
+                    "CONFIG_PSA_CRYPTO=y (its Mbed TLS provider selects MBEDTLS).")
+            endif()
+        endif()
+    endforeach()
+endif()
 # SE-CryptoCell hardware-crypto backend (silicon_ref alif:ensemble:e8,
 # priority 110 -- outranks the priority-100 "*" PSA zephyr_drv).  Rides the
 # hal_alif SE-service MHUv2 -> SE mailbox the read-only se_service client
@@ -1101,6 +1102,10 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_INFERENCE_SW_FALLBACK
 # alp_camera_open keeps succeeding on every supported SoC.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ZEPHYR_VIDEO
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/zephyr_video.c)
+# Camera supply enable (board.yaml camera_connectors.<CAMn>.enable), driven at
+# boot ahead of the video sensor drivers; an empty TU without an enable node.
+zephyr_library_sources_ifdef(CONFIG_VIDEO
+    ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/camera_enable_init.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/camera/v2n_n44_isp.c)
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CAMERA_ALIF_ISP

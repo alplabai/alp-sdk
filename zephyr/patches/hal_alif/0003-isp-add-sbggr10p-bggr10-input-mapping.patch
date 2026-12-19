@@ -1,16 +1,16 @@
 diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index 8ce0290..7e2ae21 100644
+index 826235c..ecd2a7e 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-@@ -186,6 +186,7 @@ static inline int isp_mode_from_fourcc(uint32_t fourcc)
+@@ -197,6 +197,7 @@ static inline int isp_mode_from_fourcc(uint32_t fourcc)
  	case VIDEO_PIX_FMT_GRBG12:
  	case VIDEO_PIX_FMT_RGGB12:
  	case VIDEO_PIX_FMT_Y10P:
 +	case VIDEO_PIX_FMT_SBGGR10P:
- 		return ISP_MODE_RAW;
  	case VIDEO_PIX_FMT_GREY:
+ 		return ISP_MODE_RAW;
  	case VIDEO_PIX_FMT_Y10:
-@@ -207,6 +208,19 @@ static inline int isp_pixelfmt_from_fourcc(uint32_t fourcc)
+@@ -218,6 +219,19 @@ static inline int isp_pixelfmt_from_fourcc(uint32_t fourcc)
  	case VIDEO_PIX_FMT_RGGB8:
  		return PIXEL_FORMAT_RGGB8;
  	case VIDEO_PIX_FMT_BGGR10:

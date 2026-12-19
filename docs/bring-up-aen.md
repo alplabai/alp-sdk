@@ -131,7 +131,8 @@ PMIC's `EVENT_00` status register over BRD_I2C.
    same rack — a wrong value on the E8 means wrong target or reversed
    SWD wiring.
 
-   > pyocd works too, but its `-t` target id depends on the installed
+   > pyocd works too (`pip install pyocd`; bootstrap does not install it),
+   > but its `-t` target id depends on the installed
    > `alif_ensemble-cmsis-dfp` CMSIS-pack (do NOT assume an `alif_e8` id).
 
 3. The attach enumerates the core and reads `CPUID`:
@@ -452,7 +453,7 @@ top of the per-subsystem checks.
 > AEN701 (E7) is deprioritised and may never be produced -- AEN801
 > supersedes it (it adds the Ethos-U85 on top of the U55 pair), so
 > bench bring-up centres on the **E8** part.  E8 is fully supported on
-> **alp-sdk's own upstream Zephyr base (v4.4.1)** -- no fork needed,
+> **alp-sdk's own upstream Zephyr base (v4.5.0)** -- no fork needed,
 > backed by the `hal_alif` module pinned in our `west.yml`.
 >
 > The **primary target is the Alp-Lab carrier board**, now authored +
@@ -469,7 +470,8 @@ top of the per-subsystem checks.
 > toolchain + silicon before switching to the carrier board.  (Alif's
 > own `sdk-alif` / `zephyr_alif` fork -- board `alif_e8_dk` -- and the
 > CMSIS-Pack DFP (`alif_ensemble-cmsis-dfp`, device `AE822FA0E5597`)
-> are opt-in alternatives; Yocto/A32 is intended to ride
+> are opt-in alternatives; the A32 Linux boot chain (reworked E1M-AEN803
+> only) is `docs/aen-a32-linux.md`; Yocto/A32 is intended to ride
 > `meta-alif-ensemble`, but that path does not build today -- there is
 > no `scarthgap` branch, no `devkit-e8.conf` on the one branch that
 > exists, and the layer is Yocto-series-incompatible with this repo's
@@ -508,8 +510,8 @@ top of the per-subsystem checks.
    BENCH-VERIFIED on the E1M-AEN801 (2026-06-15).  Wrong values =
    wrong target or reversed SWD wiring.  **Finds no core on a fresh
    un-provisioned SoM** (SES holds the M55) — provision first, see
-   [`aen-provisioning.md`](aen-provisioning.md).  pyocd works too but
-   its `-t` id depends on the installed `alif_ensemble-cmsis-dfp` pack.
+   [`aen-provisioning.md`](aen-provisioning.md).  pyocd works too
+   (`pip install pyocd`), but its `-t` id depends on the installed `alif_ensemble-cmsis-dfp` pack.
 
 2. **UART console capture.**  Wire USB-UART to UART0
    (`USB_UART_TXD`/`_RXD`), 115200 8N1, open a terminal and

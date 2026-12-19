@@ -29,7 +29,7 @@ Arm/Renesas licence-gated (`LICENSE = "CLOSED"` in the vendor recipes). It is
 **never** copied into this public repository. It lives in the Renesas AI SDK
 Yocto recipe package, which the private `alp-sdk-internal` mirror already
 carries under `vendors/renesas-rzv2n/ai-sdk-bsp-v6.30/`
-(`rzv2n_ai-sdk_yocto_recipe_v6.30.tar.gz`, Git LFS). Alp-built images take the
+(`rzv2n_ai-sdk_yocto_recipe_v6.30.tar.gz`, Git LFS); whether the Mali stack changed in AI SDK v8.00 is unverified. Alp-built images take the
 GPU stack from there; a customer takes it from their own Renesas download.
 Public recipes only *reference* it: the `gles` PACKAGECONFIG turns on when the
 vendor layer's `opengles` distro feature is visible, the same opt-in shape as
@@ -76,13 +76,17 @@ measured. A zero-copy path (dma-buf import of the framebuffer) would change
 this and is not attempted here.
 
 Context: a 1x1 pbuffer on `EGL_DEFAULT_DISPLAY`. The Renesas default Mali
-userspace variant is `wayland`, which needs a running compositor; with none,
-open() degrades to the CPU. (The layer also ships an `fbdev` variant;
+userspace variant is `wayland`, whose default display needs a running
+compositor. With none (a headless board, or Weston inactive), the backend
+retries on a GBM display over `/dev/dri/renderD128` or `/dev/dri/card0`
+(`EGL_KHR_platform_gbm`) and logs `[gpu2d/gles] EGL display: GBM on <node>`;
+this needs libgbm at build time (`pkg-config gbm`, provided by
+`mali-library`). Only if both fail does open() degrade to the CPU. (The layer also ships an `fbdev` variant;
 selecting it is a vendor-layer decision, `MALI_BACKEND_DEFAULT`.)
 
 ## Build
 
-Prerequisites: a V2N BSP v6.30 build tree whose `bblayers.conf` includes the
+Prerequisites: a V2N BSP build tree (validated on v6.30; v8.00 unverified for the GPU stack) whose `bblayers.conf` includes the
 Renesas `meta-rz-features/meta-rz-graphics` layer (from the private mirror
 package, or the customer's Renesas download) plus `meta-alp-sdk`; `DISTRO =
 "alp"` (inherits `rz-vlp`).

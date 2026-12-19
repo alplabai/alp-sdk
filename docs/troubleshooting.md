@@ -44,13 +44,26 @@ Full schema reference: [`docs/board-config-schema.md`](board-config-schema.md).
 
 ### `west: command not found` / `pip install west` fails
 
-Installing and running `west` itself needs Python 3.10+ (the SDK's own
-support floor).  On macOS:
+`tan bootstrap` and the bootstrap scripts install `west` into the
+workspace's `.venv`, not onto your `PATH`.  If you have a workspace,
+activate that environment from the workspace directory:
 
 ```bash
-brew install python
-pip3 install --user west
-export PATH="$HOME/.local/bin:$PATH"
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+```
+
+To install `west` by hand, use a virtual environment: Ubuntu 24.04 and
+Homebrew refuse `pip3 install` outside one
+(`externally-managed-environment`).  `west` itself needs Python 3.10+ (the
+SDK's own support floor).  On Linux and macOS, from the directory that will
+hold the workspace:
+
+```bash
+sudo apt install -y python3-venv     # Debian / Ubuntu
+brew install python                  # macOS
+python3 -m venv .venv
+source .venv/bin/activate
+pip install west
 ```
 
 On Windows PowerShell:
@@ -66,7 +79,7 @@ full per-host walkthrough.
 ### `west build` fails at CMake configure citing a Python version
 
 `west` itself runs fine on 3.10+, but *building* needs more: Zephyr
-v4.4.1's own `cmake/modules/python.cmake` hardcodes
+v4.5.0's own `cmake/modules/python.cmake` hardcodes
 `PYTHON_MINIMUM_REQUIRED 3.12` and refuses `find_package(Python3)`
 below it, regardless of what `west`/`bootstrap.sh`/`bootstrap.ps1`
 accepted earlier.  Ubuntu 22.04 and Debian 12's system `python3`
@@ -85,7 +98,9 @@ Either `ZEPHYR_BASE` is not set, or your workspace is malformed.
 ```bash
 cd alp-workspace
 export ZEPHYR_BASE="$PWD/zephyr"
-# OR:
+# OR, with the workspace's Python environment active:
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install jsonschema        # `west zephyr-export` imports it
 west zephyr-export
 ```
 
@@ -315,7 +330,7 @@ NOT BRD_I2C, a separate bus (SoC I2C0 on the E1M-AEN801 -- #1848)).
 
 ### `pr-twister.yml` fails with `west-commands: invalid in module.yml`
 
-You're using a Zephyr release older than the SDK's pin.  Bump to v4.4.1 per
+You're using a Zephyr release older than the SDK's pin.  Bump to v4.5.0 per
 [`docs/zephyr-version-policy.md`](zephyr-version-policy.md).
 
 ### `clang-format` CI reports diffs you can't reproduce

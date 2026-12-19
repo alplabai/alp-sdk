@@ -601,16 +601,30 @@
  * (no bridge/mux on this carrier). Display 2 (J28) sits on the DSI1
  * lane set, which the V2N family does not populate -- permanently
  * unavailable on V2N/V2M.
- * Panel rails are always-on; VIO is modeled here as the carrier's
- * default 3V3 setting. LCD1_PWR_EN (IO15) is pulled high on the carrier
- * -- no power GPIO needed. How a given SoM reaches IO15 is in its
- * pad_routes (docs/gd32-bridge-protocol.md for the V2N family). Panel reset =
- * E1M-X IO13 via bridge GPIO line 5.
+ * VIO is modeled here as the carrier's default 3V3 setting. LCD1_PWR_EN
+ * (E1M-X IO15) must be driven: it reaches J6 through an LSF0102 level
+ * shifter, which only passes a high with a pull-up on its panel side, and
+ * X-EVK V2 fits none (bench-fixed with a hand-fitted pull-up,
+ * 2026-12-03). reg_lcd1_pwr below drives IO15 (bridge GPIO line 22,
+ * protocol minor >= 16) as the panel's vcc-supply. Panel reset = E1M-X
+ * IO13 via bridge GPIO line 5.
  * Touch (GT911 on the panel FFC) is NOT wired here: the J6 panel I2C is
  * not connected to E1M-X I2C3 on X-EVK V2 (I2C3, the bridge I2C proxy
  * adapter e1m_x_i2c3, reaches only J12/CAM1), so it needs a carrier fix
  * or bench bodge. The goodix polled-mode patch already ships dormant.
  */
+/ {
+	reg_lcd1_pwr: regulator-lcd1-pwr {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd1-pwr-en";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gd32_gpio 22 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+};
+
 &du {
 	status = "okay";
 };
@@ -624,7 +638,7 @@
 		compatible = "rocktech,rk055hdmipi4ma0";
 		reg = <0>;
 		reset-gpios = <&gd32_gpio 5 GPIO_ACTIVE_LOW>;
-		vcc-supply = <&reg_3p3v>;
+		vcc-supply = <&reg_lcd1_pwr>;
 		iovcc-supply = <&reg_3p3v>;
 		backlight = <&backlight>;
 

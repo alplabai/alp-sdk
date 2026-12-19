@@ -44,7 +44,7 @@ FROM ubuntu:24.04
 # metadata/bootstrap.json (the same lockstep it already enforces for
 # west.yml + the pr-twister.yml `--mr` flag), so a stale default here fails
 # the PR instead of silently drifting (issue #1458).
-ARG ZEPHYR_REV=v4.4.1
+ARG ZEPHYR_REV=v4.5.0
 
 ENV DEBIAN_FRONTEND=noninteractive \
     ZEPHYR_TOOLCHAIN_VARIANT=host \
@@ -71,8 +71,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # west + the Zephyr/Alp Python deps go in an isolated venv so we don't
 # fight ubuntu 24.04's PEP-668 externally-managed-environment guard.
+# jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+# below imports it.
 RUN python3 -m venv "$VIRTUAL_ENV" \
-    && pip install --no-cache-dir --upgrade pip west
+    && pip install --no-cache-dir --upgrade pip west jsonschema
 
 # ---------------------------------------------------------------------
 # Bake the pinned Zephyr workspace INTO the image so `podman run` is a

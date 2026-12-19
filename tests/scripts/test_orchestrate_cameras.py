@@ -300,3 +300,102 @@ def test_ownerless_error_blocks_only_cores_that_could_own_it(tmp_path: Path) -> 
     assert _blocked(_plan(path)) == {"m55_he"}
     # Ambiguous HE+HP: both could own it, both blocked.
     assert _blocked(_plan(_write(tmp_path, AEN_HE_HP))) == {"m55_he", "m55_hp"}
+
+
+def _enable_board(tmp_path: Path, **connector) -> Path:
+    doc = {
+        "name": "mine", "som": {"sku": "E1M-AEN803"},
+        "cores": {"a32_cluster": {"os": "off"}, "m55_he": {"app": "./src"}},
+        "populated": {},
+        "e1m_routes": {
+            "buses": [{"e1m": "E1M_I2C1", "macro": "MY_I2C"}],
+            "gpio": [{"e1m": "E1M_GPIO_IO5", "macro": "MY_CAM_EN", "active_low": True}]},
+        "camera_connectors": {"CAM0": {
+            "refdes": "J1", "csi": "E1M_CSI0", "lanes": 2, "i2c": "MY_I2C",
+            "zephyr_shields": ["e1m_evk_rpi_csi"], **connector}},
+        "cameras": [{"connector": "CAM0", "module": OV9281}],
+    }
+    path = tmp_path / "board.yaml"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    return path
+
+
+def _enable_dts(path: Path) -> str:
+    from alp_orchestrate.cameras import zephyr_camera_enable_dts
+    project = load_board_yaml(path)
+    return zephyr_camera_enable_dts(project, project.cores["m55_he"])
+
+
+def test_enable_emits_pin_polarity_and_default_delay(tmp_path: Path) -> None:
+    dts = _enable_dts(_enable_board(tmp_path, enable="MY_CAM_EN"))
+    assert 'compatible = "alp,camera-enable";' in dts
+    # IO5 = Alif pad P7.4 (aen/from-alif.tsv) -> gpio7 pin 4; route is active_low.
+    assert "enable-gpios = <&gpio7 4 GPIO_ACTIVE_LOW>;" in dts
+    assert "pin-array" not in dts
+    assert "delay-ms = <100>;" in dts
+    assert "pinctrl-0 = <&pinctrl_camera_enable0>;" in dts
+    assert "pinmux = <PIN_P7_4__GPIO>;" in dts
+    assert '&gpio7 { status = "okay"; };' in dts
+
+
+def test_enable_delay_ms_overrides_default(tmp_path: Path) -> None:
+    dts = _enable_dts(_enable_board(tmp_path, enable="MY_CAM_EN", enable_delay_ms=250))
+    assert "delay-ms = <250>;" in dts
+
+
+def test_no_enable_emits_nothing(tmp_path: Path) -> None:
+    assert _enable_dts(_enable_board(tmp_path)) == ""
+
+
+def test_enable_delay_without_enable_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable_delay_ms=50)
+    assert any("enable_delay_ms" in d.message for d in validate_board_yaml(path))
+
+
+def test_inline_board_enable_reaches_the_overlay_artefact(tmp_path: Path) -> None:
+    # An inline board has no include/alp/boards header, so it normally gets no
+    # alp.overlay; one that declares a camera `enable` must still get the node.
+    plan = _plan(_enable_board(tmp_path, enable="MY_CAM_EN"))
+    he = _slice(plan, "m55_he")
+    assert "alp-camera-enable0" in _artefact(he, "alp.overlay")["contents"]
+    plan = _plan(_enable_board(tmp_path))
+    assert not any(c["path"].endswith("/alp.overlay")
+                   for c in _slice(plan, "m55_he")["configArtefacts"])
+
+
+def test_enable_on_a_cc3501e_pad_is_rejected(tmp_path: Path) -> None:
+    # IO8 terminates on the CC3501E on AEN803: no SoC GPIO to drive.
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["e1m_routes"]["gpio"][0]["e1m"] = "E1M_GPIO_IO8"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    with pytest.raises(Exception, match="from-alif.tsv"):
+        _enable_dts(path)
+    assert any("from-alif.tsv" in d.message for d in validate_board_yaml(path))
+
+
+def test_enable_on_e4_missing_port_is_rejected_by_build_and_validator(tmp_path: Path) -> None:
+    # AEN401 = Ensemble E4: its devicetree has no gpio7 (IO5 = P7.4).
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["som"]["sku"] = "E1M-AEN401"
+    doc["cores"] = {"m55_hp": {"app": "./src"}}
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    msgs = [d.message for d in validate_board_yaml(path) if d.code == "ALP-B003"]
+    assert any("gpio7" in m and "does not define" in m for m in msgs), msgs
+    plan = _plan(path)  # degrades to a warning, never aborts the plan
+    assert any(w["code"] == "camera-select-failed" for w in plan["warnings"])
+
+
+def test_enable_equal_to_a_select_gpio_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable="MY_CAM_EN",
+                         select=[{"gpio": "MY_CAM_EN", "value": 0}])
+    assert any("also a `select` gpio" in d.message for d in validate_board_yaml(path))
+
+
+def test_enable_on_a_non_io_route_is_rejected(tmp_path: Path) -> None:
+    path = _enable_board(tmp_path, enable="MY_CAM_EN")
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc["e1m_routes"]["gpio"][0]["e1m"] = "E1M_GPIO_ENC0_X"
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    assert any("not an E1M_GPIO_IO<n> route" in d.message for d in validate_board_yaml(path))

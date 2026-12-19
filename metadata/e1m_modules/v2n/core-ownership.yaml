@@ -405,16 +405,17 @@ assignable:
     note: "Audit IO-M3 / CM33-01."
   e1m_spi0:
     soc_instance: "RSPI0"
-    # P90-P92 are not 3.3 V tolerant (see note): no core may enable the node
-    # until the carrier is confirmed 1.8 V.  Drop this block (with evidence)
-    # to release it; the Linux and Zephyr generators both honour it.
-    hw_blocked:
-      reason: "P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1) and the carrier parts on E1M SPI0 are not yet confirmed 1.8 V (audit IO-05 / IO-M2 / CM33-13)"
+    # P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1).
+    # Maintainer confirmation 2026-12-17 (#3096): the E1M-X EVK carrier
+    # (2641-R3) parts on this bus are 1.8 V I/O, and driving them from the
+    # current 2641-R2 carriers is safe too.  A custom carrier must keep 3.3 V
+    # off P90-P92 (docs/v2n-custom-carrier.md).
+    linux_enable: true
+    linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P90-P94 = MOSIA/MISOA/RSPCKA/SSLA0/SSLA1 at function 1; kernel spi-rzv2h-rspi (CONFIG_SPI_RZV2H_RSPI) binds &rspi0. Bench 2026-12-17, E1M-V2M103 2026W38-000A on E1M-X EVK 2641-R2, kernel 6.1.141-cip43, DTB from 55632fdb1: rzv2h_rspi 12800000.spi probed (DMA available), spi0 in /sys/class/spi_master. Probe and pinmux verified on silicon; no pinctrl conflicts or probe errors in dmesg. Transfers not yet exercised (no client device on the EVK bus) (#3096)."
     default: "a55"
     # "m33" is added once the `m33:` devicetree block exists (the driver is
-    # zephyr/drivers/spi/spi_renesas_rz_spi_b.c + hal_renesas rzv r_spi_b, but
-    # the RSPI0 PFC codes, SPI_B CM33 interrupt routing and the Zephyr node
-    # are not in metadata) and hw_blocked is released.
+      # upstream Zephyr's drivers/spi/spi_renesas_rz.c + hal_renesas rzv r_spi_b, but
+      # the SPI_B CM33 interrupt routing and the Zephyr node are not in metadata).
     candidates: ["a55"]
     rows:
       - { peripheral: "RSPI0_MISOA", pad: "P91" }
@@ -422,7 +423,49 @@ assignable:
       - { peripheral: "RSPI0_RSPCKA", pad: "P92" }
       - { peripheral: "RSPI0_SSLA0", pad: "P93" }
       - { peripheral: "RSPI0_SSLA1", pad: "P94" }
-    note: "P90-P92 are NOT 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1): never enable an rspi0 node on either core until the carrier parts on E1M SPI0 are confirmed not to drive 3.3 V (audit IO-05 / IO-M2 / CM33-13)."
+    note: "P90-P92 are NOT 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1); the E1M-X EVK 2641-R3 parts on E1M SPI0 are 1.8 V I/O (maintainer 2026-12-17, #3096)."
+  e1m_i3c0:
+    soc_instance: "I3C"
+    # P20/P21 are not 3.3 V tolerant (same Note); the E1M-X EVK carrier parts on
+    # E1M I3C are 1.8 V I/O (maintainer 2026-12-17, #3096; 2641-R3, R2 driven
+    # safely).  A custom carrier must keep 3.3 V off P20/P21.
+    linux_enable: true
+    linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P20 = SDA30, P21 = SCL30 at function 1 (the vendor EVK dts uses the same codes); kernel CONFIG_RENESAS_I3C binds &i3c. Bench 2026-12-17, E1M-V2M103 2026W38-000A on E1M-X EVK 2641-R2, kernel 6.1.141-cip43, DTB from 55632fdb1: renesas-i3c-master 12400000.i3c-master registered (i2c-scl 1000000 Hz, i3c-scl 3000000 Hz), /sys/bus/i3c/devices/i3c-0 present. Probe and pinmux verified on silicon; no pinctrl conflicts or probe errors in dmesg. Transfers not yet exercised (no client device on the EVK bus) (#3096)."
+    default: "a55"
+    candidates: ["a55"]
+    rows:
+      - { peripheral: "I3C_SCL30", pad: "P21" }
+      - { peripheral: "I3C_SDA30", pad: "P20" }
+    note: "P2x are NOT 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1); carrier parts on E1M I3C are 1.8 V I/O (maintainer 2026-12-17, #3096)."
+  e1m_spi1:
+    soc_instance: "RSCI2"
+    # SCI-B (RSCI2) in clock-synchronous SPI master mode: Linux spi-rsci
+    # (CONFIG_SPI_RZ_RSCI, node &rsci_spi2, "master" pinctrl state).  SS2 (P57)
+    # is slave-only, so both chip selects are GPIOs: CS0 = P57, CS1 = P14.
+    # Pads are 3.3 V tolerant; the carrier parts are 1.8 V I/O on 2641-R3
+    # (maintainer 2026-12-17, #3096).  No CM33 backend.
+    linux_enable: true
+    linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P54 TXD2_MOSI2 f1, P55 RXD2_MISO2 f1, P56 SCK2 f2; vendor EVK dts drives the same driver with cs-gpios. Bench 2026-12-17, E1M-V2M103 2026W38-000A on E1M-X EVK 2641-R2, kernel 6.1.141-cip43, DTB from 55632fdb1: rz_rsci_spi 12801400.spi probed (DMA available), in /sys/class/spi_master; debugfs gpio P57 \"spi1 CS0\" and P14 \"spi1 CS1\" out hi ACTIVE LOW. Probe and pinmux verified on silicon; no pinctrl conflicts or probe errors in dmesg. Transfers not yet exercised (no client device on the EVK bus) (#3096)."
+    linux_cs_gpios: ["P57", "P14"]
+    default: "a55"
+    candidates: ["a55"]
+    rows:
+      - { peripheral: "RSCI2_MISO2", pad: "P55" }
+      - { peripheral: "RSCI2_MOSI2", pad: "P54" }
+      - { peripheral: "RSCI2_SCK2", pad: "P56" }
+    note: "E1M SPI1 = RSCI2; chip selects P57 (CS0) and P14 (CS1) are plain GPIOs, not attributed here."
+  e1m_spi2:
+    soc_instance: "RSCI3"
+    linux_enable: true
+    linux_evidence: "R01DS0466EJ0120 Table 2.2-2: P62 TXD3_MOSI3 f6, P63 RXD3_MISO3 f6, P66 SCK3 f1; vendor EVK dts drives the same driver with cs-gpios. Bench 2026-12-17, E1M-V2M103 2026W38-000A on E1M-X EVK 2641-R2, kernel 6.1.141-cip43, DTB from 55632fdb1: rz_rsci_spi 12801800.spi probed (DMA available), in /sys/class/spi_master; debugfs gpio P60 \"spi2 CS0\" and P61 \"spi2 CS1\" out hi ACTIVE LOW. Probe and pinmux verified on silicon; no pinctrl conflicts or probe errors in dmesg. Transfers not yet exercised (no client device on the EVK bus) (#3096)."
+    linux_cs_gpios: ["P60", "P61"]
+    default: "a55"
+    candidates: ["a55"]
+    rows:
+      - { peripheral: "RSCI3_MISO3", pad: "P63" }
+      - { peripheral: "RSCI3_MOSI3", pad: "P62" }
+      - { peripheral: "RSCI3_SCK3", pad: "P66" }
+    note: "E1M SPI2 = RSCI3 (node &rsci_spi3); chip selects P60 (CS0) and P61 (CS1) are plain GPIOs, not attributed here."
   e1m_can0:
     soc_instance: "CANFD3"
     default: "a55"

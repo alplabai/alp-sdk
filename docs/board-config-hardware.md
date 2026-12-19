@@ -49,6 +49,16 @@ for this hardware" two ways:
   factory-fresh module's NOT_PROVISIONED read never reaches this check.
   A production build that would rather halt than risk driving a pad on
   the wrong chip opts in via `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL`.
+  That halt happens at `APPLICATION` init level: it stops `main()` and
+  every pad the application dispatches, but most device pinctrl defaults
+  and earlier `SYS_INIT`s (any camera-enable pad declared in DT, the
+  som_power boot restore) have already configured their pads, and it
+  does not fire on an unreadable or unprovisioned manifest
+  ([#3162](https://github.com/alplabai/alp-sdk/issues/3162) tracks
+  runtime `hw_rev` selection). It is a halt only under Zephyr's default
+  fatal-error handler: with `CONFIG_RESET_ON_FATAL_ERROR=y` or an
+  app-overridden `k_sys_fatal_error_handler()` it becomes a reboot loop
+  that re-applies those early pad drives on every cycle.
   On an AEN target with the CC3501E GPIO proxy enabled
   (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 get a STRONGER,
   per-pin runtime guard on top of this boot-banner warning:
@@ -128,8 +138,31 @@ metadata/
 the [`som` block](board-config-schema.md#som-block)) and the
 `board.hw_rev` field (described under
 [Board declaration -- Inline mode](board-config-schema.md#inline-mode-the-customer-path))
-of the schema reference.  Omit them on stock builds -- the preset's
-`default_hw_rev` is picked up automatically.
+of the schema reference.  When `som.hw_rev` is omitted the SKU
+preset's `default_hw_rev` is picked up automatically, and the build
+prints an `alp-sdk: WARNING:` whenever the SoM family has more than
+one buildable revision (every family has `r1` and `r2` today),
+naming the revision it resolved to.  The build and its output are
+the same either way; set `som.hw_rev:` to the revision of your
+module so a later SDK that moves `default_hw_rev` cannot retarget
+your build.
+
+The carrier revision applies its routes from that one field. When the
+board preset's `hw_revisions.<rN>` entry carries `route_overrides:` or
+`route_removals:` (the `e1m-evk` `r3` entry, for the 2641-R3 EVK), the
+build defines `ALP_<BOARD>_HW_REV_<REV>` (e.g. `ALP_E1M_EVK_HW_REV_R3`)
+for every backend: in `CONFIG_COMPILER_OPT` for Zephyr, as a compile
+definition for a baremetal slice, and as `ALP_SDK_BOARD_HW_REV_DEFINE`
+in the Yocto `local.conf`. That macro selects the revision's block in the
+generated `include/alp/boards/alp_<board>_routes.h`. The same overrides
+drive the `pins:` cross-check, the camera-enable devicetree,
+`--emit zephyr-board`, the `alp validate` camera checks, and
+`--emit composed-route-table`, `carrier-netlist` and `dts-overlay`. The default revision, and any revision without route
+changes, emits nothing extra. A hand-added `-DALP_E1M_EVK_HW_REV_R3`
+still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
+`..._HW_REV_R3_A`). `ALP_BOARD_HW_REV_DEFINE` is a CMake cache variable,
+so in a reused plain-CMake build directory dropping the `-D` keeps the old
+revision; reconfigure from a clean build directory when you change it.
 
 ## Modular SoM: optional chip populations
 

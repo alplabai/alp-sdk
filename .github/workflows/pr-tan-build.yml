@@ -30,15 +30,15 @@
 # the toolchain from the metadata/toolchains.json pin with sha256 verification
 # (pr-getting-started-aen801.yml).
 #
-# `merge_group`: not a required context on dev today, so this is
-# purely additive -- the trigger exists so promoting it to required later does
-# not reopen #1415 (a required check whose workflow never reports on the
-# queue ref wedges the queue in AWAITING_CHECKS).
+# `merge_group`: inactive while the `dev merge queue` ruleset is disabled
+# (#3184); kept so re-enabling the queue does not reopen #1415 (a required
+# check whose workflow never reports on the queue ref wedges the queue in
+# AWAITING_CHECKS).
 
 name: pr-tan-build
 
-# Required-context shape (alp-sdk#2972, same as pr-metadata-validate.yml):
-# `tan-build · all` (the `summary` job) is the context meant to be required on `dev` (merge queue).
+# Required-context shape (alp-sdk#2972, same as cross-platform-zephyr.yml):
+# `tan-build · all` (the `summary` job) is the context required on `dev` and `main`.
 #   - No `paths:` on the triggers: a path-filtered trigger leaves a required
 #     context "Expected" forever on a PR touching no watched path (#1474).
 #     The path list lives in the `detect` job's filter instead.
@@ -221,7 +221,7 @@ jobs:
           path: |
             zephyr
             modules
-          key: tan-build-zephyr-v4.4.1-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml', '*/west.yml') }}
+          key: tan-build-zephyr-v4.5.0-${{ runner.os }}-${{ hashFiles('*/zephyr/patches.yml', '*/west.yml') }}
 
       - name: Cache Zephyr SDK
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

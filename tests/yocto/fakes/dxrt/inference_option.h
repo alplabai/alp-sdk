@@ -18,6 +18,4 @@ struct InferenceOption {
 	uint32_t boundOption = 0;
 };
 
-inline InferenceOption DefaultInferenceOption;
-
 } /* namespace dxrt */

@@ -100,8 +100,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/pinctrl.h>
-#include <zephyr/drivers/video-controls.h>
-#include <zephyr/drivers/video.h>
+#include <zephyr/video/controls.h>
+#include <zephyr/video/video.h>
 
 #define AEN_CAMERA_TRIGGER_ACTIVE 1
 
@@ -356,6 +356,9 @@ int main(void)
 	cfg.width               = CAM_WIDTH;
 	cfg.height              = CAM_HEIGHT;
 	cfg.format              = CAM_FORMAT;
+	/* ALP_CAMERA_CONFIG_DEFAULT leaves fps 0 (= sensor's own default, e.g. OV5647
+	 * 15 fps); ask for 30 explicitly to keep the pre-#2278 request. */
+	cfg.fps = 30;
 
 	/* --- 1. open -------------------------------------------------- */
 	printk("[camfl] alp_camera_open(id=0, %ux%u) ...\n", cfg.width, cfg.height);

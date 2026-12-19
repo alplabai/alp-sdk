@@ -58,10 +58,10 @@ covered by one change, not just the one #1066 was filed against.
 Signed-off-by: Alp Lab AB <contact@alplab.ai>
 ---
 diff --git a/boot/bootutil/src/bootutil_misc.c b/boot/bootutil/src/bootutil_misc.c
-index b64ceab..dce9003 100644
+index 4b1f6c7..1efa6e0 100644
 --- a/boot/bootutil/src/bootutil_misc.c
 +++ b/boot/bootutil/src/bootutil_misc.c
-@@ -211,8 +211,36 @@ boot_read_swap_size(const struct flash_area *fap, uint32_t *swap_size)
+@@ -214,8 +214,36 @@ boot_read_swap_size(const struct flash_area *fap, uint32_t *swap_size)
  
      off = boot_swap_size_off(fap);
      rc = flash_area_read(fap, off, swap_size, sizeof *swap_size);

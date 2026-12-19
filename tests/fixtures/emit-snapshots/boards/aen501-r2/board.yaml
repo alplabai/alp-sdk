@@ -1,0 +1,14 @@
+# board.yaml -- R2 routing guard fixture (emit-snapshot only, never built).
+# Each AEN SKU carries its own `pad_routes:` copy, so each gets its own
+# r2 golden.  See boards/aen801-r2/board.yaml for the rationale (#3155).
+
+som:
+  sku: E1M-AEN501
+  hw_rev: r2
+
+preset: e1m-evk
+
+cores:
+  m55_hp:
+    app: ./src
+    peripherals: []
