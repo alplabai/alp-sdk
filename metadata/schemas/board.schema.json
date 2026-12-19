@@ -841,7 +841,7 @@
         "build": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#TBD).",
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
           "properties": {
             "optimization": {
               "type": "string",

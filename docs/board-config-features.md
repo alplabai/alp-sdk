@@ -116,7 +116,7 @@ has them).
 
 **`tan build` does not apply these fields yet.** tan-cli carries its own
 copy of the planner, which does not know them, so a `tan build` ignores
-them until tan-cli is updated (tan-cli#TBD). Builds that read the SDK's
+them until tan-cli is updated (tan-cli#1633). Builds that read the SDK's
 `alp.conf` (twister, a bare `west build` with `generated/alp.conf`,
 `alp_project.py --emit zephyr-conf`) apply them.
 
