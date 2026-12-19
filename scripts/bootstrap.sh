@@ -643,12 +643,10 @@ if [ "${DO_WEST}" -eq 1 ]; then
         ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_INIT_ARGS[@]}" "${REPO_ROOT}" ) || die "west init -l failed"
         info "Running 'west update' (shallow + narrow; ~1.5 GB+ on a cold cache for zephyr/ + modules/, mostly vendor HALs -- this is a floor, not a ceiling; budget disk/bandwidth accordingly)"
         ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_UPDATE_ARGS[@]}" ) || die "west update failed"
-        ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_EXPORT_ARGS[@]}" ) || true
     else
         ok "alp-sdk workspace already initialised at ${WORKSPACE_DIR}"
         info "Running 'west update' (shallow + narrow)"
         ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_UPDATE_ARGS[@]}" ) || die "west update failed"
-        ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_EXPORT_ARGS[@]}" ) || true
     fi
 
     # Legibility guard (#769): fail at bootstrap time -- not at first `tan build`
@@ -680,7 +678,8 @@ if [ "${DO_PIP}" -eq 1 ]; then
             || { warn "Zephyr requirements install reported a problem -- check manually"; record_phase_warning "zephyr-requirements"; }
     fi
     # SDK-side extras: alp_project.py needs jsonschema; the MCUboot
-    # dev-key script needs imgtool.
+    # dev-key script needs imgtool; the rest is what Zephyr's twister
+    # imports beyond its base requirements.
     info "Installing alp-sdk Python extras into the venv (${PIP_SDK_EXTRAS[*]})"
     "${VPY}" -m pip install -q "${PIP_SDK_EXTRAS[@]}" \
         || { warn "alp-sdk extras install reported a problem -- check manually"; record_phase_warning "sdk-extras"; }
@@ -694,6 +693,16 @@ if [ "${DO_PIP}" -eq 1 ]; then
         || { warn "alp-sdk internal Python tooling editable install reported a problem -- check manually"; record_phase_warning "editable-install"; }
 else
     info "Skipping pip installs (--no-pip)"
+fi
+
+# -------- west zephyr-export --------------------------------------------------
+
+# AFTER the pip section: since Zephyr v4.5.0 this command imports `jsonschema`,
+# which the installs above bring in (issue #3188). A failure only warns --
+# builds that set ZEPHYR_BASE do not need the CMake package registration.
+if [ "${DO_WEST}" -eq 1 ] && [ "${REUSE_WS}" -eq 0 ]; then
+    ( cd "${WORKSPACE_DIR}" && "${WEST}" "${WEST_EXPORT_ARGS[@]}" ) \
+        || warn "'west ${WEST_EXPORT_ARGS[*]}' failed -- CMake finds Zephyr only through ZEPHYR_BASE until it succeeds. Once the Python packages are installed, re-run it from ${WORKSPACE_DIR}."
 fi
 
 # -------- zephyr/patches.yml (issue #1392) ------------------------------------

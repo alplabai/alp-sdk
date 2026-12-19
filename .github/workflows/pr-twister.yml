@@ -17,38 +17,34 @@
 # pytest gates, scripts outside the CMake-time closure, AEN/V2N-only
 # examples), only shard 1 runs -- its Zephyr-oracle checks still execute --
 # and its twister step is skipped; the aggregator still reports, so the
-# required context goes green instead of blocking the merge queue.  Any
+# required context goes green instead of blocking the PR.  Any
 # doubt means the full 8-shard run.  push to main, the nightly schedule
-# and workflow_dispatch are always full, so nothing reaches `main` without
-# a full twister run on `dev`.
+# (on `dev`) and workflow_dispatch are always full.  The push run happens
+# AFTER the merge into `main`: a PR into `main` is itself change-aware, so
+# its required context alone does not prove a full run.
 #
-# Merge-queue-only on `dev`: a pull_request targeting `dev` skips `select`
-# (and with it every shard) and the aggregator reports success at once, so
-# the PR can enter the queue without first holding ~9 runner slots.  The
-# real run happens on the `merge_group` event, against the exact commit
-# that will land.  On the free plan the org gets 20 concurrent jobs, and
-# PR-time runs were starving the queue's runs of runners.  PRs targeting
-# `main` still run on pull_request (main has no merge queue).  Nothing is
-# lost: every commit reaching `dev` is a merge-queue commit, and the
-# nightly full run on `dev` stays the backstop.
+# PRs into `dev` and into `main` behave the same: the real run happens on
+# pull_request, against the PR merged into its base branch.  The `dev merge
+# queue` ruleset is disabled (#3184), so there is no later run to defer to.
+# `dev` does not require a PR to be up to date, so `dev` can move after the
+# PR's run; the nightly full run on `dev` is the backstop for that.
 
 name: pr-twister
 
 on:
   pull_request:
     branches: [main, dev]
-  # No `push: dev`: a dev push is the commit its merge_group run already
-  # tested, so a second full run only competed with the queue for runners.
+  # No `push: dev`: each PR was already tested merged into `dev`, and the
+  # nightly run below covers `dev` itself.
   push:
     branches: [main]
-  # A queued PR waits on the branch's required contexts, and GitHub raises
-  # `merge_group` -- not `push` or `pull_request` -- for a merge-queue entry.
-  # `dev`'s and `main`'s required twister context is the aggregator
-  # `twister · native_sim/native/64` from this file, so without this trigger
-  # a queued PR would wait on a check that can never fire (#1415). Neither job here is gated to
-  # `pull_request`: `select` skips only when `github.base_ref` is `dev` (set
-  # on pull_request alone, never on merge_group), `twister-shard` carries no
-  # job-level `if:` and `twister` carries `if: always()` -- read, not assumed.
+  # Inactive while the `dev merge queue` ruleset is disabled (#3184); kept so
+  # the queue can be re-enabled.  GitHub raises `merge_group` -- not `push`
+  # or `pull_request` -- for a merge-queue entry, and the aggregator
+  # `twister · native_sim/native/64` is a required context, so without this
+  # trigger a queued PR would wait on a check that can never fire (#1415).
+  # `select` and `twister-shard` carry no job-level `if:` and `twister`
+  # carries `if: always()`, so every job runs on every event.
   merge_group:
   workflow_dispatch:
   # Nightly full run on the default branch (dev): the backstop behind
@@ -67,11 +63,8 @@ jobs:
   # in here falls back to full, never to skip.
   select:
     name: twister · select
-    # Skipped on a pull_request into `dev` (see the header): the shards
-    # skip with it and the aggregator passes; the merge_group run is the
-    # real gate.  `base_ref` is set only on pull_request events, so
-    # merge_group, push, schedule and dispatch always run.
-    if: github.base_ref != 'dev'
+    # No job-level `if:` on purpose: a skipped `select` skips every shard,
+    # and the aggregator below treats that as a failure (#3184).
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -249,7 +242,13 @@ jobs:
         # 20min: generous for a slow package mirror, finite so a
         # HUNG fetch fails here and names this step (#1549).
         timeout-minutes: 20
-        run: pip3 install west
+        # jsonschema goes in with west: Zephyr v4.5.0's `west zephyr-export`
+        # (end of the `west init` step) imports
+        # scripts/pylib/build_helpers/domains.py, which imports jsonschema.
+        # The Alp SDK Python deps step installs it too late, so every shard
+        # died with `ModuleNotFoundError: No module named 'jsonschema'`
+        # (same fix as pr-tier-a-libraries.yml, #3173).
+        run: pip3 install west jsonschema
 
       # #1319: actions/cache@ makes its own network round trip to the
       # cache service and can hang on a backend issue.  Worst successful
@@ -390,13 +389,11 @@ jobs:
 
       # #1319: the regression gate for this file's own step timeouts.
       # #1274 put it on pr-tier-a-libraries.yml's `cmsis-nn-metadata`
-      # pytest invocation for exactly this reason -- otherwise a PR that
-      # touches ONLY a workflow file never runs the test that guards it
-      # (pr-metadata-validate.yml triggers on `tests/scripts/**` and its
-      # own filename, not on `.github/workflows/pr-twister.yml`).  This
-      # workflow has no `paths:` filter at all, so putting it here means
-      # it runs on every PR, and it runs BEFORE the ~20-minute twister
-      # step so a bad timeout edit fails in seconds.  pytest + PyYAML
+      # pytest invocation because no other lane ran it on a PR that touched
+      # ONLY a workflow file.  pr-metadata-validate.yml now runs the whole
+      # tests/scripts suite on every PR (#3186); this copy runs BEFORE the
+      # ~20-minute twister step, so a bad timeout edit fails in seconds.
+      # pytest + PyYAML
       # come from `pip3 install -r zephyr/scripts/requirements.txt`
       # above (requirements-build-test.txt / requirements-base.txt) --
       # the same source the shard-1 pytest steps below already rely on.
@@ -522,6 +519,17 @@ jobs:
           ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
           ALP_REQUIRE_ZEPHYR_ORACLE: '1'
         run: python3 scripts/check_bootstrap_manifest.py
+
+      # Same oracle again (#3188): follows the `-r` includes of the
+      # requirements file bootstrap installs, in the PINNED Zephyr.  The
+      # bare-checkout pytest sweeps skip that test.
+      - name: check · bootstrap's requirements exclude Zephyr's compliance file (#3188)
+        if: matrix.shard == 1
+        working-directory: ${{ github.workspace }}/alp-sdk
+        env:
+          ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
+          ALP_REQUIRE_ZEPHYR_ORACLE: '1'
+        run: python3 -m pytest tests/scripts/test_bootstrap_python_requirements.py -q
 
       # --emit kconfig (#893) is the SDK's first WORKSPACE-dependent emit
       # mode -- it needs a real board's Kconfig tree resolved by Zephyr's
@@ -700,17 +708,30 @@ jobs:
     # hold the required check open for 360 minutes.
     timeout-minutes: 5
     steps:
+      # No event passes without `select` and the shards having run and
+      # succeeded (#3184).  A proven `skip` is not a skipped job: shard 1
+      # still runs its Zephyr-oracle checks, so its result is `success`.
       - name: Gate on all twister shards
+        env:
+          SELECT_RESULT: ${{ needs.select.result }}
+          TWISTER_SCOPE: ${{ needs.select.outputs.twister }}
+          SHARD_RESULT: ${{ needs.twister-shard.result }}
         run: |
-          result='${{ needs.twister-shard.result }}'
-          echo "select: ${{ needs.select.result }} (twister=${{ needs.select.outputs.twister }})"
-          echo "twister-shard aggregate result: $result"
-          if [ '${{ github.event_name }}' = pull_request ] && [ '${{ github.base_ref }}' = dev ]              && [ '${{ needs.select.result }}' = skipped ] && [ "$result" = skipped ]; then
-            echo "pull_request into dev: twister deferred to the merge_group run"
-            exit 0
-          fi
-          if [ "$result" != "success" ]; then
-            echo "::error::one or more twister shards did not pass ($result)"
+          echo "select: $SELECT_RESULT (twister=$TWISTER_SCOPE)"
+          echo "twister-shard aggregate result: $SHARD_RESULT"
+          if [ "$SELECT_RESULT" != "success" ]; then
+            echo "::error::twister · select did not succeed ($SELECT_RESULT)"
             exit 1
           fi
-          echo "all twister shards passed"
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::one or more twister shards did not pass ($SHARD_RESULT)"
+            exit 1
+          fi
+          case "$TWISTER_SCOPE" in
+            full) echo "PASS: all twister shards passed" ;;
+            skip) echo "PASS: no native_sim build input changed (select_checks.py); shard 1's Zephyr-oracle checks passed" ;;
+            *)
+              echo "::error::twister · select reported an unknown scope '$TWISTER_SCOPE'"
+              exit 1
+              ;;
+          esac

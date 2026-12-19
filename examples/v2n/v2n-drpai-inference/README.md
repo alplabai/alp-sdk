@@ -55,7 +55,7 @@ Getting NCHW right is entirely the caller's job.
 
 What goes in each plane is fixed by the vendor sample that ships
 this model, RUHMI's `how-to/sample_app_v2h/app_yolox_cam` (DRP-AI TVM
-v2.7.0), which the bundle's own `preprocess/` step implements on the
+v2.7.0; the sample sources are identical in v2.8.0-hotfix2), which the bundle's own `preprocess/` step implements on the
 device:
 
 - **Letterbox to a square, image at the top, pad 114.** The app copies
@@ -73,7 +73,7 @@ device:
 
 A camera/video capture path is explicitly **out of scope** here (that is
 issue #1149). A host-side generator that follows the same steps, using
-Pillow + NumPy:
+Pillow + NumPy (`pip install pillow numpy`):
 
 ```python
 import numpy as np

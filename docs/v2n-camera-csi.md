@@ -10,6 +10,9 @@ path on the A55; the default dtb is unchanged.
 - IMX296LQ (generated fragment): bench-proven 2026-10-08 on V2M103.
 - OV9281: the hand-written DT was bench-proven 2026-10-02; the generated
   OV9281 fragment is pending re-bench.
+- Raspberry Pi Camera Module 1 (OV5647): bench-verified for streaming
+  2026-12-18 on V2M103 CAM0/J5, 1296x972 `SBGGR10_1X10`, 30 fps (CRU
+  interrupts 30/s), with `lane-polarities` left at no swap.
 - Every other module: **BENCH-UNVERIFIED**.
 
 bitbake has not been run on the fragments.
@@ -39,7 +42,8 @@ from the chip's `drivers.linux`; the I2C address and oscillator from the
 module; the receiver / capture labels, the RIIC2 pin muxing and the GD32
 bridge line of the mux-select hog from the SoM `pad_routes` and SoC
 `linux_dt`; the sensor `*-supply` binding to a fixed always-on regulator and
-`lane-polarities` from the connector (`supply`, `lane_polarity`). A pad the
+`lane-polarities` from the module's `lane_polarity` (default: no swap);
+the connector contributes `supply`. A pad the
 SoM route records as `TBD` (CAM0 enable and reset) is listed in the
 fragment's header as not modelled. A module that routes more lanes than the
 connector carries gets no fragment.
@@ -98,7 +102,7 @@ today:
 | `raspberry_pi_global_shutter_camera` | IMX296LQ (patch `0028`) | 1 | bench-proven 2026-10-08 |
 | `innomaker_cam_ov9281` | OV9281 (`ovti,ov9282`, patch `0030`) | 2 | hand-written DT bench-proven 2026-10-02; generated fragment pending re-bench |
 | `raspberry_pi_camera_module_2` | IMX219 | 2 | BENCH-UNVERIFIED |
-| `raspberry_pi_camera_module_1` | OV5647 | 2 | BENCH-UNVERIFIED |
+| `raspberry_pi_camera_module_1` | OV5647 | 2 | bench-verified 2026-12-18 (30 fps, 1296x972 SBGGR10, no lane swap) |
 | `innomaker_cam_imx335` | IMX335 2-lane (patch `0029`) | 2 | BENCH-UNVERIFIED |
 
 `clock-noncontinuous` (the OV9281 endpoint): the native 6.1 `ov9282.c`
@@ -169,7 +173,7 @@ needs your own node on the CAM0 I2C bus and a `csi20` endpoint.
 | Sensor | Kernel driver | Lanes | Modes / formats | Notes |
 |---|---|---|---|---|
 | OV9281 (mono) | `ov9282` (v6.6, patch 0030) | 2 | 1280x720, 1280x800, 640x400; `Y10_1X10` and `Y8_1X8` | Hand-written DT bench-proven at 1280x720 (2026-10-02); generated fragment pending re-bench |
-| OV5647 | `ov5647` (in 6.1) | 2 | `SBGGR10_1X10` modes of the 6.1 driver | BENCH-UNVERIFIED |
+| OV5647 | `ov5647` (in 6.1) | 2 | `SBGGR10_1X10` modes of the 6.1 driver | Bench-verified for streaming 2026-12-18 on E1M-V2M103 CAM0/J5: 1296x972 `SBGGR10_1X10`, 30 fps, lane polarity `<0 0 0>` |
 | IMX219 | `imx219` (in 6.1) | 2 | Bayer modes of the 6.1 driver | BENCH-UNVERIFIED (#1149) |
 | IMX296 (mono / colour) | `imx296` (v6.6 backport, patch 0028) | 1 | 1456x1088; `Y10_1X10` mono, `SBGGR10_1X10` colour | IMX296LQ (colour) bench-proven 2026-10-08 on E1M-V2M103 CAM0/J5 (generated fragment; 60.38 fps, zero CSI/CRU errors); colour / AWB is not tuned. No external trigger (XTRIG) in the driver: free-running only. No `sony,imx296.yaml` binding in 6.1, so `dtbs_check` does not validate the node |
 | IMX335 | `imx335` (6.1 + patch 0029) | 2 or 4 | 2 lanes: 1296x972 `SRGGB10_1X10`; 4 lanes: 2592x1940 `SRGGB12_1X12` and 1296x972 `SRGGB10_1X10` | BENCH-UNVERIFIED. With 2 lanes the 12-bit full frame does not fit the link at the default HMAX, so it is hidden |
@@ -238,19 +242,34 @@ reads back as `UYVY8_1X16`, and `VIDIOC_STREAMON` fails with `-EPIPE`.
 With the patch the CRU captures it as `CR10` (RAW10, 64-bit packed: six
 10-bit pixels per 8 bytes, MSBs padded).
 
-**Lane polarity (patch 0017).** On E1M-V2M103 + X-EVK J5 the CSI0 P/N
-pairs arrive swapped at the RZ/V2N receiver. Without the swap the receiver
+**Lane polarity (patch 0017, #3178).** Whether the CSI-2 P/N pairs arrive
+swapped at the RZ/V2N receiver is a property of the camera module and its
+FFC, not of the J5 connector: on the same E1M-V2M103 + X-EVK J5 the
+InnoMaker OV9281 needs every lane inverted and the Raspberry Pi Camera
+Module 1 (OV5647) needs none. Each module therefore carries its own
+`lane_polarity` in `metadata/camera_modules/<module>.yaml` (clock lane
+first, `lanes + 1` entries, 1 = inverted; omitted = no swap) and the
+connector has no polarity term. Bench results, all E1M-V2M103 + J5:
+
+| Module | `lane-polarities` | Result |
+|---|---|---|
+| `innomaker_cam_ov9281` | `<1 1 1>` | SWAPCTL=0x30 delivered frames (2026-10-02, 30/30 frames) |
+| `raspberry_pi_global_shutter_camera` (IMX296) | `<1 1>` | 60.38 fps (2026-10-08) |
+| `raspberry_pi_camera_module_1` (OV5647) | `<0 0 0>` | 30 fps, CRU interrupts 30/s (2026-12-18) |
+| `raspberry_pi_camera_module_1` (OV5647) | `<1 1 1>` | no frames, v4l2 stream hangs and the board reset (2026-12-18) |
+
+The IMX335 and IMX219 modules have no bench evidence and so default to no
+swap; set `lane_polarity` on them once measured. With the OV9281 swap missing the receiver
 sees `CSI2nRXST = 0`, `DLST0`/`DLST1 = 0x4` (ECT ErrControl on the data
 lanes), `PMST = 0x000F40CF` (clock-lane ULPS flags) and never a packet.
-the generated fragment sets `lane-polarities = <1 1 1>;` (clock + 2
+the OV9281 fragment sets `lane-polarities = <1 1 1>;` (clock + 2
 data lanes inverted) on the `csi20` endpoint, and
 `0017-media-rzg2l-csi2-honour-lane-polarities-via-SWAPCTL.patch` (applied
 unconditionally) programs `CRUm_SWAPCTL` from it: bit 5 `S_DPDN_SWAP_DAT`
 (all data lanes), bit 4 `S_DPDN_SWAP_CLK` (clock lane), bits 1/0 left 0
 (RZ/V2H manual R01UH1032EJ0130 section 9.2). The hardware swaps all data
 lanes or none, so a mixed data-lane setting fails probe with `-EINVAL`.
-Nothing needs to be written by hand. Where in the chain the swap
-physically happens (camera FPC, carrier or SoM) is TBD.
+Nothing needs to be written by hand. 
 
 Bench verification (needs `i2c-tools`, `v4l-utils`; find the RIIC2 bus
 number with `ls -l /sys/bus/i2c/devices/` -- the adapter whose device
@@ -305,6 +324,61 @@ v4l2-ctl -d /dev/v4l-subdevN -c exposure=1000,analogue_gain=100
 Pass: 10 frames, no CSI errors in `dmesg`. If `i2cdetect` sees nothing,
 check the mux select (`gpioinfo | grep cam0-mux-sel` must read output,
 low) and the module's I2C address.
+
+## GStreamer source: `alpcamerasrc`
+
+`v4l2src` and `videoconvert` cannot read the CRU's `CR10` capture format, so a
+mono sensor cannot feed `omxh264enc` through them. `alpcamerasrc`
+(`tools/gst-alpcamerasrc/`, recipe `gst-plugin-alp-camera`, pulled in by
+`packagegroup-alp-camera` on V2N/V2M machines) is a live source on
+`<alp/camera.h>`: the SDK unpacks `CR10` (NEON on AArch64) and the element
+emits `GRAY8`, `GRAY16_LE` (10-bit sample scaled to the full 16-bit range) or
+`NV12` (mono: Y = pixel, UV = 128) at the negotiated size and rate. The size
+must be one the sensor produces natively; with no caps filter it defaults to
+1456x1088 at 30 fps (the IMX296 mode). The framerate is rounded to an integer and must be one the
+sensor mode supports (30000/1001 becomes 30); anything else fails
+`alp_camera_open` during caps negotiation. Property `camera-id` (default `0`, `ALP_E1M_CAM0`).
+
+Colour Bayer sensors (the colour IMX296 offers only `SBGGR10`; the colour
+IMX568C needs the same) have no GREY8 path, so for `NV12` the element tries
+mono first and then opens `ALP_PIXFMT_RAW10` at twice the requested size. The
+CPU debayer is a 2x2 superpixel: each RGGB/BGGR/GRBG/GBRG quad becomes one
+pixel (R, (G1+G2)/2, B) converted to BT.601 limited-range YUV with integer
+coefficients, so the output is half the sensor size: ask for `NV12` at
+728x544 on a 1456x1088 sensor. There is no ISP, no AWB and no AE. The camera
+API does not report the Bayer order, so set `bayer-order` (`rggb`, `bggr`,
+`grbg`, `gbrg`; default `bggr`, which is the IMX296 `SBGGR10`). `r-gain` and
+`b-gain` (floats, default `1.0`, 0 to 16) are a fixed white balance applied
+before the conversion.
+
+Size negotiation: leave `width` / `height` out of the caps and the element
+picks the size itself. The camera API cannot list a sensor's sizes, so
+`fixate` opens the camera at each known native size (1456x1088, 1296x972,
+2592x1944, 1920x1080, 1280x720, 640x480; mono first, then Bayer for `NV12`)
+and takes the first that opens: the full size for mono, half for Bayer (OV5647
+`SBGGR10` 1296x972 gives `NV12` 648x486). Explicit `width` / `height` are used
+as given, and a sensor outside that list needs them spelled out.
+
+```
+gst-launch-1.0 alpcamerasrc ! video/x-raw,format=NV12 ! fakesink
+```
+
+```
+gst-launch-1.0 alpcamerasrc bayer-order=bggr r-gain=1.0 b-gain=1.0 \
+    ! video/x-raw,format=NV12,width=728,height=544,framerate=30/1 \
+    ! omxh264enc ! h264parse ! rtph264pay ! udpsink host=<peer> port=5000
+```
+
+```
+gst-launch-1.0 alpcamerasrc ! video/x-raw,format=NV12,width=1456,height=1088,framerate=30/1 \
+    ! omxh264enc ! h264parse ! rtph264pay ! udpsink host=<peer> port=5000
+```
+
+Status: the conversions are host-tested
+(`tests/yocto/gst_alpcamerasrc_convert.c`) and the recipe builds under Yocto.
+Not run on silicon yet. Open: whether the gst-omx fork on V2N accepts `NV12`
+from this source at the sensor's size (the VCD is specified for 1080p60), and
+the delivered fps on the target.
 
 ## Using `<alp/camera.h>` on Linux
 

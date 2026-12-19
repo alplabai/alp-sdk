@@ -9,7 +9,7 @@ How to get the RZ/V2N's on-die DRP-AI3 NPU running a real model through
 > - The `&drpai0` override was applied by hand to the board DTB, and
 >   `drpai-rz 17000000.drpai` probed with the `0xD0000000` arena.
 > - `src/yocto/inference_drpai.cpp` was cross-built against the real MERA2
->   runtime (RUHMI 2.7.0-hotfix2; `libmera_drpai_wrapper.so` compiled from
+>   runtime (RUHMI 2.7.0-hotfix2, the release current at the time; the recipe now targets 2.8.0-hotfix2; `libmera_drpai_wrapper.so` compiled from
 >   `apps/MeraDrpRuntimeWrapper.cpp`).
 > - `alp_inference_open()` works under both `DRPAI` and `AUTO`, and `invoke()`
 >   takes ~40 ms per 640x640 frame.
@@ -39,13 +39,16 @@ this is fiddly.
 
 | Input | Source | Notes |
 | --- | --- | --- |
-| DRP-AI kernel driver | `meta-rz-drpai`, patched into the kernel by `0002-enable-drpai-driver.patch` | Not a package — do not look for a `.ko` |
+| DRP-AI kernel driver | `meta-rz-drpai`, recipe `kernel-module-drpai` (DRP-AI driver V1.50, [`renesas-rz/rzv2n_drp-ai_driver`](https://github.com/renesas-rz/rzv2n_drp-ai_driver), tag `V1.50`) | An out-of-tree module (`drpai.ko`, autoloaded) since AI SDK v8.00. Through v6.30 (driver V1.40) it was instead patched into the kernel by `0002-enable-drpai-driver.patch` and there was no `.ko`. Load and unload it together with the DRP driver (`drp`) if that is present: `rmmod drp drpai`, `insmod drpai.ko` then `insmod drp.ko` |
 | `drpai0` DT node + label | `meta-rz-drpai`, `0001-add-drpai-property-to-devicetree.patch` | **Creates** the label; it does not exist in the pristine tree |
-| `<linux/drpai.h>` UAPI header | `meta-rz-drpai` recipe `drpai` (1.4.0) | Headers only |
-| The MERA2 runtime closure: headers + **nine** staged libraries (the backend does not link `meta-rz-drpai`'s `libtvm_runtime.so`; `libdrp_tvm_rt.so` carries the `tvm::runtime` symbols) | `meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.7.0.bb`, staged/compiled from a builder-supplied **`RUHMI_DRPAI_TVM_DIR`** checkout | The recipe vendors nothing — see §4. Note its `LICENSE = "CLOSED"`: the `rzv_drp-ai_tvm` **sources** are Apache-2.0, but the prebuilt MERA2 libraries staged alongside them are account-gated, so the package as a whole is not redistributable. Tracked as a licence-manifest gap. |
+| `<linux/drpai.h>` UAPI header | `meta-rz-drpai` recipe `kernel-module-drpai` (its `-dev` package) | The separate header-only `drpai` (1.4.0) recipe is gone in V1.50 |
+| The MERA2 runtime closure: headers + **nine** staged libraries (the backend does not link `meta-rz-drpai`'s `libtvm_runtime.so`; `libdrp_tvm_rt.so` carries the `tvm::runtime` symbols) | `meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.8.0+hotfix2.bb`, staged/compiled from a builder-supplied **`RUHMI_DRPAI_TVM_DIR`** checkout of `rzv_drp-ai_tvm` branch `v2.8.0-hotfix2` | The recipe vendors nothing — see §4. Note its `LICENSE = "CLOSED"`: the `rzv_drp-ai_tvm` **sources** are Apache-2.0, but the prebuilt MERA2 libraries staged alongside them are account-gated, so the package as a whole is not redistributable. Tracked as a licence-manifest gap. |
 
-Baseline this was worked against: **AI SDK platform 7.1 on BSP v6.30**
-(`RTK0EF0189F06300SJ`, linux-renesas `6.1.141-cip43`).
+Baseline: **RZ/V2N AI SDK v8.00** (Yocto 5.0.11 Scarthgap, linux-renesas
+`6.1.141-cip43`, DRP-AI driver V1.50, RUHMI Release-2026-06-30 =
+`v2.8.0-hotfix2`). The kernel did not change from AI SDK v6.30 (platform 7.1,
+`RTK0EF0189F06300SJ`), which is what the bring-up results quoted below were
+measured on.
 
 ### The account-gated piece
 
@@ -233,13 +236,13 @@ Enable the backend through the SDK recipe's PACKAGECONFIG:
 PACKAGECONFIG:append:pn-alp-sdk = " drpai"
 ```
 
-That switch (whose DEPENDS names `mera2-drpai-tvm` and `drpai`)
+That switch (whose DEPENDS names `mera2-drpai-tvm` and `kernel-module-drpai`)
 flips `-DALP_SDK_USE_DRPAI_V2N=ON` and
-`-DALP_SDK_DRPAI_REQUIRED=ON`, and adds the `drpai` build dep.
+`-DALP_SDK_DRPAI_REQUIRED=ON`, and adds the `kernel-module-drpai` build dep.
 
 **The RUHMI libraries and wrapper header are now packaged**, closing the gap
 the earlier revision of this doc left as a manual staging step.
-`meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.7.0.bb` stages
+`meta-alp-sdk/recipes-renesas/mera2-drpai-tvm/mera2-drpai-tvm_2.8.0+hotfix2.bb` stages
 headers plus the closure — **nine** libraries, not three: eight copied verbatim
 out of a builder-supplied, already-built `rzv_drp-ai_tvm` checkout's
 `obj/build_runtime/v2h/lib` (libmera2_runtime, libmera2_plan_io, libdrp_tvm_rt,
@@ -294,13 +297,15 @@ e.g. `EXTRA_USERS_PARAMS += "usermod -a -G drpai <user>;"` in the image or
 - **No IOMMU.** The driver's DMA descriptors can reach any physical DRAM
   address, so treat any process that can open `/dev/drpai0` as able to read
   and write DRAM.
-- **Register ioctls are privileged.** Kernel patch
-  `0018-drpai-require-CAP_SYS_RAWIO-for-the-register-ioctls.patch` makes the
+- **Register ioctls are privileged.** Driver patch
+  `0018-drpai-require-CAP_SYS_RAWIO-for-the-register-ioctls.patch` (applied to
+  the `kernel-module-drpai` sources by
+  `meta-alp-sdk/dynamic-layers/rz-drpai/`) makes the
   vendor driver's ioctls 64-69 (`DRPAI_READ/WRITE_DRP_REG`,
   `DRPAI_READ/WRITE_DRPAI_REG`, `DRPAI_READ/WRITE_CPG_REG`) return `-EPERM`
   without `CAP_SYS_RAWIO`. The runtime does not use them (confirm with the
   strace step below). It is installed only with `meta-rz-drpai`, which adds
-  `drivers/drpai/`.
+  the `kernel-module-drpai` recipe.
 - **Residual risk: DMA.** The patch does not bound the descriptors passed to
   `DRPAI_ASSIGN` / `DRPAI_START`, so a process that can open the node can still
   make the NPU DMA to or from any physical address. Treat membership of
@@ -520,7 +525,7 @@ In order:
 2. `dmesg | grep -i drpai` — a probe failing `-ENOMEM` means
    `memory-shared-for-drpai-ext-cont` is missing. Confirmed good on
    the V2N bench unit: `drpai-rz 17000000.drpai: DRP-AI Driver version : 1.40
-   rel.3 V2N`, correct region prints, zero errors.
+   rel.3 V2N` (AI SDK v6.30); AI SDK v8.00 reports `DRP-AI Driver version : 1.50 rel.1 V2N`, correct region prints, zero errors.
 3. Confirm the memory-base ioctl resolves to the DT region, not to
    `mmp_reserved` (§3). Needs only `python3`:
    ```python
@@ -642,6 +647,36 @@ this and prints per-NPU latency and combined FPS.
 > pre/post-processing, so the example sets `TVM_NUM_THREADS=2` and
 > `TVM_BIND_THREADS=0` unless you already set them. The effect on latency
 > is unmeasured.
+
+## Known issues
+
+- **The RUHMI release this targets is end-of-life on 2026-11-27.** Renesas
+  retires "RUHMI for RZ/V R2026-06-30 release (DRP-AI TVM)", which is what
+  `rzv_drp-ai_tvm` `v2.8.0-hotfix2` is, effective Nov. 27, 2026, and names
+  **RUHMI MPU DRP-AI3** as the tool for future development. As of 2026-12-17
+  no public release of the successor was found, so `mera2-drpai-tvm` stays on
+  `v2.8.0-hotfix2` and the compile path in §5 is unchanged. When a successor
+  runtime appears, treat it as a new recipe, not a version bump: re-check the
+  `obj/build_runtime/v2h/lib` library set and `MeraDrpRuntimeWrapper`'s API.
+  Source: <https://renesas-rz.github.io/rzv_ai_sdk/latest/history.html>.
+- **Runtime and driver pairing.** `v2.8.0-hotfix2` is the RUHMI release RZ/V2N
+  AI SDK v8.00 supports, alongside DRP-AI driver V1.50. Bench, E1M-V2M103,
+  2026-12-18, `alp-image-edge` baked from this tree: `drpai-rz 17000000.drpai`
+  reports `DRP-AI Driver version : 1.50 rel.1 V2N` (the DRP driver stays
+  `1.30 rel.2`); `DRPAI_GET_DRPAI_AREA` returns base `0xd0000000`, size
+  `0x20000000`; YOLOX-S/VOC (compiled 2026-08 with DRP-AI Translator i8 v1.12)
+  runs through `<alp/inference.h>` at 44.50 / 40.82 / 40.68 ms per frame on
+  `MERA 2.0 Runtime`, and a face_landmark bundle and a pose model compiled
+  with the previous RUHMI load too, so earlier compiled models run unchanged.
+  DX-M1 modules load. **Caveat:** the image was installed piecewise (kernel
+  Image, modules, `drpai.ko`, runtime libs, udev/tmpfiles/modules-load files)
+  and the rootfs was not reflashed, so a clean-flash boot is still unverified.
+  The piecewise install returned `ALP_ERR_IO` from `alp_inference_open()` until
+  the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
+  (`/dev/rgnmmbuf`) were present; flash the full image instead.
+- **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
+  (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
+  what Scarthgap ships. This recipe does not install them.
 
 ## Related
 

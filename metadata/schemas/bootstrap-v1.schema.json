@@ -27,7 +27,7 @@
         },
         "requirementsPath": {
           "type": "string",
-          "description": "Workspace-relative POSIX-style path to Zephyr's own Python requirements file, installed into the workspace venv."
+          "description": "Workspace-relative POSIX-style path to Zephyr's own Python requirements file, installed into the workspace venv. Names `requirements-base.txt` (what building and creating images needs), not the aggregate `requirements.txt`: since Zephyr v4.5.0 the aggregate pulls in `requirements-compliance.txt`, whose `tree-sitter-cmake` has no Linux or macOS wheel and needs a C compiler plus Python.h (issue #3188). The few packages `twister` needs beyond the base file come from `pip.sdkExtras`."
         },
         "pythonMinVersion": {
           "type": "string",
@@ -160,7 +160,7 @@
           "type": "array",
           "items": { "type": "string" },
           "minItems": 1,
-          "description": "alp-sdk-side pip extras installed into the workspace venv (jsonschema for scripts/alp_project.py, imgtool for the MCUboot dev-key script)."
+          "description": "alp-sdk-side pip extras installed into the workspace venv (jsonschema for scripts/alp_project.py, imgtool for the MCUboot dev-key script; ply, natsort, junitparser and pytest are imported by Zephyr's `twister` at start-up but are not in `zephyr.requirementsPath`'s base file -- their floors match Zephyr's own requirements files). Keep this list to packages with wheels on every supported host: an entry that needs a C compiler breaks bootstrap on a clean machine (issue #3188)."
         },
         "editableInstall": {
           "type": "string",

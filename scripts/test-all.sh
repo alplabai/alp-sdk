@@ -1626,7 +1626,7 @@ else
             launch_skip "twister" "--quick" scope
         else
             # Local runs never build the full ~270-config native_sim set --
-            # CI's sharded pr-twister does that in the merge queue.
+            # CI's sharded pr-twister does that on the PR.
             # select_checks.py --local answers `skip` (no native_sim input
             # changed), or `smoke` followed by the suite directories to build
             # (the changed suites + SMOKE_SUITES).  It printed its per-path

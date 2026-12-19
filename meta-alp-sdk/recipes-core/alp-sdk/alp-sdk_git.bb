@@ -123,12 +123,12 @@ do_configure[prefuncs] += "do_generate_toolchain_file"
 #   audio    -> alsa-lib   (oe-core; also enables the I2S backend)
 #   rpc      -> open-amp + libmetal (meta-openamp; default OFF because
 #               the layer is not in the standard alp bblayers set yet)
-#   drpai    -> mera2-drpai-tvm + drpai (RZ/V2N on-die DRP-AI3
+#   drpai    -> mera2-drpai-tvm + kernel-module-drpai (RZ/V2N on-die DRP-AI3
 #               NPU; default OFF).  BOTH are needed, and the flag sets
 #               ALP_SDK_DRPAI_REQUIRED=ON, so a missing one is a configure
 #               error rather than a silently backend-less library:
 #               src/yocto/CMakeLists.txt probes <linux/drpai.h> (from
-#               meta-rz-drpai's `drpai`) and the MERA2 closure (mera2-drpai-tvm).  Requires
+#               meta-rz-drpai's `kernel-module-drpai`) and the MERA2 closure (mera2-drpai-tvm).  Requires
 #               meta-rz-drpai in bblayers.conf.  Turning this on is what
 #               makes src/yocto/inference_drpai.cpp compile in -- see #1145.
 #               Note this recipe carries BBCLASSEXTEND = "native nativesdk"
@@ -153,7 +153,7 @@ PACKAGECONFIG[rpc]      = ",,open-amp libmetal"
 #
 # What this switch supplies -- all 9 inputs src/yocto/CMakeLists.txt
 # looks for, across two recipes:
-#   drpai            -> ${includedir}/linux/drpai.h  (meta-rz-drpai, drpai_1.4.0)
+#   kernel-module-drpai -> ${includedir}/linux/drpai.h  (meta-rz-drpai, DRP-AI driver V1.50)
 #   mera2-drpai-tvm  -> MeraDrpRuntimeWrapper.h, the tvm/runtime/profiling.h +
 #                       dlpack/dlpack.h + dmlc/logging.h header tree it
 #                       hard-includes, libmera2_runtime.so / libmera2_plan_io.so /
@@ -239,7 +239,7 @@ PACKAGECONFIG[rpc]      = ",,open-amp libmetal"
 # all -- and separately, ALP_SDK_DRPAI_REQUIRED itself is emitted by
 # NOTHING in the tree (kconfig.py emits only the USE flag), so REQUIRED
 # can never be auto-flipped ON regardless of which slice is building.)
-PACKAGECONFIG[drpai]    = "-DALP_SDK_USE_DRPAI_V2N=ON -DALP_SDK_DRPAI_REQUIRED=ON,-DALP_SDK_USE_DRPAI_V2N=OFF -DALP_SDK_DRPAI_REQUIRED=OFF,drpai mera2-drpai-tvm mmngr-user-module mmngrbuf-user-module,mera2-drpai-tvm alp-drpai-udev"
+PACKAGECONFIG[drpai]    = "-DALP_SDK_USE_DRPAI_V2N=ON -DALP_SDK_DRPAI_REQUIRED=ON,-DALP_SDK_USE_DRPAI_V2N=OFF -DALP_SDK_DRPAI_REQUIRED=OFF,kernel-module-drpai mera2-drpai-tvm mmngr-user-module mmngrbuf-user-module,mera2-drpai-tvm alp-drpai-udev"
 
 # Warn when the image will carry the DRP-AI driver + runtime (ALP_ENABLE_DRPAI)
 # but this SDK build has no DRP-AI backend because RUHMI is not configured:
@@ -344,7 +344,7 @@ python () {
 # mera2-drpai-tvm's do_compile and packaging have run in a `drpai`-enabled
 # alp-image-edge bake (#2400, which also found and fixed the missing -lfmt
 # link gap there); see docs/bring-up-drpai-v2n.md section 4 and
-# mera2-drpai-tvm_2.7.0.bb for exactly what IS and is NOT established.
+# mera2-drpai-tvm_2.8.0+hotfix2.bb for exactly what IS and is NOT established.
 # Inference from a baked image on a real board is still UNTESTED. Treat
 # the backend as BENCH-UNVERIFIED.
 # Where a per-machine NPU userspace runtime package exists it is
@@ -356,7 +356,7 @@ python () {
 # runtime install.
 #
 # DRP-AI3 is the exception, and only when PACKAGECONFIG[drpai] is on: its
-# DEPENDS field names `drpai` explicitly.  That is required,
+# DEPENDS field names `kernel-module-drpai` explicitly.  That is required,
 # not belt-and-braces.  The userspace HEADERS (<linux/drpai.h>) do NOT
 # "come from meta-rz-drpai via the sysroot" merely by that layer being in
 # bblayers.conf -- meta-rz-drpai ships them through its own

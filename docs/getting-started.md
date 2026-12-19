@@ -111,6 +111,12 @@ extras, and reports any missing host prerequisites -- native Windows gets
 Windows-specific guidance (7-Zip on PATH for `west sdk install`, the
 `arm-zephyr-eabi` toolchain stays a separate manual step everywhere).
 
+The Zephyr packages installed are the ones that building, signing, flashing
+and running `twister` need (Zephyr's `requirements-base.txt` plus a few
+extras). Zephyr's optional tools, such as `pyocd`, `gcovr` and `spsdk`, are
+not included; install one into the workspace venv when you need it, for
+example `pip install pyocd`.
+
 `scripts/bootstrap.sh` (and its PowerShell twin `scripts/bootstrap.ps1`
 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §4)
 does the same job without `tan`, which is what CI and a host that has
@@ -145,7 +151,7 @@ Cortex-A55 cluster — that is a separate flow with different
 constraints, worth knowing before you allocate an afternoon:
 
 - **The Renesas BSP is license-gated.**  The build consumes the
-  RZ/V2N AI SDK BSP Source Code package (`RTK0EF0189F06300SJ`),
+  RZ/V2N AI SDK BSP Source Code package (v8.00; take the file name from your Renesas download page),
   fetched from your own Renesas account.  alp-sdk does not (and
   cannot) redistribute it.
 - **Disk + host:** budget **~60 GB free** and a **Linux host or
@@ -179,9 +185,9 @@ instead -- see
 | Tool        | Version          | Notes                                                    |
 |-------------|------------------|----------------------------------------------------------|
 | Zephyr      | v4.5.0 (stable)  | Pinned by `west.yml`; see [`docs/zephyr-version-policy.md`](zephyr-version-policy.md). |
-| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.4.1's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
+| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.5.0's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
 | Python deps | `pyyaml`, `jsonschema`, `imgtool` | All installed by `scripts/bootstrap.sh`; manual install: `pip install pyyaml jsonschema imgtool`. |
-| CMake       | 3.28+            | Floor set for Zephyr 4.5 (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`); v4.4.1 itself still configures with 3.20. Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
+| CMake       | 3.28+            | Zephyr v4.5.0 refuses to configure with an older CMake (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`). Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
 | C compiler  | GCC 11+ / Clang 14+ | `native_sim` builds; cross-toolchain for real silicon. |
 | west        | 1.2+             | `pip install west` if your distro doesn't ship it.       |
 
@@ -310,14 +316,26 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
-modules, and the SDK in one go via `west`.
+modules, and the SDK in one go via `west`.  The steps use a virtual
+environment, because a system-wide `pip3 install` is refused on
+Ubuntu 24.04 and with Homebrew's Python (see §1):
 
 ```bash
 mkdir alp-workspace && cd alp-workspace
+python3 -m venv .venv         # Windows PowerShell: python -m venv .venv
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install west
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema imgtool
 west zephyr-export
 ```
+
+Keep that order: `west zephyr-export` imports `jsonschema` and fails
+without it.  Activate the environment again in each new shell.  The
+environment needs Python 3.12 or newer: check `python3 --version` first,
+and if it is older (macOS ships its own), create the environment with a
+versioned command such as `python3.12 -m venv .venv`.
 
 After this:
 

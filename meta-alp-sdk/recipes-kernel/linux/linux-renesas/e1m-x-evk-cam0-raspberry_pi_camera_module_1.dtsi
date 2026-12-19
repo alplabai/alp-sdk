@@ -13,8 +13,6 @@
  * Link frequency, lanes, supplies and clock follow the ovti,ov5647 driver
  * facts in metadata/chips/ov5647.yaml (drivers.linux).
  *
- * BENCH-UNVERIFIED: this fragment has not been booted with this module.
- *
  * GD32 bridge lines (line number = index in &gd32_gpio gpio-line-names):
  * XEVK_PIN_CAM0_MUX_SEL = E1M IO16 = GD32 PC0, bridge line 7
  *
@@ -84,8 +82,6 @@
 			cam0_csi_in: endpoint {
 				remote-endpoint = <&cam0_sensor_out>;
 				data-lanes = <1 2>;
-				/* clock + data lanes; the connector's `lane_polarity` (rzg2l-csi2 patch 0017). */
-				lane-polarities = <1 1 1>;
 			};
 		};
 	};

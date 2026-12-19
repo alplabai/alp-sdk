@@ -21,6 +21,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "check_tan_docs_surface.py"
 
@@ -1570,6 +1572,115 @@ _RICH_COMMA_JOINED_ALIASES_HELP = """\
 │ --help                                   Show this message and exit.         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 """
+
+
+# Real capture, `COLUMNS=80`, `tan validate --help` (tan-cli `dev` 11d3a624,
+# `tan 0.8.1-rc1.dev0`, typer 0.29.4 / click 8.5.1 / rich 15.0.0). Typer 0.29
+# (tan-cli#1603) prints `<bool>` in the metavar column of every on/off flag;
+# `_RICH_WRAPPED_METAVAR_HELP` above is the same verb in the older render,
+# which prints nothing there (alp-sdk#3176).
+_TYPER_029_VALIDATE_HELP = """\
+ Usage: tan validate [OPTIONS]
+
+╭─ Options ────────────────────────────────────────────────────────────────────╮
+│ --offline           <bool>                       Run only the structural     │
+│                                                  checks that ship in tan.    │
+│ --project           PATH                         Project root (defaults to   │
+│                                                  '.').                       │
+│ --board-yaml        PATH                         Explicit board.yaml path.   │
+│ --sdk-root          PATH                         alp-sdk checkout root.      │
+│ --format            <text|json|diagnostic-v1|sa  Output format.              │
+│                     rif>                         [default: text]             │
+│ --help              <bool>                       Show this message and exit. │
+╰──────────────────────────────────────────────────────────────────────────────╯
+"""
+
+# Same capture, `tan --help`: the GLOBAL arity table carries `<bool>` too.
+_TYPER_029_GLOBAL_HELP = """\
+ Usage: tan [OPTIONS] COMMAND [ARGS]...
+
+╭─ Options ────────────────────────────────────────────────────────────────────╮
+│ --version        <bool>                                                      │
+│ --format         FORMAT  Output format: text or json.                        │
+│ --help           <bool>  Show this message and exit.                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+"""
+
+_TYPER_OLD_GLOBAL_HELP = """\
+ Usage: tan [OPTIONS] COMMAND [ARGS]...
+
+╭─ Options ────────────────────────────────────────────────────────────────────╮
+│ --version                                                                    │
+│ --format         FORMAT  Output format: text or json.                        │
+│ --help                   Show this message and exit.                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+"""
+
+# The four docs/cli.md `tan validate` lines the typer-0.29 render broke.
+_CLI_MD_VALIDATE_INVOCATIONS = [
+    "tan validate --offline --board-yaml path/to/board.yaml",
+    "tan validate --offline --format diagnostic-v1 --board-yaml path/to/board.yaml",
+    "tan validate --offline --format json --board-yaml path/to/board.yaml",
+    "tan validate --offline --format sarif --board-yaml path/to/board.yaml",
+]
+
+
+@pytest.mark.parametrize(
+    "help_text",
+    [_TYPER_029_VALIDATE_HELP, _RICH_WRAPPED_METAVAR_HELP],
+    ids=["typer-0.29-bool-metavar", "typer-old-no-metavar"],
+)
+def test_bool_flag_is_a_switch_in_both_typer_renders(help_text):
+    arity = _mod._parse_option_arity(help_text)
+    assert arity["--offline"] is False
+    assert arity["--help"] is False
+    assert arity["--board-yaml"] is True
+    assert arity["--format"] is True
+
+
+@pytest.mark.parametrize(
+    "help_text",
+    [_TYPER_029_VALIDATE_HELP, _RICH_WRAPPED_METAVAR_HELP],
+    ids=["typer-0.29-bool-metavar", "typer-old-no-metavar"],
+)
+@pytest.mark.parametrize("invocation", _CLI_MD_VALIDATE_INVOCATIONS)
+def test_cli_md_validate_invocations_are_clean_in_both_typer_renders(help_text, invocation):
+    cache = {"validate": help_text}
+    assert _mod._check_one_invocation(invocation, {}, cache, "unused") is None
+
+
+@pytest.mark.parametrize(
+    "help_text",
+    [_TYPER_029_GLOBAL_HELP, _TYPER_OLD_GLOBAL_HELP],
+    ids=["typer-0.29-bool-metavar", "typer-old-no-metavar"],
+)
+def test_global_bool_flag_is_a_switch_in_both_typer_renders(help_text):
+    arity = _mod._parse_option_arity(help_text)
+    assert arity == {"--version": False, "--format": True, "--help": False}
+    # A global switch must not swallow the verb that follows it.
+    assert _mod._find_verb(["--version", "validate"], arity) == ("validate", 1)
+    assert _mod._find_verb(["--format", "json", "validate"], arity) == ("validate", 2)
+
+
+def test_non_bool_metavar_shapes_stay_value_taking():
+    help_text = (
+        "Usage: tan widget [OPTIONS]\n\n"
+        "Options:\n"
+        "      --path PATH\n"
+        "      --choice <a|b|c>\n"
+        "      --opt [auto|off]\n"
+        "      --upper BOOLEAN\n"
+        "      --switch <bool>\n"
+        "      --other <BOOL>\n"
+    )
+    assert _mod._parse_option_arity(help_text) == {
+        "--path": True,
+        "--choice": True,
+        "--opt": True,
+        "--upper": True,
+        "--switch": False,
+        "--other": False,
+    }
 
 
 def test_comma_joined_long_aliases_both_register_the_same_arity():

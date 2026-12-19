@@ -299,25 +299,25 @@ def _inline_project(tmp_path, connector):
 
 
 def test_inline_connector_ok(tmp_path):
-    c = validate_board_yaml(_inline_project(tmp_path, {"lane_polarity": [0, 0, 0]}))
+    c = validate_board_yaml(_inline_project(tmp_path, {}))
     assert not [d for d in c if d.code == "ALP-B003"], [d.message for d in c]
 
 
 @pytest.mark.parametrize("bad,needle", [
     ({"enable": "NOPE"}, "not a macro"),
-    ({"lane_polarity": [1, 1]}, "expected 3"),
 ])
 def test_inline_connector_bad_macro_or_polarity(tmp_path, bad, needle):
     c = validate_board_yaml(_inline_project(tmp_path, bad))
     assert any(needle in d.message and d.code == "ALP-B003" for d in c)
 
 
-def test_preset_connector_lane_polarity_length_checked(tmp_path):
-    doc = _load(META / "boards" / "e1m-x-evk.yaml")
-    doc["camera_connectors"]["CAM0"]["lane_polarity"] = [1, 1]
-    p = tmp_path / "board.yaml"
+def test_module_lane_polarity_length_checked(tmp_path):
+    doc = _load(META / "camera_modules" / "innomaker_cam_ov9281.yaml")
+    doc["lane_polarity"] = [1, 1]
+    p = tmp_path / "innomaker_cam_ov9281.yaml"
     p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    assert validate_metadata._check_board_camera_connectors([p])
+    msgs = [m for _, ms in validate_metadata._check_camera_module_semantics([p]) for m in ms]
+    assert any("expected 3" in m for m in msgs)
 
 
 def test_preset_and_inline_camera_connectors_are_exclusive(tmp_path):

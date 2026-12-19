@@ -20,13 +20,13 @@ The linux-renesas bbappend builds the fragment named by
 
 Inputs (nothing is restated here; every value is read):
 
-  metadata/camera_modules/<id>.yaml   chip, I2C address, oscillator, lanes
+  metadata/camera_modules/<id>.yaml   chip, I2C address, oscillator, lanes,
+                                      lane_polarity (default: no swap)
   metadata/chips/<chip>.yaml          linux: compatible, kconfig, link_freqs,
                                       supplies, clock_name, reset_property,
                                       endpoint_flags
   metadata/boards/<board>.yaml        camera_connectors with `linux: true` (csi, lanes, i2c,
-                                      select / enable / reset macros, supply,
-                                      lane_polarity) and the e1m_routes the
+                                      select / enable / reset macros, supply) and the e1m_routes the
                                       macros name (active_low)
   metadata/e1m_modules/E1M-V2*.yaml   pad_routes: which SoC instance (or GD32
                                       bridge line) serves each E1M pad.  Every
@@ -282,7 +282,7 @@ def render_fragment(ctx: Ctx, board_name: str, board: dict, conn: str, mod: dict
     def line_name(g):
         return g["macro"].removeprefix("XEVK_PIN_").lower().replace("_", "-")
 
-    pol = c.get("lane_polarity")
+    pol = mod.get("lane_polarity")
     pol = [pol[0]] + pol[1:1 + n] if pol and any(pol) else None
     lanes = " ".join(str(i + 1) for i in range(n))
     clk_nc = "clock-noncontinuous" in (lx.get("endpoint_flags") or [])
@@ -381,7 +381,7 @@ def render_fragment(ctx: Ctx, board_name: str, board: dict, conn: str, mod: dict
           f"{t}{t}{t}{t}remote-endpoint = <&{pre}_sensor_out>;",
           f"{t}{t}{t}{t}data-lanes = <{lanes}>;"]
     if pol:
-        o += [f"{t}{t}{t}{t}/* clock + data lanes; the connector's `lane_polarity` (rzg2l-csi2 patch 0017). */",
+        o += [f"{t}{t}{t}{t}/* clock + data lanes; the module's `lane_polarity` (rzg2l-csi2 patch 0017). */",
               f"{t}{t}{t}{t}lane-polarities = <{' '.join(str(p) for p in pol)}>;"]
     o += [f"{t}{t}{t}}};", f"{t}{t}}};", f"{t}}};", "};", "",
           f"&{csi['capture']} {{", f'{t}status = "okay";', "};", ""]
