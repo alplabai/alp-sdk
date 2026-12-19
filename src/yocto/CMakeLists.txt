@@ -979,7 +979,7 @@ if(ALP_SDK_USE_DRPAI_V2N)
     # mera2_runtime, mera2_plan_io, drp_tvm_rt and pthread, and
     # libdrp_tvm_rt.so already carries the tvm::runtime symbols it needs.
     # Also linking meta-rz-drpai's libtvm_runtime.so.2.5.1 would load a
-    # second, older TVM runtime next to RUHMI's 2.7.0 one (audit NPU-02).
+    # second, older TVM runtime next to RUHMI's 2.8.0-hotfix2 one (audit NPU-02).
     # mera2_runtime, drp_tvm_rt and mera2_plan_io exist ONLY in a built RUHMI / rzv_drp-ai_tvm checkout
     # (obj/build_runtime/<soc>/lib), as does MeraDrpRuntimeWrapper.h.  Point
     # ALP_DRPAI_TVM_APPS at that checkout's apps/ dir and put its lib/ on
@@ -989,9 +989,9 @@ if(ALP_SDK_USE_DRPAI_V2N)
     find_path(DRPAI_WRAPPER_INCLUDE_DIR MeraDrpRuntimeWrapper.h
               HINTS $ENV{ALP_DRPAI_TVM_APPS})
     # The sixth input: inference_drpai.cpp also hard-#includes the DRP-AI
-    # driver uapi header, which comes from meta-rz-drpai's drpai_1.4.0 recipe
+    # driver uapi header, which comes from meta-rz-drpai's kernel-module-drpai recipe (-dev, V1.50)
     # (${includedir}/linux/drpai.h) -- a DIFFERENT source from the RUHMI
-    # checkout above.  On path (b) PACKAGECONFIG[drpai] names `drpai` in its
+    # checkout above.  On path (b) PACKAGECONFIG[drpai] names `kernel-module-drpai` in its
     # DEPENDS explicitly, so the header is staged; but path (a) has no
     # PACKAGECONFIG at all, so without this probe a host with the RUHMI libs
     # but no uapi header sails through the gate and dies at compile --

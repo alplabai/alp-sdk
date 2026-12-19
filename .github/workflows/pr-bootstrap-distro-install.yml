@@ -58,20 +58,24 @@ name: pr-bootstrap-distro-install
 # as pr-renode-sim-mode.yml -- copy that file's conventions rather than
 # inventing a variant.
 #
-# `merge_group` -- not `push` or `pull_request` -- is what GitHub raises for
-# a merge-queue entry (`dev` has one: ruleset "dev merge queue"), and
-# pr-twister.yml's own required contexts already document why a required
-# workflow needs this trigger: without it, a queued PR waits forever on
-# checks that can never fire. Added here for the same reason.
+# PRs into `dev` and into `main` behave the same: the matrix runs on
+# pull_request when a watched path changed. The `dev merge queue` ruleset is
+# disabled (#3184), so there is no later run to defer to.
+#
+# `merge_group:` is inactive while that ruleset is disabled and is kept so
+# the queue can be re-enabled. GitHub raises it -- not `push` or
+# `pull_request` -- for a merge-queue entry, and without it a queued PR
+# waits forever on this required context (#1415, see pr-twister.yml).
 #
 # On a `merge_group` event this job does NOT ask `dorny/paths-filter` to
 # diff against anything -- `detect` below is gated off (`if:
 # github.event_name != 'merge_group'`) rather than trusted to resolve a
 # merge-queue base/head pair correctly, since that behaviour isn't something
 # this repo has verified. `distro-install`'s own `if:` (below) treats
-# `merge_group` as an unconditional RUN instead: the queue is the last gate
-# before `dev`, container-matrix cost there is cheap relative to a silent
-# skip of the job that licenses every package name in the manifest.
+# `merge_group` as an unconditional RUN instead: a queue run would be the
+# last gate before `dev`, and container-matrix cost there is cheap relative
+# to a silent skip of the job that licenses every package name in the
+# manifest.
 on:
   pull_request:
     branches: [main, dev]
@@ -86,12 +90,9 @@ jobs:
   # Cheap path detector -- NOT a required context itself. Gated off on
   # `merge_group` (see the trigger comment above); always runs fast on
   # `pull_request` and `workflow_dispatch`. Its output gates the heavy
-  # matrix below. Also off on a pull_request into `dev`: that PR's real
-  # run is its merge_group run, so the PR-time run only held runners the
-  # queue was waiting for (20 concurrent jobs on the free plan).
-  # `base_ref` is set only on pull_request events.
+  # matrix below.
   detect:
-    if: github.event_name != 'merge_group' && github.base_ref != 'dev'
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -133,10 +134,8 @@ jobs:
     # So: skip ONLY when detect genuinely ran, genuinely succeeded, AND
     # genuinely found no relevant path change. Anything else -- manual
     # dispatch, a merge-queue entry, a `detect` non-success, or a real
-    # manifest-path hit -- runs the real job. The one other skip is a
-    # pull_request into `dev` (the trailing `base_ref` term): it is
-    # deferred to that PR's merge_group run, which always runs this job.
-    if: always() && github.base_ref != 'dev' && (github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' || needs.detect.result != 'success' || needs.detect.outputs.manifest == 'true')
+    # manifest-path hit -- runs the real job, whatever the base branch.
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' || needs.detect.result != 'success' || needs.detect.outputs.manifest == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -314,7 +313,6 @@ jobs:
       - name: Compute verdict from distro-install's + detect's results
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
           DETECT_RESULT: ${{ needs.detect.result }}
           DETECT_MANIFEST: ${{ needs.detect.outputs.manifest }}
           MATRIX_RESULT: ${{ needs.distro-install.result }}
@@ -330,10 +328,6 @@ jobs:
             skipped)
               if [ "${EVENT_NAME}" = "pull_request" ] && [ "${DETECT_RESULT}" = "success" ] && [ "${DETECT_MANIFEST}" != "true" ]; then
                 echo "PASS: distro-install legitimately skipped -- detect ran, succeeded, and found no metadata/bootstrap.json-relevant path changed"
-                exit 0
-              fi
-              if [ "${EVENT_NAME}" = "pull_request" ] && [ "${BASE_REF}" = "dev" ] && [ "${DETECT_RESULT}" = "skipped" ]; then
-                echo "PASS: pull_request into dev -- distro-install deferred to the merge_group run"
                 exit 0
               fi
               echo "::error::distro-install reported 'skipped' but event=${EVENT_NAME} detect.result=${DETECT_RESULT} detect.manifest=${DETECT_MANIFEST} does not match the one legitimate-skip condition -- treating this as a broken gate, not a pass"

@@ -58,7 +58,8 @@ deleted rather than left as a permanently-red/never-running skeleton.)
 - Zephyr toolchain at `~/zephyrproject/` (or wherever your workspace
   puts it — see `docs/testing.md`).
 - `west`, `pyocd` or SEGGER J-Link Software Pack, as the flash method
-  needs.
+  needs.  Bootstrap does not install `pyocd`; add it with
+  `pip install pyocd`.
 - `SETOOLS_DIR` exported and pointing at your own Alif-obtained
   SETOOLS install for any Flow A/D (production MRAM) work —
   `scripts/bench/aen/bench-env.sh`'s `bench_require_setools` enforces

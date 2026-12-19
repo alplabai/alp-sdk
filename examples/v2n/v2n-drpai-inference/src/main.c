@@ -49,7 +49,8 @@
  *   channel ordering. Getting NCHW right is entirely the caller's job.
  *
  *   The plane contents follow the vendor sample that ships this model,
- *   RUHMI's `how-to/sample_app_v2h/app_yolox_cam` (DRP-AI TVM v2.7.0),
+ *   RUHMI's `how-to/sample_app_v2h/app_yolox_cam` (DRP-AI TVM v2.7.0;
+ *   identical in v2.8.0-hotfix2),
  *   whose compiled `preprocess/` step does, on the device:
  *     1. letterbox to a square with the image at the TOP and the rest
  *        filled with RGB (114, 114, 114) (the app pre-fills a

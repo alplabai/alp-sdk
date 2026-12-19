@@ -39,10 +39,9 @@ on:
     branches: [main, dev]
   push:
     branches: [main, dev]
-  # `clang-format · diff-only` is one of `dev`'s required contexts (with
-  # `distro install · all`, `twister · native_sim/native/64`,
-  # `python-smoke · all`, `metadata-validate · all` and, after #2972,
-  # `doc-drift · all`), and
+  # Inactive while the `dev merge queue` ruleset is disabled (#3184); kept so
+  # the queue can be re-enabled. `clang-format · diff-only` is one of `dev`'s
+  # required contexts (full list: docs/ci/README.md), and
   # GitHub raises `merge_group` -- not `push` or `pull_request` -- for a
   # merge-queue entry, so without this a queued PR waits on a check that can
   # never fire (#1415). Neither `clang-format-diff` nor `cppcheck` carries a
