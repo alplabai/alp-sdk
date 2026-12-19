@@ -916,7 +916,7 @@ def _check_peripheral_kconfig() -> list:
 def _check_board_camera_connectors(board_files) -> list:
     """Every macro a `camera_connectors:` entry names (`i2c`, `enable`,
     `reset`, `select[].gpio`) must be declared in the same preset's
-    `e1m_routes:`, and `lane_polarity` must hold `lanes + 1` flags.  The rules
+    `e1m_routes:`.  The rules
     live in `alp_cli.validator.camera_connector_problems`, shared with the
     inline-project-board check.
 
@@ -1164,6 +1164,10 @@ def _check_camera_module_semantics(module_files, *, chips_dir=None) -> list:
                 REPO / "zephyr" / "boards" / "shields" / shield).is_dir():
             msgs.append(f"zephyr_shield: `{shield}` is not a shield under "
                         f"zephyr/boards/shields/")
+        pol, lanes = doc.get("lane_polarity"), doc.get("lanes")
+        if isinstance(pol, list) and isinstance(lanes, int) and len(pol) != lanes + 1:
+            msgs.append(f"lane_polarity: {len(pol)} entries for {lanes} data lane(s); "
+                        f"expected {lanes + 1} (clock lane + data lanes)")
         if msgs:
             print(f"FAIL {rel}")
             for m in msgs:
