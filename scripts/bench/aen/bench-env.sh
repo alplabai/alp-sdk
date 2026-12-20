@@ -1216,8 +1216,8 @@ bench_require_openocd() {
 #
 # Flow C over OpenOCD does NOT reset the core. An earlier version of the script
 # wrote DEMCR VC_CORERESET + AIRCR SYSRESETREQ before load_image
-# (alp-sdk#2422) and assumed the core was reset. Measured on E1M-AEN803, place
-# e1m-aen-evk-01, DPIDR 0x4c013477, OpenOCD 0.12.0, 2026-12-20:
+# (alp-sdk#2422) and assumed the core was reset. Measured on an E1M-AEN803
+# bench unit, DPIDR 0x4c013477, OpenOCD 0.12.0, 2026-12-20:
 # AIRCR.SYSRESETREQ is ignored on BOTH M55 cores (HE AP 0x00300000 and HP AP
 # 0x00200000), halted or running. AIRCR reads 0xFA050000 right after the
 # write (bit 2 never latches), DHCSR (0x00130003 on the halted HE) and PC

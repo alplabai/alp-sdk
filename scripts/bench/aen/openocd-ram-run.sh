@@ -103,7 +103,7 @@
 # nRESET itself.
 #
 # An earlier version reset the core with DEMCR VC_CORERESET + AIRCR
-# SYSRESETREQ (alp-sdk#2422). Measured on E1M-AEN803, place e1m-aen-evk-01,
+# SYSRESETREQ (alp-sdk#2422). Measured on an E1M-AEN803 bench unit,
 # DPIDR 0x4c013477, OpenOCD 0.12.0, 2026-12-20: SYSRESETREQ is ignored on both
 # M55 cores, halted or running (AIRCR reads 0xFA050000 right after the write,
 # DHCSR and PC unchanged, no OpenOCD reset message). An M55-HE left in

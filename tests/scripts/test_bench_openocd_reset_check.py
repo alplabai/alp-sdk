@@ -36,7 +36,7 @@ OPENOCD_RAM_RUN = BENCH / "openocd-ram-run.sh"
 
 FIELDS = ("dhcsr", "dscsr", "xpsr", "pc", "icsr", "shcsr", "iabr")
 
-# Clean SES-park HE, measured 2026-12-20 on e1m-aen-evk-01: DHCSR, DSCSR, xPSR,
+# Clean SES-park HE, measured 2026-12-20 on an E1M-AEN803 bench unit: DHCSR, DSCSR, xPSR,
 # PC, SHCSR. ICSR and IABR are ASSUMED 0.
 CLEAN_PARK = dict(dhcsr=0x00130003, dscsr=0x00030000, xpsr=0x61000000, pc=0x00000ED2,
                   icsr=0x00000000, shcsr=0x000F0000, iabr=0x00000000)
