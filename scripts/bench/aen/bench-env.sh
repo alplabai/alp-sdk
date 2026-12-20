@@ -1212,6 +1212,139 @@ bench_require_openocd() {
 	return 0
 }
 
+# Reset-catch verification for openocd-ram-run.sh (alp-sdk#3201).
+#
+# openocd-ram-run.sh resets the core before load_image (DEMCR VC_CORERESET +
+# AIRCR SYSRESETREQ, alp-sdk#2422). On E1M-AEN803 (2026-12-20, place
+# e1m-aen-evk-01) that reset did NOT happen on an M55-HE left in HardFault by an
+# earlier run: xPSR 0x21000003, PC 0xeffffffe, SHCSR 0x000f000c and DHCSR
+# 0x00130003 were unchanged after it, and the next image ran its whole life in
+# Handler mode (fake MPU / !arch_is_in_isr() asserts, or an empty console).
+# Only an nRESET pin pulse cleared it. So the script now reads the core back
+# after the reset-catch and refuses to load unless it is in the state a reset
+# leaves it in.
+#
+# The checks, all required (one set of masks, shared by the in-session Tcl
+# gate below and the bash verdict after it):
+#   DHCSR (0xE000EDF0) S_HALT   bit 17 set   -- halted, so the reg reads are real
+#   DHCSR              S_LOCKUP bit 19 clear
+#   xPSR  IPSR = xPSR & 0x1FF == 0           -- Thread mode
+#   SHCSR (0xE000ED24) & 0x00000DBF == 0     -- no exception ACTIVE: MEMFAULT(0)
+#        BUSFAULT(1) HARDFAULT(2) USGFAULT(3) SECUREFAULT(4) NMI(5) SVCALL(7)
+#        MONITOR(8) PENDSV(10) SYSTICK(11). The ENA bits 16-19 are NOT checked:
+#        the SES park stub sets them (0x000f0000 after a good nRESET).
+# DHCSR S_RESET_ST (bit 25) is NOT required: it clears on read, and OpenOCD's
+# own poll reads DHCSR first, so the script usually never sees it set. OpenOCD
+# logs "external reset detected" when its poll does; the verdict reports that
+# line as extra evidence only. Only SCS registers (mdw 0xE000xxxx) and core
+# registers (reg) are read -- never 0x50000000..0x57FFFFFF from an HE session.
+AEN_RESET_CHECK_IPSR_MASK=0x000001FF
+AEN_RESET_CHECK_SHCSR_ACTIVE_MASK=0x00000DBF
+AEN_RESET_CHECK_DHCSR_S_HALT=0x00020000
+AEN_RESET_CHECK_DHCSR_S_LOCKUP=0x00080000
+AEN_RESET_CHECK_EXIT=6
+
+# bench_openocd_reset_check_tcl — print the Tcl that defines `alp_reset_check`,
+# the in-session gate openocd-ram-run.sh runs between the reset-catch `halt`
+# and `load_image`. The gate has to live inside the OpenOCD session: a second
+# session would leave the core free between the check and the load. It echoes
+# one `alp-reset-check: dhcsr=... shcsr=... xpsr=... pc=...` line, then either
+# `alp-reset-check: PASS` or `alp-reset-check: REFUSE <reasons>` followed by
+# `shutdown error` (so no later -c command, load_image included, runs). An
+# unreadable register is a REFUSE too (fail closed): mdw/reg return their text
+# as the Tcl result only on OpenOCD >= 0.11.
+bench_openocd_reset_check_tcl() {
+	cat <<-EOF
+	proc alp_reset_check {} {
+		foreach {name src} {dhcsr {mdw 0xE000EDF0} shcsr {mdw 0xE000ED24} xpsr {reg xPSR force} pc {reg pc force}} {
+			if {[catch {eval \$src} out]} { set out "" }
+			if {![regexp {:[ \t]*(0x)?([0-9a-fA-F]+)} \$out -> pfx hex]} {
+				echo "alp-reset-check: REFUSE could not read \$name (\$src returned '[string trim \$out]')"
+				shutdown error
+				error "alp-reset-check: refused"
+			}
+			scan \$hex %x \$name
+		}
+		echo [format "alp-reset-check: dhcsr=0x%08X shcsr=0x%08X xpsr=0x%08X pc=0x%08X" \$dhcsr \$shcsr \$xpsr \$pc]
+		set fail {}
+		if {(\$dhcsr & $AEN_RESET_CHECK_DHCSR_S_HALT) == 0} { lappend fail "DHCSR.S_HALT clear (core not halted)" }
+		if {(\$dhcsr & $AEN_RESET_CHECK_DHCSR_S_LOCKUP) != 0} { lappend fail "DHCSR.S_LOCKUP set" }
+		set ipsr [expr {\$xpsr & $AEN_RESET_CHECK_IPSR_MASK}]
+		if {\$ipsr != 0} { lappend fail "IPSR=\$ipsr (want 0)" }
+		set act [expr {\$shcsr & $AEN_RESET_CHECK_SHCSR_ACTIVE_MASK}]
+		if {\$act != 0} { lappend fail [format "SHCSR active bits 0x%08X (want 0)" \$act] }
+		if {[llength \$fail] != 0} {
+			echo "alp-reset-check: REFUSE [join \$fail {; }]"
+			shutdown error
+			error "alp-reset-check: refused"
+		}
+		echo "alp-reset-check: PASS"
+	}
+	EOF
+}
+
+# bench_openocd_reset_check_verdict <transcript> [context] — the bash side of
+# the same check, run on the OpenOCD transcript after the session. Re-applies
+# the masks above to the `alp-reset-check: dhcsr=...` line (so a run whose Tcl
+# gate went missing or disagreed is still caught), prints the operator
+# message, and returns 0 when the core was provably reset, else
+# AEN_RESET_CHECK_EXIT (6). No readback line at all is also 6 (fail closed).
+bench_openocd_reset_check_verdict() {
+	local out="$1" ctx="${2:-openocd-ram-run}"
+	local line dhcsr shcsr xpsr pc ipsr act reasons="" seen="not seen (expected: OpenOCD's poll usually consumes it)"
+	line=$(grep -E 'alp-reset-check: dhcsr=0x[0-9A-Fa-f]{8} shcsr=0x[0-9A-Fa-f]{8} xpsr=0x[0-9A-Fa-f]{8} pc=0x[0-9A-Fa-f]{8}' "$out" 2>/dev/null | tail -n 1)
+	if [ -z "$line" ]; then
+		reasons="no 'alp-reset-check: dhcsr=...' readback in the transcript"
+		if grep -q 'alp-reset-check: REFUSE' "$out" 2>/dev/null; then
+			reasons="$reasons; $(grep 'alp-reset-check: REFUSE' "$out" | tail -n 1 | sed 's/.*alp-reset-check: REFUSE //')"
+		fi
+	else
+		dhcsr=$(printf '%s\n' "$line" | sed -E 's/.*dhcsr=(0x[0-9A-Fa-f]{8}).*/\1/')
+		shcsr=$(printf '%s\n' "$line" | sed -E 's/.*shcsr=(0x[0-9A-Fa-f]{8}).*/\1/')
+		xpsr=$(printf '%s\n' "$line" | sed -E 's/.*xpsr=(0x[0-9A-Fa-f]{8}).*/\1/')
+		pc=$(printf '%s\n' "$line" | sed -E 's/.*pc=(0x[0-9A-Fa-f]{8}).*/\1/')
+		ipsr=$((xpsr & AEN_RESET_CHECK_IPSR_MASK))
+		act=$((shcsr & AEN_RESET_CHECK_SHCSR_ACTIVE_MASK))
+		if [ $((dhcsr & AEN_RESET_CHECK_DHCSR_S_HALT)) -eq 0 ]; then
+			reasons="${reasons:+$reasons; }DHCSR.S_HALT clear (core not halted)"
+		fi
+		if [ $((dhcsr & AEN_RESET_CHECK_DHCSR_S_LOCKUP)) -ne 0 ]; then
+			reasons="${reasons:+$reasons; }DHCSR.S_LOCKUP set"
+		fi
+		if [ "$ipsr" -ne 0 ]; then
+			reasons="${reasons:+$reasons; }IPSR=$ipsr (want 0)"
+		fi
+		if [ "$act" -ne 0 ]; then
+			reasons="${reasons:+$reasons; }$(printf 'SHCSR active bits 0x%08X (want 0)' "$act")"
+		fi
+		if grep -q 'external reset detected' "$out" 2>/dev/null; then
+			seen="seen (OpenOCD logged 'external reset detected')"
+		fi
+	fi
+	if [ -z "$reasons" ]; then
+		echo ">>> $ctx: reset-catch verified: DHCSR=$dhcsr SHCSR=$shcsr xPSR=$xpsr (IPSR 0) PC=$pc; S_RESET_ST $seen" >&2
+		return 0
+	fi
+	cat >&2 <<-EOF
+	!! REFUSED ($ctx): the reset-catch (DEMCR VC_CORERESET + AIRCR SYSRESETREQ)
+	   did not leave the core in reset state (alp-sdk#3201).
+	   Readback: ${line:-<none>}
+	   Failed: $reasons
+	   Loading now would run the new image in Handler mode: fake MPU or
+	   !arch_is_in_isr() asserts, or an empty console.
+	   Fix: pulse nRESET, then run this script again. Under your held labgrid
+	   reservation, on the J-Link pinned to YOUR board's USB path (see
+	   bench_jlink_run, LG_PLACE), run the pin reset:
+	       RSetType 2
+	       r
+	       g
+	   (nRESET is a warm reboot: the SE boots again and re-parks the HE.
+	   Measured after it on E1M-AEN803: xPSR 0x61000000, SHCSR 0x000f0000.)
+	   Transcript: $out
+	EOF
+	return "$AEN_RESET_CHECK_EXIT"
+}
+
 # bench_atoc_replace_guard <replace-atoc 0|1> <tag> [allowed-entry ...]
 #
 # GUARD (alp-sdk#2025) against the ATOC-replace hazard, shared by every

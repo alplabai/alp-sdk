@@ -89,6 +89,28 @@
 # A wrong-board probe should instead print the ABORT from
 # bench_jlink_assert_aen_dpidr and exit 4, with no halt/load_image line ever
 # appearing in the transcript.
+#
+# RESET-CATCH CHECK (alp-sdk#3201): before load_image the script resets the
+# core (DEMCR VC_CORERESET + AIRCR SYSRESETREQ, alp-sdk#2422) and then VERIFIES
+# that the reset happened, inside the same OpenOCD session. On E1M-AEN803
+# (2026-12-20) an M55-HE left in HardFault by an earlier run came through the
+# reset-catch unchanged -- DHCSR 0x00130003, xPSR 0x21000003, PC 0xeffffffe,
+# SHCSR 0x000f000c -- and the image loaded next ran in Handler mode. The check
+# (alp_reset_check, defined by bench-env.sh) reads DHCSR and SHCSR with mdw and
+# xPSR and PC with reg, and requires DHCSR.S_HALT set, DHCSR.S_LOCKUP clear,
+# IPSR == 0 and no SHCSR exception-active bit (mask 0x00000DBF). Any failure,
+# or a register it cannot read, stops OpenOCD before load_image; the script
+# then prints the readback and the remedy -- pulse nRESET (J-Link `RSetType 2`
+# / `r` / `g` under the held reservation) and run again -- and exits 6. It
+# never pulses nRESET itself. A passing run prints
+#   alp-reset-check: dhcsr=0x... shcsr=0x... xpsr=0x... pc=0x...
+#   alp-reset-check: PASS
+# and then ">>> openocd-ram-run (<core>): reset-catch verified: ...".
+#
+# Exit codes: 0 loaded and resumed; 1 usage / bad image / temp file; 2
+# OpenOCD config or USB path unset (bench_require_openocd); 4 DPIDR preflight
+# failed; 6 reset-catch not verified, image NOT loaded; any other non-zero is
+# OpenOCD's own exit code (transcript path printed).
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
@@ -256,6 +278,13 @@ CMDS=(
 	-c "mww 0xE000ED0C 0x05FA0004"
 	-c "sleep 100"
 	-c "halt"
+	# Verify the reset-catch before load_image (alp-sdk#3201): on E1M-AEN803 an
+	# HE left in HardFault came through it unchanged (DHCSR 0x00130003, xPSR
+	# 0x21000003, SHCSR 0x000f000c). alp_reset_check (bench-env.sh) reads
+	# DHCSR/SHCSR with mdw and xPSR/PC with reg, and on any failed check does
+	# `shutdown error`, so no command below this line runs.
+	-c "$(bench_openocd_reset_check_tcl)"
+	-c "alp_reset_check"
 	-c "mww 0xE000EDFC 0x01000000"
 	-c "load_image $BIN 0x0 bin"
 	-c "reg msplim_s 0x00000000"
@@ -301,7 +330,8 @@ CMDS=(
 	# (MEM/BUS/USGFAULTENA) but bit 2 HARDFAULTACT read back SET, and after
 	# `resume` the core reported IPSR = 3 again. `reg xPSR` only updates
 	# OpenOCD's register cache in that state. So a debugger write cannot
-	# clear it; the SYSRESETREQ reset-catch above is what clears it now.
+	# clear it; the SYSRESETREQ reset-catch above is what clears it now, and
+	# alp_reset_check refuses the load when the reset-catch did not.
 	-c "reg xPSR 0x01000000"
 	-c "reg control 0x00000000"
 	-c "reg msp $MSP"
@@ -310,4 +340,30 @@ CMDS=(
 	-c "shutdown"
 )
 
-openocd -f "$CFG" "${CMDS[@]}"
+# Keep a transcript (mktemp, same reason as the preflight's) so the reset
+# check's readback can be judged after the session.
+RUN_OUT=$(mktemp "${TMPDIR:-/tmp}/openocd-ram-run-session.XXXXXX") || {
+	echo "openocd-ram-run: could not create a session transcript file in ${TMPDIR:-/tmp}" >&2
+	exit 1
+}
+set +e
+openocd -f "$CFG" "${CMDS[@]}" 2>&1 | tee "$RUN_OUT"
+OCD_RC=${PIPESTATUS[0]}
+set -e
+
+# alp_reset_check refused in-session: nothing was loaded. Print the readback
+# and the nRESET remedy, and exit 6 whatever OpenOCD's own exit code was.
+if grep -q 'alp-reset-check: REFUSE' "$RUN_OUT"; then
+	echo "!! openocd-ram-run ($NAMEFMT): load refused before load_image -- the image was NOT loaded." >&2
+	bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || true
+	exit "$AEN_RESET_CHECK_EXIT"
+fi
+if [ "$OCD_RC" -ne 0 ]; then
+	echo "openocd-ram-run: OpenOCD exited $OCD_RC -- transcript: $RUN_OUT" >&2
+	exit "$OCD_RC"
+fi
+# OpenOCD succeeded, so the in-session gate passed. Re-judge its readback in
+# bash anyway: a missing or contradicting readback means the run is not
+# trustworthy, and the operator must hear that rather than read a clean exit.
+bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+rm -f "$RUN_OUT"
