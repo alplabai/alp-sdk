@@ -32,6 +32,7 @@ from sentinels import is_tbd
 from strict_loaders import DuplicateKeyError, strict_json_loads, strict_yaml_load
 
 from . import sdk_compat
+from .compiler import resolve_compiler
 from .models import (BoardProject, IpcEntry, OrchestratorError,
                      SdkRevisionNotBuildable, SdkRevisionUnknown,
                      SdkRevisionUnsupported, Slice, StorageEntry)
@@ -998,6 +999,9 @@ def _validate_topology_cores(
         )
         _enforce_flow_d_preflight_pair(slice_, variant_debug, sku)
         _enforce_loader_rules(slice_, metadata_root)
+        slice_.compiler = resolve_compiler(
+            slice_, project_cores.get(core_id) or {},
+            (project.get("build") or {}).get("compiler"))
         _enforce_compiler_choice(slice_)
         _enforce_os_matches_core_class(
             slice_, soc_core_type_by_id.get(core_id, ""))

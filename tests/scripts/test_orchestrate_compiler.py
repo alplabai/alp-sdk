@@ -59,9 +59,13 @@ def test_compiler_defaults_to_gnu_and_plan_is_unchanged(tmp_path: Path):
     for s in slices.values():
         assert set(s["toolchain"]) == {"targetTriple", "compiler",
                                        "sysroot", "id"}
-        if s["command"]:
-            assert not any("TOOLCHAIN_VARIANT" in a or "REQUESTED_COMPILER"
-                           in a for a in s["command"]["args"])
+        if s["command"] and s["backend"] == "zephyr":
+            args = s["command"]["args"]
+            assert not any("TOOLCHAIN_VARIANT" in a for a in args)
+            assert args.count("-DALP_REQUESTED_COMPILER=gnu") == 1
+        elif s["command"]:
+            assert not any("REQUESTED_COMPILER" in a
+                           for a in s["command"]["args"])
 
 
 def test_compiler_llvm_on_zephyr_core(tmp_path: Path):
@@ -122,8 +126,35 @@ def test_toolchain_llvm_refused_with_compiler_hint(tmp_path: Path, value):
 
 
 def test_compiler_rejected_by_schema(tmp_path: Path):
-    with pytest.raises(OrchestratorError):
+    with pytest.raises(OrchestratorError,
+                       match=r"cores/alpha_zephyr/compiler: 'clang' is not "
+                             r"one of \['gnu', 'llvm'\]"):
         _plan(tmp_path, _board("  alpha_zephyr:\n    compiler: clang\n"))
+
+
+@pytest.mark.parametrize("value", ["clang", "LLVM"])
+def test_unknown_compiler_in_som_preset_refused(tmp_path: Path, value):
+    """SoM presets are not schema-checked at load: the validator must catch
+    a bad `topology.<core>.compiler` instead of building with GCC."""
+    preset = _MULTICORE_SOM_PRESET.replace(
+        "    board: alp_e1m_aen401_m55_hp\n",
+        f"    board: alp_e1m_aen401_m55_hp\n    compiler: {value}\n")
+    with pytest.raises(OrchestratorError,
+                       match=rf"alpha_zephyr.*compiler '{value}' is not gnu "
+                             r"or llvm"):
+        _plan(tmp_path, _board(""), preset)
+
+
+def test_llvm_without_toolchain_has_clear_error(tmp_path: Path):
+    preset = _MULTICORE_SOM_PRESET.replace(
+        "    board: alp_e1m_aen401_m55_hp\n    toolchain: arm-zephyr-eabi\n",
+        "    board: alp_e1m_aen401_m55_hp\n")
+    assert preset != _MULTICORE_SOM_PRESET
+    with pytest.raises(OrchestratorError,
+                       match=r"alpha_zephyr.*compiler: llvm but has no "
+                             r"`toolchain`"):
+        _plan(tmp_path, _board("  alpha_zephyr:\n    compiler: llvm\n"),
+              preset)
 
 
 def test_compiler_llvm_sysbuild_scopes_variant_to_app_image():
@@ -139,3 +170,83 @@ def test_compiler_llvm_sysbuild_scopes_variant_to_app_image():
     assert "-DALP_REQUESTED_COMPILER=llvm" in args
     assert not any(a.startswith("-DZEPHYR_TOOLCHAIN_VARIANT") for a in args)
     assert slice_["toolchain"]["components"] == _LLVM_COMPONENTS
+
+
+# ---------------------------------------------------------------------
+# Project-wide `build.compiler` (precedence: core > project > SoM > gnu).
+# ---------------------------------------------------------------------
+
+_SOM_ALPHA_LLVM = _MULTICORE_SOM_PRESET.replace(
+    "    board: alp_e1m_aen401_m55_hp\n",
+    "    board: alp_e1m_aen401_m55_hp\n    compiler: llvm\n")
+
+
+def _board_with_build(compiler: str, core_lines: str = "") -> str:
+    return _board(core_lines) + f"build:\n  compiler: {compiler}\n"
+
+
+@pytest.mark.parametrize(
+    "case, board_body, preset, expected",
+    [
+        ("default gnu",         _board(""),                      None,            "gnu"),
+        ("SoM wins over gnu",   _board(""),                      _SOM_ALPHA_LLVM, "llvm"),
+        ("project wins (llvm)", _board_with_build("llvm"),       None,            "llvm"),
+        ("project wins over SoM", _board_with_build("gnu"),      _SOM_ALPHA_LLVM, "gnu"),
+        ("core wins over project (gnu)",
+         _board_with_build("llvm", "  alpha_zephyr:\n    compiler: gnu\n"),
+         None, "gnu"),
+        ("core wins over project (llvm)",
+         _board_with_build("gnu", "  alpha_zephyr:\n    compiler: llvm\n"),
+         _SOM_ALPHA_LLVM.replace("compiler: llvm", "compiler: gnu"), "llvm"),
+    ],
+)
+def test_compiler_precedence(tmp_path: Path, case, board_body, preset,
+                             expected):
+    project, slices, _ = _plan(tmp_path, board_body, preset)
+    assert project.cores["alpha_zephyr"].compiler == expected, case
+    has_variant = "-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm" in \
+        slices["alpha_zephyr"]["command"]["args"]
+    assert has_variant == (expected == "llvm"), case
+
+
+def test_project_wide_llvm_skips_non_zephyr_cores(tmp_path: Path):
+    """No error: the Yocto core and a bare-metal core stay gnu."""
+    project, slices, _ = _plan(tmp_path, _board_with_build(
+        "llvm", "  alpha_zephyr:\n    os: baremetal\n"))
+    assert project.cores["zulu_yocto"].compiler == "gnu"
+    assert project.cores["alpha_zephyr"].compiler == "gnu"
+    assert project.cores["bravo_zephyr"].compiler == "llvm"
+    assert "variant" not in slices["zulu_yocto"]["toolchain"]
+    assert "variant" not in slices["alpha_zephyr"]["toolchain"]
+    assert slices["bravo_zephyr"]["toolchain"]["variant"] == "zephyr/llvm"
+
+
+def test_explicit_llvm_on_yocto_still_refused_under_project_wide(
+        tmp_path: Path):
+    with pytest.raises(OrchestratorError, match=r"zulu_yocto.*os: yocto"):
+        _plan(tmp_path, _board_with_build(
+            "llvm", "  zulu_yocto:\n    compiler: llvm\n"))
+
+
+def test_project_wide_compiler_rejected_by_schema(tmp_path: Path):
+    with pytest.raises(OrchestratorError,
+                       match=r"build/compiler: 'clang' is not one of "
+                             r"\['gnu', 'llvm'\]"):
+        _plan(tmp_path, _board_with_build("clang"))
+
+
+def test_dual_zephyr_project_wide_llvm_with_core_override():
+    """AEN801 HP + HE: project-wide llvm, HE opted back to gnu."""
+    path = REPO / "tests" / "fixtures" / "compiler-llvm-dual" / "board.yaml"
+    plan = json.loads(emit_build_plan(
+        load_board_yaml(path), board_yaml=path, build_root=Path("build")))
+    slices = {s["coreId"]: s for s in plan["slices"]}
+    hp, he = slices["m55_hp"], slices["m55_he"]
+    assert "-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm" in hp["command"]["args"]
+    assert "-DALP_REQUESTED_COMPILER=llvm" in hp["command"]["args"]
+    assert hp["toolchain"]["components"] == _LLVM_COMPONENTS
+    assert not any("TOOLCHAIN_VARIANT" in a for a in he["command"]["args"])
+    assert "-DALP_REQUESTED_COMPILER=gnu" in he["command"]["args"]
+    assert set(he["toolchain"]) == {"targetTriple", "compiler", "sysroot",
+                                    "id"}
+    assert plan["executionPolicy"]["missingToolchainComponent"] == "fail"

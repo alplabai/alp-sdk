@@ -110,6 +110,8 @@ CASES = [
     # `compiler: llvm` (#3200): image-scoped ZEPHYR_TOOLCHAIN_VARIANT under
     # sysbuild + toolchain.components + missingToolchainComponent.
     ("compiler-llvm.build-plan",    ORCH, "tests/fixtures/compiler-llvm/board.yaml",     "build-plan"),
+    # Project-wide `build.compiler: llvm`, HE opted back to gnu.
+    ("compiler-llvm-dual.build-plan", ORCH, "tests/fixtures/compiler-llvm-dual/board.yaml", "build-plan"),
 ]
 for _bid, _board in _PROJ_BOARDS:
     for _mode in _PROJ_MODES:

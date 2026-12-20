@@ -195,6 +195,19 @@
       }
     },
 
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Project-wide build defaults (apply to every core that does not override them).  Per-core build choices (`optimization`, `lto`) stay under `cores.<id>.build:`.",
+      "properties": {
+        "compiler": {
+          "type": "string",
+          "enum": ["gnu", "llvm"],
+          "description": "Project-wide compiler default (issue #3200).  Precedence, highest first: `cores.<id>.compiler` > this field > the SoM preset's `topology.<id>.compiler` > `gnu`.  `llvm` here applies to Zephyr cores only; Yocto and bare-metal cores stay on `gnu` without an error (unlike an explicit `cores.<id>.compiler: llvm` on such a core, which is refused).  A core opts back out with `cores.<id>.compiler: gnu`."
+        }
+      }
+    },
+
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,
@@ -786,7 +799,7 @@
         "compiler": {
           "type": "string",
           "enum": ["gnu", "llvm"],
-          "description": "Compiler family for this core (issue #3200), replacing the SoM preset's `topology.<core_id>.compiler` default; absent everywhere means `gnu`. `llvm` builds the core's application image with the Zephyr SDK's Clang/LLVM toolchain and is accepted only for `os: zephyr` cores -- the loader refuses it for Yocto and bare-metal cores. Under sysbuild only the application image switches: `--emit build-plan` passes the image-scoped `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` (plus `-DALP_REQUESTED_COMPILER=llvm`, which the alp-sdk Zephyr module checks against the compiler the image actually configured), so MCUboot and TF-M stay on GCC. An `llvm` core needs the `llvm-toolchain` component of metadata/toolchains.json installed next to the GNU one; the plan lists it in `slices[].toolchain.components`."
+          "description": "Compiler family for this core (issue #3200).  Precedence, highest first: this field > the project-wide `build.compiler` > the SoM preset's `topology.<core_id>.compiler` > `gnu`; set `gnu` here to opt one core out of a project-wide `llvm`. `llvm` builds the core's application image with the Zephyr SDK's Clang/LLVM toolchain and is accepted only for `os: zephyr` cores -- the loader refuses it for Yocto and bare-metal cores. Under sysbuild only the application image switches: `--emit build-plan` passes the image-scoped `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` (plus `-DALP_REQUESTED_COMPILER=llvm`, which the alp-sdk Zephyr module checks against the compiler the image actually configured), so MCUboot and TF-M stay on GCC. An `llvm` core needs the `llvm-toolchain` component of metadata/toolchains.json installed next to the GNU one; the plan lists it in `slices[].toolchain.components`."
         },
         "peripherals": {
           "type": "array",

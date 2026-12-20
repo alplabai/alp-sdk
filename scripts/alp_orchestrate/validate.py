@@ -386,6 +386,14 @@ def _enforce_compiler_choice(slice_: Slice) -> None:
     spelled as `toolchain: llvm`."""
     if slice_.os == "off":
         return
+    # board.yaml is schema-checked, a SoM preset is not at load time: a
+    # preset's `compiler: clang` / `LLVM` must not quietly build with GCC.
+    if slice_.compiler not in ("gnu", "llvm"):
+        raise OrchestratorError(
+            f"core '{slice_.core_id}': compiler '{slice_.compiler}' is not "
+            f"gnu or llvm (check cores.{slice_.core_id}.compiler, "
+            f"build.compiler and the SoM preset's "
+            f"topology.{slice_.core_id}.compiler)")
     toolchain = (slice_.toolchain or "").strip().lower()
     if toolchain in _COMPILER_NAMES_AS_TOOLCHAIN:
         raise OrchestratorError(

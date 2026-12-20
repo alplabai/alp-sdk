@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Project-wide `build.compiler: llvm` with one core opted back to GCC
+# (issue #3200).  Pinned by the `compiler-llvm-dual.build-plan` emit snapshot:
+# m55_hp inherits llvm (-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm), m55_he sets
+# `compiler: gnu` and its slice is the same as without `build.compiler`.
+som:
+  sku: E1M-AEN801
+  hw_rev: r2
+
+preset: e1m-evk
+
+build:
+  compiler: llvm
+
+cores:
+  a32_cluster:
+    os: "off"
+  m55_hp:
+    app: ../../../examples/multicore/mproc-mailbox/src
+  m55_he:
+    app: ../../../examples/multicore/mproc-mailbox/peer
+    compiler: gnu
+
+ipc:
+  - kind: raw_shmem
+    endpoints: [m55_hp, m55_he]
+    carve_out_kb: 4
+    name: alp_shmem0

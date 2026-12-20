@@ -37,6 +37,27 @@ def _pinned_components() -> frozenset[str]:
                      for a in data["zephyrSdk"]["artifacts"])
 
 
+def resolve_compiler(slice_: Slice, core_entry: dict,
+                     project_wide: Optional[str]) -> str:
+    """The slice's compiler, highest precedence first: board.yaml
+    `cores.<core>.compiler` > project-wide `build.compiler` > SoM
+    `topology.<core>.compiler` (already in `slice_.compiler` from the merged
+    entry) > `gnu`.
+
+    A project-wide `llvm` reaches Zephyr cores only; a Yocto or bare-metal
+    core keeps `gnu` without an error.  An explicit `cores.<core>.compiler:
+    llvm` on such a core is still refused by `_enforce_compiler_choice`.
+    """
+    explicit = (core_entry or {}).get("compiler")
+    if explicit:
+        return str(explicit)
+    if project_wide:
+        if project_wide == "llvm" and slice_.os != "zephyr":
+            return "gnu"
+        return str(project_wide)
+    return slice_.compiler
+
+
 def is_llvm(slice_: Slice) -> bool:
     return slice_.os == "zephyr" and slice_.compiler == "llvm"
 
@@ -47,6 +68,13 @@ def toolchain_components(slice_: Slice) -> list[str]:
     The GNU cross-toolchain id is `<toolchain>-toolchain`; a target with no
     pinned GNU or LLVM row cannot be built with Clang from this SDK pin.
     """
+    if not slice_.toolchain:
+        raise OrchestratorError(
+            f"core '{slice_.core_id}' sets compiler: llvm but has no "
+            f"`toolchain` (neither board.yaml cores.{slice_.core_id}."
+            f"toolchain nor the SoM preset's topology.{slice_.core_id}."
+            f"toolchain), so the GNU toolchain component it also needs "
+            f"cannot be named")
     gnu = f"{slice_.toolchain}-toolchain"
     wanted = [_BASE_COMPONENT, gnu, _LLVM_COMPONENT]
     missing = [c for c in wanted if c not in _pinned_components()]
@@ -59,17 +87,23 @@ def toolchain_components(slice_: Slice) -> list[str]:
 
 
 def zephyr_compiler_defines(slice_: Slice, image: Optional[str]) -> list[str]:
-    """`-D` args selecting Clang for the slice's application image.
+    """`-D` args naming the compiler of a Zephyr slice's application image.
 
-    Under sysbuild (`image` set) the variant is image-scoped, so MCUboot and
-    TF-M keep GCC.  `ALP_REQUESTED_COMPILER` stays global: the alp-sdk Zephyr
-    module reads it with `zephyr_get(... SYSBUILD LOCAL)`, which gives it to
-    the main image only, and fails the configure when the image's real
+    Every Zephyr slice gets `-DALP_REQUESTED_COMPILER=<gnu|llvm>`, so a gnu
+    request against a build dir whose cache still holds Clang fails loudly
+    instead of quietly building with Clang.  It stays global: the alp-sdk
+    Zephyr module reads it with `zephyr_get(... SYSBUILD LOCAL)`, which gives
+    it to the main image only, and fails the configure when the image's real
     compiler differs (zephyr/cmake/alp_compiler_guard.cmake).  Global, so a
     stale image prefix still reaches the guard instead of being ignored.
+
+    An llvm slice also selects Clang.  Under sysbuild (`image` set) the
+    variant is image-scoped, so MCUboot keeps GCC.
     """
-    if not is_llvm(slice_):
+    if slice_.os != "zephyr":
         return []
+    if not is_llvm(slice_):
+        return ["-DALP_REQUESTED_COMPILER=gnu"]
     var = "ZEPHYR_TOOLCHAIN_VARIANT"
     if image:
         var = f"{image}_{var}"

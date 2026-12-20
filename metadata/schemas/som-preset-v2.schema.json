@@ -601,7 +601,7 @@
         "compiler": {
           "type": "string",
           "enum": ["gnu", "llvm"],
-          "description": "Default compiler family for this core (issue #3200); absent means `gnu`. A board.yaml `cores.<core_id>.compiler` overrides it. `llvm` is valid only for `os: zephyr` cores. Distinct from `toolchain`, which names the target identity."
+          "description": "Default compiler family for this core (issue #3200); absent means `gnu`. A board.yaml `cores.<core_id>.compiler` or project-wide `build.compiler` overrides it. `llvm` is valid only for `os: zephyr` cores. Distinct from `toolchain`, which names the target identity."
         },
         "hw_console": {
           "type": "boolean",
