@@ -589,15 +589,16 @@ Status: experimental, not the default yet (#3200).  GCC
 (`arm-zephyr-eabi`) stays the default and the reference build.
 
 The Zephyr SDK 1.0.1 ships Clang 19 next to GCC.  Select it for the
-whole build with either form, both of which Zephyr reads:
+whole build through Zephyr's `<variant>/<compiler>` form of the
+toolchain variable:
 
 ```bash
-# environment: Zephyr's <variant>/<compiler> form
 ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm tan build --project alp-sdk/examples/peripheral-io/gpio-button-led
-
-# or a CMake definition, with ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-tan build --project alp-sdk/examples/peripheral-io/gpio-button-led -D TOOLCHAIN_VARIANT_COMPILER=llvm
 ```
+
+Zephyr also reads the same choice as the CMake definition
+`TOOLCHAIN_VARIANT_COMPILER=llvm` (with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`),
+which `tan build` passes through with its `-D` option.
 
 The `board.yaml` field `cores.<id>.toolchain: llvm` does not select
 Clang yet: today it only changes the toolchain name written into the
