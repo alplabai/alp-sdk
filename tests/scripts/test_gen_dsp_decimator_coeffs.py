@@ -62,6 +62,21 @@ def test_check_fails_when_the_pad_tap_is_not_zero(tmp_path):
     _assert_check_fails(tmp_path, corrupted)
 
 
+def test_check_fails_when_the_pad_tap_is_missing(tmp_path):
+    """A table that lost its pad line still compiles (C zero-fills the
+    last element) and still holds the 135 design taps, but every tap the
+    portable path reads shifts by one -- --check must catch it."""
+    src = REPO / "src" / "dsp_decimator.c"
+    text = src.read_text(encoding="utf-8")
+    corrupted = text.replace(
+        f"_alp_dsp_decim_coeffs_r4[1u + ALP_DSP_DECIMATOR_TAPS] = {{\n{gen.PAD_LINE}\n",
+        "_alp_dsp_decim_coeffs_r4[1u + ALP_DSP_DECIMATOR_TAPS] = {\n",
+        1,
+    )
+    assert corrupted != text, "fixture string not found in src/dsp_decimator.c -- update the test"
+    _assert_check_fails(tmp_path, corrupted)
+
+
 def _assert_check_fails(tmp_path, corrupted):
     scratch = tmp_path / "src"
     scratch.mkdir()

@@ -282,7 +282,17 @@ static void fir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 		 * pins the delay line at state[FIR_CMSIS_BLOCK] for every blk. */
 		arm_fir_instance_f32 inst = stage->u.fir.inst;
 		inst.pState               = &stage->u.fir.state[FIR_CMSIS_BLOCK - blk];
-		arm_fir_f32(&inst, (float *)in + off, out + off, blk);
+		/* Its copy-in also loads 4 floats at a time without predication,
+		 * reading up to 3 past the input when blk % 4 != 0 (its stores
+		 * are predicated).  Only the last chunk of a call can be such a
+		 * length; run it from a local copy. */
+		const float *src = in + off;
+		float        staged[FIR_CMSIS_BLOCK];
+		if ((blk & 3u) != 0u) {
+			memcpy(staged, src, blk * sizeof(float));
+			src = staged;
+		}
+		arm_fir_f32(&inst, src, out + off, blk);
 #else
 		arm_fir_f32(&stage->u.fir.inst, (float *)in + off, out + off, blk);
 #endif
@@ -325,7 +335,7 @@ static void iir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 #if ALP_DSP_CMSIS_MVEF
 	/* The Helium kernel computes a 1-sample call correctly but stores x2
 	 * from a vector lane that only a 4-sample step has filled, so x2
-	 * comes out 0 (or stale) instead of the old x1.  Restore it. */
+	 * comes out 0 instead of the old x1.  Restore it. */
 	float x1_before[ALP_DSP_MAX_IIR_SECTIONS];
 	if (in_n == 1u) {
 		for (uint16_t s = 0u; s < stage->u.iir.n_sections; s++) {

@@ -5,8 +5,9 @@
 # .cmsis scenarios prove each CMSIS-DSP build of the kernels matches it:
 #   .cmsis          native_sim: CMSIS-DSP's plain-C kernels
 #   .cmsis.m33      mps2/an521/cpu1 (QEMU Cortex-M33 with the DSP
-#                   extension and FPU; cpu0 is built +nodsp): DSP-extension
-#                   (SMLALD) kernels, loop-unrolled (the default)
+#                   extension and single-precision FPU, run hard-float;
+#                   cpu0 is built +nodsp): DSP-extension (SMLALD)
+#                   kernels, loop-unrolled (the default)
 #   .cmsis.m33.nounroll  same, CONFIG_CMSIS_DSP_LOOPUNROLL=n: the
 #                   decimator must fall back to the portable loop
 #   .cmsis.m55      mps3/corstone300/an547 (QEMU Cortex-M55, FPU on):
@@ -33,6 +34,7 @@ tests:
   alp.unit.dsp_cmsis_parity.cmsis.m33:
     extra_configs:
       - CONFIG_CMSIS_DSP=y
+      - CONFIG_FPU=y
     platform_allow:
       - mps2/an521/cpu1
     integration_platforms:
@@ -43,6 +45,7 @@ tests:
     extra_configs:
       - CONFIG_CMSIS_DSP=y
       - CONFIG_CMSIS_DSP_LOOPUNROLL=n
+      - CONFIG_FPU=y
     platform_allow:
       - mps2/an521/cpu1
     integration_platforms:

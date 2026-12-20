@@ -23,8 +23,12 @@
 
 /*
  * arm_fir_decimate_q15 has three builds, picked by how the library was
- * compiled (arm_math_types.h derives ARM_MATH_DSP / ARM_MATH_MVEI from the
- * same compiler flags this file sees):
+ * compiled.  arm_math_types.h derives ARM_MATH_DSP / ARM_MATH_MVEI from the
+ * target's __ARM_FEATURE_DSP / __ARM_FEATURE_MVE, which this file and the
+ * library share; the library-only switches (ARM_MATH_LOOPUNROLL,
+ * ARM_MATH_AUTOVECTORIZE, ARM_MATH_NEON on Cortex-A) are not visible here,
+ * so the Zephyr Kconfig symbols stand in for them and any build without
+ * those falls back to the portable loop below:
  *  - Helium (MVEI, not CONFIG_CMSIS_DSP_AUTOVECTORIZE): VMLALDAV, 64-bit
  *    accumulate -- exact.
  *  - DSP extension (Cortex-M33/M4/M7, or Helium with autovectorize):
@@ -34,7 +38,8 @@
  *    The 136-tap padded tables leave no leftover taps WHEN the library
  *    unrolls by 4 (CONFIG_CMSIS_DSP_LOOPUNROLL=y, the default); without
  *    unrolling every tap takes that loop.
- *  - Neither (native_sim, Cortex-M0+, Cortex-A): plain C, 64-bit -- exact.
+ *  - Neither (native_sim, Cortex-M0+, AArch64 Cortex-A, which has no
+ *    NEON build of this function): plain C, 64-bit -- exact.
  * Where exactness cannot be shown (DSP build without unrolling, or a
  * non-Zephyr build whose library flags are unknown) the portable loop
  * runs instead.

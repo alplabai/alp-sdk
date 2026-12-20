@@ -454,8 +454,10 @@ ZTEST(dsp_cmsis_parity, test_iir_within_tolerance)
 	 * Rounding is amplified by ~1/(1-r) here, and CMSIS-DSP evaluates in
 	 * a different order (Zephyr builds it with -Ofast; Helium fuses the
 	 * multiply-adds), so it cannot match the portable loop to the last
-	 * bits.  Measured on native_sim: CMSIS 5.1e-4 and portable 2.1e-4 of
-	 * peak against a double run.  The bound: within 4x the portable
+	 * bits.  Measured CMSIS vs portable error against a double run, in
+	 * units of peak (IIR_N = 2048): native_sim 2.9e-4 vs 2.6e-4, QEMU
+	 * Cortex-M33 hard-float 1.8e-4 vs 4.2e-4, QEMU Cortex-M55 Helium
+	 * 4.5e-4 vs 4.2e-4.  The bound: within 4x the portable
 	 * loop's own error and under 1e-3 of peak.  a1 is near -2 on these
 	 * sections, so a sign slip on a1/a2 is a wrong or unstable filter,
 	 * far outside it. */
@@ -643,6 +645,69 @@ ZTEST(dsp_cmsis_parity, test_fir_max_taps_within_tolerance)
 	         (unsigned)ALP_DSP_MAX_FIR_TAPS,
 	         max_err / tap_abs);
 	zassert_true(max_err <= 1e-5 * tap_abs, "FIR max |err| %g", max_err);
+}
+
+ZTEST(dsp_cmsis_parity, test_fir_short_calls_fenced)
+{
+	/* Calls of 1, 2, 3, 5 and 7 samples: the lengths where Helium
+	 * arm_fir_f32 would load past the end of its input.  Each call's
+	 * input sits in a buffer followed by NaN, and its output is followed
+	 * by a fence.  An over-read itself cannot be observed under QEMU (the
+	 * loaded lanes are discarded), so this checks the results stay exact
+	 * against a double run and nothing is written past the output. */
+	static const size_t lens[] = { 1u, 2u, 3u, 5u, 7u };
+	float               taps[ALP_DSP_MAX_FIR_TAPS];
+	double              tap_abs = 0.0;
+	for (size_t k = 0u; k < ALP_DSP_MAX_FIR_TAPS; k++) {
+		taps[k] = rng_f32() / (float)(k + 1u);
+		tap_abs += fabs((double)taps[k]);
+	}
+	const alp_dsp_stage_t stage = {
+		.kind  = ALP_DSP_STAGE_FIR,
+		.u.fir = { .coeff_format = ALP_DSP_COEFF_FORMAT_F32,
+		           .n_taps       = ALP_DSP_MAX_FIR_TAPS,
+		           .taps         = taps },
+	};
+	alp_dsp_chain_t *c = alp_dsp_chain_open(&stage, 1u);
+	zassert_not_null(c, NULL);
+
+	size_t pos = 0u;
+	for (size_t r = 0u; r < 40u; r++) {
+		const size_t n = lens[r % ARRAY_SIZE(lens)];
+		float        call_in[8u + 8u];
+		float        call_out[8u + 8u];
+		for (size_t i = 0u; i < ARRAY_SIZE(call_in); i++) {
+			call_in[i]  = NAN;
+			call_out[i] = 12345.0f;
+		}
+		for (size_t i = 0u; i < n; i++) {
+			g_fir_in[pos + i] = rng_f32();
+			call_in[i]        = g_fir_in[pos + i];
+		}
+		size_t got = 0u;
+		zassert_equal(
+		    alp_dsp_chain_apply_samples_f32(c, call_in, n, call_out, n, &got), ALP_OK, NULL);
+		zassert_equal(got, n, NULL);
+		for (size_t i = n; i < ARRAY_SIZE(call_out); i++) {
+			zassert_equal(call_out[i], 12345.0f, "n %zu: wrote past the output", n);
+		}
+		for (size_t i = 0u; i < n; i++) {
+			const size_t t   = pos + i;
+			double       acc = 0.0;
+			for (size_t k = 0u; k < ALP_DSP_MAX_FIR_TAPS && k <= t; k++) {
+				acc += (double)taps[k] * (double)g_fir_in[t - k];
+			}
+			zassert_true(fabs((double)call_out[i] - acc) <= 1e-5 * tap_abs,
+			             "call %zu n %zu sample %zu: %g, reference %g",
+			             r,
+			             n,
+			             i,
+			             (double)call_out[i],
+			             acc);
+		}
+		pos += n;
+	}
+	alp_dsp_chain_close(c);
 }
 
 ZTEST_SUITE(dsp_cmsis_parity, NULL, NULL, NULL, NULL, NULL);

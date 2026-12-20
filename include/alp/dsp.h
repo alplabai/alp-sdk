@@ -37,8 +37,10 @@
  * library builds where that matches the portable C bit for bit -- plain C
  * (tested on native_sim), DSP extension with the default loop unrolling
  * (tested on Cortex-M33 under QEMU) and Helium (tested on Cortex-M55 under
- * QEMU) -- and the portable C everywhere else, so the output is the same
- * on every build.
+ * QEMU).  It keeps the portable C only on a DSP-extension build with
+ * `CONFIG_CMSIS_DSP_LOOPUNROLL=n` (and on non-Zephyr builds with the DSP
+ * extension, whose library flags it cannot see), so the output is the
+ * same on every build.
  *
  * Chain validation rules (enforced at @ref alp_dsp_chain_open):
  *   - 1..@ref ALP_DSP_MAX_STAGES stages.
