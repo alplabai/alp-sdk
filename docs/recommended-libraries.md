@@ -64,10 +64,14 @@ arm_fir_init_f32(&fir, 32, coeffs, state, 256);
 arm_fir_f32(&fir, in, out, 256);
 ```
 
-Enable: `CONFIG_CMSIS_DSP=y` in board.yaml-generated alp.conf
-(triggered automatically when the SoM's `capabilities:` block
-declares a backend that needs CMSIS-DSP, or when you explicitly
-add `cmsis-dsp` to the `libraries:` list).
+Enable: add `cmsis-dsp` to the board.yaml `libraries:` list, which
+emits `CONFIG_CMSIS_DSP=y` into the generated alp.conf (or set
+`CONFIG_CMSIS_DSP=y` in a `prj.conf`).  On any core with an FPU that
+also turns the FPU on (`zephyr/Kconfig.alp-libraries`), so the build is
+hard-float and CMSIS-DSP uses its fastest kernels for the core: Helium
+on the E1M-AEN Cortex-M55, the DSP extension with hardware float on the
+E1M-X V2N Cortex-M33.  An app that needs soft-float keeps it with
+`CONFIG_FPU=n`.
 
 ### ETLCPP
 
