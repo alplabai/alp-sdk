@@ -35,7 +35,8 @@
  *   a fixed seed, so `sum` must be identical in every configuration.  A
  *   different `sum` means the build changed the answer, not just the speed,
  *   and that configuration's timings are not a fair comparison.  `ok=1` is a
- *   separate self-check inside one run (e.g. the copy matches its source).
+ *   separate correctness self-check inside one run (e.g. the copy matches its
+ *   source); `kok=1` says the line's DWT cycle counts are usable.
  *
  * TARGET / RUN
  *   Board targets (no board.yaml; build with `tan build --board`):
@@ -155,7 +156,10 @@ static int16_t q_a[MAC_LEN], q_b[MAC_LEN], q_c[MAC_LEN], q_out[MAC_LEN];
 #endif
 
 /* Zephyr's optimisation choice is a Kconfig `choice`, so exactly one of
- * these is set.  "speed" is -O2, "size" is -Os, "debug" is -Og. */
+ * these is set.  "speed" is -O2, "size" is -Os, "size_aggressive" is -Oz,
+ * "debug" is -Og.  The default differs by compiler: GCC builds get
+ * SIZE_OPTIMIZATIONS (-Os) and Clang builds SIZE_OPTIMIZATIONS_AGGRESSIVE
+ * (-Oz), so a GCC-vs-Clang comparison must pin the level (README). */
 #if defined(CONFIG_SPEED_OPTIMIZATIONS)
 #define OPT_LEVEL "speed"
 #elif defined(CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE)
@@ -180,12 +184,14 @@ static int16_t q_a[MAC_LEN], q_b[MAC_LEN], q_c[MAC_LEN], q_out[MAC_LEN];
  * CYCCNTENA starts the counter.  CMSIS 6 names that register block DCB;
  * older CMSIS calls it CoreDebug -- same register, 0xE000EDFC.
  *
- * This is called before EVERY workload, not once.  On this bench the DWT
- * counter has been seen to stop when a J-Link session detaches mid-run
- * (examples/aen/aen-inference-latency README, "Clocks"), so re-arming it
- * costs nothing and limits the damage to one workload.  The kernel cycle
- * counter is read as well (`kmin`) as a cross-check that does not depend on
- * the DWT at all.
+ * This is called before EVERY workload, not once, and again inside
+ * measure() whenever a sample finds the counter disabled.  A J-Link session
+ * that detaches after starting the image clears DEMCR.TRCENA, which stops
+ * the counter: tan 0.9.0-rc2 reports this as
+ * `flash.ram-debugger-detach-clears-trcena`, and on the first silicon run
+ * the detach (about 10 ms after start) landed inside memcpy_64k_aligned and
+ * gave it min=0.  The kernel cycle counter is read as well (`kmin`) as a
+ * cross-check that does not depend on the DWT at all.
  */
 static void dwt_arm(void)
 {
@@ -195,6 +201,17 @@ static void dwt_arm(void)
 	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
 #endif
 	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+/* True while both enables are set, i.e. CYCCNT is counting. */
+static bool dwt_running(void)
+{
+#if defined(DCB)
+	const bool trcena = (DCB->DEMCR & DCB_DEMCR_TRCENA_Msk) != 0u;
+#else
+	const bool trcena = (CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0u;
+#endif
+	return trcena && (DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0u;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -209,25 +226,34 @@ static void dwt_arm(void)
  * or the -Os and -O2 rows would time different code.  measure() is always
  * passed a constant function, so at -O2 the compiler could clone measure()
  * for each workload and inline the workload into the timed loop -- something
- * -Os does not do.  Three things prevent that: measure() and every bench_*
- * function are __noinline, and measure() calls through a `volatile` copy of
- * the pointer, which the compiler must read back at run time and so cannot
- * resolve to a known function.  Every timed run is therefore one real
- * indirect call; the `overhead` line reports what that call costs.
+ * -Os does not do.  Three things prevent that: measure() is noipa on GCC
+ * (no inlining, no cloning) and noinline on Clang, every bench_* function is
+ * __noinline, and measure() calls through a `volatile` copy of the pointer,
+ * which the compiler must read back at run time and so cannot resolve to a
+ * known function.  Even if a compiler did clone measure(), the clone would
+ * still make that same indirect call, so the timed body cannot change.
+ * Every timed run is one real indirect call; the `overhead` line reports
+ * what that call costs.
  */
 typedef uint32_t (*bench_fn)(void);
 
 struct stats {
-	uint32_t min;  /* fastest run, DWT cycles (divided by `per`)        */
-	uint32_t med;  /* median run, DWT cycles (divided by `per`)         */
-	uint32_t kmin; /* fastest run on the kernel cycle counter, the check */
-	uint32_t last; /* return value of the last run                      */
+	uint32_t min;   /* fastest run, DWT cycles (divided by `per`)        */
+	uint32_t med;   /* median run, DWT cycles (divided by `per`)         */
+	uint32_t kmin;  /* fastest run on the kernel cycle counter, the check */
+	uint32_t last;  /* return value of the last run                      */
+	uint32_t calls; /* times fn ran, warm-up and redone samples included */
 };
 
 static unsigned int n_results;
-static unsigned int n_fails;
-static unsigned int n_dwt_stalls;
-static unsigned int n_kdisagree;
+static unsigned int n_fails;       /* lines with ok=0: wrong answer          */
+static unsigned int n_timing_warn; /* lines with kok=0: DWT figure suspect   */
+static unsigned int n_dwt_stalls;  /* of those, DWT stopped for a whole run  */
+static unsigned int n_dwt_rearm;   /* samples redone after a DWT re-arm      */
+
+/* Redone samples allowed per workload before a sample is kept as it is (and
+ * then shows up as kok=0: a stall or a kmin disagreement). */
+#define DWT_REARM_MAX 8
 
 /*
  * The kernel-counter cross-check.
@@ -288,26 +314,55 @@ static void sort_u32(uint32_t *v, int n)
  * next to the DWT reads stop the optimiser (LTO in particular, which can see
  * that a workload has no side effects) from moving the call or the store of
  * its result across a counter read.
+ *
+ * Each sample checks that the DWT counter is enabled just before d0 and just
+ * after d1.  If it was off at either point (a debugger detach cleared
+ * TRCENA), the sample is thrown away, the counter re-armed and the sample
+ * run again, up to DWT_REARM_MAX times per workload; each redo counts in
+ * `dwt_rearm` on the BENCH-DONE line.  The two checks sit inside the
+ * kernel-counter window but outside the DWT window, so they add a constant
+ * to kmin that the overhead offset already covers.  Every workload repeats
+ * the same work, so a redone sample is as valid as the one it replaces.
  */
-static __noinline void measure(bench_fn fn, uint32_t per, struct stats *st)
+/* GCC's noipa also forbids cloning measure() for a constant `fn`; Clang has
+ * no noipa (it would warn and ignore it), so Clang gets plain noinline. */
+#if defined(__GNUC__) && !defined(__clang__)
+#define MEASURE_ATTR __attribute__((noipa))
+#else
+#define MEASURE_ATTR __noinline
+#endif
+
+static MEASURE_ATTR void measure(bench_fn fn, uint32_t per, struct stats *st)
 {
 	bench_fn volatile call = fn; /* see the bench_fn comment above */
-	uint32_t samples[RUNS];
-	uint32_t kbest = UINT32_MAX;
+	uint32_t     samples[RUNS];
+	uint32_t     kbest  = UINT32_MAX;
+	unsigned int rearms = 0u;
 
 	dwt_arm();
-	st->last = call(); /* warm-up: fills the I-cache, faults in nothing else */
+	st->last  = call(); /* warm-up: fills the I-cache, faults in nothing else */
+	st->calls = 1u;
 
-	for (int r = 0; r < RUNS; r++) {
-		const uint32_t k0 = k_cycle_get_32();
-		const uint32_t d0 = DWT->CYCCNT;
+	for (int r = 0; r < RUNS;) {
+		const uint32_t k0     = k_cycle_get_32();
+		const bool     on_pre = dwt_running();
+		const uint32_t d0     = DWT->CYCCNT;
 
 		compiler_barrier();
 		st->last = call();
 		compiler_barrier();
 
-		const uint32_t d1 = DWT->CYCCNT;
-		const uint32_t k1 = k_cycle_get_32();
+		const uint32_t d1      = DWT->CYCCNT;
+		const bool     on_post = dwt_running();
+		const uint32_t k1      = k_cycle_get_32();
+
+		st->calls++;
+		if ((!on_pre || !on_post) && rearms < DWT_REARM_MAX) {
+			dwt_arm();
+			rearms++;
+			n_dwt_rearm++;
+			continue; /* redo this sample */
+		}
 
 		/* Unsigned subtraction is wrap-safe for any run shorter than
 		 * one counter period (2^32 cycles, 26.8 s at 160 MHz). */
@@ -315,6 +370,7 @@ static __noinline void measure(bench_fn fn, uint32_t per, struct stats *st)
 		if ((k1 - k0) / per < kbest) {
 			kbest = (k1 - k0) / per;
 		}
+		r++;
 	}
 
 	sort_u32(samples, RUNS);
@@ -333,14 +389,20 @@ static __noinline void measure(bench_fn fn, uint32_t per, struct stats *st)
  * The output contract, one line per result:
  *
  *   BENCH name=<id> n=<count> unit=<call|roundtrip> min=<cyc> med=<cyc>
- *         kmin=<cyc> sum=0x<8 hex> ok=<0|1>
+ *         kmin=<cyc> sum=0x<8 hex> ok=<0|1> kok=<0|1>
  *
  * `n` is how much work one unit is (bytes, elements, or round trips per
  * timed call); `unit` says what min/med are cycles OF; `per` is n for a
- * round-trip line and 1 otherwise (what the samples were divided by).  `ok`
- * is the caller's self-check AND the kernel-counter agreement check, when
- * the counter ratio is known.  Keep this format stable: the matrix tooling
- * parses it.
+ * round-trip line and 1 otherwise (what the samples were divided by).
+ *
+ * Two separate verdicts:
+ *   ok  -- CORRECTNESS: the caller's self-check (right answer, in bounds).
+ *   kok -- TIMING: the DWT figures are usable.  0 when the DWT counter
+ *          stopped for a whole run (min == 0 while kmin > 0), or, when the
+ *          counter ratio is known, when kmin disagrees with min.
+ * A timing problem never sets ok=0: the work was still done right, only its
+ * DWT cycle count is suspect.  Keep this format stable: the matrix tooling
+ * parses it (fmt=2 in BENCH-CFG).
  */
 static void report(const char         *name,
                    uint32_t            n,
@@ -350,12 +412,13 @@ static void report(const char         *name,
                    uint32_t            sum,
                    bool                ok)
 {
-	if (kratio_known && !kmin_agrees(st, per)) {
-		n_kdisagree++;
-		ok = false;
-	}
+	/* A zero DWT minimum next to a non-zero kernel minimum means the DWT
+	 * counter stopped for a whole run; its min/med are not usable.  A counter
+	 * that stopped for PART of a run is caught by the kmin agreement check. */
+	const bool stalled = st->min == 0u && st->kmin > 0u;
+	const bool kok     = !stalled && (!kratio_known || kmin_agrees(st, per));
 
-	printk("BENCH name=%s n=%u unit=%s min=%u med=%u kmin=%u sum=0x%08x ok=%d\n",
+	printk("BENCH name=%s n=%u unit=%s min=%u med=%u kmin=%u sum=0x%08x ok=%d kok=%d\n",
 	       name,
 	       (unsigned int)n,
 	       unit,
@@ -363,17 +426,18 @@ static void report(const char         *name,
 	       (unsigned int)st->med,
 	       (unsigned int)st->kmin,
 	       (unsigned int)sum,
-	       ok ? 1 : 0);
+	       ok ? 1 : 0,
+	       kok ? 1 : 0);
 
 	n_results++;
 	if (!ok) {
 		n_fails++;
 	}
-	/* A zero DWT minimum next to a non-zero kernel minimum means the DWT
-	 * counter stopped for a whole run; its min/med are not usable.  A counter
-	 * that stopped for PART of a run is caught by the kmin check above. */
-	if (st->min == 0u && st->kmin > 0u) {
-		n_dwt_stalls++;
+	if (!kok) {
+		n_timing_warn++;
+	}
+	if (stalled) {
+		n_dwt_stalls++; /* a subset of n_timing_warn, shown on its own */
 	}
 }
 
@@ -704,11 +768,18 @@ static void run_ksem_suite(void)
 
 	measure(bench_ksem, ROUND_TRIPS, &st);
 
-	/* Warm-up plus RUNS timed runs, ROUND_TRIPS each: any other count means
-	 * a give or take was lost. */
-	const uint32_t want = (uint32_t)(RUNS + 1) * ROUND_TRIPS;
+	/* Every call measure() made (warm-up, RUNS timed runs and any redone
+	 * samples) did ROUND_TRIPS round trips: any other count means a give or
+	 * take was lost. */
+	const uint32_t want = st.calls * ROUND_TRIPS;
 
-	report("ksem_pingpong", ROUND_TRIPS, "roundtrip", ROUND_TRIPS, &st, st.last, st.last == want);
+	/* The checksum leaves out the round trips of redone samples, so it is
+	 * (RUNS + 1) * ROUND_TRIPS = 0x5208 on every clean run whatever the
+	 * number of DWT re-arms. */
+	const uint32_t redone = st.calls - (uint32_t)(RUNS + 1);
+	const uint32_t sum    = st.last - redone * ROUND_TRIPS;
+
+	report("ksem_pingpong", ROUND_TRIPS, "roundtrip", ROUND_TRIPS, &st, sum, st.last == want);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -731,10 +802,13 @@ static const char *code_region(uintptr_t addr)
 
 static void print_header(void)
 {
-	/* BENCH-CFG: how the image was BUILT (compile-time facts only). */
-	printk("BENCH-CFG fmt=1 app=aen-core-microbench board=%s zephyr=%s cc=%s cc_ver=%d.%d.%d "
-	       "opt=%s lto=%d dcache=%d icache=%d fpu=%d fpu_sharing=%d fast_memcpy=%d buf=%s "
-	       "runs=%d\n",
+	/* BENCH-CFG: how the image was BUILT (compile-time facts only).  dcache=
+	 * is the Kconfig request; whether the cache is really on is ccr_dc= in
+	 * BENCH-HW, and the two can differ.  alp_sdk=1 marks an image that links
+	 * the SDK (the control row for fast_memcpy=1). */
+	printk("BENCH-CFG fmt=2 app=aen-core-microbench board=%s zephyr=%s cc=%s cc_ver=%d.%d.%d "
+	       "opt=%s lto=%d dcache=%d icache=%d fpu=%d fpu_sharing=%d alp_sdk=%d fast_memcpy=%d "
+	       "buf=%s runs=%d\n",
 	       CONFIG_BOARD_TARGET,
 	       KERNEL_VERSION_STRING,
 	       CC_ID,
@@ -747,6 +821,7 @@ static void print_header(void)
 	       IS_ENABLED(CONFIG_ICACHE),
 	       IS_ENABLED(CONFIG_FPU),
 	       IS_ENABLED(CONFIG_FPU_SHARING),
+	       IS_ENABLED(CONFIG_ALP_SDK),
 	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMCPY),
 	       BUF_REGION,
 	       RUNS);
@@ -756,8 +831,18 @@ static void print_header(void)
 	 * core's registers, because Kconfig says what was asked for and the
 	 * registers say what happened (a boot stage could have left a cache on
 	 * or off):
-	 *   SCB->CCR bit 16 (DC) / bit 17 (IC): data / instruction cache enabled
-	 *   SCB->CPACR bits 20-23: CP10/CP11 (the FPU and MVE) access granted
+	 *   SCB->CCR bit 16 (DC) / bit 17 (IC): data / instruction cache enabled.
+	 *     On an AEN RAM-run these can read 1 while the build has
+	 *     CONFIG_DCACHE=n: a boot stage or an earlier image left the cache
+	 *     on, and a DCACHE=n Zephyr does not turn it off.  The app reports
+	 *     the register as it finds it and never changes the cache state.
+	 *   SCB->CPACR (0xE000ED88, the CPACR of the security state this code
+	 *     runs in -- not CPACR_NS, not NSACR): CP10 is bits 20-21 and CP11
+	 *     bits 22-23, two bits each, 0b00 = no access, 0b01 = privileged
+	 *     only, 0b11 = full.  Zephyr grants privileged-only access (field
+	 *     0x5) unless CONFIG_USERSPACE=y (field 0xF), so cpacr_cp10_11 is
+	 *     the raw 4-bit field and cpacr_fpu=1 means both CP10 and CP11 grant
+	 *     some access, i.e. FPU/MVE instructions can execute here.
 	 *   DWT->CTRL NOCYCCNT (bit 25): set if this core has no cycle counter
 	 *   MPU->CTRL: bit 0 MPU enabled, bit 2 PRIVDEFENA (addresses no region
 	 *     covers fall back to the architectural default memory map).
@@ -771,10 +856,12 @@ static void print_header(void)
 	 *   kratio: `1` when the kmin cross-check is armed (SysTick on the CPU
 	 *     clock, see kratio_known), `unknown` otherwise.
 	 */
-	const uintptr_t code = (uintptr_t)&print_header;
+	const uintptr_t code   = (uintptr_t)&print_header;
+	const uint32_t  cp1011 = (SCB->CPACR >> 20) & 0xFu;
+	const bool      fpu_on = (cp1011 & 0x3u) != 0u && (cp1011 & 0xCu) != 0u;
 
 	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
-	       "ccr_ic=%d cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x\n",
+	       "ccr_ic=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x\n",
 	       (unsigned int)sys_clock_hw_cycles_per_sec(),
 	       kratio_known ? "1" : "unknown",
 	       code_region(code),
@@ -782,7 +869,8 @@ static void print_header(void)
 	       (unsigned int)(uintptr_t)src_buf,
 	       (SCB->CCR & SCB_CCR_DC_Msk) ? 1 : 0,
 	       (SCB->CCR & SCB_CCR_IC_Msk) ? 1 : 0,
-	       ((SCB->CPACR >> 20) & 0xFu) == 0xFu ? 1 : 0,
+	       (unsigned int)cp1011,
+	       fpu_on ? 1 : 0,
 	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,
 	       (unsigned int)MPU->CTRL);
 }
@@ -820,18 +908,23 @@ int main(void)
 	run_mac_suite();
 	run_ksem_suite();
 
-	printk("BENCH-DONE results=%u fails=%u dwt_stalls=%u kdisagree=%u\n",
+	printk("BENCH-DONE results=%u fails=%u timing_warnings=%u dwt_stalls=%u dwt_rearm=%u\n",
 	       n_results,
 	       n_fails,
+	       n_timing_warn,
 	       n_dwt_stalls,
-	       n_kdisagree);
-	if (n_fails == 0u && n_dwt_stalls == 0u) {
-		printk("RESULT PASS: aen-core-microbench %u results\n", n_results);
+	       n_dwt_rearm);
+
+	/* PASS/FAIL is correctness only.  Timing warnings ride on the same line
+	 * so a PASS with unusable DWT figures is visible at a glance. */
+	if (n_fails == 0u) {
+		printk("RESULT PASS: aen-core-microbench %u results timing_warnings=%u\n",
+		       n_results,
+		       n_timing_warn);
 	} else {
-		printk("RESULT FAIL: %u failed line(s) (%u kmin disagreement(s)), %u DWT stall(s)\n",
+		printk("RESULT FAIL: aen-core-microbench %u wrong-answer line(s) timing_warnings=%u\n",
 		       n_fails,
-		       n_kdisagree,
-		       n_dwt_stalls);
+		       n_timing_warn);
 	}
 
 	/*

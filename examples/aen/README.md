@@ -8,11 +8,15 @@ per-example `board.yaml` (11 of the 91 directories here), that
 file carries the exact SKU + board.
 
 Examples with a `board.yaml` build from their own directory with `tan build`.
-The rest are standalone Zephyr apps with no `board.yaml`; build them with
-`tan build --board <qualified-target>` (for example
-`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`), which builds one Zephyr
-image for that board. Some of their READMEs still give the older `west build`
-recipe, which works from an alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
+The rest are standalone Zephyr apps with no `board.yaml`. A single-image app of
+that kind (one Zephyr image, built from its own `prj.conf` and `boards/` files)
+builds with `tan build --board <qualified-target>`, for example
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`. Apps that need sysbuild or
+an extra Kconfig/devicetree fragment (`EXTRA_CONF_FILE` / `EXTRA_DTC_OVERLAY_FILE`),
+such as `aen-mcuboot-smoke`, `aen-inference-latency`, `aen-inference-energy`,
+`aen-isp-capture` and `aen-power-stop`, give their own build recipe in their README;
+follow that. Some READMEs still give the older `west build` recipe, which works from an
+alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
 core, `tan` also builds the SDK's idle `alp-stock-shim` image for the M55-HP;
 see [`docs/heterogeneous-builds.md`](../../docs/heterogeneous-builds.md).
 

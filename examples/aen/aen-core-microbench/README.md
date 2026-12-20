@@ -54,66 +54,93 @@ MRAM, which means an XIP build.
 ## Output
 
 ```
-BENCH-CFG fmt=1 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 fast_memcpy=0 buf=zephyr_sram runs=20
-BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=0 ccr_ic=1 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex>
-BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 ok=1
-BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1
+BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 buf=zephyr_sram runs=20
+BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=<0|1> ccr_ic=1 cpacr_cp10_11=0x0 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex>
+BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 ok=1 kok=1
+BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
-BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1
-BENCH-DONE results=18 fails=0 dwt_stalls=0 kdisagree=0
-RESULT PASS: aen-core-microbench 18 results
+BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
+BENCH-DONE results=18 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 18 results timing_warnings=0
 ```
 
+`fmt=2` is the format above. `fmt=1` (the first silicon capture) had no `kok`, `alp_sdk`,
+`cpacr_cp10_11`, `timing_warnings` or `dwt_rearm`, and folded timing problems into `ok`.
+
 - **`BENCH-CFG`** is what the image was built with (Kconfig and compiler macros):
-  compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`), LTO,
-  D-cache, I-cache, FPU, FPU sharing, the SDK memcpy override, buffer placement, runs.
+  compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`,
+  `size_aggressive` = `-Oz`), LTO, D-cache, I-cache, FPU, FPU sharing, whether the SDK
+  is linked (`alp_sdk`), the SDK memcpy override, buffer placement, runs.
 - **`BENCH-HW`** is the run-time state. Read from the core's registers: where the code
   runs (`itcm` / `mram`) and where the buffers are, the `SCB->CCR` D-cache and I-cache
-  enables, FPU access in `SCB->CPACR`, whether the DWT has a cycle counter, and
-  `MPU->CTRL` (bit 0 MPU on, bit 2 `PRIVDEFENA`). Not hardware reads: `ktimer_hz` is
-  `sys_clock_hw_cycles_per_sec()`, the kernel timer rate from Kconfig/devicetree, and
-  `kratio` says whether the `kmin` cross-check below is armed.
+  enables, the CP10/CP11 field of `SCB->CPACR` (`0xE000ED88`, bits 20-23), whether the
+  DWT has a cycle counter, and `MPU->CTRL` (bit 0 MPU on, bit 2 `PRIVDEFENA`). Not
+  hardware reads: `ktimer_hz` is `sys_clock_hw_cycles_per_sec()`, the kernel timer rate
+  from Kconfig/devicetree, and `kratio` says whether the `kmin` cross-check below is
+  armed.
+- **`cpacr_fpu=1`** means both CP10 and CP11 grant access, so FPU/MVE instructions run.
+  `cpacr_cp10_11` is the raw field: Zephyr grants privileged-only access (`0x5`) unless
+  `CONFIG_USERSPACE=y` (`0xF`); `0x0` means no FPU access.
+- **`dcache=0` does not mean the D-cache is off.** `dcache=` is the Kconfig request;
+  `ccr_dc=` is the register. On an AEN RAM-run the first silicon capture read
+  `ccr_dc=1` on a `CONFIG_DCACHE=n` build: a boot stage or an earlier image left the
+  cache on, and a `CONFIG_DCACHE=n` Zephyr does not turn it off. The app reports what it
+  finds and never changes the cache state, so compare D-cache rows by `ccr_dc`, and
+  record it for every capture.
 - **`ccr_dc=1` does not prove the buffers are cached.** Whether an SRAM0 access is
   cached depends on the MPU region that covers `buf_addr` and its memory attributes, or
   on the Armv8-M default memory map when no region covers it and `PRIVDEFENA` is set.
   The app prints only `MPU->CTRL`; it does not walk the MPU regions.
 - **`BENCH`**: `n` is the work per unit (bytes, elements or round trips), `min`/`med` are
   DWT cycles, `kmin` is the fastest run on the kernel cycle counter (`k_cycle_get_32()`),
-  `sum` is a checksum of the result, and `ok` is the in-run self-check plus the `kmin`
-  cross-check.
+  `sum` is a checksum of the result, `ok` is correctness and `kok` is timing (both below).
+- **`kok=0`** means the line's DWT `min`/`med` are not usable, though the work itself
+  was done right: either the DWT counter stopped for a whole run (`min=0` with a non-zero
+  `kmin`, also counted in `dwt_stalls`), or the `kmin` cross-check failed. Each `kok=0`
+  line counts once in `timing_warnings`.
 - **The `kmin` cross-check** runs only when `kratio=1`: the kernel timer is the SysTick
   and the SysTick counts the processor clock (`SYST_CSR.CLKSOURCE` = 1, read at boot).
   Then one kernel cycle is one CPU cycle, and each line's `kmin` must equal its `min`
   plus the fixed timer-read offset measured on the `overhead` line, within 3 % + 64
-  cycles. A line outside that gets `ok=0` and counts in `kdisagree`. It catches a DWT
-  counter that stopped or ran slow for part of a workload. With `kratio=unknown` the two
-  counters' ratio is not known and the check is skipped; `kmin` is printed but not
-  compared.
+  cycles; outside that the line gets `kok=0`. It catches a DWT counter that stopped or
+  ran slow for part of a workload. With `kratio=unknown` the two counters' ratio is not
+  known and only the whole-run stall test applies; `kmin` is printed but not compared.
+- **`dwt_rearm`** counts samples that were thrown away and run again because the DWT
+  counter was found disabled just before or just after the sample. A J-Link session
+  that detaches after starting a RAM-run clears `DEMCR.TRCENA`, which stops the
+  counter; tan 0.9.0-rc2 reports this as `flash.ram-debugger-detach-clears-trcena`, and
+  in the first silicon capture the detach landed inside `memcpy_64k_aligned`
+  (`min=0`, `kmin=196736`). `measure()` re-arms the counter and redoes the sample, up to
+  8 times per workload, so `dwt_rearm>0` with `timing_warnings=0` is a clean run. The
+  redone samples' work is left out of `ksem_pingpong`'s `sum`, so it stays `0x5208`.
 - **`sum` must be the same in every configuration.** The inputs come from a fixed seed,
   so a different `sum` means the build changed the answer. The float inputs are exact
   multiples of 1/8, so a fused multiply-add (one rounding) and a separate multiply and
   add (two roundings) give the same bits; a changed `fmac_f32_1024` sum is therefore a
   bug, not FMA contraction.
-- **`ok=0`** marks a failed self-check: a copy that does not match its source or wrote
-  past its end, a CRC kernel that fails the `"123456789"` → `0xCBF43926` check or
-  disagrees with the other kernel, a multiply-add element that differs from the
-  reference, or a lost semaphore round trip (`ksem_pingpong` expects `0x5208` =
-  21 × 1000).
+- **`ok=0`** marks a wrong answer, and only that: a copy that does not match its source
+  or wrote past its end, a CRC kernel that fails the `"123456789"` → `0xCBF43926` check
+  or disagrees with the other kernel, a multiply-add element that differs from the
+  reference, or a lost semaphore round trip (`ksem_pingpong`'s `sum` is `0x5208` =
+  21 × 1000). Timing problems never set `ok=0`. Each `ok=0` line counts in `fails`.
 - **`dwt_stalls`** counts lines whose DWT minimum is 0 while `kmin` is not: the DWT
   counter stopped (seen on this bench when a J-Link session detached, see
   [`aen-inference-latency`](../aen-inference-latency/)). Those lines' `min`/`med` are
-  not usable; `kmin` still is. The DWT is re-armed before every workload. A counter
-  that stopped for only part of a run does not give a zero minimum; the `kmin`
-  cross-check catches that case when `kratio=1`.
+  not usable; `kmin` still is. The DWT is re-armed before every workload and whenever
+  a sample finds it disabled (`dwt_rearm`). A counter that stopped for only part of a
+  run does not give a zero minimum; the `kmin` cross-check catches that case when
+  `kratio=1`.
 - **CYCCNT can stop without a debugger.** On Armv8-M the DWT cycle counter does not
   count when Secure non-invasive debug is not allowed (the debug authentication
   signals, `DAUTHCTRL`). A run with no SWD session attached, such as an HP boot read
-  only over UART, may therefore report stalls or `kdisagree` lines; use `kmin` for
-  that run and treat the DWT figures as missing.
+  only over UART, may therefore report `kok=0` lines; use `kmin` for that run and
+  treat the DWT figures as missing.
 
-The run ends with `RESULT PASS` only when there are no failed lines (self-check or
-`kmin` cross-check) and no DWT stalls. `main()` then spins in `k_busy_wait()` instead
-of returning, so the core never idles and the Secure Enclave keeps the debug port powered for the RAM-console read
+`RESULT PASS` or `RESULT FAIL` is about correctness only: `PASS` when no line has
+`ok=0`. The same line always ends in `timing_warnings=<n>`, so a correct run whose DWT
+figures are partly unusable reads `RESULT PASS ... timing_warnings=2`, not a plain PASS.
+`main()` then spins in `k_busy_wait()` instead of returning, so the core never idles
+and the Secure Enclave keeps the debug port powered for the RAM-console read
 ([`docs/debugging-aen.md`](../../../docs/debugging-aen.md) section 4).
 
 ## Build
@@ -129,10 +156,10 @@ tan build --sdk-root <alp-sdk> --project "$A" \
 ```
 
 The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. With the
-baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24576 B of
-the 256 KiB ITCM and 173408 B of the 256 KiB DTCM, mostly the two 64 KiB copy buffers
-and the 8 KiB RAM console. The HP image uses 24824 B of its ITCM and 165208 B of its
-1 MiB DTCM.
+baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24828 B of
+the 256 KiB ITCM and 173416 B of the 256 KiB DTCM, mostly the two 64 KiB copy buffers
+and the 8 KiB RAM console. The HP image uses about 25 KB of its ITCM and about 165 KB
+of its 1 MiB DTCM.
 
 ## Run on the bench
 
@@ -178,26 +205,29 @@ picolibc `memcpy`, buffers in DTCM, code in ITCM.
 |---|---|
 | `-O2` | `-D CONFIG_SPEED_OPTIMIZATIONS=y` |
 | LTO | `-D CONFIG_LTO=y` (with `-O2`: both `-D` options) |
-| Clang | run with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment, and delete `$A/build/` first: CMake does not switch compilers in an existing build directory |
-| D-cache | `-D CONFIG_DCACHE=y -D AEN_MICROBENCH_BUF_SRAM0=1` — the DTCM is not behind the D-cache, so the memcpy/memset/CRC buffers must move to SRAM0 for the cache to matter; run the cache-off row with `AEN_MICROBENCH_BUF_SRAM0=1` too. Only those two buffers move: the CRC lookup table and the multiply-add arrays stay in the DTCM in every setting and are never cached, so the multiply-add lines cannot show a D-cache effect. Check `ccr_dc` and `mpu_ctrl` (see "Output") |
-| hard float | `-D CONFIG_FPU=y` |
-| SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y` (the baseline `-Os`), `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from 24576 B to 88140 B), so compare this row against a `-D CONFIG_ALP_SDK=y` row without the override, not against the plain baseline. Check `fast_memcpy=1` in `BENCH-CFG` |
+| Clang | run with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment, and delete `$A/build/` first: CMake does not switch compilers in an existing build directory. **Pin the level on both compiler rows**: Zephyr defaults Clang builds to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE=y` (`-Oz`, `opt=size_aggressive`) but GCC builds to `CONFIG_SIZE_OPTIMIZATIONS=y` (`-Os`, `opt=size`). Build the GCC row and the Clang row both with `-D CONFIG_SIZE_OPTIMIZATIONS=y` (or both with `-D CONFIG_SPEED_OPTIMIZATIONS=y`), and check that `opt=` is the same in both captures |
+| D-cache | `-D CONFIG_DCACHE=y -D AEN_MICROBENCH_BUF_SRAM0=1` — the DTCM is not behind the D-cache, so the memcpy/memset/CRC buffers must move to SRAM0 for the cache to matter; run the cache-off row with `AEN_MICROBENCH_BUF_SRAM0=1` too. Only those two buffers move: the CRC lookup table and the multiply-add arrays stay in the DTCM in every setting and are never cached, so the multiply-add lines cannot show a D-cache effect. A `CONFIG_DCACHE=n` build can still run with `ccr_dc=1` (see "Output"), so label the rows by `ccr_dc`, not by Kconfig, and check `mpu_ctrl` |
+| hard float | `-D CONFIG_FPU=y`; check `fpu=1` and `cpacr_fpu=1` (`cpacr_cp10_11=0x5`) |
+| SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y` (the baseline `-Os`), `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
 | XIP | not wired yet: needs a Flow D variant that links the code into MRAM slot0, like `aen-inference-latency/flowd/` |
 
 For each row, compare against the baseline:
 
 1. **`sum` per `name`**: every one must match the baseline. A row with a different
    `sum` changed behaviour; do not compare its timings, report it.
-2. **`ok=1` everywhere and `RESULT PASS`.**
-3. **`BENCH-CFG` and `BENCH-HW`** show the setting actually took effect (for example
+2. **`ok=1` everywhere and `RESULT PASS`** (correctness). A row that fails this is a
+   bug report, not a measurement.
+3. **`kok=1` on every line you compare.** Compare `min`/`med` only on lines with
+   `kok=1`; for a `kok=0` line use `kmin` or rerun. `dwt_rearm>0` alone is fine.
+4. **`BENCH-CFG` and `BENCH-HW`** show the setting actually took effect (for example
    `opt=speed`, or `ccr_dc=1` for the D-cache row).
-4. **`min`** is the number to compare; `med` shows how noisy the run was. Record
+5. **`min`** is the number to compare; `med` shows how noisy the run was. Record
    `.text`/`.data`/`.bss` for each build as well (the `Memory region` table that the
    build prints, or `size zephyr.elf`).
 
 Lines are `key=value` with no spaces inside values, so a capture splits with any
-whitespace tokeniser. `fmt=1` in `BENCH-CFG` versions the format; change it if a
-field changes meaning.
+whitespace tokeniser. `fmt=` in `BENCH-CFG` versions the format (now `2`); bump it if
+a field changes meaning, and do not mix `fmt=1` and `fmt=2` captures in one table.
 
 ## Knobs
 
