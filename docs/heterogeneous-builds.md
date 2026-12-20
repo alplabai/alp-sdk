@@ -456,7 +456,11 @@ and the `-DPython3_EXECUTABLE=` / `-DEXTRA_CONF_FILE=` (or, on a `--sysbuild` sl
 `-D<image>_EXTRA_CONF_FILE=`, where `<image>` is the basename of the app
 directory; if that directory is the project root the name depends on the
 root's directory name, so a consumer that relocates the root must re-derive
-the prefix from the substituted app dir) /
+the prefix from the substituted app dir -- and the same `<image>` prefix on
+the slice's other image-scoped args, `-D<image>_ZEPHYR_TOOLCHAIN_VARIANT=`
+(a `compiler: llvm` slice, #3200) and `-D<image>_SHIELD=` (`cameras:`); a
+stale `<image>_ZEPHYR_TOOLCHAIN_VARIANT` is ignored by Zephyr, and the
+`-DALP_REQUESTED_COMPILER` guard then fails the configure) /
 `-DSB_CONF_FILE=` / `west build`-appdir command args — is instead a
 literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}` token, so the
 same plan is reusable across checkouts rather than baking in this

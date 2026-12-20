@@ -20,6 +20,13 @@ Deciders: alpCaner
   accepted and still built with GCC; the loader now refuses it and points at
   `compiler: llvm`. The previous amendment's "per-core `toolchain:
   zephyr/gnu` escape hatch" is this field set to `gnu`.
+- **Project-wide default.** board.yaml's top-level `build.compiler: gnu |
+  llvm` sets the default for every core. Precedence, highest first:
+  `cores.<core>.compiler` > `build.compiler` > SoM `topology.<core>.compiler`
+  > `gnu`. A project-wide `llvm` reaches Zephyr cores only; Yocto and
+  bare-metal cores stay on `gnu` without an error, while an explicit
+  `cores.<core>.compiler: llvm` on such a core is still refused. A core opts
+  back out with `cores.<core>.compiler: gnu`.
 - **The variant is image-scoped, not slice env.** Zephyr v4.5.0 has no
   `cmake/toolchain/llvm`; the Zephyr SDK's Clang is
   `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which Zephyr splits into
@@ -29,12 +36,17 @@ Deciders: alpCaner
   application image reads, so MCUboot stays on GCC. A slice env variable would
   have reached every image. Without sysbuild it is the plain
   `-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`.
-- **A configure guard checks the result.** The plan also passes
-  `-DALP_REQUESTED_COMPILER=llvm`. `zephyr/cmake/alp_compiler_guard.cmake`
-  reads it with `zephyr_get(... SYSBUILD LOCAL)` (the main image only) and
-  fails the configure when the image configured a different compiler, for
-  example from a stale `CMakeCache.txt` or a variant set in the environment.
-  It also fails any non-main sysbuild image (MCUboot) that configured Clang.
+- **A configure guard checks the result.** Every Zephyr slice, gnu or llvm,
+  passes `-DALP_REQUESTED_COMPILER=<gnu|llvm>` (global, not image-prefixed).
+  `zephyr/cmake/alp_compiler_guard.cmake` reads it with `zephyr_get(...
+  SYSBUILD LOCAL)` (the main image only) and fails the configure when the
+  image configured a different compiler: a stale `CMakeCache.txt` in either
+  direction (measured: a build dir configured for llvm, re-run with the gnu
+  plan, fails instead of quietly building with Clang), a variant set in the
+  environment, or an image prefix that names the wrong image. It also fails a
+  non-main sysbuild image (MCUboot) that configured Clang unrequested;
+  `-DALP_SKIP_COMPILER_CHECK=ON` opts out of that rule. Host toolchains
+  (native_sim) are out of scope and pass.
 - **The plan names the toolchain components.** An llvm slice carries
   `toolchain.variant: "zephyr/llvm"`, `toolchain.compiler: "clang"` and
   `toolchain.components: ["minimal-sdk", "arm-zephyr-eabi-toolchain",
@@ -42,14 +54,15 @@ Deciders: alpCaner
   carries `executionPolicy.missingToolchainComponent: "fail"`. tan picks an
   SDK directory that has every listed component, and fails, never skips, when
   none does. These keys are additive under build-plan `schemaVersion` 1 and
-  are emitted only when a slice selects `llvm`, so a plan with no llvm core is
-  byte-identical to before.
+  are emitted only when a slice selects `llvm`. A plan with no llvm core
+  differs from before only by the `-DALP_REQUESTED_COMPILER=gnu` command arg.
 - **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1 for
   `examples/aen/aen-mcuboot-smoke` on `alp_e1m_aen801_m55_he` with MCUboot:
   the application image's `CMakeCache.txt` has
   `CMAKE_C_COMPILER=<sdk>/llvm/bin/clang` and `TOOLCHAIN_VARIANT_COMPILER=llvm`;
   MCUboot's has `<sdk>/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc` and
-  `TOOLCHAIN_VARIANT_COMPILER=gnu`.
+  `TOOLCHAIN_VARIANT_COMPILER=gnu`. A TF-M image under an llvm application is
+  not measured yet.
 
 GCC stays the default. Moving a core's default to `llvm` is #3200 step 5.
 

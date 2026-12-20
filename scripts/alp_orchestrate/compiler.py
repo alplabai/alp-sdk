@@ -24,7 +24,7 @@ from .paths import METADATA_ROOT
 LLVM_VARIANT = "zephyr/llvm"
 
 #: Component ids of metadata/toolchains.json.  GNU stays in an llvm slice's
-#: list: MCUboot, TF-M and gdb still come from it.
+#: list: MCUboot and gdb still come from it.
 _BASE_COMPONENT = "minimal-sdk"
 _LLVM_COMPONENT = "llvm-toolchain"
 
