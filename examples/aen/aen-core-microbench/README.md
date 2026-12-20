@@ -119,8 +119,10 @@ RESULT PASS: aen-core-microbench 18 results timing_warnings=0
   multiples of 1/8, so a fused multiply-add (one rounding) and a separate multiply and
   add (two roundings) give the same bits; a changed `fmac_f32_1024` sum is therefore a
   bug, not FMA contraction.
-- **`ok=0`** marks a wrong answer, and only that: a copy that does not match its source
-  or wrote past its end, a CRC kernel that fails the `"123456789"` → `0xCBF43926` check
+- **`ok=0`** marks a wrong answer, and only that: a copy whose full content does not
+  match its source or that wrote past its end, a fill with any byte not equal to the
+  fill value, a source buffer that changed since it was filled, an output that changed
+  while it was being checked (hashed before and after the checks), a CRC kernel that fails the `"123456789"` → `0xCBF43926` check
   or disagrees with the other kernel, a multiply-add element that differs from the
   reference, or a lost semaphore round trip (`ksem_pingpong`'s `sum` is `0x5208` =
   21 × 1000). Timing problems never set `ok=0`. Each `ok=0` line counts in `fails`.
@@ -222,6 +224,18 @@ cannot show a D-cache effect. Label the rows by `ccr_dc` / `ccr_ic`, never by Kc
 (`dcache=1` appears in both rows), and check `mpu_ctrl`. A plain baseline capture
 (`CONFIG_DCACHE=n`) is neither row: its cache state is whatever it inherited.
 
+**SRAM0 is shared with other bus masters.** On the reference bench another master
+writes `0x0200A070..0x0200A15F` (a live counter, about once a second, plus timestamps)
+while this app runs, even with the HE halted. Early SRAM0 builds placed the buffers at
+the start of SRAM0, and their SRAM0 rows failed at random because of it, not because of
+the cache. The buffers now sit at SRAM0 base + `AEN_MICROBENCH_SRAM0_OFFSET` (default
+`0x00200000`, so `0x02200000`), clear of that range and of the shared page at
+`0x0237F000`. Check `buf_addr` in `BENCH-HW`. If SRAM0 rows fail, look for another
+writer (read the buffer range over SWD with the core halted) before blaming the cache.
+The memcpy/memset/CRC self-checks catch such writes: they verify the whole written
+content and the source buffer, and hash the result twice, so a write between the checks
+gives `ok=0` instead of `ok=1` next to a wrong `sum`.
+
 For each row, compare against the baseline:
 
 1. **`sum` per `name`**: every one must match the baseline. A row with a different
@@ -244,8 +258,12 @@ a field changes meaning, and do not mix `fmt=1` and `fmt=2` captures in one tabl
 
 `-D AEN_MICROBENCH_RUNS=<n>` sets the timed runs per workload (default 20, 2..64).
 `-D AEN_MICROBENCH_BUF_SRAM0=1` places the memcpy/memset/CRC buffers in the global
-SRAM0 bank (`0x02000000`) instead of the DTCM. Every other setting is a Kconfig option
-(see the table above).
+SRAM0 bank instead of the DTCM, at SRAM0 base + `AEN_MICROBENCH_SRAM0_OFFSET`.
+`-D AEN_MICROBENCH_SRAM0_OFFSET=<bytes>` moves them (default `0x00200000`; the build
+fails if the two buffers, about 128 KiB together, would run past the end of SRAM0). A
+generated linker snippet (`build/.../aen_mb_sram0.ld`) places the `.aen_mb_sram0`
+section at that address as NOLOAD, so the RAM-run image does not grow. Every other
+setting is a Kconfig option (see the table above).
 
 ## Files
 

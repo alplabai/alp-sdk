@@ -57,7 +57,6 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
-#include <zephyr/linker/devicetree_regions.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/version.h>
 
@@ -88,8 +87,17 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
  * the global SRAM0 bank (0x02000000, 4 MiB), which sits behind the D-cache;
  * use it for the D-cache rows of the matrix.  Whether an access there is
  * actually cached also depends on the MPU attributes for that address (see
- * mpu_ctrl in BENCH-HW).  The SRAM0 output section is NOLOAD, so a
- * RAM-run image does not grow by the buffer size.
+ * mpu_ctrl in BENCH-HW).
+ *
+ * SRAM0 is SHARED with the other bus masters on the SoC, so the buffers go
+ * at a chosen address, not wherever the linker would put them: SRAM0 base +
+ * AEN_MICROBENCH_SRAM0_OFFSET (default 0x00200000, i.e. 0x02200000).
+ * CMakeLists.txt writes a linker snippet that places the `.aen_mb_sram0`
+ * section there.  On the reference bench another master writes
+ * 0x0200A070..0x0200A15F (a live counter and timestamps) while this app
+ * runs, which corrupted buffers at the start of SRAM0; the default offset
+ * stays clear of that and of the shared page at 0x0237F000.  The section is
+ * NOLOAD, so a RAM-run image does not grow by the buffer size.
  *
  * Only these two buffers move.  The CRC lookup table (crc_lut in kernels.c)
  * and the f_* / q_* multiply-add arrays below stay in the DTCM in every
@@ -100,7 +108,10 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
 #if !DT_NODE_EXISTS(DT_NODELABEL(sram0))
 #error "AEN_MICROBENCH_BUF_SRAM0=1 needs an sram0 devicetree node"
 #endif
-#define BUF_SECTION Z_GENERIC_SECTION(LINKER_DT_NODE_REGION_NAME(DT_NODELABEL(sram0)))
+#ifndef AEN_MICROBENCH_SRAM0_OFFSET
+#error "AEN_MICROBENCH_SRAM0_OFFSET comes from CMakeLists.txt with the linker snippet"
+#endif
+#define BUF_SECTION __attribute__((section(".aen_mb_sram0")))
 #define BUF_REGION  "sram0"
 #else
 #define BUF_SECTION
@@ -128,6 +139,13 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
  * a line boundary whatever the cache setting. */
 static uint8_t BUF_SECTION __aligned(32) src_buf[BIG_LEN + GUARD_LEN];
 static uint8_t BUF_SECTION __aligned(32) dst_buf[BIG_LEN + GUARD_LEN];
+
+#if defined(AEN_MICROBENCH_BUF_SRAM0) && AEN_MICROBENCH_BUF_SRAM0
+/* Both buffers (plus alignment padding) must end inside SRAM0. */
+BUILD_ASSERT(AEN_MICROBENCH_SRAM0_OFFSET + 2u * (BIG_LEN + GUARD_LEN + 32u) <=
+                 DT_REG_SIZE(DT_NODELABEL(sram0)),
+             "AEN_MICROBENCH_SRAM0_OFFSET puts the buffers past the end of SRAM0");
+#endif
 
 static float   f_a[MAC_LEN], f_b[MAC_LEN], f_c[MAC_LEN], f_out[MAC_LEN];
 static int16_t q_a[MAC_LEN], q_b[MAC_LEN], q_c[MAC_LEN], q_out[MAC_LEN];
@@ -511,6 +529,15 @@ static __noinline uint32_t bench_memset(void)
 	return 0u;
 }
 
+/* FNV-1a of the whole source buffer right after it was filled (main()).  A
+ * different hash later means another bus master wrote the source. */
+static uint32_t src_sum;
+
+static bool src_intact(void)
+{
+	return fnv1a(src_buf, sizeof(src_buf)) == src_sum;
+}
+
 /* True when the bytes just before and just after [dst, dst+len) still hold
  * GUARD_BYTE, i.e. the copy or fill stayed inside its bounds. */
 static bool guards_intact(const uint8_t *dst, size_t len)
@@ -538,11 +565,26 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 
 	snprintk(name, sizeof(name), "%s_%s_%s", op, size_name, misaligned ? "misaligned" : "aligned");
 
-	if (strcmp(op, "memcpy") == 0) {
-		measure(bench_memcpy, 1u, &st);
-		ok = memcmp(cur_dst, cur_src, len) == 0;
+	/*
+	 * All checks run after the timed runs, outside every timed window.  The
+	 * checksum is taken FIRST and taken again after the content checks: if
+	 * something else wrote the buffer in between (SRAM0 is shared with other
+	 * bus masters), the two hashes differ and the line is ok=0.  Checking
+	 * before hashing alone is not enough -- a write that lands between the
+	 * check and the hash gives ok=1 next to a wrong sum.
+	 */
+	const bool is_memcpy = strcmp(op, "memcpy") == 0;
+
+	measure(is_memcpy ? bench_memcpy : bench_memset, 1u, &st);
+
+	const uint32_t sum = fnv1a(cur_dst, len);
+
+	if (is_memcpy) {
+		/* The whole copy must equal the source, and the source must still
+		 * hold the fixed-seed bytes it was filled with. */
+		ok = memcmp(cur_dst, cur_src, len) == 0 && src_intact();
 	} else {
-		measure(bench_memset, 1u, &st);
+		/* Every written byte must be the fill value. */
 		ok = true;
 		for (size_t i = 0; i < len; i++) {
 			if (cur_dst[i] != MEMSET_VALUE) {
@@ -552,8 +594,9 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 		}
 	}
 	ok = ok && guards_intact(cur_dst, len);
+	ok = ok && fnv1a(cur_dst, len) == sum;
 
-	report(name, (uint32_t)len, "call", 1u, &st, fnv1a(cur_dst, len), ok);
+	report(name, (uint32_t)len, "call", 1u, &st, sum, ok);
 }
 
 static void run_mem_suite(void)
@@ -610,8 +653,10 @@ static void run_crc_suite(void)
 	measure(bench_crc_table, 1u, &st_tbl);
 	measure(bench_crc_bitwise, 1u, &st_bit);
 
-	/* The two methods must agree on the 64 KiB buffer as well. */
-	const bool same = st_tbl.last == st_bit.last;
+	/* The two methods must agree on the 64 KiB buffer as well, and the
+	 * buffer must still hold its fixed-seed bytes (two kernels agreeing on
+	 * corrupted input would otherwise pass with a wrong sum). */
+	const bool same = st_tbl.last == st_bit.last && src_intact();
 
 	report("crc32_table_64k", BIG_LEN, "call", 1u, &st_tbl, st_tbl.last, tbl_ok && same);
 	report("crc32_bitwise_64k", BIG_LEN, "call", 1u, &st_bit, st_bit.last, bit_ok && same);
@@ -882,6 +927,7 @@ int main(void)
 	for (size_t i = 0; i < sizeof(src_buf); i++) {
 		src_buf[i] = (uint8_t)rng_next();
 	}
+	src_sum = fnv1a(src_buf, sizeof(src_buf));
 	crc32_table_init();
 
 	/* Arm the kernel-counter cross-check only when the kernel timer is the
