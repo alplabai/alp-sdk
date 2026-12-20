@@ -1328,7 +1328,7 @@ cores:
   delta_off:
     os: 'off'
   alpha_zephyr:
-    toolchain: llvm
+    toolchain: arm-none-eabi
 """
 
 
@@ -1354,10 +1354,10 @@ def test_emit_build_plan_toolchain_override_flows_to_slice(
 
     alpha = next(s for s in plan["slices"] if s["coreId"] == "alpha_zephyr")
     assert alpha["toolchain"] == {
-        "targetTriple": "llvm",
-        "compiler":     "llvm-gcc",
+        "targetTriple": "arm-none-eabi",
+        "compiler":     "arm-none-eabi-gcc",
         "sysroot":      None,
-        "id":           "llvm",
+        "id":           "arm-none-eabi",
     }
 
     bravo = next(s for s in plan["slices"] if s["coreId"] == "bravo_zephyr")

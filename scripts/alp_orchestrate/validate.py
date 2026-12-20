@@ -375,6 +375,33 @@ def _enforce_os_matches_core_class(slice_: Slice, core_type: str) -> None:
             f"disable it or 'baremetal' for no-OS firmware -- got os: '{slice_.os}'.")
 
 
+#: `toolchain:` values that name a compiler rather than a target identity.
+#: Before #3200 `toolchain: llvm` was accepted and only renamed the plan's
+#: toolchain id -- the build still ran GCC.
+_COMPILER_NAMES_AS_TOOLCHAIN = ("llvm", "clang", "zephyr/llvm")
+
+
+def _enforce_compiler_choice(slice_: Slice) -> None:
+    """`compiler:` (issue #3200): `llvm` only on a Zephyr core, and never
+    spelled as `toolchain: llvm`."""
+    if slice_.os == "off":
+        return
+    toolchain = (slice_.toolchain or "").strip().lower()
+    if toolchain in _COMPILER_NAMES_AS_TOOLCHAIN:
+        raise OrchestratorError(
+            f"core '{slice_.core_id}': `toolchain: {slice_.toolchain}` names "
+            f"a compiler, but `toolchain` is the target identity "
+            f"(e.g. arm-zephyr-eabi) and never selected Clang -- the build "
+            f"ran GCC.  Use `compiler: llvm` in cores.{slice_.core_id} "
+            f"and drop the `toolchain:` override.")
+    if slice_.compiler == "llvm" and slice_.os != "zephyr":
+        raise OrchestratorError(
+            f"core '{slice_.core_id}' (os: {slice_.os}) sets compiler: llvm, "
+            f"which only a Zephyr core can use (the Zephyr SDK's Clang "
+            f"toolchain; Yocto and bare-metal builds pick their own "
+            f"compiler).  Remove `compiler: llvm` or set it to `gnu`.")
+
+
 def _enforce_loader_rules(slice_: Slice, metadata_root: Path) -> None:
     """Loader rules from spec §4.5: every non-off slice must declare
     enough to actually build."""

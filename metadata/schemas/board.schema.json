@@ -781,7 +781,12 @@
         },
         "toolchain": {
           "type": "string",
-          "description": "Override this slice's toolchain identifier (issue #964), replacing the SoM preset's `topology.<core_id>.toolchain` default (e.g. `arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto). Optional -- omit to keep the derived default; every existing board.yaml keeps its current compiler unchanged. Free-form string, passed through verbatim to `--emit build-plan`'s `slices[].toolchain.id` and `system-manifest.yaml`'s `slices[].toolchain` (the same field the SoM-derived default already populates) -- e.g. `llvm` for a Zephyr slice built with the LLVM toolchain variant. For `os: zephyr`, this value ALSO derives `targetTriple`/`compiler` (`<toolchain>`/`<toolchain>-gcc`) in the emitted build-plan the same way the SoM default does; a non-GCC-triple-shaped override (like `llvm`) still populates `id` correctly but the derived `compiler` name will not be meaningful -- resolving that (a vendor-toolchain path, an enum vs. free-form value set) is an open follow-up, not solved by this field."
+          "description": "Override this slice's toolchain identifier (issue #964), replacing the SoM preset's `topology.<core_id>.toolchain` default (e.g. `arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto). This is the TARGET identity, not the compiler: it is passed through verbatim to `--emit build-plan`'s `slices[].toolchain.id`/`targetTriple`, `-DALP_TOOLCHAIN=`, and `system-manifest.yaml`'s `slices[].toolchain`. Optional -- omit to keep the derived default. To build a Zephyr core with Clang, set `compiler: llvm` instead; the loader refuses `toolchain: llvm` (and `clang`) with that hint (issue #3200), because the value never selected a compiler."
+        },
+        "compiler": {
+          "type": "string",
+          "enum": ["gnu", "llvm"],
+          "description": "Compiler family for this core (issue #3200), replacing the SoM preset's `topology.<core_id>.compiler` default; absent everywhere means `gnu`. `llvm` builds the core's application image with the Zephyr SDK's Clang/LLVM toolchain and is accepted only for `os: zephyr` cores -- the loader refuses it for Yocto and bare-metal cores. Under sysbuild only the application image switches: `--emit build-plan` passes the image-scoped `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` (plus `-DALP_REQUESTED_COMPILER=llvm`, which the alp-sdk Zephyr module checks against the compiler the image actually configured), so MCUboot and TF-M stay on GCC. An `llvm` core needs the `llvm-toolchain` component of metadata/toolchains.json installed next to the GNU one; the plan lists it in `slices[].toolchain.components`."
         },
         "peripherals": {
           "type": "array",

@@ -637,10 +637,27 @@ Zephyr also reads the same choice as the CMake definition
 `TOOLCHAIN_VARIANT_COMPILER=llvm` (with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`),
 which `tan build` passes through with its `-D` option.
 
-The `board.yaml` field `cores.<id>.toolchain: llvm` does not select
-Clang yet: today it only changes the toolchain name written into the
-build plan and `system-manifest.yaml`.  Wiring it through is a later
-step of #3200.
+For a `board.yaml` project, select Clang per core instead:
+
+```yaml
+cores:
+  m55_he:
+    compiler: llvm      # gnu (default) | llvm; Zephyr cores only
+```
+
+The build plan then passes the variant to that core's application image
+only (`-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` under
+sysbuild), so MCUboot stays on GCC, and the configure fails if the image
+still ends up on GCC (for example from a stale build directory; rebuild
+with `--pristine`).  `toolchain: llvm` is refused: `toolchain` names the
+target (`arm-zephyr-eabi`), not the compiler.  A tan release that reads
+`compiler:` follows (#3200 step 4); until then build the plan with
+`tan build --plan-from <plan.json> --execute`, where the plan comes from
+`python -m alp_orchestrate --emit build-plan`.
+
+Setting `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment moves
+every image to Clang, so a sysbuild build with MCUboot now fails its
+configure on the MCUboot image.  Use `compiler: llvm` there.
 
 What to know before you use it:
 
@@ -657,7 +674,8 @@ What to know before you use it:
   which is harmless.  Any other `is being placed in` line in the link
   output means a section no linker script rule names: check it, it may
   be a DMA buffer outside the memory it needs.
-- **MCUboot** is planned to stay on GCC.
+- **MCUboot** stays on GCC; the alp-sdk Zephyr module fails the
+  configure of an MCUboot image that ended up on Clang.
 - **Known failure:** `examples/aen/aen-trace-runner` overflows FLASH by
   20440 B under Clang.
 

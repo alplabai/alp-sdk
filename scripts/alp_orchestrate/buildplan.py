@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .carveout import resolve_carve_outs
+from .compiler import LLVM_VARIANT, is_llvm, toolchain_components
 from .headers import (
     emit_dts_partitions,
     emit_dts_reservations,
@@ -50,6 +51,17 @@ _EXECUTION_POLICY = {
     "missingTool":    "skip",
     "nullCommand":    "skip",
 }
+
+
+def _execution_policy(slices_out: list[dict[str, Any]]) -> dict[str, str]:
+    """`_EXECUTION_POLICY`, plus `missingToolchainComponent: fail` when a
+    slice lists `toolchain.components` (#3200).  An llvm slice must not
+    build with a missing LLVM toolchain, and must not be skipped like a
+    missing tool either: the user asked for Clang.  Absent otherwise, so a
+    plan with no llvm core is byte-identical to before."""
+    if any("components" in s["toolchain"] for s in slices_out):
+        return {**_EXECUTION_POLICY, "missingToolchainComponent": "fail"}
+    return _EXECUTION_POLICY
 
 # The `${NAME}` tokens a plan consumer substitutes in a `planPathMode:
 # tokened` plan.  This emitter writes the first three; tan-cli also resolves
@@ -495,12 +507,19 @@ def _slice_toolchain(slice_: Slice) -> dict[str, Optional[str]]:
     if slice_.os == "zephyr" and slice_.toolchain:
         target_triple = slice_.toolchain
         compiler = f"{slice_.toolchain}-gcc"
-    return {
+    out: dict[str, Any] = {
         "targetTriple": target_triple,
         "compiler":     compiler,
         "sysroot":      None,
         "id":           slice_.toolchain,
     }
+    # `compiler: llvm` (#3200) only: a gnu slice keeps exactly the four keys
+    # above, so a plan without an llvm core is byte-identical to before.
+    if is_llvm(slice_):
+        out["compiler"] = "clang"
+        out["variant"] = LLVM_VARIANT
+        out["components"] = toolchain_components(slice_)
+    return out
 
 
 #: An artifact block that claims nothing.  Shared by the runtimes with
@@ -753,6 +772,10 @@ def emit_build_plan(
         GCC triple) is null, never guessed.  (These three sub-objects'
         keys were corrected from an accidental snake_case to camelCase
         to match the rest of this contract -- see the CHANGELOG.)
+      * `compiler: llvm` (#3200, additive to schemaVersion 1, emitted
+        only for an llvm slice so gnu-only plans are unchanged):
+        `toolchain.variant`/`toolchain.components` on the slice and
+        `executionPolicy.missingToolchainComponent` on the envelope.
       * Envelope provenance, additive to schemaVersion 1: `sdkVersion`
         (`metadata/sdk_version.yaml`'s `version:`, via `_sdk_version`)
         and `sdkCommit` (`git rev-parse --short HEAD` of this checkout,
@@ -1104,7 +1127,7 @@ def emit_build_plan(
         "boardYaml":       Path(board_yaml).as_posix(),
         "sku":             project.sku,
         "buildRoot":       build_root.as_posix(),
-        "executionPolicy": _EXECUTION_POLICY,
+        "executionPolicy": _execution_policy(slices_out),
         "slices":          slices_out,
         "sharedArtefacts": shared_out,
         "warnings":        warnings,

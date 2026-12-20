@@ -107,6 +107,9 @@ CASES = [
     # `cameras:` -> -DSHIELD (Zephyr) / cmake-args.txt; pins the resolver
     # output in the plan's command and its rendered cmake-args artefact.
     ("camera-firstlight.build-plan", ORCH, "tests/fixtures/cameras-select/board.yaml",   "build-plan"),
+    # `compiler: llvm` (#3200): image-scoped ZEPHYR_TOOLCHAIN_VARIANT under
+    # sysbuild + toolchain.components + missingToolchainComponent.
+    ("compiler-llvm.build-plan",    ORCH, "tests/fixtures/compiler-llvm/board.yaml",     "build-plan"),
 ]
 for _bid, _board in _PROJ_BOARDS:
     for _mode in _PROJ_MODES:

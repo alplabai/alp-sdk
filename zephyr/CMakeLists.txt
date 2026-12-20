@@ -17,6 +17,11 @@ include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_patch_guard.cmake)
 # set; alp_clang.cmake has the details.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
 
+# board.yaml `compiler:` guard (alp-sdk#3200): fail when an image's compiler is
+# not the one requested (stale cache, inherited variant) or MCUboot ended up on
+# Clang.  Before the CONFIG_ALP_SDK early return: MCUboot does not set it.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_compiler_guard.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits
