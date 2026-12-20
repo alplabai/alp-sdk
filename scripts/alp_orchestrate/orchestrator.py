@@ -22,8 +22,8 @@ from . import cameras as _cameras
 from .compiler import zephyr_compiler_defines
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
-from .secure import (emit_sysbuild_conf, emit_tfm_sysbuild_conf,
-                      sysbuild_default_signing_key, sysbuild_family_base_conf)
+from .secure import (emit_sysbuild_conf, sysbuild_default_signing_key,
+                      sysbuild_family_base_conf)
 
 
 def iter_buildable_slices(project: BoardProject):
@@ -403,13 +403,12 @@ def _slice_command(
         ]
         # ADR 0014 Phase-3 conf->build: wire the generated sysbuild
         # overlays into the build command itself.  `_shared_artefacts`
-        # emits the top-level overlay at build_root/alp_sysbuild.conf and
-        # the TF-M child overlay at build_root/sysbuild/tfm/tfm.conf.
-        # Pass --sysbuild whenever a sysbuild child image is configured (a
-        # `boot:` or `security.psa:` block), and point sysbuild at the
-        # top-level overlay only when it is non-empty (the TF-M overlay is
-        # picked up by sysbuild convention from its sysbuild/tfm/ path).
-        # Absent both, the stock per-family sysbuild defaults apply.
+        # emits the top-level overlay at build_root/alp_sysbuild.conf.
+        # Pass --sysbuild whenever a `boot:` block configures a sysbuild
+        # image, and point sysbuild at that overlay.  TF-M is not a
+        # sysbuild image on Zephyr v4.5.0: a `/ns` app image builds it
+        # from CONFIG_BUILD_WITH_TFM in its alp.conf (#3217).  Absent a
+        # `boot:` block, the stock per-family sysbuild defaults apply.
         #
         # Zephyr normally derives Python3_EXECUTABLE from the interpreter
         # that launched west (WEST_PYTHON). A pre-existing CMake cache can
@@ -427,7 +426,7 @@ def _slice_command(
         # `\U`/`\N` etc. in a Windows path as an invalid character escape)
         # at materialise time; the SDK never emits a bare fallback here.
         defines = ["-DPython3_EXECUTABLE=${PYTHON}"]
-        is_sysbuild = emit_sysbuild_conf(project) or emit_tfm_sysbuild_conf(project)
+        is_sysbuild = bool(emit_sysbuild_conf(project))
         if is_sysbuild:
             cmd.append("--sysbuild")
             if emit_sysbuild_conf(project):

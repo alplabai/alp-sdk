@@ -33,11 +33,53 @@ the Armv8-M security extension drawing the boundary.  M55-HE stays
 available for compute / inference offload via `<alp/mproc.h>` and
 `<alp/inference.h>` exactly as on AEN SKUs that don't enable TF-M.
 
-The orchestrator emits the TF-M sysbuild child image at
-`build/sysbuild/tfm/tfm.conf` when `security.psa.tfm: true`.  No
-per-core routing field is added to `security.psa:`; the M55-HP
-placement is implicit and documented at the schema, board-config doc,
-and security-audit-plan layers.
+When `security.psa.tfm: true`, the orchestrator writes
+`CONFIG_BUILD_WITH_TFM=y` into the app image's `alp.conf` (see the
+2026-12-20 amendment below; this sentence first named a sysbuild
+child-image overlay that Zephyr never read).  No per-core routing
+field is added to `security.psa:`; the M55-HP placement is implicit
+and documented at the schema, board-config doc, and
+security-audit-plan layers.
+
+### Amendment (2026-12-20, #3217): how TF-M is actually built
+
+The original wiring wrote `build/sysbuild/tfm/tfm.conf` with
+`SB_CONFIG_TFM=y`, `SB_CONFIG_TFM_BUILD_TYPE` and some
+`CONFIG_PSA_CRYPTO_*` / `CONFIG_ALP_SDK_PSA_ATTESTATION_*` lines.  It
+built no TF-M, for three reasons:
+
+- Sysbuild never reads that file: there is no `tfm` sysbuild image.
+- Zephyr v4.5.0 defines none of those symbols.
+- On v4.5.0 the non-secure app image builds TF-M itself, when
+  `CONFIG_BUILD_WITH_TFM=y`.  `modules/trusted-firmware-m/Kconfig.tfm`
+  makes that symbol depend on `TRUSTED_EXECUTION_NONSECURE` (selected
+  by a `/ns` board variant), on a non-empty `TFM_BOARD` port and on
+  `ARM_TRUSTZONE_M`.
+
+The decision above (TrustZone-M on the application core) stands.  The
+mechanism is now:
+
+- **Validator.** `tfm: true` needs a Zephyr core whose board target is
+  a `/ns` variant.  Without one it is refused at load time, naming the
+  targets.  No `alp_e1m_*` board has a `/ns` variant and `TFM_BOARD`
+  has no Alif Ensemble port, so the flag is refused on every E1M-AEN,
+  V2N and V2M SKU today.  The alp-sdk west manifest does not pull the
+  `trusted-firmware-m` module either.  Adding a `/ns` target needs an
+  upstream (or Alif) TF-M platform port first; the SDK does not invent
+  one.
+- **Emitter.** `emit_tfm_conf` (`--emit tfm-conf`) returns
+  `CONFIG_BUILD_WITH_TFM=y`, plus the
+  `CONFIG_TFM_CMAKE_BUILD_TYPE_<RELEASE|DEBUG|MINSIZEREL>=y` choice
+  member when `boot.build_type` is set.  These lines are appended to
+  the `alp.conf` of each `/ns` Zephyr core.  No sysbuild file is
+  written, and TF-M no longer turns on `--sysbuild` by itself.
+- **Not wired yet.** `persistent_slots`, `its_storage`, `ps_storage`
+  and `attestation_root` are still validated, but Zephyr v4.5.0 has no
+  Kconfig symbol that matches them.  TF-M's partitions keep their
+  upstream defaults.
+- **Residual.** The planner can check for `/ns` but not for a
+  `TFM_BOARD` port.  On a `/ns` target without one, Zephyr's Kconfig
+  drops `BUILD_WITH_TFM` and prints only a warning.
 
 ## Consequences
 
@@ -101,4 +143,4 @@ justify the cross-cutting cost.
 - [Armv8-M Security Extension](https://developer.arm.com/documentation/100690/0201/Memory-protection-unit-MPU--and-Security-Attribution-Unit--SAU--) —
   upstream reference for the TrustZone-M split.
 - [Trusted Firmware-M](https://www.trustedfirmware.org/projects/tf-m/) —
-  upstream TF-M project the sysbuild child image consumes.
+  upstream TF-M project that Zephyr's `BUILD_WITH_TFM` builds.

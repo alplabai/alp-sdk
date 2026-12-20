@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-Unit tests for scripts/alp_orchestrate/ -- security.psa: TF-M sysbuild
-overlay emission + cross-field validation (emit_tfm_sysbuild_conf(), v0.6).
+Unit tests for scripts/alp_orchestrate/ -- security.psa: TF-M app-image
+Kconfig emission (emit_tfm_conf(), #3217) + cross-field validation (v0.6).
 
 Split out of the orchestrator test suite as part of issue #460 / #673
 Phase 3 (module-size reduction).
@@ -27,10 +27,16 @@ from _orchestrate_support import REPO, V2N_HAPPY, _write_board  # noqa: E402
 
 from alp_orchestrate import (                       # noqa: E402
     OrchestratorError,
-    emit_tfm_sysbuild_conf,
+    emit_tfm_conf,
     load_board_yaml,
 )
 from alp_orchestrate.buildplan import _shared_artefacts  # noqa: E402
+from alp_orchestrate.kconfig import _slice_alp_conf  # noqa: E402
+from alp_orchestrate.secure import (  # noqa: E402
+    is_nonsecure_board_target,
+    tfm_host_cores,
+)
+from alp_orchestrate.validate import _validate_consistency  # noqa: E402
 
 
 # ---------------------------------------------------------------------
@@ -66,46 +72,64 @@ security:
     persistent_slots: 32
     its_storage: psa_its
     ps_storage: psa_ps
-    tfm: true
+    tfm: false
     attestation_root: tfm_internal
 """
 
 
-def test_emit_tfm_sysbuild_conf_happy_path(tmp_path: Path) -> None:
-    """Happy path: AEN301 + security.psa.tfm: true emits a TF-M
-    sysbuild overlay with the expected SB_/CONFIG_ lines."""
+def _tfm_on_ns(project, core: str = "m55_hp"):
+    """Turn `tfm` on and move @p core to a `/ns` variant of its board
+    target, in memory.  No E1M board target has a `/ns` variant (#3217),
+    so this is the only way to reach the TF-M emit path."""
+    project.security["psa"]["tfm"] = True
+    project.cores[core].board = f"{project.cores[core].board}/ns"
+    return project
+
+
+# Every symbol emit_tfm_conf may write, each one defined by Zephyr v4.5.0's
+# modules/trusted-firmware-m/Kconfig.tfm (BUILD_WITH_TFM + the
+# TFM_CMAKE_BUILD_TYPE choice).
+_TFM_DEFINED_SYMBOLS = {
+    "CONFIG_BUILD_WITH_TFM",
+    "CONFIG_TFM_CMAKE_BUILD_TYPE_RELEASE",
+    "CONFIG_TFM_CMAKE_BUILD_TYPE_DEBUG",
+    "CONFIG_TFM_CMAKE_BUILD_TYPE_MINSIZEREL",
+}
+
+
+def _assigned_symbols(text: str) -> set[str]:
+    return {ln.split("=", 1)[0] for ln in text.splitlines()
+            if ln and not ln.startswith("#")}
+
+
+def test_emit_tfm_conf_happy_path(tmp_path: Path) -> None:
+    """#3217: on a `/ns` target, `tfm: true` emits CONFIG_BUILD_WITH_TFM=y
+    and nothing Zephyr v4.5.0 does not define -- no SB_CONFIG_TFM*, no
+    CONFIG_PSA_CRYPTO_*, no CONFIG_ALP_SDK_PSA_ATTESTATION_*."""
     path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
-    project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
+    project = _tfm_on_ns(load_board_yaml(path))
+    out = emit_tfm_conf(project)
 
-    # Core sysbuild knobs.
-    assert "SB_CONFIG_TFM=y" in out
-    assert "SB_CONFIG_TFM_BUILD_TYPE=Release" in out
-
-    # PSA slot count + ITS/PS backing stores.
-    assert "CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT=32" in out
-    assert 'CONFIG_PSA_CRYPTO_ITS_BACKING_STORE="psa_its"' in out
-    assert 'CONFIG_PSA_CRYPTO_PS_BACKING_STORE="psa_ps"' in out
-
-    # TF-M internal attestation root surfaced (no AEN SKU fits OPTIGA).
-    assert "CONFIG_ALP_SDK_PSA_ATTESTATION_TFM_INTERNAL=y" in out
-    # And the OPTIGA bridge is NOT selected.
-    assert "optiga_trust_m_bridge" not in out
+    assert "CONFIG_BUILD_WITH_TFM=y" in out
+    assert _assigned_symbols(out) <= _TFM_DEFINED_SYMBOLS
+    assert "SB_CONFIG" not in out
+    # No boot.build_type -> Zephyr's choice default stays.
+    assert "TFM_CMAKE_BUILD_TYPE" not in out
 
 
-def test_emit_tfm_sysbuild_conf_absent_emits_nothing(tmp_path: Path) -> None:
-    """No security.psa: block -> empty string + no file written."""
+def test_emit_tfm_conf_absent_emits_nothing(tmp_path: Path) -> None:
+    """No security.psa: block -> empty string."""
     path = _write_board(tmp_path, V2N_HAPPY)
     project = load_board_yaml(path)
-    assert emit_tfm_sysbuild_conf(project) == ""
+    assert emit_tfm_conf(project) == ""
 
 
-def test_emit_tfm_sysbuild_conf_tfm_false_emits_nothing(
+def test_emit_tfm_conf_tfm_false_emits_nothing(
     tmp_path: Path,
 ) -> None:
     """`security.psa:` block present but `tfm: false` -> empty.
 
-    PSA Crypto runs non-secure-only (mbedTLS) -- no child image.
+    PSA Crypto runs non-secure-only (mbedTLS) -- no TF-M image.
     """
     body = """
         name: test-aen301-no-tfm
@@ -122,7 +146,66 @@ def test_emit_tfm_sysbuild_conf_tfm_false_emits_nothing(
     """
     path = _write_board(tmp_path, body)
     project = load_board_yaml(path)
-    assert emit_tfm_sysbuild_conf(project) == ""
+    assert emit_tfm_conf(project) == ""
+    assert "BUILD_WITH_TFM" not in _slice_alp_conf(
+        project, project.cores["m55_hp"])
+
+
+@pytest.mark.parametrize("sku,core", [
+    ("E1M-AEN301", "m55_hp"),
+    ("E1M-AEN801", "m55_hp"),
+    ("E1M-V2N101", "m33_sm"),
+])
+def test_security_psa_tfm_refused_without_ns_target(
+    tmp_path: Path, sku: str, core: str,
+) -> None:
+    """#3217: no E1M board target has a `/ns` variant, and Zephyr v4.5.0
+    builds TF-M only from a non-secure app image -- `tfm: true` must be
+    refused at load time, naming the targets, instead of building
+    firmware with no secure image."""
+    path = _write_board(tmp_path, f"""
+        name: test-tfm-refused
+        som:
+          sku: {sku}
+        cores:
+          {core}:
+            os: zephyr
+            app: ./{core}
+        security:
+          psa:
+            tfm: true
+    """)
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(path)
+    msg = str(excinfo.value)
+    assert "security.psa.tfm: true" in msg
+    assert "/ns" in msg
+    assert sku in msg
+    assert f"{core}: " in msg
+
+
+def test_security_psa_tfm_accepted_on_ns_target(tmp_path: Path) -> None:
+    """The validator passes once a Zephyr core sits on a `/ns` target, and
+    only that core's alp.conf gains CONFIG_BUILD_WITH_TFM=y."""
+    path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
+    project = _tfm_on_ns(load_board_yaml(path))
+    _validate_consistency(project)
+    assert tfm_host_cores(project) == ["m55_hp"]
+    assert "CONFIG_BUILD_WITH_TFM=y" in _slice_alp_conf(
+        project, project.cores["m55_hp"])
+    assert "BUILD_WITH_TFM" not in _slice_alp_conf(
+        project, project.cores["m55_he"])
+
+
+@pytest.mark.parametrize("board,expected", [
+    ("mps2/an521/cpu0/ns", True),
+    ("alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp", False),
+    ("alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp/ns", True),
+    ("nsboard", False),
+    (None, False),
+])
+def test_is_nonsecure_board_target(board, expected) -> None:
+    assert is_nonsecure_board_target(board) is expected
 
 
 def test_security_psa_schema_round_trip(tmp_path: Path) -> None:
@@ -134,7 +217,7 @@ def test_security_psa_schema_round_trip(tmp_path: Path) -> None:
     assert psa["persistent_slots"] == 32
     assert psa["its_storage"] == "psa_its"
     assert psa["ps_storage"] == "psa_ps"
-    assert psa["tfm"] is True
+    assert psa["tfm"] is False
     assert psa["attestation_root"] == "tfm_internal"
 
 
@@ -154,12 +237,11 @@ def test_security_psa_its_storage_resolves_to_memory_map(
         security:
           psa:
             its_storage: mram_main
-            tfm: true
+            tfm: false
     """
     path = _write_board(tmp_path, body)
     project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
-    assert 'CONFIG_PSA_CRYPTO_ITS_BACKING_STORE="mram_main"' in out
+    assert project.security["psa"]["its_storage"] == "mram_main"
 
 
 def test_security_psa_its_storage_unknown_reference_rejected(
@@ -212,7 +294,7 @@ def test_security_psa_ps_storage_unknown_reference_rejected(
     assert "security.psa.ps_storage" in str(excinfo.value)
 
 
-def _its_ospi0_board(sku: str) -> str:
+def _its_ospi0_board(sku: str, tfm: bool = True) -> str:
     return f"""
         name: test-{sku.lower()}-its-ospi0
         som:
@@ -224,7 +306,7 @@ def _its_ospi0_board(sku: str) -> str:
         security:
           psa:
             its_storage: ospi0
-            tfm: true
+            tfm: {'true' if tfm else 'false'}
     """
 
 
@@ -284,10 +366,9 @@ def test_security_psa_its_storage_accepted_on_assembled_ospi(
     tmp_path: Path,
 ) -> None:
     """E1M-AEN803 fits `ospi0` (`assembled: true`) -- unaffected."""
-    path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN803"))
+    path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN803", tfm=False))
     project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
-    assert 'CONFIG_PSA_CRYPTO_ITS_BACKING_STORE="ospi0"' in out
+    assert project.security["psa"]["its_storage"] == "ospi0"
 
 
 def test_security_psa_its_storage_accepted_on_optional_ospi(
@@ -295,10 +376,9 @@ def test_security_psa_its_storage_accepted_on_optional_ospi(
 ) -> None:
     """E1M-AEN301 declares `ospi0` `assembled: optional` -- `optional`
     is not the literal `False` the guard keys on, so it stays legal."""
-    path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN301"))
+    path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN301", tfm=False))
     project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
-    assert 'CONFIG_PSA_CRYPTO_ITS_BACKING_STORE="ospi0"' in out
+    assert project.security["psa"]["its_storage"] == "ospi0"
 
 
 def test_security_psa_attestation_optiga_rejected_when_som_lacks_it(
@@ -358,31 +438,20 @@ def test_security_psa_attestation_optiga_rejected_when_som_lacks_it(
     assert "E1M-AEN301" in msg
 
 
-def test_security_psa_materialise_writes_tfm_conf(tmp_path: Path) -> None:
-    """`_shared_artefacts()` (the single source both the build-plan emit
-    and an external materialiser read from) carries
-    build/sysbuild/tfm/tfm.conf when security.psa.tfm: true, and skips
-    it otherwise."""
+def test_security_psa_materialise_writes_no_sysbuild_tfm_conf(
+    tmp_path: Path,
+) -> None:
+    """#3217: `_shared_artefacts()` (the single source both the build-plan
+    emit and an external materialiser read from) never writes the old
+    build/sysbuild/tfm/tfm.conf -- sysbuild never read it.  TF-M rides
+    the `/ns` slice's alp.conf instead."""
     path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
-    project = load_board_yaml(path)
-    build_root = tmp_path / "build"
-    shared = dict(_shared_artefacts(project, build_root))
-
-    tfm_conf = build_root / "sysbuild" / "tfm" / "tfm.conf"
-    assert tfm_conf in shared, "TF-M overlay not emitted"
-    text = shared[tfm_conf]
-    assert "SB_CONFIG_TFM=y" in text
-    assert "CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT=32" in text
-
-
-def test_security_psa_materialise_skips_when_absent(tmp_path: Path) -> None:
-    """No security.psa: -> no sysbuild/tfm/tfm.conf artefact."""
-    path = _write_board(tmp_path, V2N_HAPPY)
-    project = load_board_yaml(path)
+    project = _tfm_on_ns(load_board_yaml(path))
     build_root = tmp_path / "build"
     shared = dict(_shared_artefacts(project, build_root))
 
     assert (build_root / "sysbuild" / "tfm" / "tfm.conf") not in shared
+    assert not any("tfm" in p.as_posix() for p in shared)
 
 
 def test_security_psa_build_type_inherits_from_boot(tmp_path: Path) -> None:
@@ -403,13 +472,14 @@ def test_security_psa_build_type_inherits_from_boot(tmp_path: Path) -> None:
             key_file: keys/dev.pem
         security:
           psa:
-            tfm: true
+            tfm: false
             its_storage: mram_main
     """
     path = _write_board(tmp_path, body)
-    project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
-    assert "SB_CONFIG_TFM_BUILD_TYPE=Debug" in out
+    project = _tfm_on_ns(load_board_yaml(path))
+    out = emit_tfm_conf(project)
+    assert "CONFIG_TFM_CMAKE_BUILD_TYPE_DEBUG=y" in out
+    assert _assigned_symbols(out) <= _TFM_DEFINED_SYMBOLS
 
 
 
@@ -451,7 +521,8 @@ def test_security_psa_attestation_optiga_accepted_when_fitted(
 ) -> None:
     """Accept path: E1M-V2N101 ships OPTIGA fitted (no `assembled: false`,
     `capabilities.optiga_trust_m: true`), so an `optiga_trust_m` attestation
-    root loads and the TF-M overlay selects the OPTIGA bridge."""
+    root loads.  The root has no Kconfig wiring yet (#3217), so the TF-M
+    lines name no OPTIGA symbol."""
     path = _write_board(tmp_path, """
         name: test-v2n101-optiga
         som:
@@ -463,12 +534,13 @@ def test_security_psa_attestation_optiga_accepted_when_fitted(
         security:
           psa:
             attestation_root: optiga_trust_m
-            tfm: true
+            tfm: false
     """)
     project = load_board_yaml(path)
-    out = emit_tfm_sysbuild_conf(project)
-    assert "CONFIG_ALP_SDK_PSA_ATTESTATION_OPTIGA=y" in out
-    assert "optiga_trust_m_bridge" in out
+    assert project.security["psa"]["attestation_root"] == "optiga_trust_m"
+    out = emit_tfm_conf(_tfm_on_ns(project, core="m33_sm"))
+    assert _assigned_symbols(out) <= _TFM_DEFINED_SYMBOLS
+    assert "OPTIGA" not in out
 
 
 def test_security_psa_surfaces_a_failing_memory_map_resolution(

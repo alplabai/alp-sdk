@@ -58,6 +58,7 @@ from .models import BoardProject, OrchestratorError, Slice
 from .ownership import project_m33_overlay
 from .paths import REPO
 from .partition import resolve_storage_partitions
+from .secure import emit_tfm_conf, tfm_host_cores
 from .slugs import (
     _BLOCK_SLUGS,
     _board_define_slug,
@@ -2203,6 +2204,9 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     # board.yaml build:/cache:/runtime: (#3204); conflict checks need the
     # fragment so far and the app's own conf files.
     lines.extend(_build_choices.emit_build_choices(project, slice_, lines))
+    # security.psa.tfm: TF-M is built from inside a `/ns` app image (#3217).
+    if slice_.core_id in tfm_host_cores(project):
+        lines.extend(emit_tfm_conf(project).splitlines())
     lines.extend(_emit_storage(project))
     lines.extend(_emit_ota(project))
     # Passed the fragment built so far: a per-module log-level override is

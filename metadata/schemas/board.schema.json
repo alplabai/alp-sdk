@@ -283,13 +283,13 @@
         "psa": {
           "type": "object",
           "additionalProperties": false,
-          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator emits a TF-M sysbuild child-image overlay at `build/sysbuild/tfm/tfm.conf` (SB_CONFIG_TFM + CONFIG_PSA_CRYPTO_*); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).",
+          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator appends `CONFIG_BUILD_WITH_TFM=y` to the alp.conf of each Zephyr core on a non-secure (`/ns`) board target, and refuses the flag when there is no such core (#3217); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).  `persistent_slots`, `its_storage`, `ps_storage` and `attestation_root` are validated but not yet wired to Kconfig.",
           "properties": {
             "persistent_slots": {
               "type": "integer",
               "minimum": 0,
               "default": 16,
-              "description": "Number of PSA Crypto persistent key slots (emits CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT)."
+              "description": "Number of PSA Crypto persistent key slots.  Not yet wired to Kconfig: Zephyr v4.5.0 has no matching symbol (#3217)."
             },
             "its_storage": {
               "type": "string",
@@ -302,7 +302,7 @@
             "tfm": {
               "type": "boolean",
               "default": false,
-              "description": "Enable the TF-M secure-side partition image.  When true the orchestrator emits SB_CONFIG_TFM_BUILD_TYPE + a sysbuild child image; when false PSA Crypto runs entirely non-secure (mbedTLS-only)."
+              "description": "Build the TF-M secure image.  Zephyr v4.5.0 builds TF-M only from inside the app image of a non-secure (`/ns`) board target with a TF-M port (TFM_BOARD), so true needs a Zephyr core on such a target and is refused otherwise; no E1M-AEN, V2N or V2M board target has one today (#3217).  When false PSA Crypto runs entirely non-secure (mbedTLS-only)."
             },
             "attestation_root": {
               "type": "string",
@@ -351,7 +351,7 @@
           "type": "string",
           "enum": ["Release", "Debug", "MinSizeRel"],
           "default": "Release",
-          "description": "Build flavour propagated to sysbuild child images (MCUboot + TF-M).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
+          "description": "Build flavour propagated to MCUboot and, when `security.psa.tfm` builds it, to TF-M (CONFIG_TFM_CMAKE_BUILD_TYPE_*).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
         }
       }
     },
@@ -854,7 +854,7 @@
         "build": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers MCUboot and TF-M.  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
           "properties": {
             "optimization": {
               "type": "string",

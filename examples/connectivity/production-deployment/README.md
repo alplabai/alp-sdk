@@ -72,7 +72,7 @@ ships, the device refuses any OTA claiming version < 1, even if
 it's signed correctly. `${MENDER_TENANT_TOKEN}` never lives in
 the repo; Yocto builds set it in `conf/local.conf`, Zephyr injects it at provisioning.
 
-### `security.psa:` -- TF-M with an internal attestation root
+### `security.psa:` -- PSA key storage, TF-M off on this SKU
 
 ```yaml
 security:
@@ -80,22 +80,31 @@ security:
     persistent_slots: 32
     its_storage:      mram_main
     ps_storage:       mram_main
-    tfm:              true
-    attestation_root: tfm_internal
+    tfm:              false
+    attestation_root: none
 ```
 
-`tfm: true` lands TF-M's secure-partition image as a sysbuild
-child build. Internal Trusted Storage (PSA persistent keys) and
-Protected Storage (encrypted-at-rest app credentials) both back
-to on-die MRAM: E1M-AEN801 has no OSPI flash fitted (`ospi0`/
-`ospi1` are both `assembled: false` in its SoM preset), so
-`ps_storage` cannot point at `ospi0` on this SKU. The attestation
-root is TF-M's internal secure storage: E1M-AEN801 lists the OPTIGA
-Trust M under `on_module:` but the part is not fitted (`assembled:
-false`), and the loader refuses `attestation_root: optiga_trust_m` on a
-SKU that does not carry it (#2316). Every E1M-AEN SKU shares one SoM
-PCB on which the OPTIGA is DNP (#2958), so `tfm_internal` is the
-attestation root on all of them.
+TF-M is off because no E1M-AEN board target can build it yet
+(#3217). Zephyr v4.5.0 builds TF-M only from inside the app image of a
+non-secure (`/ns`) board target with a TF-M port (`TFM_BOARD`), and no
+`alp_e1m_aen*` target has a `/ns` variant. The loader therefore refuses
+`tfm: true` here instead of building firmware that has no secure image,
+and PSA Crypto runs non-secure (mbedTLS-only). The example keeps the
+block to show its shape. Once an AEN `/ns` target exists, set
+`tfm: true` and `attestation_root: tfm_internal`, and TF-M shares
+`m55_hp` through TrustZone-M (ADR 0013).
+
+Internal Trusted Storage (PSA persistent keys) and Protected Storage
+(encrypted-at-rest app credentials) are both meant to back to on-die
+MRAM. E1M-AEN801 has no OSPI flash fitted (`ospi0`/`ospi1` are both
+`assembled: false` in its SoM preset), so `ps_storage` cannot point at
+`ospi0` on this SKU. The storage fields are validated but not yet
+wired to Kconfig. `optiga_trust_m` is not an option for the attestation
+root either: E1M-AEN801 lists the OPTIGA Trust M under `on_module:`, but
+the part is not fitted (`assembled: false`), and the loader refuses
+`attestation_root: optiga_trust_m` on a SKU that does not carry it
+(#2316). Every E1M-AEN SKU shares one SoM PCB on which the OPTIGA is
+DNP (#2958).
 
 ### `storage:` -- explicit partition table
 

@@ -249,24 +249,33 @@ security:
     persistent_slots: 32
     its_storage: psa_its
     ps_storage: psa_ps
-    tfm: true
-    attestation_root: tfm_internal
+    tfm: false
 """
 
 
 def test_sysbuild_and_tfm_conditional_shared_artefacts_conform(tmp_path: Path):
-    """`boot:` (-> build/alp_sysbuild.conf) and `security.psa.tfm: true`
-    (-> build/sysbuild/tfm/tfm.conf) are both conditional sharedArtefacts
-    (absence-emits-nothing); combined on one project they both appear,
-    and the plan still validates against the schema."""
+    """`boot:` (-> build/alp_sysbuild.conf) is a conditional sharedArtefact;
+    `security.psa.tfm` never adds one (#3217: TF-M is built from the /ns
+    app image's alp.conf, not a sysbuild overlay).  With TF-M on (a `/ns`
+    target forced in memory -- no E1M board has one) the plan still
+    validates and the TF-M lines land in that slice's alp.conf only."""
     path = _write_board(tmp_path, AEN301_MCUBOOT_AND_TFM)
     project = load_board_yaml(path)
+    project.security["psa"]["tfm"] = True
+    project.cores["m55_hp"].board = (
+        f"{project.cores['m55_hp'].board}/ns")
     plan = json.loads(emit_build_plan(
         project, board_yaml=path, build_root=Path("build")))
 
     shared_paths = {a["path"] for a in plan["sharedArtefacts"]}
     assert any(p.endswith("alp_sysbuild.conf") for p in shared_paths)
-    assert any(p.endswith("sysbuild/tfm/tfm.conf") for p in shared_paths)
+    assert not any("tfm" in p for p in shared_paths)
+
+    def _alp_conf(core: str) -> str:
+        slice_ = next(s for s in plan["slices"] if s["coreId"] == core)
+        return "".join(a["contents"] for a in slice_["configArtefacts"])
+    assert "CONFIG_BUILD_WITH_TFM=y" in _alp_conf("m55_hp")
+    assert "CONFIG_BUILD_WITH_TFM" not in _alp_conf("m55_he")
 
     validator = jsonschema.Draft202012Validator(
         _schema(), format_checker=jsonschema.FormatChecker())

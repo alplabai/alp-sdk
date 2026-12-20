@@ -21,6 +21,7 @@ from . import libraries as _library_layer
 from .models import OrchestratorError, Slice
 from .orchestrator import STOCK_IMAGE_APP, STOCK_SHIM_APP
 from .paths import METADATA_ROOT, REPO
+from .secure import tfm_host_cores, tfm_requested
 from .topology import _core_os_choices, _cross_class_os
 
 if TYPE_CHECKING:
@@ -117,6 +118,8 @@ def _validate_consistency(project: "BoardProject") -> None:
     6. `cores.<id>.build:` / `cache:` / `runtime:` /
        `memory.workqueue_stack_kib` only on a Zephyr core (#3204), and
        `cache.<x>: true` only on a core that has that cache.
+    7. `security.psa.tfm: true` needs a Zephyr core on a `/ns` board
+       target (#3217; see `_enforce_tfm_target`).
 
     Also enforces the `extra_libraries:` invariants the schema can't
     cleanly express (P2.1):
@@ -308,6 +311,33 @@ def _validate_consistency(project: "BoardProject") -> None:
     # ---- Rule 6: per-core build choices are Zephyr-only (#3204) ---
     for core_id, slice_ in project.cores.items():
         _enforce_zephyr_build_choices(project, core_id, slice_)
+
+    # ---- Rule 7: security.psa.tfm needs a TF-M capable target ----
+    _enforce_tfm_target(project)
+
+
+def _enforce_tfm_target(project: "BoardProject") -> None:
+    """Refuse `security.psa.tfm: true` when no core can build TF-M (#3217).
+
+    Zephyr v4.5.0 builds TF-M only from a non-secure app image
+    (`CONFIG_BUILD_WITH_TFM` depends on `TRUSTED_EXECUTION_NONSECURE` and a
+    `TFM_BOARD` port), i.e. on a `/ns` board target.  Without one the flag
+    built nothing and said nothing, so it is refused here instead.
+    """
+    if not tfm_requested(project) or tfm_host_cores(project):
+        return
+    targets = sorted(f"{core_id}: {s.board}"
+                     for core_id, s in project.cores.items()
+                     if s.os == "zephyr" and s.board)
+    raise OrchestratorError(
+        "board.yaml `security.psa.tfm: true` needs a Zephyr core whose "
+        "board target is a non-secure (`/ns`) variant with a TF-M port "
+        "(Zephyr's TFM_BOARD); Zephyr v4.5.0 builds TF-M only from inside "
+        f"such an image.  SoM {project.sku} has none "
+        f"(Zephyr targets: {', '.join(targets) or 'none'}).  Set "
+        "`tfm: false` (PSA Crypto then runs non-secure, mbedTLS-only) or "
+        "pick a SoM whose board target has a `/ns` variant.  See "
+        "docs/adr/0013-tfm-boundary-m55-hp-trustzone.md.")
 
 
 # Per-core blocks whose only emitter is the Zephyr alp.conf (#3204).  The

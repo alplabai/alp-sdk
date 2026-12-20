@@ -202,19 +202,6 @@ _ALLOWLIST: set[str] = {
     # OLD per-file config looked like before board.yaml replaced it.
     "ALP_SDK_USE_LWRB",
     "ALP_SDK_USE_NANOPB",
-    # docs/board-config-features.md's PSA-attestation section names the
-    # exact Kconfig line and driver-path comment
-    # scripts/alp_orchestrate/secure.py emits for `attestation_root:
-    # optiga_trust_m` -- the doc accurately describes the generator's
-    # output, but no zephyr/kconfigs/*.kconfig defines a bare `config
-    # ALP_SDK_PSA_ATTESTATION_OPTIGA`, and the
-    # `src/security/optiga_trust_m_bridge.c` the emitted comment cites
-    # does not exist (only the probe-only `chips/optiga_trust_m/
-    # optiga_trust_m.c` chip driver is real, see #1164). A real, separate
-    # gap from #1228 -- allowlisted rather than silently
-    # re-widening the harvest, pending a maintainer decision to finish
-    # the PSA<->OPTIGA wiring or mark it not-yet-implemented in the doc.
-    "ALP_SDK_PSA_ATTESTATION_OPTIGA",
     # docs/gd32-bridge.md's recovery-runbook narration names this env var
     # read by tan-cli's flash_cmd.py (a different repo,
     # python/tan/commands/flash_cmd.py's REQUIRE_DPIDR_ENV, tan-cli#589),
