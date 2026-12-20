@@ -32,8 +32,9 @@ itself, so you don't need to pick a device manually. This needs no MRAM
 write and does not go through SETOOLS.
 
 Prefer `west attach` over `west debug` on a board that's already running:
-a J-Link `reset` can perturb the SES / boot state (the exact
-`AIRCR.SYSRESETREQ` reset scope — SES vs. M55-only — is unresolved, see
+J-Link `r` / `RSetType 2` reboots the whole device, the SES included
+(mechanism unverified; an `AIRCR.SYSRESETREQ` write over OpenOCD is ignored
+on both M55 cores, alp-sdk#3201, see
 [`aen-bench-bringup.md`](aen-bench-bringup.md)) — `west debug` resets
 before attaching, so it risks that disturbance; `west attach` does not.
 

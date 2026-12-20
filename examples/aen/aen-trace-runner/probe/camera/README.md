@@ -48,7 +48,9 @@ scripts/bench/aen/openocd-ram-run.sh <build-dir> he
 ```
 
 Resolve the board's USB path fresh from `labgrid-client -p <place> show` per the script's own
-header; do not reuse a path from a doc or a previous run. Board under test: **E1M-AEN803
+header; do not reuse a path from a doc or a previous run. If the script exits 6, the core was
+not in a clean state (for example an earlier crash left it in Handler mode) and nothing was
+loaded; the script cannot reset the core. Pulse nRESET as its message says, then run it again. Board under test: **E1M-AEN803
 2026W36-0009**. Read `ram_console_buf` over SWD after the run -- this board's console FTDI passes
 zero bytes, so a UART capture will show nothing (`prj.conf` sets `CONFIG_RAM_CONSOLE=y` /
 `CONFIG_UART_CONSOLE=n` for exactly this reason).
