@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build-only regression for aen-core-microbench on the REAL E1M-AEN803 board
+# targets: the M55-HE (ITCM RAM-run overlay + RAM console) and the M55-HP
+# (ITCM-linked HP ATOC + UART5 console).  The benchmark run itself is a bench
+# RAM-run / ATOC flash, not a CI run.  It is filtered OUT of the native_sim PR
+# gate: the only platforms allowed are the AEN803 M55 boards, which the
+# native_sim twister run never selects.
+#
+# NOTE: the platform ids below MUST match the board .yaml `identifier` exactly
+# (zephyr/boards/alp/e1m_aen803_m55_h?/..._rtss_h?.yaml) or twister silently
+# skips the scenario.
+
+sample:
+  name: aen-core-microbench
+  description: |
+    Core micro-benchmarks for the E1M-AEN803 (Alif Ensemble E8) M55-HE and
+    M55-HP: memcpy/memset at 64 B / 1 KiB / 64 KiB aligned and misaligned,
+    CRC-32 table vs bitwise, f32 and q15 multiply-add, k_sem ping-pong.  DWT
+    cycle counts, best and median of 20, one checksummed BENCH line per result.
+    The fixed app for the #3205 build-configuration matrix.
+
+tests:
+  alp_sdk.examples.aen.core_microbench.aen:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - bench
+    build_only: true   # the timings come from a bench run, not CI.

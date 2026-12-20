@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * aen-core-microbench, E1M-AEN803 M55-HE: Flow C RAM-run.  The SoC default
+ * puts code in MRAM (XIP); retarget the code region to the HE ITCM so the
+ * image links at 0x0 and runs from RAM (`tan flash --ram`), as
+ * examples/aen/aen-inference-latency does.  This is the "ITCM" side of the
+ * #3205 XIP-vs-ITCM comparison.
+ *
+ * PATH-REFERENCE form (&itcm): the phandle form <&itcm> leaves FLASH_SIZE at
+ * 0 and the image overflows the empty FLASH region at link time.  The
+ * code-partition is deleted because this is not an MCUboot slot image.
+ */
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+};

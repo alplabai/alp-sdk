@@ -4,13 +4,19 @@ Reference applications for the E1M-AEN family (lead part: Alif
 Ensemble E8 -- dual-M55 + Ethos-U85/U55 NPUs, on-module ISP /
 camera path, GPU2D).  Build any of these against an E1M-AEN SoM
 populated on the E1M-EVK board; where an example ships a
-per-example `board.yaml` (11 of the 90 directories here), that
+per-example `board.yaml` (11 of the 91 directories here), that
 file carries the exact SKU + board.
 
-Examples with a `board.yaml` build from their own directory with `tan build`
-The rest are standalone Zephyr apps with no `board.yaml`, so they are not
-buildable with `tan build`; their READMEs give a `west build` recipe that works
-from an alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
+Examples with a `board.yaml` build from their own directory with `tan build`.
+The rest are standalone Zephyr apps with no `board.yaml`. A single-image app of
+that kind (one Zephyr image, built from its own `prj.conf` and `boards/` files)
+builds with `tan build --board <qualified-target>`, for example
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`. Apps that need sysbuild or
+an extra Kconfig/devicetree fragment (`EXTRA_CONF_FILE` / `EXTRA_DTC_OVERLAY_FILE`),
+such as `aen-mcuboot-smoke`, `aen-inference-latency`, `aen-inference-energy`,
+`aen-isp-capture` and `aen-power-stop`, give their own build recipe in their README;
+follow that. Some READMEs still give the older `west build` recipe, which works from an
+alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
 core, `tan` also builds the SDK's idle `alp-stock-shim` image for the M55-HP;
 see [`docs/heterogeneous-builds.md`](../../docs/heterogeneous-builds.md).
 
@@ -27,6 +33,7 @@ full reference applications over the portable `<alp/*>` or standard Zephyr APIs.
 | [`aen-trace-runner`](aen-trace-runner/)            | **bench** -- Trace Runner, the exhibition endless-runner game: M55-HE game + HUD, M55-HP camera + Ethos-U55 MoveNet pose input, bare-metal Cortex-A32 3D renderer on the RK055HDMIPI4MA0 panel; built from this directory and flashed onto an E1M-AEN803 (2026W36-0009): 30.0 fps, 0 dropped frames over three cold boots (2026-09-29). |
 | [`aen-mcuboot-smoke`](aen-mcuboot-smoke/)          | **bench** -- production secure-boot chain `SES -> MCUboot -> slot0 -> app` on the E8 (SE root-of-trust, `sysbuild/aen`); RESULT PASS end-to-end. |
 | [`aen-hp-core-smoke`](aen-hp-core-smoke/)          | **bench** -- first light on the second M55 (RTSS-HP); the other single-core AEN apps run on the M55-HE. |
+| [`aen-core-microbench`](aen-core-microbench/)      | **bench** -- DWT cycle counts on the E1M-AEN803 M55-HE (RAM-run, RAM console) and M55-HP (UART5): memcpy/memset 64 B-64 KiB aligned and misaligned, CRC-32 table vs bitwise, f32/q15 multiply-add, `k_sem` ping-pong. Self-describing, checksummed output; the fixed app for the #3205 build-configuration matrix. |
 | [`aen-power-smoke`](aen-power-smoke/)              | **bench** -- Stage-A low-power smoke: architectural Cortex-M55 WFI sleep + wake, no PM subsystem. |
 | [`aen-power-iwic`](aen-power-iwic/)                | **bench** -- Stage-B IWIC deep-sleep over the Alif PM layer on pinned Zephyr 4.4.0. |
 | [`aen-aipm-read`](aen-aipm-read/)                  | **bench** -- READ-ONLY dump of the live RUN/STANDBY operating-point profiles via the portable `alp_power_profile_get()` (SE aiPM-backed on AEN). |
