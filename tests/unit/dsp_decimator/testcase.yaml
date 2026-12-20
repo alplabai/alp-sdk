@@ -23,3 +23,35 @@ tests:
       - alp
       - dsp
       - unit
+  # DSP-extension (QEMU Cortex-M33; an521 cpu1 is the core built with
+  # DSP, and only runs tests tagged arm) and Helium (QEMU Cortex-M55)
+  # builds.  The tests keep decimators and up to 6 KB of samples on the
+  # stack, over the 1 KB default ZTEST stack on these boards.
+  alp.unit.dsp_decimator.cmsis.m33:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_ZTEST_STACK_SIZE=16384
+    platform_allow:
+      - mps2/an521/cpu1
+    integration_platforms:
+      - mps2/an521/cpu1
+    timeout: 600
+    tags:
+      - alp
+      - arm
+      - dsp
+      - unit
+  alp.unit.dsp_decimator.cmsis.m55:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_FPU=y
+      - CONFIG_ZTEST_STACK_SIZE=16384
+    platform_allow:
+      - mps3/corstone300/an547
+    integration_platforms:
+      - mps3/corstone300/an547
+    timeout: 600
+    tags:
+      - alp
+      - dsp
+      - unit

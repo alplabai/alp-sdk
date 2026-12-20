@@ -22,7 +22,8 @@
  *      + one window-sample buffer); two pool slots = ~34 KB static.
  *      Helium builds with CMSIS-DSP add the biquad kernel's 1 KB
  *      rearranged-coefficient table to every stage slot (about +5.4 KB
- *      across the pool).
+ *      across the pool); the FIR's extra 32-float Helium scratch block
+ *      fits inside that same stage union, so it adds nothing more.
  * @par Performance: CMSIS-DSP soft-FP on M-class cores with FPU; on
  *      Cortex-M55 + Helium a future vendor backend will be ~5-10x
  *      faster.  On Cortex-M33 / native_sim this is the best portable
@@ -52,17 +53,21 @@
 #define ALP_DSP_USE_CMSIS 0
 #endif
 
-/* The Helium biquad kernel reads a per-section 8x4 table of rearranged
- * coefficients that arm_biquad_cascade_df1_mve_init_f32 builds, not the
- * plain {b0, b1, b2, a1, a2} array.  CONFIG_CMSIS_DSP_AUTOVECTORIZE is
- * checked too: it reaches only the CMSIS-DSP library's own compile flags,
- * so this file would otherwise build the table for a library running the
- * plain-coefficient kernel. */
+/* True when the CMSIS-DSP library runs its Helium float kernels, which
+ * differ in what they need from the caller:
+ *  - the biquad reads a per-section 8x4 table of rearranged coefficients
+ *    that arm_biquad_cascade_df1_mve_init_f32 builds, not the plain
+ *    {b0, b1, b2, a1, a2} array;
+ *  - arm_fir_init_f32 / arm_fir_f32 use n_taps + 2 * block - 1 state
+ *    floats (the extra block is scratch), not n_taps + block - 1.
+ * CONFIG_CMSIS_DSP_AUTOVECTORIZE is checked too: it reaches only the
+ * library's own compile flags, so this file would otherwise size for a
+ * library running the plain kernels. */
 #if ALP_DSP_USE_CMSIS && defined(ARM_MATH_MVEF) && !defined(ARM_MATH_AUTOVECTORIZE) && \
     !defined(CONFIG_CMSIS_DSP_AUTOVECTORIZE)
-#define ALP_DSP_IIR_MVE_COEFFS 1
+#define ALP_DSP_CMSIS_MVEF 1
 #else
-#define ALP_DSP_IIR_MVE_COEFFS 0
+#define ALP_DSP_CMSIS_MVEF 0
 #endif
 
 #if ALP_DSP_USE_CMSIS && (ALP_DSP_MIN_FFT_POINTS != 32u || ALP_DSP_MAX_FFT_POINTS != 1024u)
@@ -80,6 +85,14 @@
  * chunk).  Small enough to bound RAM, large enough to amortise the call. */
 #define FIR_CMSIS_BLOCK 32u
 
+/* FIR state floats beyond n_taps - 1 (see ALP_DSP_CMSIS_MVEF). */
+#if ALP_DSP_CMSIS_MVEF
+#define FIR_STATE_EXTRA (2u * FIR_CMSIS_BLOCK)
+#else
+#define FIR_STATE_EXTRA FIR_CMSIS_BLOCK
+#endif
+#define FIR_STATE_LEN (ALP_DSP_MAX_FIR_TAPS + FIR_STATE_EXTRA)
+
 /* ================================================================== */
 /* Internal stage + backend representation                             */
 /* ================================================================== */
@@ -93,9 +106,10 @@ typedef struct {
 			 * time-reversed on the CMSIS path (see copy_fir_taps). */
 			float taps[ALP_DSP_MAX_FIR_TAPS];
 			/* Portable path: delay line state[k] = x[n-1-k].  CMSIS path:
-			 * arm_fir_f32's state ring, sized n_taps + FIR_CMSIS_BLOCK - 1.
-			 * One buffer covers both (the larger CMSIS requirement). */
-			float state[ALP_DSP_MAX_FIR_TAPS + FIR_CMSIS_BLOCK];
+			 * arm_fir_f32's state ring, n_taps + FIR_CMSIS_BLOCK - 1 floats
+			 * (plus one more block of scratch on Helium).  One buffer covers
+			 * both (the larger CMSIS requirement). */
+			float state[FIR_STATE_LEN];
 #if ALP_DSP_USE_CMSIS
 			/* Persistent CMSIS instance: init ONCE at open so the delay
 			 * line carries across apply calls (arm_fir_init zeroes state,
@@ -116,7 +130,7 @@ typedef struct {
 			/* Persistent instance, init'd once at open like the FIR's. */
 			arm_biquad_casd_df1_inst_f32 inst;
 #endif
-#if ALP_DSP_IIR_MVE_COEFFS
+#if ALP_DSP_CMSIS_MVEF
 			arm_biquad_mod_coef_f32 coeffs_mve[ALP_DSP_MAX_IIR_SECTIONS];
 #endif
 		} iir;
@@ -260,14 +274,25 @@ static void fir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 	while (off < in_n) {
 		const uint32_t blk =
 		    ((in_n - off) < FIR_CMSIS_BLOCK) ? (uint32_t)(in_n - off) : FIR_CMSIS_BLOCK;
+#if ALP_DSP_CMSIS_MVEF
+		/* Helium arm_fir_f32 keeps its delay line at pState + blockSize
+		 * (the first blockSize floats are scratch), so a call shorter
+		 * than the last one would read the delay line from the wrong
+		 * place.  Start pState FIR_CMSIS_BLOCK - blk floats in, which
+		 * pins the delay line at state[FIR_CMSIS_BLOCK] for every blk. */
+		arm_fir_instance_f32 inst = stage->u.fir.inst;
+		inst.pState               = &stage->u.fir.state[FIR_CMSIS_BLOCK - blk];
+		arm_fir_f32(&inst, (float *)in + off, out + off, blk);
+#else
 		arm_fir_f32(&stage->u.fir.inst, (float *)in + off, out + off, blk);
+#endif
 		off += blk;
 	}
 #else
 	const uint16_t M = stage->u.fir.n_taps;
 	/* stage->u.fir.state[j] = x[n-1-j], the last (M-1) ORIGINAL input
 	 * samples, updated in place -- it's already sized
-	 * ALP_DSP_MAX_FIR_TAPS + FIR_CMSIS_BLOCK and zeroed at open, so no
+	 * FIR_STATE_LEN and zeroed at open, so no
 	 * local scratch copy is needed.  Every real call site runs this
 	 * in-place (out == in): reading in[n-k] for k >= 1 once out[n-k]
 	 * has already been written on an earlier iteration reads the
@@ -297,7 +322,25 @@ static void iir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 #if ALP_DSP_USE_CMSIS
 	/* Persistent instance (init'd at open, a1/a2 already negated).  CMSIS
 	 * reads each input before writing its output, so in-place is safe. */
+#if ALP_DSP_CMSIS_MVEF
+	/* The Helium kernel computes a 1-sample call correctly but stores x2
+	 * from a vector lane that only a 4-sample step has filled, so x2
+	 * comes out 0 (or stale) instead of the old x1.  Restore it. */
+	float x1_before[ALP_DSP_MAX_IIR_SECTIONS];
+	if (in_n == 1u) {
+		for (uint16_t s = 0u; s < stage->u.iir.n_sections; s++) {
+			x1_before[s] = stage->u.iir.state[s][0];
+		}
+	}
 	arm_biquad_cascade_df1_f32(&stage->u.iir.inst, in, out, (uint32_t)in_n);
+	if (in_n == 1u) {
+		for (uint16_t s = 0u; s < stage->u.iir.n_sections; s++) {
+			stage->u.iir.state[s][1] = x1_before[s];
+		}
+	}
+#else
+	arm_biquad_cascade_df1_f32(&stage->u.iir.inst, in, out, (uint32_t)in_n);
+#endif
 #else
 	for (size_t n = 0u; n < in_n; n++) {
 		float v = in[n];
@@ -427,8 +470,13 @@ static alp_status_t copy_fir_taps(const alp_dsp_fir_params_t *src, dsp_stage_t *
 	} else {
 		return ALP_ERR_INVAL;
 	}
+	/* Zero the unused taps: Helium arm_fir_f32 reads the taps in groups
+	 * of 4 and needs the padding up to the next multiple of 4 to be 0. */
+	for (uint16_t i = src->n_taps; i < ALP_DSP_MAX_FIR_TAPS; i++) {
+		dst->u.fir.taps[i] = 0.0f;
+	}
 	/* Zero the (enlarged) state buffer. */
-	for (uint16_t i = 0u; i < (ALP_DSP_MAX_FIR_TAPS + FIR_CMSIS_BLOCK); i++) {
+	for (uint16_t i = 0u; i < FIR_STATE_LEN; i++) {
 		dst->u.fir.state[i] = 0.0f;
 	}
 #if ALP_DSP_USE_CMSIS
@@ -487,7 +535,7 @@ static alp_status_t copy_iir_coeffs(const alp_dsp_iir_params_t *src, dsp_stage_t
 		dst->u.iir.coeffs[s][3] = -dst->u.iir.coeffs[s][3];
 		dst->u.iir.coeffs[s][4] = -dst->u.iir.coeffs[s][4];
 	}
-#if ALP_DSP_IIR_MVE_COEFFS
+#if ALP_DSP_CMSIS_MVEF
 	arm_biquad_cascade_df1_mve_init_f32(&dst->u.iir.inst,
 	                                    (uint8_t)dst->u.iir.n_sections,
 	                                    &dst->u.iir.coeffs[0][0],

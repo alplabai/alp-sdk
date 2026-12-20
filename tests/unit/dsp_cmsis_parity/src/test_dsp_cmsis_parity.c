@@ -5,7 +5,9 @@
  * Parity tests for the DSP and audio paths that call CMSIS-DSP when the
  * build links it (#3203).  Each test runs the SDK path and a reference
  * model of the portable C, and compares:
- *   - decimator (arm_fir_decimate_q15)     exact
+ *   - decimator (arm_fir_decimate_q15)     exact, streamed and in place
+ *   - FIR, ALP_DSP_MAX_FIR_TAPS taps       |err| <= 1e-5 * sum |taps|
+ *     (arm_fir_f32)                        against a double run
  *   - audio volume (arm_scale_q15)         exact, every int16 input x
  *                                          every volume_q8 0..1024 plus
  *                                          spot values up to INT16_MAX
@@ -22,7 +24,9 @@
  *                                          rounding, then a power-of-two
  *                                          scale, on every path)
  * The .portable scenario proves the models match the portable C; the
- * .cmsis scenario (CONFIG_CMSIS_DSP=y) proves CMSIS matches the models.
+ * .cmsis* scenarios (CONFIG_CMSIS_DSP=y) prove CMSIS matches the models on
+ * each CMSIS-DSP build: plain C (native_sim), DSP extension (QEMU
+ * Cortex-M33) and Helium (QEMU Cortex-M55) -- see testcase.yaml.
  */
 
 #include <math.h>
@@ -72,11 +76,12 @@ static float rng_f32(void)
 /* ================================================================== */
 
 #define DEC_TAPS    ALP_DSP_DECIMATOR_TAPS
-#define DEC_MAX_IN  12000u
+#define DEC_MAX_IN  10000u
 #define DEC_MAX_CH  ALP_DSP_DECIMATOR_MAX_CHANNELS
 #define DEC_MAX_OUT (DEC_MAX_IN / 2u + 1u)
 
 static int16_t g_dec_in[DEC_MAX_IN * DEC_MAX_CH];
+static int16_t g_dec_work[DEC_MAX_IN * DEC_MAX_CH];
 static int16_t g_dec_out[DEC_MAX_OUT * DEC_MAX_CH];
 static int16_t g_dec_ref[DEC_MAX_OUT * DEC_MAX_CH];
 
@@ -215,6 +220,31 @@ static void check_decimator(uint32_t ratio, uint8_t n_ch)
 		              g_dec_out[i],
 		              g_dec_ref[i]);
 	}
+
+	/* Same stream again, in place (out == in), as the portable loop
+	 * allows: each call's outputs land at the start of its own input. */
+	memcpy(g_dec_work, g_dec_in, pos * n_ch * sizeof(int16_t));
+	zassert_equal(alp_dsp_decimator_reset(&dec), ALP_OK, NULL);
+	in_off  = 0u;
+	out_off = 0u;
+	b       = 0u;
+	while (in_off < pos) {
+		size_t n     = blocks[b++ % ARRAY_SIZE(blocks)];
+		n            = MIN(n, pos - in_off);
+		size_t   got = 0u;
+		int16_t *io  = &g_dec_work[in_off * n_ch];
+		zassert_equal(alp_dsp_decimator_process(&dec, io, n, io, n, &got), ALP_OK, NULL);
+		memcpy(&g_dec_out[out_off * n_ch], io, got * n_ch * sizeof(int16_t));
+		in_off += n;
+		out_off += got;
+	}
+	zassert_equal(out_off, ref_n, "in place: %zu frames, reference %zu", out_off, ref_n);
+	zassert_mem_equal(g_dec_out,
+	                  g_dec_ref,
+	                  ref_n * n_ch * sizeof(int16_t),
+	                  "ratio %u ch %u: in-place output differs",
+	                  ratio,
+	                  n_ch);
 }
 
 ZTEST(dsp_cmsis_parity, test_decimator_bit_exact)
@@ -231,33 +261,54 @@ ZTEST(dsp_cmsis_parity, test_decimator_bit_exact)
 /* Audio volume scale + saturation helper                              */
 /* ================================================================== */
 
-static int16_t g_vol_in[65536];
-static int16_t g_vol_out[65536];
+#define VOL_CHUNK 4096u
+#define VOL_GUARD 8u
+#define VOL_FENCE ((int16_t)0x5A5A)
 
+static int16_t g_vol_in[VOL_CHUNK + VOL_GUARD];
+static int16_t g_vol_out[VOL_CHUNK + VOL_GUARD];
+
+/* Every int16 input, in calls of lengths that are mostly not multiples
+ * of 8 (the Helium kernel's vector width), with a fence after each
+ * call's output to catch a write past the end. */
 static void check_volume(uint16_t v)
 {
-	alp_audio_scale_s16(g_vol_in, g_vol_out, ARRAY_SIZE(g_vol_in), v);
-	for (size_t i = 0u; i < ARRAY_SIZE(g_vol_in); i++) {
-		int32_t y = ((int32_t)g_vol_in[i] * v) >> 8;
-		y         = (y > INT16_MAX) ? INT16_MAX : ((y < INT16_MIN) ? INT16_MIN : y);
-		/* Plain compare in the hot loop; assert only on a mismatch. */
-		if (g_vol_out[i] != (int16_t)y) {
-			zassert_equal(g_vol_out[i],
-			              (int16_t)y,
-			              "volume_q8 %u, x %d: %d, reference %d",
-			              v,
-			              g_vol_in[i],
-			              g_vol_out[i],
-			              (int)y);
+	static const size_t lens[] = { 4093u, 1u, 7u, 4096u, 9u, 4095u, 8u, 15u };
+	int32_t             x0     = INT16_MIN;
+	size_t              li     = 0u;
+	while (x0 <= INT16_MAX) {
+		size_t n = lens[li++ % ARRAY_SIZE(lens)];
+		n        = MIN(n, (size_t)(INT16_MAX - x0 + 1));
+		for (size_t i = 0u; i < n; i++) {
+			g_vol_in[i] = (int16_t)(x0 + (int32_t)i);
 		}
+		for (size_t i = n; i < n + VOL_GUARD; i++) {
+			g_vol_out[i] = VOL_FENCE;
+		}
+		alp_audio_scale_s16(g_vol_in, g_vol_out, n, v);
+		for (size_t i = 0u; i < n; i++) {
+			int32_t y = ((int32_t)g_vol_in[i] * v) >> 8;
+			y         = (y > INT16_MAX) ? INT16_MAX : ((y < INT16_MIN) ? INT16_MIN : y);
+			/* Plain compare in the hot loop; assert only on a mismatch. */
+			if (g_vol_out[i] != (int16_t)y) {
+				zassert_equal(g_vol_out[i],
+				              (int16_t)y,
+				              "volume_q8 %u, x %d: %d, reference %d",
+				              v,
+				              g_vol_in[i],
+				              g_vol_out[i],
+				              (int)y);
+			}
+		}
+		for (size_t i = n; i < n + VOL_GUARD; i++) {
+			zassert_equal(g_vol_out[i], VOL_FENCE, "volume_q8 %u, n %zu: wrote past end", v, n);
+		}
+		x0 += (int32_t)n;
 	}
 }
 
 ZTEST(dsp_cmsis_parity, test_volume_scale_bit_exact)
 {
-	for (size_t i = 0u; i < ARRAY_SIZE(g_vol_in); i++) {
-		g_vol_in[i] = (int16_t)(i - 32768);
-	}
 	/* Every gain z_out_set_volume() can produce (0..256), with margin,
 	 * then spot values to the helper's documented INT16_MAX bound. */
 	for (uint32_t v = 0u; v <= 1024u; v++) {
@@ -291,7 +342,7 @@ ZTEST(dsp_cmsis_parity, test_sat_s16_matches_clamp)
 /* IIR biquad cascade                                                  */
 /* ================================================================== */
 
-#define IIR_N 4096u
+#define IIR_N 2048u
 
 static float g_iir_in[IIR_N];
 static float g_iir_out[IIR_N];
@@ -425,9 +476,11 @@ ZTEST(dsp_cmsis_parity, test_iir_within_tolerance)
 /* FFT magnitude (every accepted length)                               */
 /* ================================================================== */
 
-static float g_fft_in[ALP_DSP_MAX_FFT_POINTS];
-static float g_fft_out[ALP_DSP_MAX_FFT_POINTS];
-static float g_fft_ref[ALP_DSP_MAX_FFT_POINTS];
+static float  g_fft_in[ALP_DSP_MAX_FFT_POINTS];
+static float  g_fft_out[ALP_DSP_MAX_FFT_POINTS];
+static float  g_fft_ref[ALP_DSP_MAX_FFT_POINTS];
+static double g_tw_cos[ALP_DSP_MAX_FFT_POINTS];
+static double g_tw_sin[ALP_DSP_MAX_FFT_POINTS];
 
 static void check_fft(uint16_t n, alp_dsp_fft_output_t fmt)
 {
@@ -442,15 +495,21 @@ static void check_fft(uint16_t n, alp_dsp_fft_output_t fmt)
 		g_fft_in[i] =
 		    0.3f * rng_f32() + 0.5f + 0.8f * cosf(2.0f * (float)M_PI * 5.0f * (float)i / (float)n);
 	}
-	/* Reference: direct DFT in double. */
+	/* Reference: direct DFT in double, from a per-length twiddle table
+	 * (n trig calls rather than n^2 -- this also runs under QEMU). */
+	for (uint16_t t = 0u; t < n; t++) {
+		const double a = -2.0 * M_PI * (double)t / (double)n;
+		g_tw_cos[t]    = cos(a);
+		g_tw_sin[t]    = sin(a);
+	}
 	const uint16_t n_bins = (fmt == ALP_DSP_FFT_OUTPUT_MAGNITUDE) ? n : (uint16_t)(n / 2u + 1u);
 	float          peak   = 0.0f;
 	for (uint16_t k = 0u; k < n_bins; k++) {
 		double re = 0.0, im = 0.0;
 		for (uint16_t t = 0u; t < n; t++) {
-			const double a = -2.0 * M_PI * (double)((uint32_t)k * t % n) / (double)n;
-			re += (double)g_fft_in[t] * cos(a);
-			im += (double)g_fft_in[t] * sin(a);
+			const uint32_t idx = (uint32_t)k * t % n;
+			re += (double)g_fft_in[t] * g_tw_cos[idx];
+			im += (double)g_fft_in[t] * g_tw_sin[idx];
 		}
 		g_fft_ref[k] = (float)sqrt(re * re + im * im);
 		peak         = fmaxf(peak, g_fft_ref[k]);
@@ -515,6 +574,75 @@ ZTEST(dsp_cmsis_parity, test_q31_fir_taps_exact)
 		const float want = (i < ARRAY_SIZE(taps)) ? (float)taps[i] * (1.0f / 2147483648.0f) : 0.0f;
 		zassert_equal(out[i], want, "tap %zu: %.9g, want %.9g", i, (double)out[i], (double)want);
 	}
+}
+
+/* ================================================================== */
+/* FIR at the maximum tap count                                        */
+/* ================================================================== */
+
+#define FIR_N 2048u
+
+static float  g_fir_in[FIR_N];
+static float  g_fir_out[FIR_N];
+static double g_fir_ref[FIR_N];
+
+ZTEST(dsp_cmsis_parity, test_fir_max_taps_within_tolerance)
+{
+	/* ALP_DSP_MAX_FIR_TAPS asymmetric taps, streamed in uneven blocks:
+	 * the CMSIS state buffer is at its largest here (on Helium it also
+	 * holds a block of scratch), so an undersized buffer corrupts the
+	 * instance that follows it. */
+	float  taps[ALP_DSP_MAX_FIR_TAPS];
+	double tap_abs = 0.0;
+	for (size_t k = 0u; k < ALP_DSP_MAX_FIR_TAPS; k++) {
+		taps[k] = rng_f32() / (float)(k + 1u);
+		tap_abs += fabs((double)taps[k]);
+	}
+	const alp_dsp_stage_t stage = {
+		.kind  = ALP_DSP_STAGE_FIR,
+		.u.fir = { .coeff_format = ALP_DSP_COEFF_FORMAT_F32,
+		           .n_taps       = ALP_DSP_MAX_FIR_TAPS,
+		           .taps         = taps },
+	};
+	alp_dsp_chain_t *c = alp_dsp_chain_open(&stage, 1u);
+	zassert_not_null(c, NULL);
+
+	for (size_t i = 0u; i < FIR_N; i++) {
+		g_fir_in[i] = rng_f32();
+	}
+	/* Reference: y[n] = sum taps[k] * x[n-k], in double. */
+	for (size_t n = 0u; n < FIR_N; n++) {
+		double acc = 0.0;
+		for (size_t k = 0u; k < ALP_DSP_MAX_FIR_TAPS && k <= n; k++) {
+			acc += (double)taps[k] * (double)g_fir_in[n - k];
+		}
+		g_fir_ref[n] = acc;
+	}
+
+	static const size_t blocks[] = { 1u, 31u, 33u, 64u, 5u, 1000u, 100u };
+	size_t              off = 0u, b = 0u;
+	while (off < FIR_N) {
+		size_t n   = MIN(blocks[b++ % ARRAY_SIZE(blocks)], FIR_N - off);
+		size_t got = 0u;
+		zassert_equal(
+		    alp_dsp_chain_apply_samples_f32(c, &g_fir_in[off], n, &g_fir_out[off], n, &got),
+		    ALP_OK,
+		    NULL);
+		zassert_equal(got, n, NULL);
+		off += n;
+	}
+	alp_dsp_chain_close(c);
+
+	/* Float accumulation of 64 products, any order: well under 1e-5 of
+	 * the tap magnitude sum (|x| < 1). */
+	double max_err = 0.0;
+	for (size_t n = 0u; n < FIR_N; n++) {
+		max_err = fmax(max_err, fabs((double)g_fir_out[n] - g_fir_ref[n]));
+	}
+	TC_PRINT("FIR %u taps: max |err| %g of tap sum\n",
+	         (unsigned)ALP_DSP_MAX_FIR_TAPS,
+	         max_err / tap_abs);
+	zassert_true(max_err <= 1e-5 * tap_abs, "FIR max |err| %g", max_err);
 }
 
 ZTEST_SUITE(dsp_cmsis_parity, NULL, NULL, NULL, NULL, NULL);

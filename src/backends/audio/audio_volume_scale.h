@@ -27,6 +27,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "alp_sat.h"
 
@@ -49,7 +50,21 @@ static inline void
 alp_audio_scale_s16(const int16_t *src, int16_t *dst, size_t n, uint16_t volume_q8)
 {
 #if ALP_AUDIO_VOLUME_USE_CMSIS
-	arm_scale_q15(src, (q15_t)volume_q8, 7, dst, (uint32_t)n);
+	/* Helium arm_scale_q15 loads 8 samples per step and does not
+	 * predicate the last load, so it reads up to 7 int16 past the end of
+	 * src when n % 8 != 0.  src is the caller's alp_audio_out_write()
+	 * buffer and may end at a memory-region boundary, so the tail goes
+	 * through a local 8-sample copy instead. */
+	const size_t body = n & ~(size_t)7u;
+	if (body > 0u) {
+		arm_scale_q15(src, (q15_t)volume_q8, 7, dst, (uint32_t)body);
+	}
+	if (body < n) {
+		q15_t tail[8] = { 0 };
+		memcpy(tail, &src[body], (n - body) * sizeof(int16_t));
+		arm_scale_q15(tail, (q15_t)volume_q8, 7, tail, 8u);
+		memcpy(&dst[body], tail, (n - body) * sizeof(int16_t));
+	}
 #else
 	for (size_t i = 0u; i < n; ++i) {
 		dst[i] = alp_sat_s16(((int32_t)src[i] * volume_q8) >> 8);

@@ -129,8 +129,15 @@ def _build_tables():
     return out
 
 
+PAD_LINE = "\t0, /* pad tap: see _alp_dsp_decim_lookup() */"
+
+
 def _format_table(ratio, q):
-    lines = [f"static const int16_t _alp_dsp_decim_coeffs_r{ratio}[ALP_DSP_DECIMATOR_TAPS] = {{"]
+    # Each table carries ONE leading zero tap: the CMSIS-DSP path runs a
+    # 136-tap filter (136 % 8 == 0) so arm_fir_decimate_q15 never takes its
+    # leftover-tap loop; the zero multiplies the sample before the window.
+    lines = [f"static const int16_t _alp_dsp_decim_coeffs_r{ratio}[1u + ALP_DSP_DECIMATOR_TAPS] = {{",
+             PAD_LINE]
     for i in range(0, N, 8):
         row = ", ".join(str(int(v)) for v in q[i:i + 8])
         lines.append(f"\t{row},")
@@ -154,13 +161,19 @@ def main():
 
 def _parse_dispatch_c_tables(text):
     """Extract {ratio: [int, ...]} from the `_alp_dsp_decim_coeffs_r<N>`
-    arrays embedded in src/dsp_decimator.c."""
+    arrays embedded in src/dsp_decimator.c.  The leading pad tap is
+    stripped; a table whose pad is missing or non-zero is returned whole,
+    so its length (or first tap) no longer matches the design."""
     found = {}
     pattern = re.compile(
-        r"_alp_dsp_decim_coeffs_r(\d+)\[ALP_DSP_DECIMATOR_TAPS\]\s*=\s*\{(.*?)\};", re.DOTALL)
+        r"_alp_dsp_decim_coeffs_r(\d+)\[1u \+ ALP_DSP_DECIMATOR_TAPS\]\s*=\s*\{(.*?)\};",
+        re.DOTALL)
     for m in pattern.finditer(text):
         ratio = int(m.group(1))
-        vals = [int(v) for v in re.findall(r"-?\d+", m.group(2))]
+        body = re.sub(r"/\*.*?\*/", "", m.group(2), flags=re.DOTALL)
+        vals = [int(v) for v in re.findall(r"-?\d+", body)]
+        if len(vals) == N + 1 and vals[0] == 0:
+            vals = vals[1:]
         found[ratio] = vals
     return found
 
