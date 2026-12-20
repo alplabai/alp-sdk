@@ -1084,3 +1084,46 @@ patches:
       includes the old path in isp_wrapper/src/isp_api_wrapper.c, so the ISP
       wrapper stops compiling on 4.5. Fails at build time when absent, so it
       needs no alp_patch_guard entry. Drop when hal_alif targets Zephyr 4.5.
+  - path: hal_alif/0018-jpeg-pick-llvm-library-by-compiler.patch
+    sha256sum: 64a93655afd8180577d440b2bfc8356bbfd5afdc88b699617c694efcf9c74f40
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      drivers/jpeg/CMakeLists.txt links the prebuilt LLVM software-JPEG
+      library only when ZEPHYR_TOOLCHAIN_VARIANT is exactly "llvm". The
+      Zephyr SDK's Clang is selected as zephyr/llvm (or zephyr plus
+      -DTOOLCHAIN_VARIANT_COMPILER=llvm), where the variant is "zephyr", so
+      a Clang build silently linked libjpeg_hantro_sw_gcc.a. The patch tests
+      CMAKE_C_COMPILER_ID ("Clang" for every way of selecting it). Zephyr
+      v4.5.0 has no cmake/toolchain/llvm directory, so the old
+      `ZEPHYR_TOOLCHAIN_VARIANT STREQUAL "llvm"` branch can never match the
+      Zephyr SDK's Clang. Silent when absent, so alp_patch_guard.cmake
+      checks it (alp-sdk#3200). Upstream to hal_alif then drop.
+  - path: zephyr/0007-video-buffer-pool-section-name-unquoted.patch
+    sha256sum: 899a7ca4ae5e88ee04e31c002513ff867e98d926325a5ec48273602029c12c66
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      subsys/video/buffer.c passes the Kconfig string
+      CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME (already a quoted literal,
+      "SRAM0" on the AEN apps) to Z_GENERIC_SECTION(), which stringifies it
+      again. GNU as strips the extra quotes; Clang keeps them, so the pool
+      lands in a section literally named "SRAM0" with quotes, which no
+      linker script rule matches. lld then places it as an orphan:
+      aen-isp-regcheck failed with `section '"SRAM0"' will not fit in
+      region 'FLASH'`, and an app whose pool fits gets its camera buffers in
+      memory the DMA may not reach. The patch uses the string as the
+      section name directly; GCC sees the same name as before. Harmless
+      under GCC and only an lld warning under Clang when the pool fits, so
+      alp_patch_guard.cmake checks it (alp-sdk#3200). The same pattern is
+      in drivers/video/video_stm32_venc.c:55 and
+      tests/drivers/display/display_read_write/src/main.c:20, which no
+      alp-sdk board builds; an upstream fix should cover all three.
+      Upstream to Zephyr then drop.

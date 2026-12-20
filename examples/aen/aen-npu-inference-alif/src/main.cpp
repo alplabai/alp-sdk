@@ -179,9 +179,16 @@ int main(void)
 	 */
 	memset(output_sram, 0, sizeof(output_sram));
 
-	InferenceProcess::InferenceProcess inference(tensor_arena, TENSOR_ARENA_SIZE);
-	bool                               failed = inference.runJob(job);
-	g_runjob_failed                           = (int)failed;
+	/*
+	 * The leading :: is required.  With `using namespace InferenceProcess;`
+	 * above, a bare `InferenceProcess` names both the namespace and the class
+	 * inside it, and Clang rejects that as ambiguous (GCC accepts it).
+	 * `::InferenceProcess` looks only in the global namespace, which finds the
+	 * namespace, so both compilers pick the class.
+	 */
+	::InferenceProcess::InferenceProcess inference(tensor_arena, TENSOR_ARENA_SIZE);
+	bool                                 failed = inference.runJob(job);
+	g_runjob_failed                             = (int)failed;
 
 	if (failed) {
 		printk("RESULT FAIL: runJob failed (schema/alloc/invoke/size) "

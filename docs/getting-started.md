@@ -583,6 +583,47 @@ For SoMs without an EVK board file yet, write your own:
 
 `docs/porting-new-som.md` covers the full porting checklist.
 
+### Building with Clang/LLVM (AEN)
+
+Status: experimental, not the default yet (#3200).  GCC
+(`arm-zephyr-eabi`) stays the default and the reference build.
+
+The Zephyr SDK 1.0.1 ships Clang 19 next to GCC.  Select it for the
+whole build through Zephyr's `<variant>/<compiler>` form of the
+toolchain variable:
+
+```bash
+ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm tan build --project alp-sdk/examples/peripheral-io/gpio-button-led
+```
+
+Zephyr also reads the same choice as the CMake definition
+`TOOLCHAIN_VARIANT_COMPILER=llvm` (with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`),
+which `tan build` passes through with its `-D` option.
+
+The `board.yaml` field `cores.<id>.toolchain: llvm` does not select
+Clang yet: today it only changes the toolchain name written into the
+build plan and `system-manifest.yaml`.  Wiring it through is a later
+step of #3200.
+
+What to know before you use it:
+
+- **Enum size.**  GCC for Arm makes an enum only as large as its values
+  need; Clang makes every enum 4 bytes.  alp-sdk adds `-fshort-enums`
+  to every Clang Cortex-M build (from the alp-sdk Zephyr module's
+  `zephyr/cmake/` directory) so its objects match GCC-built prebuilt
+  libraries such as hal_alif's `libisp_gcc.a`.  The LLVM toolchain's own
+  C and C++ libraries are built with 4-byte enums; the comment in that
+  CMake file records what was checked.
+- **Orphan sections.**  The link keeps Zephyr's
+  `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
+  and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,
+  which is harmless.  Any other `is being placed in` line in the link
+  output means a section no linker script rule names: check it, it may
+  be a DMA buffer outside the memory it needs.
+- **MCUboot** is planned to stay on GCC.
+- **Known failure:** `examples/aen/aen-trace-runner` overflows FLASH by
+  20440 B under Clang.
+
 ## 8. Vendor licences when integrating against real silicon
 
 The SDK itself ships under Apache-2.0 (see `LICENSE`).  Once you
