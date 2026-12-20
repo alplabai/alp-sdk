@@ -598,11 +598,6 @@
           "type": "string",
           "description": "Toolchain identifier (e.g. `poky-glibc`, `arm-zephyr-eabi`)."
         },
-        "compiler": {
-          "type": "string",
-          "enum": ["gnu", "llvm"],
-          "description": "Default compiler family for this core (issue #3200); absent means `gnu`. A board.yaml `cores.<core_id>.compiler` or project-wide `build.compiler` overrides it. `llvm` is valid only for `os: zephyr` cores. Distinct from `toolchain`, which names the target identity."
-        },
         "hw_console": {
           "type": "boolean",
           "description": "False when this core has no hardware UART console (headless -- e.g. the RZ/V2N M33 system-manager, whose debug UART the A55 owns).  Absent defaults to true.  A SoM-topology fact, not customer-overridable in board.yaml; consumed by `diagnostics.sim_console:` to stream the RAM console over the studio simulator's `uart_socket` (issue #686)."

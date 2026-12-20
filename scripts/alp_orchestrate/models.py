@@ -124,7 +124,7 @@ class Slice:
     machine: Optional[str] = None        # Yocto MACHINE
     board: Optional[str] = None          # Zephyr board target
     toolchain: Optional[str] = None      # target identity (arm-zephyr-eabi)
-    compiler: str = "gnu"                # gnu | llvm (issue #3200)
+    compiler: str = "gnu"                # build.compiler, Zephyr only (#3200)
     peripherals: list[str] = field(default_factory=list)
     libraries: list[str] = field(default_factory=list)
     # Open-set escape hatch for libraries the SDK doesn't curate.  Each

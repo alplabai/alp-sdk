@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Alp Lab AB
 #
-# Configure-time compiler guard for board.yaml `compiler:` (alp-sdk#3200).
+# Configure-time compiler guard for board.yaml `build.compiler:` (alp-sdk#3200).
 #
 # The build plan passes -DALP_REQUESTED_COMPILER=<gnu|llvm> on every Zephyr
 # slice, and for llvm also -D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm
@@ -23,31 +23,56 @@
 # image sees the global value, any other sysbuild image only an
 # <image>_ALP_REQUESTED_COMPILER, which the planner never emits.
 #
-# Host toolchains (native_sim, ZEPHYR_TOOLCHAIN_VARIANT host or host/llvm) are
-# out of scope: board.yaml `compiler:` selects the Zephyr SDK compiler only.
+# Toolchains this guard does not judge, unless the request is llvm:
+#   - host toolchains (native_sim; ZEPHYR_TOOLCHAIN_VARIANT host or
+#     host/llvm): board.yaml `build.compiler` selects the Zephyr SDK compiler,
+#     so a gnu or absent request returns silently;
+#   - any compiler other than GCC or Clang (armclang, IAR, ...): a customer's
+#     supported Zephyr toolchain must keep building, so a gnu or absent
+#     request only warns.
+# An llvm request is always checked by rule 1: it must never quietly build
+# with something other than Clang.
 #
-# Inputs: COMPILER (set by Zephyr's toolchain files: "gcc" or "clang"),
-# ZEPHYR_TOOLCHAIN_VARIANT, the sysbuild cache.  Under `cmake -P` (the
-# tests/scripts/test_zephyr_compiler_guard.py harness) there is no zephyr_get
-# or sysbuild_cache target; the same inputs come in as -D variables, with
-# SYSBUILD_NAME / SYSBUILD_MAIN_APP standing in for the sysbuild_cache
-# properties.
+# Inputs: COMPILER (set by Zephyr's toolchain files: "gcc", "clang",
+# "host-gcc", "armclang", "iar", ...), ZEPHYR_TOOLCHAIN_VARIANT, the sysbuild
+# cache.  Under `cmake -P` (the tests/scripts/test_zephyr_compiler_guard.py
+# harness) there is no zephyr_get or sysbuild_cache target; the same inputs
+# come in as -D variables, with SYSBUILD_NAME / SYSBUILD_MAIN_APP standing in
+# for the sysbuild_cache properties.
 
 if(COMMAND zephyr_get)
   zephyr_get(ALP_REQUESTED_COMPILER SYSBUILD LOCAL)
   zephyr_get(ALP_SKIP_COMPILER_CHECK)
 endif()
 
-if("${ZEPHYR_TOOLCHAIN_VARIANT}" MATCHES "^host")
-  return()
+if(NOT "${ALP_REQUESTED_COMPILER}" MATCHES "^(|gnu|llvm)$")
+  message(FATAL_ERROR
+    "ALP_REQUESTED_COMPILER='${ALP_REQUESTED_COMPILER}' is not gnu or llvm "
+    "(board.yaml `build.compiler:`, alp-sdk#3200).")
 endif()
 
 if(COMPILER STREQUAL "clang")
   set(_alp_effective_compiler "llvm")
-elseif(COMPILER STREQUAL "gcc")
+elseif(COMPILER STREQUAL "gcc" OR COMPILER STREQUAL "host-gcc")
   set(_alp_effective_compiler "gnu")
 else()
   set(_alp_effective_compiler "${COMPILER}")
+endif()
+
+if(NOT "${ALP_REQUESTED_COMPILER}" STREQUAL "llvm")
+  if("${ZEPHYR_TOOLCHAIN_VARIANT}" MATCHES "^host")
+    unset(_alp_effective_compiler)
+    return()
+  endif()
+  if(NOT _alp_effective_compiler MATCHES "^(gnu|llvm)$")
+    message(WARNING
+      "alp-sdk's compiler check (board.yaml `build.compiler`, alp-sdk#3200) "
+      "does not cover the '${COMPILER}' compiler "
+      "(ZEPHYR_TOOLCHAIN_VARIANT='${ZEPHYR_TOOLCHAIN_VARIANT}'); skipping "
+      "it.  alp-sdk is tested with the Zephyr SDK's GCC and Clang only.")
+    unset(_alp_effective_compiler)
+    return()
+  endif()
 endif()
 
 set(_alp_image "${SYSBUILD_NAME}")
@@ -62,16 +87,11 @@ if(SYSBUILD)
 endif()
 
 if(DEFINED ALP_REQUESTED_COMPILER AND NOT ALP_REQUESTED_COMPILER STREQUAL "")
-  if(NOT ALP_REQUESTED_COMPILER MATCHES "^(gnu|llvm)$")
-    message(FATAL_ERROR
-      "ALP_REQUESTED_COMPILER='${ALP_REQUESTED_COMPILER}' is not gnu or llvm "
-      "(board.yaml `compiler:`, alp-sdk#3200).")
-  endif()
   if(NOT ALP_REQUESTED_COMPILER STREQUAL _alp_effective_compiler)
     message(FATAL_ERROR
       "board.yaml requested compiler '${ALP_REQUESTED_COMPILER}' "
-      "(ALP_REQUESTED_COMPILER) for image '${_alp_image}', but this image "
-      "configured '${_alp_effective_compiler}': "
+      "(build.compiler, ALP_REQUESTED_COMPILER) for image '${_alp_image}', "
+      "but this image configured '${_alp_effective_compiler}': "
       "ZEPHYR_TOOLCHAIN_VARIANT='${ZEPHYR_TOOLCHAIN_VARIANT}', "
       "TOOLCHAIN_VARIANT_COMPILER='${TOOLCHAIN_VARIANT_COMPILER}', "
       "CMAKE_C_COMPILER='${CMAKE_C_COMPILER}'.  Usual causes: a stale "
@@ -86,9 +106,9 @@ elseif(NOT _alp_main_image AND _alp_effective_compiler STREQUAL "llvm"
     "(ZEPHYR_TOOLCHAIN_VARIANT='${ZEPHYR_TOOLCHAIN_VARIANT}', "
     "TOOLCHAIN_VARIANT_COMPILER='${TOOLCHAIN_VARIANT_COMPILER}', "
     "CMAKE_C_COMPILER='${CMAKE_C_COMPILER}') but nothing requested it: only "
-    "the main application image follows board.yaml `compiler: llvm`.  Unset "
-    "ZEPHYR_TOOLCHAIN_VARIANT in the environment and select Clang per image "
-    "with -D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm, or pass "
+    "the main application image follows board.yaml `build.compiler: llvm`.  "
+    "Unset ZEPHYR_TOOLCHAIN_VARIANT in the environment and select Clang per "
+    "image with -D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm, or pass "
     "-DALP_SKIP_COMPILER_CHECK=ON if this image is meant to use Clang.  "
     "alp-sdk#3200.")
 endif()

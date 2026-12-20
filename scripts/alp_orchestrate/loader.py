@@ -579,7 +579,6 @@ def _slice_from_resolved(
         machine=entry.get("machine"),
         board=entry.get("board"),
         toolchain=entry.get("toolchain"),
-        compiler=str(entry.get("compiler") or "gnu"),
         peripherals=list(entry.get("peripherals") or []),
         libraries=list(entry.get("libraries") or []),
         extra_libraries=[dict(e) for e in (entry.get("extra_libraries") or [])],
@@ -1000,8 +999,7 @@ def _validate_topology_cores(
         _enforce_flow_d_preflight_pair(slice_, variant_debug, sku)
         _enforce_loader_rules(slice_, metadata_root)
         slice_.compiler = resolve_compiler(
-            slice_, project_cores.get(core_id) or {},
-            (project.get("build") or {}).get("compiler"))
+            slice_, (project.get("build") or {}).get("compiler"))
         _enforce_compiler_choice(slice_)
         _enforce_os_matches_core_class(
             slice_, soc_core_type_by_id.get(core_id, ""))

@@ -637,21 +637,19 @@ Zephyr also reads the same choice as the CMake definition
 `TOOLCHAIN_VARIANT_COMPILER=llvm` (with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`),
 which `tan build` passes through with its `-D` option.
 
-For a `board.yaml` project, select Clang in `board.yaml` instead, for the
-whole project, per core, or both:
+For a `board.yaml` project, select Clang in `board.yaml` instead, once for
+the whole project:
 
 ```yaml
 build:
-  compiler: llvm        # project-wide default: gnu (default) | llvm
-cores:
-  m55_he:
-    compiler: gnu       # this core opts back out
+  compiler: llvm        # gnu (default) | llvm
 ```
 
-The per-core `cores.<id>.compiler` wins over `build.compiler`, which wins
-over the SoM's default.  A project-wide `llvm` only moves Zephyr cores;
-Yocto and bare-metal cores stay on GCC.  The build plan passes the
-variant to each llvm core's application image only
+Every Zephyr core of the project then builds with Clang; Yocto and
+bare-metal cores ignore the field.  There is no per-core choice: cores
+that share structures over IPC must agree on their C ABI, and one compiler
+for the whole project guarantees it.  The build plan passes the variant to
+each core's application image only
 (`-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` under sysbuild), so
 MCUboot stays on GCC.  Every Zephyr core also gets
 `-DALP_REQUESTED_COMPILER=gnu` or `=llvm`, and the configure fails if the
@@ -659,16 +657,20 @@ image ended up on the other compiler, for example a build directory that
 still holds Clang after you switched back to `gnu` (rebuild with
 `--pristine`).  A sysbuild image other than the application that ends up
 on Clang also fails; `-DALP_SKIP_COMPILER_CHECK=ON` skips that check.
+With `gnu` (or no request), native_sim's host compiler is not checked, and
+a compiler other than GCC or Clang (armclang, IAR) only gets a CMake
+warning that alp-sdk's check does not cover it.
 `toolchain: llvm` is refused: `toolchain` names the target
 (`arm-zephyr-eabi`), not the compiler.  A tan release that reads
-`compiler:` follows (#3200 step 4); until then build the plan with
+`build.compiler` follows (#3200 step 4); until then build the plan with
 `tan build --plan-from <plan.json> --execute`, where the plan comes from
 `python -m alp_orchestrate --emit build-plan`.
 
 Setting `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment moves
 every image to Clang, so a sysbuild build with MCUboot now fails its
-configure on the MCUboot image.  Use `compiler: llvm` there.  A TF-M
-image under a Clang application has not been measured yet.
+configure on the MCUboot image.  Use `build.compiler: llvm` there.  No
+AEN, V2N or V2M board target builds TF-M (Zephyr builds TF-M only for a
+non-secure `/ns` board target, and these boards have none).
 
 What to know before you use it:
 

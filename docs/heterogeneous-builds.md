@@ -458,7 +458,7 @@ directory; if that directory is the project root the name depends on the
 root's directory name, so a consumer that relocates the root must re-derive
 the prefix from the substituted app dir -- and the same `<image>` prefix on
 the slice's other image-scoped args, `-D<image>_ZEPHYR_TOOLCHAIN_VARIANT=`
-(a `compiler: llvm` slice, #3200) and `-D<image>_SHIELD=` (`cameras:`); a
+(`build.compiler: llvm`, #3200) and `-D<image>_SHIELD=` (`cameras:`); a
 stale `<image>_ZEPHYR_TOOLCHAIN_VARIANT` is ignored by Zephyr, and the
 `-DALP_REQUESTED_COMPILER` guard then fails the configure) /
 `-DSB_CONF_FILE=` / `west build`-appdir command args — is instead a

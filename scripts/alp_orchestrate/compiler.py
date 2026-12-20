@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Per-core compiler choice (`compiler: gnu | llvm`, issue #3200).
+"""Project-wide compiler choice (`build.compiler: gnu | llvm`, issue #3200).
 
 `toolchain` is the target identity (`arm-zephyr-eabi`); `compiler` picks the
-compiler family that builds it.  Only a Zephyr slice can pick `llvm`
-(`validate._enforce_compiler_choice`).  A `gnu` slice gets nothing from this
-module, so its plan entry and command are unchanged.
+compiler family that builds it.  It is one setting per project, not per core:
+every Zephyr core in a project uses the same compiler, so the C ABI (enum
+size, struct layout) of structures shared over IPC is the same on every core.
+Yocto and bare-metal cores ignore it.
 
 Zephyr v4.5.0 has no `cmake/toolchain/llvm`: the Zephyr SDK's Clang is
 `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which FindHostTools.cmake splits into
@@ -37,25 +38,13 @@ def _pinned_components() -> frozenset[str]:
                      for a in data["zephyrSdk"]["artifacts"])
 
 
-def resolve_compiler(slice_: Slice, core_entry: dict,
-                     project_wide: Optional[str]) -> str:
-    """The slice's compiler, highest precedence first: board.yaml
-    `cores.<core>.compiler` > project-wide `build.compiler` > SoM
-    `topology.<core>.compiler` (already in `slice_.compiler` from the merged
-    entry) > `gnu`.
-
-    A project-wide `llvm` reaches Zephyr cores only; a Yocto or bare-metal
-    core keeps `gnu` without an error.  An explicit `cores.<core>.compiler:
-    llvm` on such a core is still refused by `_enforce_compiler_choice`.
-    """
-    explicit = (core_entry or {}).get("compiler")
-    if explicit:
-        return str(explicit)
-    if project_wide:
-        if project_wide == "llvm" and slice_.os != "zephyr":
-            return "gnu"
-        return str(project_wide)
-    return slice_.compiler
+def resolve_compiler(slice_: Slice, project_wide: Optional[str]) -> str:
+    """The slice's compiler: board.yaml `build.compiler` for a Zephyr core,
+    else `gnu`.  A Yocto or bare-metal core always gets `gnu` (its build
+    picks its own compiler); that is not an error."""
+    if slice_.os != "zephyr":
+        return "gnu"
+    return str(project_wide or "gnu")
 
 
 def is_llvm(slice_: Slice) -> bool:
@@ -70,8 +59,8 @@ def toolchain_components(slice_: Slice) -> list[str]:
     """
     if not slice_.toolchain:
         raise OrchestratorError(
-            f"core '{slice_.core_id}' sets compiler: llvm but has no "
-            f"`toolchain` (neither board.yaml cores.{slice_.core_id}."
+            f"core '{slice_.core_id}': build.compiler is llvm but the core "
+            f"has no `toolchain` (neither board.yaml cores.{slice_.core_id}."
             f"toolchain nor the SoM preset's topology.{slice_.core_id}."
             f"toolchain), so the GNU toolchain component it also needs "
             f"cannot be named")
@@ -80,7 +69,7 @@ def toolchain_components(slice_: Slice) -> list[str]:
     missing = [c for c in wanted if c not in _pinned_components()]
     if missing:
         raise OrchestratorError(
-            f"core '{slice_.core_id}' sets compiler: llvm, but "
+            f"core '{slice_.core_id}': build.compiler is llvm, but "
             f"metadata/toolchains.json pins no {missing} component for "
             f"toolchain '{slice_.toolchain}'")
     return wanted

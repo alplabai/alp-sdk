@@ -513,8 +513,8 @@ def _slice_toolchain(slice_: Slice) -> dict[str, Optional[str]]:
         "sysroot":      None,
         "id":           slice_.toolchain,
     }
-    # `compiler: llvm` (#3200) only: a gnu slice keeps exactly the four keys
-    # above, so a plan without an llvm core is byte-identical to before.
+    # `build.compiler: llvm` (#3200) only: a gnu slice keeps exactly the
+    # four keys above.
     if is_llvm(slice_):
         out["compiler"] = "clang"
         out["variant"] = LLVM_VARIANT
@@ -772,8 +772,8 @@ def emit_build_plan(
         GCC triple) is null, never guessed.  (These three sub-objects'
         keys were corrected from an accidental snake_case to camelCase
         to match the rest of this contract -- see the CHANGELOG.)
-      * `compiler: llvm` (#3200, additive to schemaVersion 1, emitted
-        only for an llvm slice so gnu-only plans are unchanged):
+      * `build.compiler: llvm` (#3200, additive to schemaVersion 1,
+        emitted only for an llvm slice):
         `toolchain.variant`/`toolchain.components` on the slice and
         `executionPolicy.missingToolchainComponent` on the envelope.
       * Envelope provenance, additive to schemaVersion 1: `sdkVersion`

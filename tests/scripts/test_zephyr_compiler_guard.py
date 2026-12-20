@@ -55,6 +55,10 @@ def _fatal(match: str, **defs: str) -> None:
     assert match in " ".join(r.stderr.split()), r.stderr
 
 
+_SKIP_WARNING = "alp-sdk's compiler check (board.yaml `build.compiler`, " \
+                "alp-sdk#3200) does not cover the"
+
+
 def test_no_request_gcc_passes():
     _ok(**_GCC)
 
@@ -66,15 +70,17 @@ def test_requested_matches_passes():
 
 
 def test_requested_llvm_configured_gnu_fails():
-    _fatal("requested compiler 'llvm' (ALP_REQUESTED_COMPILER) for image "
-           "'app', but this image configured 'gnu'",
+    _fatal("requested compiler 'llvm' (build.compiler, "
+           "ALP_REQUESTED_COMPILER) for image 'app', but this image "
+           "configured 'gnu'",
            **_GCC, **_APP, ALP_REQUESTED_COMPILER="llvm")
 
 
 def test_requested_gnu_against_cached_clang_fails():
     """The llvm -> gnu stale-cache case."""
-    _fatal("requested compiler 'gnu' (ALP_REQUESTED_COMPILER) for image '', "
-           "but this image configured 'llvm'",
+    _fatal("requested compiler 'gnu' (build.compiler, "
+           "ALP_REQUESTED_COMPILER) for image '', but this image "
+           "configured 'llvm'",
            **_CLANG, ALP_REQUESTED_COMPILER="gnu")
 
 
@@ -86,6 +92,10 @@ def test_mismatch_message_names_wrong_image_prefix_cause():
 def test_bad_request_value_fails():
     _fatal("ALP_REQUESTED_COMPILER='clang' is not gnu or llvm",
            **_GCC, ALP_REQUESTED_COMPILER="clang")
+    # Checked before any toolchain is skipped.
+    _fatal("ALP_REQUESTED_COMPILER='clang' is not gnu or llvm",
+           COMPILER="armclang", ZEPHYR_TOOLCHAIN_VARIANT="armclang",
+           ALP_REQUESTED_COMPILER="clang")
 
 
 def test_non_main_image_on_clang_fails():
@@ -107,8 +117,45 @@ def test_skip_opt_out_for_non_main_image():
 
 @pytest.mark.parametrize("variant", ["host", "host/llvm"])
 def test_host_toolchains_are_out_of_scope(variant):
-    """native_sim: a gnu request against host-gcc / host clang passes."""
-    _ok(COMPILER="host-gcc", ZEPHYR_TOOLCHAIN_VARIANT=variant,
-        ALP_REQUESTED_COMPILER="gnu")
-    _ok(COMPILER="clang", ZEPHYR_TOOLCHAIN_VARIANT=variant,
-        ALP_REQUESTED_COMPILER="gnu")
+    """native_sim: a gnu or absent request against host-gcc / host clang
+    passes silently."""
+    for compiler in ("host-gcc", "clang"):
+        for request in ("gnu", ""):
+            r = _run(COMPILER=compiler, ZEPHYR_TOOLCHAIN_VARIANT=variant,
+                     ALP_REQUESTED_COMPILER=request)
+            assert r.returncode == 0, r.stderr
+            assert "does not cover" not in r.stderr
+
+
+def test_llvm_request_on_host_gcc_fails():
+    """The host early return must not swallow an llvm request: native_sim
+    on host-gcc would otherwise build with GCC."""
+    _fatal("requested compiler 'llvm' (build.compiler, "
+           "ALP_REQUESTED_COMPILER) for image '', but this image "
+           "configured 'gnu'",
+           COMPILER="host-gcc", ZEPHYR_TOOLCHAIN_VARIANT="host",
+           ALP_REQUESTED_COMPILER="llvm")
+
+
+def test_llvm_request_on_host_llvm_passes():
+    _ok(COMPILER="clang", ZEPHYR_TOOLCHAIN_VARIANT="host/llvm",
+        ALP_REQUESTED_COMPILER="llvm")
+
+
+@pytest.mark.parametrize("compiler, variant", [("armclang", "armclang"),
+                                               ("iar", "iar")])
+def test_other_compilers_warn_and_skip(compiler, variant):
+    """A customer's non-GCC/Clang Zephyr toolchain keeps building: a gnu or
+    absent request only warns, also for a non-main sysbuild image."""
+    for request in ("gnu", ""):
+        r = _run(COMPILER=compiler, ZEPHYR_TOOLCHAIN_VARIANT=variant,
+                 ALP_REQUESTED_COMPILER=request, **_MCUBOOT)
+        assert r.returncode == 0, r.stderr
+        assert _SKIP_WARNING in " ".join(r.stderr.split()), r.stderr
+        assert f"the '{compiler}' compiler" in r.stderr
+
+
+def test_llvm_request_on_other_compiler_fails():
+    _fatal("but this image configured 'armclang'",
+           COMPILER="armclang", ZEPHYR_TOOLCHAIN_VARIANT="armclang",
+           ALP_REQUESTED_COMPILER="llvm")

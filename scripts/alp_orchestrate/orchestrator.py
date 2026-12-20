@@ -548,7 +548,7 @@ def _slice_command(
             extra_var = f"{image}_EXTRA_CONF_FILE"
         defines.append(
             f"-D{extra_var}={_tokenize(alp_conf, base_dir, REPO)}")
-        # `compiler: llvm` (#3200): Clang for the application image only;
+        # build.compiler (#3200): Clang for the application image only;
         # the same image-prefix CAVEAT as EXTRA_CONF_FILE above applies.
         defines.extend(zephyr_compiler_defines(slice_, image))
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
