@@ -6,7 +6,7 @@ when a non-main sysbuild image (MCUboot) configured Clang unrequested.
 Runs the guard with `cmake -P`: there is no `zephyr_get` or `sysbuild_cache`
 target in script mode, so the inputs come in as -D variables (the guard's
 documented script-mode path).  The real configure path was measured on
-alplab-gw (see the #3200 PR); this pins the decision table so a mutation of
+a real Zephyr v4.5.0 build (see the #3200 PR); this pins the decision table so a mutation of
 the guard goes red.
 
 Run locally:
@@ -92,9 +92,15 @@ def test_mismatch_message_names_wrong_image_prefix_cause():
 def test_bad_request_value_fails():
     _fatal("ALP_REQUESTED_COMPILER='clang' is not gnu or llvm",
            **_GCC, ALP_REQUESTED_COMPILER="clang")
-    # Checked before any toolchain is skipped.
+
+
+@pytest.mark.parametrize("compiler, variant", [("host-gcc", "host"),
+                                               ("armclang", "armclang")])
+def test_bad_request_value_checked_before_skips(compiler, variant):
+    """The host return and the other-compiler warning must not swallow a
+    bad request value."""
     _fatal("ALP_REQUESTED_COMPILER='clang' is not gnu or llvm",
-           COMPILER="armclang", ZEPHYR_TOOLCHAIN_VARIANT="armclang",
+           COMPILER=compiler, ZEPHYR_TOOLCHAIN_VARIANT=variant,
            ALP_REQUESTED_COMPILER="clang")
 
 

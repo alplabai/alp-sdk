@@ -37,8 +37,8 @@ with `toolchain`:
   For a sysbuild slice the plan passes
   `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which only the
   application image reads, so MCUboot and every other sysbuild image stay on
-  GCC. A slice env variable would
-  have reached every image. Without sysbuild it is the plain
+  GCC. A slice env variable would have reached every image. Without sysbuild
+  it is the plain
   `-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`.
 - **A configure guard checks the result.** Every Zephyr slice, gnu or llvm,
   passes `-DALP_REQUESTED_COMPILER=<gnu|llvm>` (global, not image-prefixed).
@@ -77,7 +77,15 @@ with `toolchain`:
   inside the application image with the application's compiler
   (`modules/trusted-firmware-m/CMakeLists.txt` picks `toolchain_ATFE.cmake`
   from `<sdk>/llvm/bin` for `TOOLCHAIN_VARIANT_COMPILER=llvm`), so TF-M would
-  follow `build.compiler`, not stay on GCC.
+  follow `build.compiler`, not stay on GCC. board.yaml `security.psa.tfm:
+  true` therefore takes effect only on a `/ns` target with a `TFM_BOARD`,
+  which none of our boards has; when TF-M is built, it follows
+  `build.compiler`.
+- **Corrections to the amendment below** (LLVM toolchain pinned, kept as
+  history): TF-M does not stay on GCC on Zephyr v4.5.0, it follows
+  `build.compiler`; the per-core `toolchain: zephyr/gnu` escape hatch is now
+  the project-wide `build.compiler: gnu`; and "a core selects
+  `zephyr/llvm`" now means the project sets `build.compiler: llvm`.
 
 GCC stays the default. Changing the default to `llvm` is #3200 step 5.
 
