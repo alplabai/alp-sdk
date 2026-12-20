@@ -96,21 +96,28 @@
 # (2026-12-20) an M55-HE left in HardFault by an earlier run came through the
 # reset-catch unchanged -- DHCSR 0x00130003, xPSR 0x21000003, PC 0xeffffffe,
 # SHCSR 0x000f000c -- and the image loaded next ran in Handler mode. The check
-# (alp_reset_check, defined by bench-env.sh) reads DHCSR and SHCSR with mdw and
-# xPSR and PC with reg, and requires DHCSR.S_HALT set, DHCSR.S_LOCKUP clear,
-# IPSR == 0 and no SHCSR exception-active bit (mask 0x00000DBF). Any failure,
-# or a register it cannot read, stops OpenOCD before load_image; the script
-# then prints the readback and the remedy -- pulse nRESET (J-Link `RSetType 2`
-# / `r` / `g` under the held reservation) and run again -- and exits 6. It
-# never pulses nRESET itself. A passing run prints
-#   alp-reset-check: dhcsr=0x... shcsr=0x... xpsr=0x... pc=0x...
+# (alp_reset_check, defined by bench-env.sh) reads DHCSR, SHCSR and VTOR with
+# mdw, xPSR and PC with reg, and the vector-table word at VTOR+4 with mdw. It
+# requires DHCSR.S_HALT set, DHCSR.S_LOCKUP clear, IPSR == 0, no SHCSR
+# exception-active bit (mask 0x00000DBF) and PC == (word at VTOR+4) & ~1 --
+# the core is halted on the reset vector it fetched, which is the positive
+# proof that the reset happened. It never reads VTOR+4 inside
+# 0x50000000..0x57FFFFFF (refuses instead). Any failure, or a register it
+# cannot read, clears DEMCR.VC_CORERESET and stops OpenOCD before load_image;
+# the script then prints the readback and the remedy -- pulse nRESET with
+# J-Link `r0` / `Sleep 200` / `r1` under the held reservation (the pulse
+# measured to clear it) and run again -- and exits 6. It never pulses nRESET
+# itself. A passing run prints
+#   alp-reset-check: dhcsr=0x... shcsr=0x... xpsr=0x... pc=0x... vtor=0x... vec=0x...
 #   alp-reset-check: PASS
 # and then ">>> openocd-ram-run (<core>): reset-catch verified: ...".
 #
 # Exit codes: 0 loaded and resumed; 1 usage / bad image / temp file; 2
 # OpenOCD config or USB path unset (bench_require_openocd); 4 DPIDR preflight
-# failed; 6 reset-catch not verified, image NOT loaded; any other non-zero is
-# OpenOCD's own exit code (transcript path printed).
+# failed; 6 reset-catch not verified, image NOT loaded; 7 OpenOCD exited 0 and
+# the image WAS loaded and resumed, but the reset-check readback is missing or
+# inconsistent -- do not trust the run; any other non-zero is OpenOCD's own
+# exit code (transcript path printed).
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
@@ -280,8 +287,9 @@ CMDS=(
 	-c "halt"
 	# Verify the reset-catch before load_image (alp-sdk#3201): on E1M-AEN803 an
 	# HE left in HardFault came through it unchanged (DHCSR 0x00130003, xPSR
-	# 0x21000003, SHCSR 0x000f000c). alp_reset_check (bench-env.sh) reads
-	# DHCSR/SHCSR with mdw and xPSR/PC with reg, and on any failed check does
+	# 0x21000003, SHCSR 0x000f000c). alp_reset_check (bench-env.sh) checks the
+	# core is out of Handler mode and halted on its reset vector (PC == word at
+	# VTOR+4), and on any failed check clears VC_CORERESET and does
 	# `shutdown error`, so no command below this line runs.
 	-c "$(bench_openocd_reset_check_tcl)"
 	-c "alp_reset_check"
@@ -353,7 +361,9 @@ set -e
 
 # alp_reset_check refused in-session: nothing was loaded. Print the readback
 # and the nRESET remedy, and exit 6 whatever OpenOCD's own exit code was.
-if grep -q 'alp-reset-check: REFUSE' "$RUN_OUT"; then
+# The proc builds its REFUSE token at run time, so this cannot match the -c
+# text OpenOCD echoes at debug_level 3.
+if grep -q 'alp-reset-check: REFUSE ' "$RUN_OUT"; then
 	echo "!! openocd-ram-run ($NAMEFMT): load refused before load_image -- the image was NOT loaded." >&2
 	bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || true
 	exit "$AEN_RESET_CHECK_EXIT"
@@ -362,8 +372,9 @@ if [ "$OCD_RC" -ne 0 ]; then
 	echo "openocd-ram-run: OpenOCD exited $OCD_RC -- transcript: $RUN_OUT" >&2
 	exit "$OCD_RC"
 fi
-# OpenOCD succeeded, so the in-session gate passed. Re-judge its readback in
-# bash anyway: a missing or contradicting readback means the run is not
-# trustworthy, and the operator must hear that rather than read a clean exit.
-bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+# OpenOCD succeeded, so the in-session gate passed and the image WAS loaded and
+# resumed. Re-judge the readback in bash anyway: a missing or contradicting
+# readback means the run is not trustworthy -- exit 7, not 6, because the
+# image did run.
+bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" loaded || exit $?
 rm -f "$RUN_OUT"

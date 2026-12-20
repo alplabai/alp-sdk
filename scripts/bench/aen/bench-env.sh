@@ -1220,9 +1220,9 @@ bench_require_openocd() {
 # earlier run: xPSR 0x21000003, PC 0xeffffffe, SHCSR 0x000f000c and DHCSR
 # 0x00130003 were unchanged after it, and the next image ran its whole life in
 # Handler mode (fake MPU / !arch_is_in_isr() asserts, or an empty console).
-# Only an nRESET pin pulse cleared it. So the script now reads the core back
-# after the reset-catch and refuses to load unless it is in the state a reset
-# leaves it in.
+# Only an nRESET pin pulse (J-Link `r0`, `Sleep 200`, `r1`) cleared it. So the
+# script now reads the core back after the reset-catch and refuses to load
+# unless the core is halted at its reset vector with no exception active.
 #
 # The checks, all required (one set of masks, shared by the in-session Tcl
 # gate below and the bash verdict after it):
@@ -1233,39 +1233,70 @@ bench_require_openocd() {
 #        BUSFAULT(1) HARDFAULT(2) USGFAULT(3) SECUREFAULT(4) NMI(5) SVCALL(7)
 #        MONITOR(8) PENDSV(10) SYSTICK(11). The ENA bits 16-19 are NOT checked:
 #        the SES park stub sets them (0x000f0000 after a good nRESET).
+#   PC == (word at VTOR+4) & ~1              -- the positive reset proof: a core
+#        that VC_CORERESET caught sits on the reset vector it fetched from its
+#        vector table. VTOR is read from 0xE000ED08. If VTOR+4 falls in
+#        0x50000000..0x57FFFFFF the word is NOT read (an HE read there leaves the
+#        HE unhaltable until a pin reset) and the check refuses.
+# The first four alone prove only "not in Handler mode"; the PC check is what
+# proves the reset happened (the stuck core's PC was 0xeffffffe).
 # DHCSR S_RESET_ST (bit 25) is NOT required: it clears on read, and OpenOCD's
 # own poll reads DHCSR first, so the script usually never sees it set. OpenOCD
 # logs "external reset detected" when its poll does; the verdict reports that
-# line as extra evidence only. Only SCS registers (mdw 0xE000xxxx) and core
-# registers (reg) are read -- never 0x50000000..0x57FFFFFF from an HE session.
+# line as extra evidence only. Memory reads: DHCSR, SHCSR, VTOR (SCS) and the
+# one vector-table word at VTOR+4; core registers via `reg`.
 AEN_RESET_CHECK_IPSR_MASK=0x000001FF
 AEN_RESET_CHECK_SHCSR_ACTIVE_MASK=0x00000DBF
 AEN_RESET_CHECK_DHCSR_S_HALT=0x00020000
 AEN_RESET_CHECK_DHCSR_S_LOCKUP=0x00080000
+AEN_RESET_CHECK_FORBIDDEN_LO=0x50000000
+AEN_RESET_CHECK_FORBIDDEN_HI=0x58000000
 AEN_RESET_CHECK_EXIT=6
+AEN_RESET_CHECK_LOADED_EXIT=7
 
 # bench_openocd_reset_check_tcl — print the Tcl that defines `alp_reset_check`,
 # the in-session gate openocd-ram-run.sh runs between the reset-catch `halt`
 # and `load_image`. The gate has to live inside the OpenOCD session: a second
 # session would leave the core free between the check and the load. It echoes
-# one `alp-reset-check: dhcsr=... shcsr=... xpsr=... pc=...` line, then either
-# `alp-reset-check: PASS` or `alp-reset-check: REFUSE <reasons>` followed by
-# `shutdown error` (so no later -c command, load_image included, runs). An
-# unreadable register is a REFUSE too (fail closed): mdw/reg return their text
-# as the Tcl result only on OpenOCD >= 0.11.
+# one `alp-reset-check: dhcsr=... shcsr=... xpsr=... pc=... vtor=... vec=...`
+# line, then either `alp-reset-check: PASS` or `alp-reset-check: REFUSE
+# <reasons>`. A refusal clears DEMCR.VC_CORERESET (`mww 0xE000EDFC
+# 0x01000000`, the same write the script makes before load_image) and then runs
+# `shutdown error`, so no later -c command, load_image included, runs. An
+# unreadable register is a refusal too (fail closed): mdw/reg return their
+# text as the Tcl result only on OpenOCD >= 0.11 (checked once on OpenOCD
+# 0.12.0's Jim). The PASS/REFUSE tokens are built at run time with
+# `string toupper`, so neither literal appears in the -c text that OpenOCD
+# echoes at debug_level 3 -- only the gate's own output can match the grep.
 bench_openocd_reset_check_tcl() {
 	cat <<-EOF
-	proc alp_reset_check {} {
-		foreach {name src} {dhcsr {mdw 0xE000EDF0} shcsr {mdw 0xE000ED24} xpsr {reg xPSR force} pc {reg pc force}} {
-			if {[catch {eval \$src} out]} { set out "" }
-			if {![regexp {:[ \t]*(0x)?([0-9a-fA-F]+)} \$out -> pfx hex]} {
-				echo "alp-reset-check: REFUSE could not read \$name (\$src returned '[string trim \$out]')"
-				shutdown error
-				error "alp-reset-check: refused"
-			}
-			scan \$hex %x \$name
+	proc alp_reset_check_refuse {why} {
+		echo "alp-reset-check: [string toupper refuse] \$why"
+		catch {mww 0xE000EDFC 0x01000000}
+		shutdown error
+		error "alp-reset-check: refused"
+	}
+	proc alp_reset_check_read {src} {
+		if {[catch {eval \$src} out]} { set out "" }
+		if {![regexp {:[ \t]*(0x)?([0-9a-fA-F]+)} \$out -> pfx hex]} {
+			alp_reset_check_refuse "could not read: \$src returned '[string trim \$out]'"
 		}
-		echo [format "alp-reset-check: dhcsr=0x%08X shcsr=0x%08X xpsr=0x%08X pc=0x%08X" \$dhcsr \$shcsr \$xpsr \$pc]
+		scan \$hex %x v
+		return \$v
+	}
+	proc alp_reset_check {} {
+		set dhcsr [alp_reset_check_read {mdw 0xE000EDF0}]
+		set shcsr [alp_reset_check_read {mdw 0xE000ED24}]
+		set xpsr [alp_reset_check_read {reg xPSR force}]
+		set pc [alp_reset_check_read {reg pc force}]
+		set vtor [alp_reset_check_read {mdw 0xE000ED08}]
+		set vaddr [expr {\$vtor + 4}]
+		if {\$vaddr >= $AEN_RESET_CHECK_FORBIDDEN_LO && \$vaddr < $AEN_RESET_CHECK_FORBIDDEN_HI} {
+			set vec unread
+		} else {
+			set vec [format 0x%08X [alp_reset_check_read "mdw [format 0x%08X \$vaddr]"]]
+		}
+		echo [format "alp-reset-check: dhcsr=0x%08X shcsr=0x%08X xpsr=0x%08X pc=0x%08X vtor=0x%08X vec=%s" \$dhcsr \$shcsr \$xpsr \$pc \$vtor \$vec]
 		set fail {}
 		if {(\$dhcsr & $AEN_RESET_CHECK_DHCSR_S_HALT) == 0} { lappend fail "DHCSR.S_HALT clear (core not halted)" }
 		if {(\$dhcsr & $AEN_RESET_CHECK_DHCSR_S_LOCKUP) != 0} { lappend fail "DHCSR.S_LOCKUP set" }
@@ -1273,36 +1304,51 @@ bench_openocd_reset_check_tcl() {
 		if {\$ipsr != 0} { lappend fail "IPSR=\$ipsr (want 0)" }
 		set act [expr {\$shcsr & $AEN_RESET_CHECK_SHCSR_ACTIVE_MASK}]
 		if {\$act != 0} { lappend fail [format "SHCSR active bits 0x%08X (want 0)" \$act] }
-		if {[llength \$fail] != 0} {
-			echo "alp-reset-check: REFUSE [join \$fail {; }]"
-			shutdown error
-			error "alp-reset-check: refused"
+		if {\$vec eq "unread"} {
+			lappend fail [format "VTOR+4 0x%08X is in 0x50000000..0x57FFFFFF, not read" \$vaddr]
+		} elseif {(\$vec & ~1) != \$pc} {
+			lappend fail [format "PC 0x%08X is not the reset vector 0x%08X at VTOR+4" \$pc [expr {\$vec & ~1}]]
 		}
-		echo "alp-reset-check: PASS"
+		if {[llength \$fail] != 0} { alp_reset_check_refuse [join \$fail {; }] }
+		echo "alp-reset-check: [string toupper pass]"
 	}
 	EOF
 }
 
-# bench_openocd_reset_check_verdict <transcript> [context] — the bash side of
-# the same check, run on the OpenOCD transcript after the session. Re-applies
-# the masks above to the `alp-reset-check: dhcsr=...` line (so a run whose Tcl
-# gate went missing or disagreed is still caught), prints the operator
-# message, and returns 0 when the core was provably reset, else
-# AEN_RESET_CHECK_EXIT (6). No readback line at all is also 6 (fail closed).
+# bench_openocd_reset_check_verdict <transcript> [context] [refused|loaded] —
+# the bash side of the same check, run on the OpenOCD transcript after the
+# session. Re-applies the checks above to the `alp-reset-check: dhcsr=...`
+# line, so a run whose Tcl gate went missing or disagreed is still caught.
+# Returns 0 when the core was provably reset. Otherwise the third argument
+# picks the message and code:
+#   refused (default) -- the in-session gate stopped OpenOCD before
+#       load_image: prints the nRESET remedy, returns AEN_RESET_CHECK_EXIT (6).
+#   loaded -- OpenOCD exited 0, so the image WAS loaded and resumed, but the
+#       readback is missing or contradicts the checks: says the run cannot be
+#       trusted, returns AEN_RESET_CHECK_LOADED_EXIT (7).
+# No readback line at all fails too (fail closed).
 bench_openocd_reset_check_verdict() {
-	local out="$1" ctx="${2:-openocd-ram-run}"
-	local line dhcsr shcsr xpsr pc ipsr act reasons="" seen="not seen (expected: OpenOCD's poll usually consumes it)"
-	line=$(grep -E 'alp-reset-check: dhcsr=0x[0-9A-Fa-f]{8} shcsr=0x[0-9A-Fa-f]{8} xpsr=0x[0-9A-Fa-f]{8} pc=0x[0-9A-Fa-f]{8}' "$out" 2>/dev/null | tail -n 1)
+	local out="$1" ctx="${2:-openocd-ram-run}" mode="${3:-refused}"
+	local line dhcsr shcsr xpsr pc vtor vec ipsr act reasons="" seen="not seen (expected: OpenOCD's poll usually consumes it)"
+	local tok_refuse="REFUSE"
+	line=$(grep -E 'alp-reset-check: dhcsr=0x[0-9A-Fa-f]{8} shcsr=0x[0-9A-Fa-f]{8} xpsr=0x[0-9A-Fa-f]{8} pc=0x[0-9A-Fa-f]{8} vtor=0x[0-9A-Fa-f]{8} vec=(0x[0-9A-Fa-f]{8}|unread)' "$out" 2>/dev/null | tail -n 1)
 	if [ -z "$line" ]; then
 		reasons="no 'alp-reset-check: dhcsr=...' readback in the transcript"
-		if grep -q 'alp-reset-check: REFUSE' "$out" 2>/dev/null; then
-			reasons="$reasons; $(grep 'alp-reset-check: REFUSE' "$out" | tail -n 1 | sed 's/.*alp-reset-check: REFUSE //')"
+		if grep -q "alp-reset-check: $tok_refuse " "$out" 2>/dev/null; then
+			reasons="$reasons; $(grep "alp-reset-check: $tok_refuse " "$out" | tail -n 1 | sed "s/.*alp-reset-check: $tok_refuse //")"
 		fi
 	else
 		dhcsr=$(printf '%s\n' "$line" | sed -E 's/.*dhcsr=(0x[0-9A-Fa-f]{8}).*/\1/')
 		shcsr=$(printf '%s\n' "$line" | sed -E 's/.*shcsr=(0x[0-9A-Fa-f]{8}).*/\1/')
 		xpsr=$(printf '%s\n' "$line" | sed -E 's/.*xpsr=(0x[0-9A-Fa-f]{8}).*/\1/')
-		pc=$(printf '%s\n' "$line" | sed -E 's/.*pc=(0x[0-9A-Fa-f]{8}).*/\1/')
+		pc=$(printf '%s\n' "$line" | sed -E 's/.* pc=(0x[0-9A-Fa-f]{8}).*/\1/')
+		vtor=$(printf '%s\n' "$line" | sed -E 's/.*vtor=(0x[0-9A-Fa-f]{8}).*/\1/')
+		vec=$(printf '%s\n' "$line" | sed -E 's/.*vec=(0x[0-9A-Fa-f]{8}|unread).*/\1/')
+		if [ "$vec" = "unread" ]; then
+			reasons="$(printf 'VTOR+4 0x%08X is in 0x50000000..0x57FFFFFF, not read' $((vtor + 4)))"
+		elif [ $((vec & ~1)) -ne $((pc)) ]; then
+			reasons="$(printf 'PC 0x%08X is not the reset vector 0x%08X at VTOR+4' $((pc)) $((vec & ~1)))"
+		fi
 		ipsr=$((xpsr & AEN_RESET_CHECK_IPSR_MASK))
 		act=$((shcsr & AEN_RESET_CHECK_SHCSR_ACTIVE_MASK))
 		if [ $((dhcsr & AEN_RESET_CHECK_DHCSR_S_HALT)) -eq 0 ]; then
@@ -1322,24 +1368,37 @@ bench_openocd_reset_check_verdict() {
 		fi
 	fi
 	if [ -z "$reasons" ]; then
-		echo ">>> $ctx: reset-catch verified: DHCSR=$dhcsr SHCSR=$shcsr xPSR=$xpsr (IPSR 0) PC=$pc; S_RESET_ST $seen" >&2
+		echo ">>> $ctx: reset-catch verified: DHCSR=$dhcsr SHCSR=$shcsr xPSR=$xpsr (IPSR 0) PC=$pc = reset vector at VTOR=$vtor; S_RESET_ST $seen" >&2
 		return 0
+	fi
+	if [ "$mode" = "loaded" ]; then
+		cat >&2 <<-EOF
+		!! UNTRUSTED RUN ($ctx): the image WAS loaded and resumed, but the
+		   reset-check readback is missing or inconsistent -- do not trust this
+		   run's results (alp-sdk#3201).
+		   Readback: ${line:-<none>}
+		   Failed: $reasons
+		   Transcript: $out
+		EOF
+		return "$AEN_RESET_CHECK_LOADED_EXIT"
 	fi
 	cat >&2 <<-EOF
 	!! REFUSED ($ctx): the reset-catch (DEMCR VC_CORERESET + AIRCR SYSRESETREQ)
-	   did not leave the core in reset state (alp-sdk#3201).
+	   did not leave the core halted at its reset vector (alp-sdk#3201).
 	   Readback: ${line:-<none>}
 	   Failed: $reasons
-	   Loading now would run the new image in Handler mode: fake MPU or
+	   Loading now could run the new image in Handler mode: false MPU or
 	   !arch_is_in_isr() asserts, or an empty console.
 	   Fix: pulse nRESET, then run this script again. Under your held labgrid
 	   reservation, on the J-Link pinned to YOUR board's USB path (see
-	   bench_jlink_run, LG_PLACE), run the pin reset:
-	       RSetType 2
-	       r
-	       g
-	   (nRESET is a warm reboot: the SE boots again and re-parks the HE.
-	   Measured after it on E1M-AEN803: xPSR 0x61000000, SHCSR 0x000f0000.)
+	   bench_jlink_run, LG_PLACE), run the pin pulse that cleared this on
+	   E1M-AEN803 (2026-12-20):
+	       r0
+	       Sleep 200
+	       r1
+	   After it the HE was back in the SES park stub (xPSR 0x61000000, SHCSR
+	   0x000f0000). 'RSetType 2 / r / g' also drives nRESET but was NOT
+	   verified to clear this state.
 	   Transcript: $out
 	EOF
 	return "$AEN_RESET_CHECK_EXIT"
