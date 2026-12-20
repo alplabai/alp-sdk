@@ -59,6 +59,12 @@ fails loudly when:
      enforced by check 1 (the schema's `required` list); this is the
      cross-row CONSISTENCY check schema validation cannot express. See
      `_check_artifact_provenance_consistency`.
+  6. A host with an `llvm-toolchain` row in `zephyrSdk.artifacts` has no
+     positive `measuredFootprint.extractedBytes.llvmToolchain.<host>` figure
+     (issue #3200 step 3). tan's disk-space preflight reads that figure
+     before it installs LLVM, so a new llvm-toolchain host row must land
+     with its measured extracted size. The schema keeps the field optional;
+     this is the presence check. See `_check_llvm_footprint_coverage`.
 
 Why check 3 looks like this (history): this gate originally scanned only
 TOOLCHAIN_WORKFLOWS -- then a curated, four-file list, with the stated
@@ -602,6 +608,29 @@ def _check_artifact_provenance_consistency(manifest: dict) -> list[str]:
     return problems
 
 
+def _check_llvm_footprint_coverage(manifest: dict) -> list[str]:
+    """Check 6 (module docstring, issue #3200 step 3): every host with an
+    `llvm-toolchain` artifact row needs a positive
+    `measuredFootprint.extractedBytes.llvmToolchain.<host>` byte count -- the
+    measured `du -sb llvm/` a disk-space preflight checks before install."""
+    extracted = (manifest.get("measuredFootprint") or {}).get("extractedBytes") or {}
+    figures = extracted.get("llvmToolchain") or {}
+    hosts = sorted(
+        {a["host"] for a in manifest["zephyrSdk"]["artifacts"] if a["component"] == "llvm-toolchain"}
+    )
+    problems: list[str] = []
+    for host in hosts:
+        value = figures.get(host)
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            problems.append(
+                f"host {host!r} has an llvm-toolchain artifact row but no positive "
+                f"measuredFootprint.extractedBytes.llvmToolchain[{host!r}] (got {value!r}) -- "
+                f"extract the pinned archive, record `du -sb llvm/` in bytes, and add a "
+                f"measuredFootprint.notes line with method and date (issue #3200)"
+            )
+    return problems
+
+
 def main() -> int:
     manifest, problems = _load_manifest_and_schema()
     if not manifest:
@@ -641,6 +670,7 @@ def main() -> int:
         problems += _check_still_reads_manifest(wf)
 
     problems += _check_artifact_provenance_consistency(manifest)
+    problems += _check_llvm_footprint_coverage(manifest)
 
     if problems:
         print(f"FAIL toolchain lock drift (metadata/toolchains.json declares "

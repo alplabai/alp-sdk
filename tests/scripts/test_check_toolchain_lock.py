@@ -588,3 +588,45 @@ def test_consistent_tier_and_licence_across_host_rows_passes():
         }
     }
     assert gate._check_artifact_provenance_consistency(manifest) == []
+
+
+def test_real_manifest_has_llvm_footprint_for_every_llvm_host():
+    """Check 6 on the committed manifest: each llvm-toolchain host row has a
+    positive measured extracted size (issue #3200 step 3)."""
+    manifest = json.loads(gate.MANIFEST.read_text(encoding="utf-8"))
+    assert gate._check_llvm_footprint_coverage(manifest) == []
+    figures = manifest["measuredFootprint"]["extractedBytes"]["llvmToolchain"]
+    assert set(figures) == {"linux-x86_64", "windows-x86_64", "macos-aarch64"}
+
+
+def test_missing_llvm_footprint_figure_fails(tmp_path, monkeypatch, capsys):
+    """The drift check 6 exists for: an llvm-toolchain host row with no
+    measured extracted size. The schema accepts it (the field is optional),
+    so only the gate catches it."""
+    _scaffold(tmp_path)
+
+    def _mutate(d):
+        del d["measuredFootprint"]["extractedBytes"]["llvmToolchain"]["windows-x86_64"]
+
+    _edit_manifest(tmp_path, _mutate)
+    _point_gate_at(tmp_path, monkeypatch)
+    rv = gate.main()
+    err = capsys.readouterr().err
+    assert rv == 1
+    assert "'windows-x86_64' has an llvm-toolchain artifact row" in err
+    assert "extractedBytes.llvmToolchain" in err
+    assert "'linux-x86_64' has an llvm-toolchain artifact row" not in err
+
+
+def test_zero_llvm_footprint_figure_fails_schema(tmp_path, monkeypatch, capsys):
+    _scaffold(tmp_path)
+
+    def _mutate(d):
+        d["measuredFootprint"]["extractedBytes"]["llvmToolchain"]["linux-x86_64"] = 0
+
+    _edit_manifest(tmp_path, _mutate)
+    _point_gate_at(tmp_path, monkeypatch)
+    rv = gate.main()
+    err = capsys.readouterr().err
+    assert rv == 1
+    assert "schema:" in err

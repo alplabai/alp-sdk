@@ -48,7 +48,16 @@ What this changes:
 - **Measure before tan ships the install.** `measuredFootprint.extractedBytes`
   covers the GNU install only. The extracted size of `llvm/` must be measured
   and recorded there before tan installs LLVM, or tan's disk-space preflight
-  undercounts what the install needs.
+  undercounts what the install needs. **Now measured** (2026-12-20, #3200
+  step 3): `du -sb llvm/` of each pinned archive is in
+  `measuredFootprint.extractedBytes.llvmToolchain` -- linux-x86_64
+  1735066632 B, windows-x86_64 2586074070 B, macos-aarch64 2187223758 B (the
+  macOS figure was measured on ext4, not APFS). The longest path inside
+  `llvm/` is 168 characters in the linux and windows archives, which
+  matters for Windows' 260-character limit once the store prefix is added.
+  `scripts/check_toolchain_lock.py` fails a host that has an
+  `llvm-toolchain` row but no figure. Method and file counts are in
+  `measuredFootprint.notes`.
 - **Pin, don't rehost** is unchanged: origin URL plus sha256, no mirror.
 - **The default compiler is still GCC.** No core selects `zephyr/llvm` until
   #3200 step 5; this amendment only pins the toolchain.

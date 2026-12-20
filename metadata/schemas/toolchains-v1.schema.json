@@ -66,7 +66,13 @@
           "properties": {
             "wholeSdk": { "type": "integer", "minimum": 0, "description": "Total on-disk bytes for the measured install (du -sb of the whole SDK root)." },
             "hosttools": { "type": "integer", "minimum": 0, "description": "On-disk bytes under hosttools/ alone -- the optional host-tool bundle (carries dtc) `west sdk install` installs by default." },
-            "gnuArmZephyrEabi": { "type": "integer", "minimum": 0, "description": "On-disk bytes under gnu/arm-zephyr-eabi/ alone -- the cross-compiler itself." }
+            "gnuArmZephyrEabi": { "type": "integer", "minimum": 0, "description": "On-disk bytes under gnu/arm-zephyr-eabi/ alone -- the cross-compiler itself." },
+            "llvmToolchain": {
+              "type": "object",
+              "propertyNames": { "enum": ["linux-x86_64", "windows-x86_64", "macos-aarch64", "linux-aarch64"] },
+              "additionalProperties": { "type": "integer", "minimum": 1 },
+              "description": "Measured extracted size of the llvm-toolchain artifact, keyed by the same host ids as zephyrSdk.artifacts[].host: `du -sb` (apparent size) of the single top-level llvm/ directory the archive unpacks to -- i.e. what installing LLVM into an existing Zephyr SDK store adds on disk, for a disk-space preflight to check before it downloads. Optional in this schema; scripts/check_toolchain_lock.py requires a positive figure for every host that has an llvm-toolchain artifact row. See measuredFootprint.notes for method, date and file counts."
+            }
           }
         }
       }
