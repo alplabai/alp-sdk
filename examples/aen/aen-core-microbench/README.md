@@ -86,7 +86,8 @@ RESULT PASS: aen-core-microbench 18 results timing_warnings=0
   `ccr_dc=1` on a `CONFIG_DCACHE=n` build: a boot stage or an earlier image left the
   cache on, and a `CONFIG_DCACHE=n` Zephyr does not turn it off. The app reports what it
   finds and never changes the cache state, so compare D-cache rows by `ccr_dc`, and
-  record it for every capture.
+  record it for every capture. The matrix section gives the Kconfig option sets that
+  produce a known cache-on and caches-off state.
 - **`ccr_dc=1` does not prove the buffers are cached.** Whether an SRAM0 access is
   cached depends on the MPU region that covers `buf_addr` and its memory attributes, or
   on the Armv8-M default memory map when no region covers it and `PRIVDEFENA` is set.
@@ -198,18 +199,28 @@ global window from an HE debug session wedges the HE.
 
 Each matrix row is one build of this unchanged app with one setting changed on the
 `tan build` command line, then one run and one saved capture. The baseline is
-`prj.conf` as shipped: GCC, `-Os`, no LTO, D-cache off, FPU off (the board default),
-picolibc `memcpy`, buffers in DTCM, code in ITCM.
+`prj.conf` as shipped: GCC, `-Os`, no LTO, D-cache not enabled by Zephyr (the actual
+state is `ccr_dc`; on a RAM-run it is usually inherited as on), FPU off (the board
+default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
 
 | Axis | Add to `tan build` |
 |---|---|
 | `-O2` | `-D CONFIG_SPEED_OPTIMIZATIONS=y` |
 | LTO | `-D CONFIG_LTO=y` (with `-O2`: both `-D` options) |
 | Clang | run with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment, and delete `$A/build/` first: CMake does not switch compilers in an existing build directory. **Pin the level on both compiler rows**: Zephyr defaults Clang builds to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE=y` (`-Oz`, `opt=size_aggressive`) but GCC builds to `CONFIG_SIZE_OPTIMIZATIONS=y` (`-Os`, `opt=size`). Build the GCC row and the Clang row both with `-D CONFIG_SIZE_OPTIMIZATIONS=y` (or both with `-D CONFIG_SPEED_OPTIMIZATIONS=y`), and check that `opt=` is the same in both captures |
-| D-cache | `-D CONFIG_DCACHE=y -D AEN_MICROBENCH_BUF_SRAM0=1` — the DTCM is not behind the D-cache, so the memcpy/memset/CRC buffers must move to SRAM0 for the cache to matter; run the cache-off row with `AEN_MICROBENCH_BUF_SRAM0=1` too. Only those two buffers move: the CRC lookup table and the multiply-add arrays stay in the DTCM in every setting and are never cached, so the multiply-add lines cannot show a D-cache effect. A `CONFIG_DCACHE=n` build can still run with `ccr_dc=1` (see "Output"), so label the rows by `ccr_dc`, not by Kconfig, and check `mpu_ctrl` |
+| caches on | `-D CONFIG_DCACHE=y -D AEN_MICROBENCH_BUF_SRAM0=1`: Zephyr's Alif `soc_reset_hook` enables both caches; expect `ccr_dc=1 ccr_ic=1` |
+| caches off | `-D CONFIG_DCACHE=y -D CONFIG_INIT_ARCH_HW_AT_BOOT=y -D AEN_MICROBENCH_BUF_SRAM0=1`: measured on silicon as `ccr_dc=0 ccr_ic=0`. This is the only option set known to turn the D-cache off, and it turns the I-cache off too, so the row is "caches off", not "D-cache off". It works through a Zephyr/Alif boot-order quirk, tracked under #3205 / #2397: the reset path calls the Alif `soc_reset_hook` first, which enables both caches, and then `z_arm_init_arch_hw_at_boot()`, which cleans, invalidates and disables each cache that is configured, and nothing enables them again. Both steps act on the D-cache only when `CONFIG_DCACHE=y`, so `CONFIG_DCACHE=n` with `CONFIG_INIT_ARCH_HW_AT_BOOT=y` leaves the inherited D-cache state alone. The app still never touches the caches; this is a Kconfig option |
 | hard float | `-D CONFIG_FPU=y`; check `fpu=1` and `cpacr_fpu=1` (`cpacr_cp10_11=0x5`) |
 | SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y` (the baseline `-Os`), `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
 | XIP | not wired yet: needs a Flow D variant that links the code into MRAM slot0, like `aen-inference-latency/flowd/` |
+
+For both cache rows: the DTCM is not behind the D-cache, so the memcpy/memset/CRC
+buffers move to SRAM0 (`AEN_MICROBENCH_BUF_SRAM0=1`) in both rows, or the cache cannot
+matter. Only those two buffers move; the CRC lookup table and the multiply-add arrays
+stay in the DTCM in every setting and are never cached, so the multiply-add lines
+cannot show a D-cache effect. Label the rows by `ccr_dc` / `ccr_ic`, never by Kconfig
+(`dcache=1` appears in both rows), and check `mpu_ctrl`. A plain baseline capture
+(`CONFIG_DCACHE=n`) is neither row: its cache state is whatever it inherited.
 
 For each row, compare against the baseline:
 
