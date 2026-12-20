@@ -6,6 +6,63 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-20 — the Zephyr SDK LLVM toolchain is pinned; tan must install it)
+
+`metadata/toolchains.json` now pins a third component, `llvm-toolchain`: the
+Zephyr SDK 1.0.1 LLVM/Clang toolchain, one row per host, at the same upstream
+`baseUrl` (#3200 step 2). Sizes are the GitHub release-asset sizes; sha256
+values are copied from upstream's `sha256.sum` for v1.0.1.
+
+| Host | Archive | Size (bytes) |
+|---|---|---|
+| `linux-x86_64` | `toolchain_llvm_linux-x86_64.tar.xz` | 263061912 |
+| `windows-x86_64` | `toolchain_llvm_windows-x86_64.7z` | 300884587 |
+| `macos-aarch64` | `toolchain_llvm_macos-aarch64.tar.xz` | 284398880 |
+
+Each archive extracts to one top-level `llvm/` directory, which belongs at
+`<sdk>/llvm/` beside `gnu/`. Upstream's `toolchain_llvm_linux-aarch64.tar.xz`
+is left out for the same reason as the GNU linux-aarch64 archive: nothing
+here reads it. The three rows above are an exception to the manifest's "add
+a row only once something reads it" rule: they land ahead of their readers,
+which are named and scheduled — tan-cli's toolchain install (#3200 step 2)
+and the `zephyr/llvm` CI leg (#3200 step 4).
+
+What this changes:
+
+- **Tier and licence.** Tier A, like the other rows: a sha256-verified
+  hermetic archive with no elevation. `licence` is null: sdk-ng builds the
+  archive from its `llvm` and `picolibc` submodules, so it has no single SPDX
+  id (the #1603 rule). It is roughly 2.6x to 3.8x the GNU `arm-zephyr-eabi`
+  archive for the same host; upstream ships one LLVM archive per host, not
+  one per target as it does for GNU.
+- **GNU stays installed.** `arm-zephyr-eabi` is still needed for `gdb`,
+  MCUboot and TF-M (which stay on GCC), and the per-core
+  `toolchain: zephyr/gnu` escape hatch. Installing LLVM never replaces it.
+- **tan must install it, and a missing LLVM fails.** tan does not install it
+  yet (tan-cli follow-up). tan's toolchain phase must download and verify the
+  `llvm-toolchain` row the same way it does the GNU row (2026-10-21
+  Amendment). Until the default flips in #3200 step 5, tan installs LLVM only
+  when a core selects `zephyr/llvm`. Once a core uses `zephyr/llvm` (selected,
+  or by default), a missing or hash-mismatched LLVM toolchain fails `tan
+  bootstrap` and `tan build`; it is never skipped with a warning.
+- **Measure before tan ships the install.** `measuredFootprint.extractedBytes`
+  covers the GNU install only. The extracted size of `llvm/` must be measured
+  and recorded there before tan installs LLVM, or tan's disk-space preflight
+  undercounts what the install needs.
+- **Pin, don't rehost** is unchanged: origin URL plus sha256, no mirror.
+- **The default compiler is still GCC.** No core selects `zephyr/llvm` until
+  #3200 step 5; this amendment only pins the toolchain.
+- **Needs tan 0.9.0-rc2 or later.** From tan 0.9.0-rc2 the toolchain stamp
+  covers only the rows tan installs for the running host (tan-cli#1634,
+  #1635), so adding the `llvm-toolchain` rows leaves existing installs valid.
+  An older tan's `ToolchainManifest.digest()` hashes the whole of
+  `metadata/toolchains.json`, so this edit makes its `tan bootstrap` stamp
+  stale although the version is still 1.0.1: `tan doctor` reports the
+  toolchain check failing against a different pin, and `tan build` stops
+  injecting `ZEPHYR_SDK_INSTALL_DIR`, so configure can fail unless another
+  Zephyr SDK is visible. With an older tan, re-run `tan bootstrap` once; it
+  downloads the minimal bundle and the GNU toolchain again.
+
 ## Amendment (2026-12-18 — bootstrap installs `requirements-base.txt`)
 
 Where the Context below says `tan bootstrap` installs Zephyr's
