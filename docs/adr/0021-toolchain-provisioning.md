@@ -52,14 +52,16 @@ What this changes:
 - **Pin, don't rehost** is unchanged: origin URL plus sha256, no mirror.
 - **The default compiler is still GCC.** No core selects `zephyr/llvm` until
   #3200 step 5; this amendment only pins the toolchain.
-- **This edit invalidates existing tan installs once.** tan-cli's
-  `ToolchainManifest.digest()` hashes the whole of `metadata/toolchains.json`,
-  so any byte change to it, this one included, makes every existing `tan
-  bootstrap` stamp stale although the version is still 1.0.1. `tan doctor`
-  then reports the toolchain check failing against a different pin, and `tan
-  build` stops injecting `ZEPHYR_SDK_INSTALL_DIR`, so configure can fail
-  unless another Zephyr SDK is visible. Re-run `tan bootstrap` once; it
-  downloads the minimal bundle and the GNU toolchain again (tan-cli#1634).
+- **Needs tan 0.9.0-rc2 or later.** From tan 0.9.0-rc2 the toolchain stamp
+  covers only the rows tan installs for the running host (tan-cli#1634,
+  #1635), so adding the `llvm-toolchain` rows leaves existing installs valid.
+  An older tan's `ToolchainManifest.digest()` hashes the whole of
+  `metadata/toolchains.json`, so this edit makes its `tan bootstrap` stamp
+  stale although the version is still 1.0.1: `tan doctor` reports the
+  toolchain check failing against a different pin, and `tan build` stops
+  injecting `ZEPHYR_SDK_INSTALL_DIR`, so configure can fail unless another
+  Zephyr SDK is visible. With an older tan, re-run `tan bootstrap` once; it
+  downloads the minimal bundle and the GNU toolchain again.
 
 ## Amendment (2026-12-18 — bootstrap installs `requirements-base.txt`)
 

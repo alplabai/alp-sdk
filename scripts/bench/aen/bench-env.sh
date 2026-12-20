@@ -1212,6 +1212,296 @@ bench_require_openocd() {
 	return 0
 }
 
+# Core-state gate for openocd-ram-run.sh (alp-sdk#3201).
+#
+# Flow C over OpenOCD does NOT reset the core. An earlier version of the script
+# wrote DEMCR VC_CORERESET + AIRCR SYSRESETREQ before load_image
+# (alp-sdk#2422) and assumed the core was reset. Measured on an E1M-AEN803
+# bench unit, DPIDR 0x4c013477, OpenOCD 0.12.0, 2026-12-20:
+# AIRCR.SYSRESETREQ is ignored on BOTH M55 cores (HE AP 0x00300000 and HP AP
+# 0x00200000), halted or running. AIRCR reads 0xFA050000 right after the
+# write (bit 2 never latches), DHCSR (0x00130003 on the halted HE) and PC
+# (0x00000ED2) are unchanged, and OpenOCD logs no reset. #2422 arm G (0/3) is
+# unexplained. Because of this, an HE left in HardFault by an earlier run
+# (xPSR 0x21000003, SHCSR 0x000f000c) got the next image loaded on top of it,
+# and that image ran in Handler mode (false MPU / !arch_is_in_isr() asserts,
+# or an empty console).
+#
+# The script now loads only onto a core it has OBSERVED in a clean state.
+# alp_core_check halts the core and reads, up to AEN_CORE_CHECK_ATTEMPTS times:
+#   DHCSR (0xE000EDF0)  S_HALT bit 17 = 1, S_LOCKUP bit 19 = 0, S_SDE bit 20 = 1
+#   DSCSR (0xE000EE08)  CDS bit 16 = 1                 -- core in Secure state
+#                       (a clean parked HE reads 0x00030000: CDS=1, SBRSEL=1)
+#   IPSR = reg xPSR & 0x1FF = 0 and ICSR (0xE000ED04) VECTACTIVE [8:0] = 0
+#   SHCSR (0xE000ED24) & 0x00000DBF = 0 -- no exception ACTIVE: MEMFAULT(0)
+#        BUSFAULT(1) HARDFAULT(2) USGFAULT(3) SECUREFAULT(4) NMI(5) SVCALL(7)
+#        MONITOR(8) PENDSV(10) SYSTICK(11). The ENA bits 16-19 are NOT checked:
+#        the SES park stub sets them (SHCSR 0x000f0000 on a clean park).
+#   NVIC IABR0..15 (0xE000E300..0xE000E33C) all 0 -- no interrupt active
+# Sticky failures cannot clear by letting the core run on, so they refuse at
+# once: S_LOCKUP, SHCSR HARDFAULTACT (bit 2) or NMIACT (bit 5), IPSR 2 (NMI) or
+# 3 (HardFault). Any other failure (a halt that landed in an ordinary ISR or
+# PendSV, say) resumes the core, sleeps 30 ms and tries again. All attempts
+# failing, or a register that cannot be read, also refuses (fail closed).
+# Every read is an SCS register (0xE000xxxx) or a core register; nothing in
+# 0x50000000..0x57FFFFFF.
+#
+# After a pass the script, in the same session and before resume, turns
+# SysTick off, clears NVIC enable/pending, PendSV/SysTick pending, the MPU
+# enable (Secure bank), VTOR, the stack limits and the exception masks, loads
+# the image, and re-reads VECTACTIVE/SHCSR/IABR (alp_core_postload_check). It
+# does NOT reset peripherals, DMA, clocks or caches: a display controller still
+# raising IRQ 333, for example, storms the new image as soon as it enables
+# that IRQ.
+AEN_CORE_CHECK_ATTEMPTS=8
+AEN_CORE_CHECK_IPSR_MASK=0x000001FF
+AEN_CORE_CHECK_VECTACTIVE_MASK=0x000001FF
+AEN_CORE_CHECK_SHCSR_ACTIVE_MASK=0x00000DBF
+AEN_CORE_CHECK_SHCSR_STICKY_MASK=0x00000024
+AEN_CORE_CHECK_DHCSR_S_HALT=0x00020000
+AEN_CORE_CHECK_DHCSR_S_LOCKUP=0x00080000
+AEN_CORE_CHECK_DHCSR_S_SDE=0x00100000
+AEN_CORE_CHECK_DSCSR_CDS=0x00010000
+AEN_CORE_CHECK_EXIT=6
+AEN_CORE_CHECK_LOADED_EXIT=7
+
+# bench_openocd_core_check_tcl — print the Tcl that defines the in-session
+# procs openocd-ram-run.sh runs. They have to live inside the OpenOCD session:
+# a second session would leave the core free between the check and the load.
+#   alp_core_check -- the gate before load_image. Each attempt echoes one
+#     `alp-core-check: attempt=N dhcsr=... dscsr=... xpsr=... pc=... icsr=...
+#     shcsr=... iabr=...` line (iabr = IABR0..15 OR-ed), then a retry line, or
+#     `alp-core-check: PASS attempt=N`, or `alp-core-check: REFUSE <reasons>`.
+#   alp_core_postload_check -- after load_image, before resume: re-reads
+#     VECTACTIVE/SHCSR/IABR; `alp-core-check: UNSTABLE <reasons>` on a mismatch.
+# REFUSE and UNSTABLE both clear DEMCR.VC_CORERESET (`mww 0xE000EDFC
+# 0x01000000`) and run `shutdown error`, so no later -c command runs (on
+# REFUSE that includes load_image; on UNSTABLE, resume). An unreadable
+# register stops the same way (fail closed): mdw/reg return their text as the
+# Tcl result only on OpenOCD >= 0.11 (checked once on OpenOCD 0.12.0's Jim).
+# The PASS/REFUSE/UNSTABLE tokens are built at run time with `string toupper`,
+# so no literal appears in the -c text OpenOCD echoes at debug_level 3.
+bench_openocd_core_check_tcl() {
+	cat <<-EOF
+	set alp_core_check_tok refuse
+	proc alp_core_check_stop {why} {
+		global alp_core_check_tok
+		echo "alp-core-check: [string toupper \$alp_core_check_tok] \$why"
+		catch {mww 0xE000EDFC 0x01000000}
+		shutdown error
+		error "alp-core-check: stopped"
+	}
+	proc alp_core_check_read {src} {
+		if {[catch {eval \$src} out]} { set out "" }
+		if {![regexp {:[ \t]*(0x)?([0-9a-fA-F]+)} \$out -> pfx hex]} {
+			alp_core_check_stop "could not read: \$src returned '[string trim \$out]'"
+		}
+		scan \$hex %x v
+		return \$v
+	}
+	proc alp_core_check_iabr {} {
+		set all 0
+		set nz {}
+		for {set n 0} {\$n < 16} {incr n} {
+			set v [alp_core_check_read [format "mdw 0x%08X" [expr {0xE000E300 + 4 * \$n}]]]
+			set all [expr {\$all | \$v}]
+			if {\$v != 0} { lappend nz [format "IABR%d=0x%08X" \$n \$v] }
+		}
+		return [list \$all \$nz]
+	}
+	proc alp_core_check {} {
+		global alp_core_check_tok
+		set alp_core_check_tok refuse
+		set fail {}
+		for {set attempt 1} {\$attempt <= $AEN_CORE_CHECK_ATTEMPTS} {incr attempt} {
+			catch {halt}
+			set dhcsr [alp_core_check_read {mdw 0xE000EDF0}]
+			set dscsr [alp_core_check_read {mdw 0xE000EE08}]
+			set xpsr [alp_core_check_read {reg xPSR force}]
+			set pc [alp_core_check_read {reg pc force}]
+			set icsr [alp_core_check_read {mdw 0xE000ED04}]
+			set shcsr [alp_core_check_read {mdw 0xE000ED24}]
+			set ia [alp_core_check_iabr]
+			set iabr [lindex \$ia 0]
+			echo [format "alp-core-check: attempt=%d dhcsr=0x%08X dscsr=0x%08X xpsr=0x%08X pc=0x%08X icsr=0x%08X shcsr=0x%08X iabr=0x%08X" \$attempt \$dhcsr \$dscsr \$xpsr \$pc \$icsr \$shcsr \$iabr]
+			set sticky {}
+			set fail {}
+			set ipsr [expr {\$xpsr & $AEN_CORE_CHECK_IPSR_MASK}]
+			set act [expr {\$shcsr & $AEN_CORE_CHECK_SHCSR_ACTIVE_MASK}]
+			set va [expr {\$icsr & $AEN_CORE_CHECK_VECTACTIVE_MASK}]
+			if {(\$dhcsr & $AEN_CORE_CHECK_DHCSR_S_LOCKUP) != 0} { lappend sticky "DHCSR.S_LOCKUP set" }
+			if {\$ipsr == 2 || \$ipsr == 3} { lappend sticky "IPSR=\$ipsr (NMI/HardFault)" } elseif {\$ipsr != 0} { lappend fail "IPSR=\$ipsr (want 0)" }
+			if {(\$act & $AEN_CORE_CHECK_SHCSR_STICKY_MASK) != 0} { lappend sticky [format "SHCSR HARDFAULTACT/NMIACT 0x%08X" [expr {\$act & $AEN_CORE_CHECK_SHCSR_STICKY_MASK}]] }
+			if {(\$act & ~$AEN_CORE_CHECK_SHCSR_STICKY_MASK) != 0} { lappend fail [format "SHCSR active bits 0x%08X (want 0)" [expr {\$act & ~$AEN_CORE_CHECK_SHCSR_STICKY_MASK}]] }
+			if {(\$dhcsr & $AEN_CORE_CHECK_DHCSR_S_HALT) == 0} { lappend fail "DHCSR.S_HALT clear (core not halted)" }
+			if {(\$dhcsr & $AEN_CORE_CHECK_DHCSR_S_SDE) == 0} { lappend fail "DHCSR.S_SDE clear (no Secure debug)" }
+			if {(\$dscsr & $AEN_CORE_CHECK_DSCSR_CDS) == 0} { lappend fail "DSCSR.CDS clear (core not in Secure state)" }
+			if {\$va != 0} { lappend fail "ICSR.VECTACTIVE=\$va (want 0)" }
+			if {\$iabr != 0} { lappend fail "NVIC active: [join [lindex \$ia 1] { }]" }
+			if {[llength \$sticky] != 0} {
+				alp_core_check_stop "attempt \$attempt: sticky, cannot clear by running on: [join [concat \$sticky \$fail] {; }]"
+			}
+			if {[llength \$fail] == 0} {
+				echo "alp-core-check: [string toupper pass] attempt=\$attempt"
+				return
+			}
+			echo "alp-core-check: retry after attempt \$attempt: [join \$fail {; }]"
+			catch {resume}
+			sleep 30
+		}
+		alp_core_check_stop "no clean state in $AEN_CORE_CHECK_ATTEMPTS attempts; last: [join \$fail {; }]"
+	}
+	proc alp_core_postload_check {} {
+		global alp_core_check_tok
+		set alp_core_check_tok unstable
+		set icsr [alp_core_check_read {mdw 0xE000ED04}]
+		set shcsr [alp_core_check_read {mdw 0xE000ED24}]
+		set ia [alp_core_check_iabr]
+		set iabr [lindex \$ia 0]
+		echo [format "alp-core-check: post-load icsr=0x%08X shcsr=0x%08X iabr=0x%08X" \$icsr \$shcsr \$iabr]
+		set fail {}
+		set va [expr {\$icsr & $AEN_CORE_CHECK_VECTACTIVE_MASK}]
+		set act [expr {\$shcsr & $AEN_CORE_CHECK_SHCSR_ACTIVE_MASK}]
+		if {\$va != 0} { lappend fail "ICSR.VECTACTIVE=\$va (want 0)" }
+		if {\$act != 0} { lappend fail [format "SHCSR active bits 0x%08X (want 0)" \$act] }
+		if {\$iabr != 0} { lappend fail "NVIC active: [join [lindex \$ia 1] { }]" }
+		if {[llength \$fail] != 0} { alp_core_check_stop "after load_image, not resumed: [join \$fail {; }]" }
+		echo "alp-core-check: [string toupper pass] post-load"
+	}
+	EOF
+}
+
+# bench_openocd_core_check_field <name> <line> — print the 0x........ value of
+# ` name=` in an alp-core-check readback line.
+bench_openocd_core_check_field() {
+	printf '%s\n' "$2" | sed -E "s/.* $1=(0x[0-9A-Fa-f]{8}).*/\1/"
+}
+
+# bench_openocd_core_check_verdict <transcript> [context] [refused|unstable|loaded]
+# — the bash side of the same gate, run on the OpenOCD transcript after the
+# session. Re-applies the predicate above to the last `alp-core-check:
+# attempt=...` line, and folds in any REFUSE/UNSTABLE line the Tcl printed, so
+# a run whose gate went missing or disagreed is still caught. Returns 0 when
+# the predicate holds. Otherwise the third argument picks message and code:
+#   refused (default) -- the gate stopped OpenOCD before load_image: nothing
+#       was loaded; prints the nRESET remedy, returns AEN_CORE_CHECK_EXIT (6).
+#   unstable -- the post-load re-check stopped OpenOCD: the image WAS loaded
+#       but NOT resumed; prints the remedy, returns AEN_CORE_CHECK_LOADED_EXIT (7).
+#   loaded -- OpenOCD exited 0, so the image WAS loaded and resumed; also
+#       requires a clean `post-load` line. On failure says the run cannot be
+#       trusted, returns AEN_CORE_CHECK_LOADED_EXIT (7).
+# A missing readback line fails too (fail closed).
+bench_openocd_core_check_verdict() {
+	local out="$1" ctx="${2:-openocd-ram-run}" mode="${3:-refused}"
+	local line post="" dhcsr dscsr xpsr pc icsr shcsr iabr ipsr act va tok reasons="" summary=""
+	line=$(grep -E 'alp-core-check: attempt=[0-9]+ dhcsr=0x[0-9A-Fa-f]{8} dscsr=0x[0-9A-Fa-f]{8} xpsr=0x[0-9A-Fa-f]{8} pc=0x[0-9A-Fa-f]{8} icsr=0x[0-9A-Fa-f]{8} shcsr=0x[0-9A-Fa-f]{8} iabr=0x[0-9A-Fa-f]{8}' "$out" 2>/dev/null | tail -n 1)
+	if [ -z "$line" ]; then
+		reasons="no 'alp-core-check: attempt=...' readback in the transcript"
+	else
+		dhcsr=$(bench_openocd_core_check_field dhcsr "$line")
+		dscsr=$(bench_openocd_core_check_field dscsr "$line")
+		xpsr=$(bench_openocd_core_check_field xpsr "$line")
+		pc=$(bench_openocd_core_check_field pc "$line")
+		icsr=$(bench_openocd_core_check_field icsr "$line")
+		shcsr=$(bench_openocd_core_check_field shcsr "$line")
+		iabr=$(bench_openocd_core_check_field iabr "$line")
+		ipsr=$((xpsr & AEN_CORE_CHECK_IPSR_MASK))
+		act=$((shcsr & AEN_CORE_CHECK_SHCSR_ACTIVE_MASK))
+		va=$((icsr & AEN_CORE_CHECK_VECTACTIVE_MASK))
+		if [ $((dhcsr & AEN_CORE_CHECK_DHCSR_S_HALT)) -eq 0 ]; then
+			reasons="${reasons:+$reasons; }DHCSR.S_HALT clear (core not halted)"
+		fi
+		if [ $((dhcsr & AEN_CORE_CHECK_DHCSR_S_LOCKUP)) -ne 0 ]; then
+			reasons="${reasons:+$reasons; }DHCSR.S_LOCKUP set"
+		fi
+		if [ $((dhcsr & AEN_CORE_CHECK_DHCSR_S_SDE)) -eq 0 ]; then
+			reasons="${reasons:+$reasons; }DHCSR.S_SDE clear (no Secure debug)"
+		fi
+		if [ $((dscsr & AEN_CORE_CHECK_DSCSR_CDS)) -eq 0 ]; then
+			reasons="${reasons:+$reasons; }DSCSR.CDS clear (core not in Secure state)"
+		fi
+		if [ "$ipsr" -ne 0 ]; then
+			reasons="${reasons:+$reasons; }IPSR=$ipsr (want 0)"
+		fi
+		if [ "$va" -ne 0 ]; then
+			reasons="${reasons:+$reasons; }ICSR.VECTACTIVE=$va (want 0)"
+		fi
+		if [ "$act" -ne 0 ]; then
+			reasons="${reasons:+$reasons; }$(printf 'SHCSR active bits 0x%08X (want 0)' "$act")"
+		fi
+		if [ $((iabr)) -ne 0 ]; then
+			reasons="${reasons:+$reasons; }NVIC IABR active ($iabr OR-ed)"
+		fi
+		summary="DHCSR=$dhcsr DSCSR=$dscsr xPSR=$xpsr (IPSR 0) ICSR=$icsr SHCSR=$shcsr IABR 0, PC=$pc"
+	fi
+	if [ "$mode" = "loaded" ]; then
+		post=$(grep -E 'alp-core-check: post-load icsr=0x[0-9A-Fa-f]{8} shcsr=0x[0-9A-Fa-f]{8} iabr=0x[0-9A-Fa-f]{8}' "$out" 2>/dev/null | tail -n 1)
+		if [ -z "$post" ]; then
+			reasons="${reasons:+$reasons; }no 'alp-core-check: post-load ...' readback"
+		elif [ $(($(bench_openocd_core_check_field icsr "$post") & AEN_CORE_CHECK_VECTACTIVE_MASK)) -ne 0 ] ||
+			[ $(($(bench_openocd_core_check_field shcsr "$post") & AEN_CORE_CHECK_SHCSR_ACTIVE_MASK)) -ne 0 ] ||
+			[ $(($(bench_openocd_core_check_field iabr "$post"))) -ne 0 ]; then
+			reasons="${reasons:+$reasons; }post-load re-check not clean: ${post#*post-load }"
+		fi
+	fi
+	for tok in REFUSE UNSTABLE; do
+		if grep -q "alp-core-check: $tok " "$out" 2>/dev/null; then
+			reasons="${reasons:+$reasons; }gate: $(grep "alp-core-check: $tok " "$out" | tail -n 1 | sed "s/.*alp-core-check: $tok //")"
+		fi
+	done
+	if [ -z "$reasons" ]; then
+		echo ">>> $ctx: core state verified before load: $summary${post:+; post-load re-check clean}" >&2
+		return 0
+	fi
+	case "$mode" in
+		loaded)
+			cat >&2 <<-EOF
+			!! UNTRUSTED RUN ($ctx): the image WAS loaded and resumed, but the
+			   core-check readback is missing or inconsistent -- do not trust this
+			   run's results (alp-sdk#3201).
+			   Readback: ${line:-<none>}
+			   Failed: $reasons
+			   Transcript: $out
+			EOF
+			return "$AEN_CORE_CHECK_LOADED_EXIT"
+			;;
+		unstable)
+			cat >&2 <<-EOF
+			!! UNSTABLE ($ctx): the image WAS loaded but NOT resumed -- the core
+			   state changed between the check and the end of the load (alp-sdk#3201).
+			   Readback: ${line:-<none>}
+			   Failed: $reasons
+			EOF
+			;;
+		*)
+			cat >&2 <<-EOF
+			!! REFUSED ($ctx): the core is not in a clean state, so nothing was
+			   loaded (alp-sdk#3201). This script does NOT reset the core.
+			   Readback: ${line:-<none>}
+			   Failed: $reasons
+			   Loading now could run the new image in Handler mode: false MPU or
+			   !arch_is_in_isr() asserts, or an empty console.
+			EOF
+			;;
+	esac
+	cat >&2 <<-EOF
+	   Fix: pulse nRESET under your held labgrid reservation, on the J-Link
+	   pinned to YOUR board's USB path (see bench_jlink_run, LG_PLACE):
+	       r0
+	       Sleep 200
+	       r1
+	   then run this script again. nRESET reboots the whole SoC (SE, HP and
+	   HE); afterwards the HE is in whatever state the resident ATOC leaves it
+	   (today the SES park stub, which passes this check). 'RSetType 2 / r / g'
+	   also drives nRESET but was NOT verified to clear this state.
+	   Transcript: $out
+	EOF
+	if [ "$mode" = "unstable" ]; then
+		return "$AEN_CORE_CHECK_LOADED_EXIT"
+	fi
+	return "$AEN_CORE_CHECK_EXIT"
+}
+
 # bench_atoc_replace_guard <replace-atoc 0|1> <tag> [allowed-entry ...]
 #
 # GUARD (alp-sdk#2025) against the ATOC-replace hazard, shared by every
