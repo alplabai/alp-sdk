@@ -55,7 +55,7 @@ MRAM, which means an XIP build.
 
 ```
 BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 buf=zephyr_sram runs=20
-BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=<0|1> ccr_ic=1 cpacr_cp10_11=0x0 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex>
+BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=<0|1> ccr_ic=1 cpacr_cp10_11=0x0 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex> src_sum=0x<hex>
 BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 ok=1 kok=1
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
@@ -76,8 +76,9 @@ RESULT PASS: aen-core-microbench 18 results timing_warnings=0
   enables, the CP10/CP11 field of `SCB->CPACR` (`0xE000ED88`, bits 20-23), whether the
   DWT has a cycle counter, and `MPU->CTRL` (bit 0 MPU on, bit 2 `PRIVDEFENA`). Not
   hardware reads: `ktimer_hz` is `sys_clock_hw_cycles_per_sec()`, the kernel timer rate
-  from Kconfig/devicetree, and `kratio` says whether the `kmin` cross-check below is
-  armed.
+  from Kconfig/devicetree, `kratio` says whether the `kmin` cross-check below is
+  armed, and `src_sum` is the FNV-1a hash of the freshly filled source buffer (the
+  same in every configuration; added within `fmt=2`, so older `fmt=2` captures lack it).
 - **`cpacr_fpu=1`** means both CP10 and CP11 grant access, so FPU/MVE instructions run.
   `cpacr_cp10_11` is the raw field: Zephyr grants privileged-only access (`0x5`) unless
   `CONFIG_USERSPACE=y` (`0xF`); `0x0` means no FPU access.
@@ -159,7 +160,7 @@ tan build --sdk-root <alp-sdk> --project "$A" \
 ```
 
 The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. With the
-baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24828 B of
+baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24892 B of
 the 256 KiB ITCM and 173416 B of the 256 KiB DTCM, mostly the two 64 KiB copy buffers
 and the 8 KiB RAM console. The HP image uses about 25 KB of its ITCM and about 165 KB
 of its 1 MiB DTCM.
@@ -224,17 +225,34 @@ cannot show a D-cache effect. Label the rows by `ccr_dc` / `ccr_ic`, never by Kc
 (`dcache=1` appears in both rows), and check `mpu_ctrl`. A plain baseline capture
 (`CONFIG_DCACHE=n`) is neither row: its cache state is whatever it inherited.
 
-**SRAM0 is shared with other bus masters.** On the reference bench another master
-writes `0x0200A070..0x0200A15F` (a live counter, about once a second, plus timestamps)
-while this app runs, even with the HE halted. Early SRAM0 builds placed the buffers at
-the start of SRAM0, and their SRAM0 rows failed at random because of it, not because of
-the cache. The buffers now sit at SRAM0 base + `AEN_MICROBENCH_SRAM0_OFFSET` (default
-`0x00200000`, so `0x02200000`), clear of that range and of the shared page at
-`0x0237F000`. Check `buf_addr` in `BENCH-HW`. If SRAM0 rows fail, look for another
-writer (read the buffer range over SWD with the core halted) before blaming the cache.
-The memcpy/memset/CRC self-checks catch such writes: they verify the whole written
-content and the source buffer, and hash the result twice, so a write between the checks
-gives `ok=0` instead of `ok=1` next to a wrong `sum`.
+### SRAM0 rows
+
+> **Warning: the SRAM0 rows overwrite memory that other images use.** SRAM0
+> (`0x02000000`, 4 MiB) is a global bank, not the HE's own memory. On the reference
+> bench the A32 cluster (BL32 + Linux) and the HP image also run from it, and a
+> `-D AEN_MICROBENCH_BUF_SRAM0=1` run writes about 128 KiB there (default
+> `0x02200000`, which silicon runs showed holds A32 Linux/BL32 data). The
+> `E1M-AEN803` metadata has no HE-owned SRAM0 carve-out of that size (its only SRAM0
+> row, `sram_ipc` at `0x023E0000`, is 64 KiB of cross-core IPC space), so no default
+> address is known to be free. Run the SRAM0 rows only on a bench image where nothing
+> else uses SRAM0, or power-cycle the module afterwards before trusting anything else
+> that ran on it.
+
+The SRAM0 rows are opt-in: the default build keeps the buffers in the DTCM and touches
+no SRAM0. With the knob set, the build prints a CMake warning naming the address.
+
+Other masters also write SRAM0 while this app runs. On the reference bench one writes
+`0x0200A070..0x0200A15F` (a live counter, about once a second, plus timestamps) even
+with the HE halted, and the page at `0x0237F000` is shared; early SRAM0 builds that put
+the buffers at the start of SRAM0 failed at random because of it, not because of the
+cache. The build refuses an `AEN_MICROBENCH_SRAM0_OFFSET` that overlaps either range,
+which only rules out those two known collisions. Check `buf_addr` in `BENCH-HW`. If
+SRAM0 rows fail, look for another writer (read the buffer range over SWD with the core
+halted) before blaming the cache. The memcpy/memset/CRC self-checks catch such writes:
+they verify the whole written content and the source buffer, and hash the result twice,
+so a write between the checks gives `ok=0` instead of `ok=1` next to a wrong `sum`.
+`src_sum` in `BENCH-HW` (the hash of the freshly filled source buffer) is the same in
+every configuration.
 
 For each row, compare against the baseline:
 
@@ -259,10 +277,15 @@ a field changes meaning, and do not mix `fmt=1` and `fmt=2` captures in one tabl
 `-D AEN_MICROBENCH_RUNS=<n>` sets the timed runs per workload (default 20, 2..64).
 `-D AEN_MICROBENCH_BUF_SRAM0=1` places the memcpy/memset/CRC buffers in the global
 SRAM0 bank instead of the DTCM, at SRAM0 base + `AEN_MICROBENCH_SRAM0_OFFSET`.
-`-D AEN_MICROBENCH_SRAM0_OFFSET=<bytes>` moves them (default `0x00200000`; the build
-fails if the two buffers, about 128 KiB together, would run past the end of SRAM0). A
+This is destructive on a shared bench; read [SRAM0 rows](#sram0-rows) first.
+`-D AEN_MICROBENCH_SRAM0_OFFSET=<bytes>` moves them (default `0x00200000`, not known to
+be free; the build fails if the two buffers, about 128 KiB together in one struct, would
+run past the end of SRAM0 or overlap `0x0200A070..0x0200A15F` or `0x0237F000`). A
 generated linker snippet (`build/.../aen_mb_sram0.ld`) places the `.aen_mb_sram0`
-section at that address as NOLOAD, so the RAM-run image does not grow. Every other
+section at that address as NOLOAD in the `SRAM0` memory region, so the RAM-run image
+does not grow and the DTCM drops to about 42 KB with both GCC and Clang. The build's
+`Memory region` table then reports `SRAM0` as used from its start up to the end of the
+buffers (2228352 B at the default offset); only the 128 KiB of buffers is written. Every other
 setting is a Kconfig option (see the table above).
 
 ## Files

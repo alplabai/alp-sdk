@@ -89,15 +89,19 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
  * actually cached also depends on the MPU attributes for that address (see
  * mpu_ctrl in BENCH-HW).
  *
- * SRAM0 is SHARED with the other bus masters on the SoC, so the buffers go
- * at a chosen address, not wherever the linker would put them: SRAM0 base +
- * AEN_MICROBENCH_SRAM0_OFFSET (default 0x00200000, i.e. 0x02200000).
- * CMakeLists.txt writes a linker snippet that places the `.aen_mb_sram0`
- * section there.  On the reference bench another master writes
- * 0x0200A070..0x0200A15F (a live counter and timestamps) while this app
- * runs, which corrupted buffers at the start of SRAM0; the default offset
- * stays clear of that and of the shared page at 0x0237F000.  The section is
- * NOLOAD, so a RAM-run image does not grow by the buffer size.
+ * SRAM0 IS NOT THIS CORE'S MEMORY.  It is a global bank, and on the
+ * reference bench the A32 cluster (BL32 + Linux) and the HP image use it
+ * too; the E1M-AEN803 metadata has no HE-owned SRAM0 carve-out big enough
+ * for these 128 KiB (the only SRAM0 row, `sram_ipc`, is 64 KiB of IPC
+ * space).  So -DAEN_MICROBENCH_BUF_SRAM0=1 is DESTRUCTIVE: it overwrites
+ * 128 KiB of SRAM0 that another image may be using.  Use it only on a bench
+ * image where nothing else runs from SRAM0, or power-cycle afterwards (see
+ * the README).  The buffers go at SRAM0 base + AEN_MICROBENCH_SRAM0_OFFSET
+ * (default 0x00200000, i.e. 0x02200000) -- an address chosen so it can be
+ * moved, not one known to be free.  CMakeLists.txt writes a linker snippet
+ * that places the `.aen_mb_sram0` section there, NOLOAD, so a RAM-run image
+ * does not grow by the buffer size.  Both buffers live in ONE struct, so
+ * their order and spacing are the same with GNU ld and lld.
  *
  * Only these two buffers move.  The CRC lookup table (crc_lut in kernels.c)
  * and the f_* / q_* multiply-add arrays below stay in the DTCM in every
@@ -135,16 +139,38 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
 #define MIS_SRC 1u
 #define MIS_DST 3u
 
-/* 32-byte alignment = one M55 D-cache line, so the "aligned" cases start on
- * a line boundary whatever the cache setting. */
-static uint8_t BUF_SECTION __aligned(32) src_buf[BIG_LEN + GUARD_LEN];
-static uint8_t BUF_SECTION __aligned(32) dst_buf[BIG_LEN + GUARD_LEN];
+/* One struct for both buffers, so the linker cannot reorder them (lld put
+ * dst before src where GNU ld put src first).  32-byte alignment = one M55
+ * D-cache line, so the "aligned" cases start on a line boundary whatever
+ * the cache setting. */
+struct bench_bufs {
+	uint8_t src[BIG_LEN + GUARD_LEN] __aligned(32);
+	uint8_t dst[BIG_LEN + GUARD_LEN] __aligned(32);
+};
+
+static struct bench_bufs BUF_SECTION __aligned(32) bufs;
+
+#define src_buf (bufs.src)
+#define dst_buf (bufs.dst)
 
 #if defined(AEN_MICROBENCH_BUF_SRAM0) && AEN_MICROBENCH_BUF_SRAM0
-/* Both buffers (plus alignment padding) must end inside SRAM0. */
-BUILD_ASSERT(AEN_MICROBENCH_SRAM0_OFFSET + 2u * (BIG_LEN + GUARD_LEN + 32u) <=
-                 DT_REG_SIZE(DT_NODELABEL(sram0)),
+#define BUFS_START (DT_REG_ADDR(DT_NODELABEL(sram0)) + AEN_MICROBENCH_SRAM0_OFFSET)
+#define BUFS_END   (BUFS_START + sizeof(struct bench_bufs))
+
+/* The buffers must end inside SRAM0. */
+BUILD_ASSERT(BUFS_END <= DT_REG_ADDR(DT_NODELABEL(sram0)) + DT_REG_SIZE(DT_NODELABEL(sram0)),
              "AEN_MICROBENCH_SRAM0_OFFSET puts the buffers past the end of SRAM0");
+
+/* Keep a custom offset off the two ranges seen in use on the reference
+ * bench: a foreign writer at 0x0200A070..0x0200A15F and the shared page at
+ * 0x0237F000.  Clearing these does NOT make the placement safe -- other
+ * images use SRAM0 too (see above) -- it only refuses the two known
+ * collisions. */
+#define OVERLAPS(lo, hi) (BUFS_START < (hi) && BUFS_END > (lo))
+BUILD_ASSERT(!OVERLAPS(0x0200A070u, 0x0200A160u),
+             "SRAM0 buffers overlap the bench's foreign writer at 0x0200A070..0x0200A15F");
+BUILD_ASSERT(!OVERLAPS(0x0237F000u, 0x02380000u),
+             "SRAM0 buffers overlap the shared page at 0x0237F000");
 #endif
 
 static float   f_a[MAC_LEN], f_b[MAC_LEN], f_c[MAC_LEN], f_out[MAC_LEN];
@@ -895,18 +921,22 @@ static void print_header(void)
 	 *     decided by the MPU region (and its MAIR attribute) covering it, or
 	 *     by the default map when none does.  This app only reads MPU->CTRL;
 	 *     it does not walk the regions, which would mean writing MPU->RNR.
-	 * Two fields are NOT hardware reads:
+	 * Three fields are NOT hardware reads:
 	 *   ktimer_hz: sys_clock_hw_cycles_per_sec(), the kernel timer rate from
 	 *     Kconfig/devicetree -- the CPU clock only if the timer runs on it.
 	 *   kratio: `1` when the kmin cross-check is armed (SysTick on the CPU
 	 *     clock, see kratio_known), `unknown` otherwise.
+	 *   src_sum: FNV-1a of the freshly filled source buffer; the same in
+	 *     every configuration, so a different value means the fill itself
+	 *     went wrong before any workload ran.
 	 */
 	const uintptr_t code   = (uintptr_t)&print_header;
 	const uint32_t  cp1011 = (SCB->CPACR >> 20) & 0xFu;
 	const bool      fpu_on = (cp1011 & 0x3u) != 0u && (cp1011 & 0xCu) != 0u;
 
 	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
-	       "ccr_ic=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x\n",
+	       "ccr_ic=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x "
+	       "src_sum=0x%08x\n",
 	       (unsigned int)sys_clock_hw_cycles_per_sec(),
 	       kratio_known ? "1" : "unknown",
 	       code_region(code),
@@ -917,7 +947,8 @@ static void print_header(void)
 	       (unsigned int)cp1011,
 	       fpu_on ? 1 : 0,
 	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,
-	       (unsigned int)MPU->CTRL);
+	       (unsigned int)MPU->CTRL,
+	       (unsigned int)src_sum);
 }
 
 int main(void)

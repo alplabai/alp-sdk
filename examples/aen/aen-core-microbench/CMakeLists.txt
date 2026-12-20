@@ -32,7 +32,7 @@ set(AEN_MICROBENCH_BUF_SRAM0 "" CACHE STRING
     "1 = put the memcpy/memset/CRC buffers in the cacheable global SRAM0 instead of the DTCM (default 0)")
 
 set(AEN_MICROBENCH_SRAM0_OFFSET "0x00200000" CACHE STRING
-    "With AEN_MICROBENCH_BUF_SRAM0=1: byte offset of the buffers into SRAM0 (default 2 MiB, clear of other bus masters' data)")
+    "With AEN_MICROBENCH_BUF_SRAM0=1: byte offset of the buffers into SRAM0 (default 2 MiB; NOT known to be free, see README)")
 
 foreach(_knob AEN_MICROBENCH_RUNS AEN_MICROBENCH_BUF_SRAM0)
 	if(NOT "${${_knob}}" STREQUAL "")
@@ -42,16 +42,27 @@ foreach(_knob AEN_MICROBENCH_RUNS AEN_MICROBENCH_BUF_SRAM0)
 endforeach()
 
 # --------------------------------------------------------------------------
-# SRAM0 placement.  SRAM0 is a global bank that other bus masters also write,
-# so the buffers go at a fixed, movable address instead of wherever the
-# linker's SRAM0 region would put them: SRAM0 base (from devicetree) +
-# AEN_MICROBENCH_SRAM0_OFFSET.  A generated linker snippet places the
-# `.aen_mb_sram0` input section (src_buf/dst_buf, see src/main.c) there as a
-# NOLOAD output section, so the RAM-run image does not grow.
+# SRAM0 placement (opt-in, DESTRUCTIVE).  SRAM0 is a global bank that the A32
+# (BL32 + Linux) and HP images also use on the reference bench, and the
+# E1M-AEN803 metadata has no HE-owned SRAM0 carve-out of 128 KiB, so the
+# buffers go at a fixed, movable address that is NOT known to be free:
+# SRAM0 base (from devicetree) + AEN_MICROBENCH_SRAM0_OFFSET.  A generated
+# linker snippet places the `.aen_mb_sram0` input section (the `bufs` struct,
+# see src/main.c) there as a NOLOAD output section, so the RAM-run image does
+# not grow.  The snippet names the SRAM0 memory region (`> SRAM0`, from the
+# node's zephyr,memory-region property): without it lld assigns the section
+# to the RAM region by its attributes and moves that region's cursor past
+# 128 KiB of DTCM that nothing uses; GNU ld does not, but both accept it.
 # --------------------------------------------------------------------------
 if(AEN_MICROBENCH_BUF_SRAM0)
 	dt_nodelabel(_sram0 NODELABEL sram0 REQUIRED)
 	dt_reg_addr(_sram0_base PATH ${_sram0})
+	dt_prop(_sram0_region PATH ${_sram0} PROPERTY "zephyr,memory-region")
+	if(NOT _sram0_region)
+		message(FATAL_ERROR
+		        "aen-core-microbench: AEN_MICROBENCH_BUF_SRAM0=1 needs a zephyr,memory-region "
+		        "property on the sram0 devicetree node")
+	endif()
 	math(EXPR _mb_base "${_sram0_base} + ${AEN_MICROBENCH_SRAM0_OFFSET}"
 	     OUTPUT_FORMAT HEXADECIMAL)
 	set(_mb_ld ${CMAKE_CURRENT_BINARY_DIR}/aen_mb_sram0.ld)
@@ -60,9 +71,14 @@ if(AEN_MICROBENCH_BUF_SRAM0)
 	     ".aen_mb_sram0 ${_mb_base} (NOLOAD) :\n"
 	     "{\n"
 	     "\tKEEP(*(.aen_mb_sram0))\n"
-	     "}\n")
+	     "} > ${_sram0_region}\n")
 	zephyr_linker_sources(SECTIONS ${_mb_ld})
 	target_compile_definitions(app PRIVATE
 	                           AEN_MICROBENCH_SRAM0_OFFSET=${AEN_MICROBENCH_SRAM0_OFFSET})
-	message(STATUS "aen-core-microbench: SRAM0 buffers at ${_mb_base}")
+	message(WARNING
+	        "aen-core-microbench: AEN_MICROBENCH_BUF_SRAM0=1 puts 128 KiB of benchmark buffers "
+	        "in the GLOBAL SRAM0 bank at ${_mb_base}. On the reference bench the A32 (BL32 + "
+	        "Linux) and HP images also use SRAM0, and this run overwrites what is there. Run it "
+	        "only on a bench image where nothing else uses SRAM0, or power-cycle afterwards "
+	        "(README, \"SRAM0 rows\").")
 endif()
