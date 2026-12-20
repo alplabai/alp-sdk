@@ -90,34 +90,46 @@
 # bench_jlink_assert_aen_dpidr and exit 4, with no halt/load_image line ever
 # appearing in the transcript.
 #
-# RESET-CATCH CHECK (alp-sdk#3201): before load_image the script resets the
-# core (DEMCR VC_CORERESET + AIRCR SYSRESETREQ, alp-sdk#2422) and then VERIFIES
-# that the reset happened, inside the same OpenOCD session. On E1M-AEN803
-# (2026-12-20) an M55-HE left in HardFault by an earlier run came through the
-# reset-catch unchanged -- DHCSR 0x00130003, xPSR 0x21000003, PC 0xeffffffe,
-# SHCSR 0x000f000c -- and the image loaded next ran in Handler mode. The check
-# (alp_reset_check, defined by bench-env.sh) reads DHCSR, SHCSR and VTOR with
-# mdw, xPSR and PC with reg, and the vector-table word at VTOR+4 with mdw. It
-# requires DHCSR.S_HALT set, DHCSR.S_LOCKUP clear, IPSR == 0, no SHCSR
-# exception-active bit (mask 0x00000DBF) and PC == (word at VTOR+4) & ~1 --
-# the core is halted on the reset vector it fetched, which is the positive
-# proof that the reset happened. It never reads VTOR+4 inside
-# 0x50000000..0x57FFFFFF (refuses instead). Any failure, or a register it
-# cannot read, clears DEMCR.VC_CORERESET and stops OpenOCD before load_image;
-# the script then prints the readback and the remedy -- pulse nRESET with
-# J-Link `r0` / `Sleep 200` / `r1` under the held reservation (the pulse
-# measured to clear it) and run again -- and exits 6. It never pulses nRESET
-# itself. A passing run prints
-#   alp-reset-check: dhcsr=0x... shcsr=0x... xpsr=0x... pc=0x... vtor=0x... vec=0x...
-#   alp-reset-check: PASS
-# and then ">>> openocd-ram-run (<core>): reset-catch verified: ...".
+# CORE-STATE GATE (alp-sdk#3201): this script does NOT reset the core. It
+# loads only onto a core it has observed halted, not locked up, Secure
+# (DSCSR.CDS), in Thread mode, with no active exception (IPSR, ICSR.VECTACTIVE,
+# SHCSR active bits, NVIC IABR0..15). The check, alp_core_check (bench-env.sh,
+# which documents every bit), runs inside the OpenOCD session before
+# load_image, with up to 8 halt-and-read attempts; a sticky failure (lockup,
+# HardFault or NMI active) refuses at once. A refusal stops OpenOCD before
+# load_image; the script prints the readback and the remedy -- pulse nRESET
+# with J-Link `r0` / `Sleep 200` / `r1` under the held reservation (it reboots
+# the whole SoC: SE, HP and HE), then run again -- and exits 6. It never pulses
+# nRESET itself.
+#
+# An earlier version reset the core with DEMCR VC_CORERESET + AIRCR
+# SYSRESETREQ (alp-sdk#2422). Measured on E1M-AEN803, place e1m-aen-evk-01,
+# DPIDR 0x4c013477, OpenOCD 0.12.0, 2026-12-20: SYSRESETREQ is ignored on both
+# M55 cores, halted or running (AIRCR reads 0xFA050000 right after the write,
+# DHCSR and PC unchanged, no OpenOCD reset message). An M55-HE left in
+# HardFault (xPSR 0x21000003, PC 0xeffffffe, SHCSR 0x000f000c) therefore got
+# the next image loaded on top of it, and that image ran in Handler mode.
+# #2422 arm G (0/3) is unexplained.
+#
+# After a pass, before resume, the script turns SysTick off, clears NVIC
+# enable/pending, PendSV/SysTick pending, the MPU enable (Secure bank), VTOR,
+# the stack limits and the exception masks, loads the image, and re-reads
+# VECTACTIVE/SHCSR/IABR (alp_core_postload_check). It does NOT reset
+# peripherals, DMA, clocks or caches: a display controller still raising IRQ
+# 333, for example, storms the new image as soon as it enables that IRQ.
+# A passing run prints
+#   alp-core-check: attempt=1 dhcsr=0x... dscsr=0x... xpsr=0x... pc=0x... icsr=0x... shcsr=0x... iabr=0x...
+#   alp-core-check: PASS attempt=1
+#   alp-core-check: post-load icsr=0x... shcsr=0x... iabr=0x...
+#   alp-core-check: PASS post-load
+# and then ">>> openocd-ram-run (<core>): core state verified before load: ...".
 #
 # Exit codes: 0 loaded and resumed; 1 usage / bad image / temp file; 2
 # OpenOCD config or USB path unset (bench_require_openocd); 4 DPIDR preflight
-# failed; 6 reset-catch not verified, image NOT loaded; 7 OpenOCD exited 0 and
-# the image WAS loaded and resumed, but the reset-check readback is missing or
-# inconsistent -- do not trust the run; any other non-zero is OpenOCD's own
-# exit code (transcript path printed).
+# failed; 6 core state not clean, image NOT loaded; 7 image WAS loaded but the
+# run cannot be trusted -- either the post-load re-check failed (NOT resumed)
+# or OpenOCD exited 0 but the readback is missing or inconsistent (resumed);
+# any other non-zero is OpenOCD's own exit code (transcript path printed).
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
@@ -273,27 +285,31 @@ CMDS=(
 	-c "init"
 	"${SELECT_CMDS[@]}"
 	-c "halt"
-	# Reset-catch before loading (alp-sdk#2422). A plain halt can land while
-	# the resident app is inside an interrupt or PendSV handler; that exception
-	# stays ACTIVE through load_image and `reg xPSR`, so the new image runs its
-	# whole life in Handler mode and later faults on stale data (measured on
-	# E1M-AEN803 2026W36-0009: 6/6 faults with the resident caught in its
-	# IRQ 333 handler, 3/3 inside PendSV; 0/3 with this reset-catch). DEMCR
-	# TRCENA|VC_CORERESET, then AIRCR SYSRESETREQ: the core halts at its reset
-	# vector in Thread mode with every exception inactive and the NVIC cleared.
-	-c "mww 0xE000EDFC 0x01000001"
-	-c "mww 0xE000ED0C 0x05FA0004"
-	-c "sleep 100"
-	-c "halt"
-	# Verify the reset-catch before load_image (alp-sdk#3201): on E1M-AEN803 an
-	# HE left in HardFault came through it unchanged (DHCSR 0x00130003, xPSR
-	# 0x21000003, SHCSR 0x000f000c). alp_reset_check (bench-env.sh) checks the
-	# core is out of Handler mode and halted on its reset vector (PC == word at
-	# VTOR+4), and on any failed check clears VC_CORERESET and does
-	# `shutdown error`, so no command below this line runs.
-	-c "$(bench_openocd_reset_check_tcl)"
-	-c "alp_reset_check"
+	# Clear a stale DEMCR.VC_CORERESET (TRCENA stays set). Earlier versions set
+	# it for a SYSRESETREQ reset-catch (alp-sdk#2422); SYSRESETREQ is ignored on
+	# both M55 cores (alp-sdk#3201, see the header), so that reset-catch is gone.
 	-c "mww 0xE000EDFC 0x01000000"
+	# Core-state gate (alp-sdk#3201). A plain halt can land while the resident
+	# app is inside an interrupt or PendSV handler; that exception stays ACTIVE
+	# through load_image and `reg xPSR`, so the new image would run its whole
+	# life in Handler mode (measured on E1M-AEN803 2026W36-0009: 6/6 faults with
+	# the resident caught in its IRQ 333 handler, 3/3 inside PendSV).
+	# alp_core_check (bench-env.sh) halts and reads the core up to 8 times,
+	# resuming between attempts, and on a sticky or final failure does
+	# `shutdown error`, so no command below this line runs.
+	-c "$(bench_openocd_core_check_tcl)"
+	-c "alp_core_check"
+	# Passed: the core is halted in Thread mode with nothing active. Clear the
+	# resident app's leftover core-level state before loading. SysTick off
+	# (SYST_CSR), every NVIC enable and pending, PendSV/SysTick pending
+	# (ICSR PENDSVCLR|PENDSTCLR), the MPU enable (Secure MPU_CTRL) and VTOR.
+	-c "mww 0xE000E010 0x00000000"
+	# Clear all NVIC enables/pendings (alp-sdk#2313) -- see NVIC_CLEAR_CMDS'
+	# own header comment above for why this must happen before resume.
+	"${NVIC_CLEAR_CMDS[@]}"
+	-c "mww 0xE000ED04 0x0A000000"
+	-c "mww 0xE000ED94 0x00000000"
+	-c "mww 0xE000ED08 0x00000000"
 	-c "load_image $BIN 0x0 bin"
 	-c "reg msplim_s 0x00000000"
 	-c "reg msplim_ns 0x00000000"
@@ -310,10 +326,16 @@ CMDS=(
 	# rather than as the stale-register problem it is.
 	-c "reg psplim_s 0x00000000"
 	-c "reg psplim_ns 0x00000000"
-	# Clear all NVIC enables/pendings (alp-sdk#2313) -- see NVIC_CLEAR_CMDS'
-	# own header comment above for why this must happen before resume.
-	"${NVIC_CLEAR_CMDS[@]}"
-	# ...and the EXCEPTION state, for the same reason. A RAM-run lands on a
+	# Exception masks, both security banks (OpenOCD 0.12.0 names, listed on the
+	# bench 2026-12-20): a resident app that died with interrupts masked would
+	# otherwise hand the new image PRIMASK/BASEPRI/FAULTMASK set.
+	-c "reg primask_s 0x00000000"
+	-c "reg basepri_s 0x00000000"
+	-c "reg faultmask_s 0x00000000"
+	-c "reg primask_ns 0x00000000"
+	-c "reg basepri_ns 0x00000000"
+	-c "reg faultmask_ns 0x00000000"
+	# ...and the EXCEPTION state. A RAM-run lands on a
 	# core that is usually still running the previous app -- and if that app
 	# died in a fault, the core is sitting in Handler mode with the HardFault
 	# still ACTIVE. load_image + `reg pc` + `resume` do not clear that: the
@@ -328,27 +350,29 @@ CMDS=(
 	# Put the core back where a cold reset would leave it: Thread mode with
 	# the Thumb bit set and IPSR = 0, and MSP selected.
 	#
-	# These two cover the ordinary case. On their own they do NOT rescue a
-	# core whose previous app died in a fault: an ACTIVE exception is
-	# architecturally sticky, and the only exits are an exception return or a
-	# real reset -- which is why the reset-catch above (alp-sdk#2422) runs
-	# before load_image. The history below is why it is needed.
-	# Measured on E1M-AEN803 2026W36-0009 2026-09-20, on a halted core with the fault
-	# active: `mww 0xE000ED24 0x00000000` cleared SHCSR bits 16-18
+	# These cover the ordinary case only. They do NOT rescue a core whose
+	# previous app died in a fault: an ACTIVE exception is architecturally
+	# sticky, and the only exits are an exception return or a real reset.
+	# Measured on E1M-AEN803 2026W36-0009 2026-09-20, on a halted core with the
+	# fault active: `mww 0xE000ED24 0x00000000` cleared SHCSR bits 16-18
 	# (MEM/BUS/USGFAULTENA) but bit 2 HARDFAULTACT read back SET, and after
 	# `resume` the core reported IPSR = 3 again. `reg xPSR` only updates
-	# OpenOCD's register cache in that state. So a debugger write cannot
-	# clear it; the SYSRESETREQ reset-catch above is what clears it now, and
-	# alp_reset_check refuses the load when the reset-catch did not.
+	# OpenOCD's register cache in that state. So a debugger write cannot clear
+	# it, and this script cannot reset the core either (SYSRESETREQ is ignored,
+	# alp-sdk#3201) -- which is why alp_core_check refuses such a core before
+	# load_image and the operator pulses nRESET instead.
 	-c "reg xPSR 0x01000000"
 	-c "reg control 0x00000000"
 	-c "reg msp $MSP"
 	-c "reg pc $PC"
+	# Re-read VECTACTIVE/SHCSR/IABR after the load (alp-sdk#3201). A mismatch
+	# stops OpenOCD here with the image loaded but NOT resumed (exit 7).
+	-c "alp_core_postload_check"
 	-c "resume"
 	-c "shutdown"
 )
 
-# Keep a transcript (mktemp, same reason as the preflight's) so the reset
+# Keep a transcript (mktemp, same reason as the preflight's) so the core
 # check's readback can be judged after the session.
 RUN_OUT=$(mktemp "${TMPDIR:-/tmp}/openocd-ram-run-session.XXXXXX") || {
 	echo "openocd-ram-run: could not create a session transcript file in ${TMPDIR:-/tmp}" >&2
@@ -359,22 +383,27 @@ openocd -f "$CFG" "${CMDS[@]}" 2>&1 | tee "$RUN_OUT"
 OCD_RC=${PIPESTATUS[0]}
 set -e
 
-# alp_reset_check refused in-session: nothing was loaded. Print the readback
-# and the nRESET remedy, and exit 6 whatever OpenOCD's own exit code was.
-# The proc builds its REFUSE token at run time, so this cannot match the -c
-# text OpenOCD echoes at debug_level 3.
-if grep -q 'alp-reset-check: REFUSE ' "$RUN_OUT"; then
+# The procs build their REFUSE/UNSTABLE tokens at run time, so these greps
+# cannot match the -c text OpenOCD echoes at debug_level 3.
+# alp_core_check refused in-session: nothing was loaded. Print the readback and
+# the nRESET remedy, and exit 6 whatever OpenOCD's own exit code was.
+if grep -q 'alp-core-check: REFUSE ' "$RUN_OUT"; then
 	echo "!! openocd-ram-run ($NAMEFMT): load refused before load_image -- the image was NOT loaded." >&2
-	bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || true
-	exit "$AEN_RESET_CHECK_EXIT"
+	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" refused || true
+	exit "$AEN_CORE_CHECK_EXIT"
+fi
+# alp_core_postload_check stopped it: loaded, NOT resumed. Exit 7.
+if grep -q 'alp-core-check: UNSTABLE ' "$RUN_OUT"; then
+	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" unstable || true
+	exit "$AEN_CORE_CHECK_LOADED_EXIT"
 fi
 if [ "$OCD_RC" -ne 0 ]; then
 	echo "openocd-ram-run: OpenOCD exited $OCD_RC -- transcript: $RUN_OUT" >&2
 	exit "$OCD_RC"
 fi
-# OpenOCD succeeded, so the in-session gate passed and the image WAS loaded and
-# resumed. Re-judge the readback in bash anyway: a missing or contradicting
+# OpenOCD succeeded, so both in-session checks passed and the image WAS loaded
+# and resumed. Re-judge the readback in bash anyway: a missing or contradicting
 # readback means the run is not trustworthy -- exit 7, not 6, because the
 # image did run.
-bench_openocd_reset_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" loaded || exit $?
+bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" loaded || exit $?
 rm -f "$RUN_OUT"
