@@ -84,7 +84,7 @@ cores:
   m55_hp:
     app: ./src
     build:
-      optimization: speed   # size | speed | debug | none
+      optimization: size    # size | speed | debug | none (omitted: speed)
       lto: true             # CONFIG_LTO=y + CONFIG_ISR_TABLES_LOCAL_DECLARATION=y
     cache:
       icache: true          # CONFIG_ICACHE=y
@@ -100,12 +100,35 @@ cores:
 These replace symbols that apps used to set by hand in `prj.conf`
 (#3204). Every key is optional and emits only when set, so a
 `board.yaml` without them produces the same `alp.conf` as before and
-Zephyr's defaults stay in force (-Os, no LTO, caches on where the core
-has them).
+the defaults stay in force (-O2, no LTO, caches on where the core has
+them).
+
+**Optimisation defaults to speed (-O2).** alp-sdk's `zephyr/Kconfig`
+makes `CONFIG_SPEED_OPTIMIZATIONS` the default of Zephyr's
+`COMPILER_OPTIMIZATIONS` choice for every image that sets
+`CONFIG_ALP_SDK=y`, on every SoM and with GCC or Clang (Zephyr itself
+defaults to -Os, or -Oz on Clang). Measured on an E1M-AEN803 M55-HE
+(#3205): memcpy/memset 5 to 19 times faster, because -O2 links
+picolibc's speed build instead of its byte-loop size build, table CRC
+36 % faster, q15 MAC 33 %, `k_sem` round trip 16 %, for +3972 B of
+text. MCUboot and the other sysbuild images do not set `CONFIG_ALP_SDK`
+and keep Zephyr's -Os. To build a core at -Os instead, add one line:
+
+```yaml
+    build:
+      optimization: size
+```
+
+or `CONFIG_SIZE_OPTIMIZATIONS=y` in the app's `prj.conf`. Until
+tan-cli#1633 lands, `tan build` ignores the `board.yaml` field (see
+below), so the `prj.conf` line is the opt-out that works with every
+build tool today. `CONFIG_ALP_SDK_FAST_MEMCPY` depends on
+`CONFIG_SIZE_OPTIMIZATIONS`, so an app that uses it must set the size
+line too.
 
 | Key | Emits |
 |---|---|
-| `build.optimization` | exactly one of `CONFIG_SIZE_OPTIMIZATIONS` / `SPEED_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` / `NO_OPTIMIZATIONS` `=y` |
+| `build.optimization` | exactly one of `CONFIG_SIZE_OPTIMIZATIONS` / `SPEED_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` / `NO_OPTIMIZATIONS` `=y`; omitted: nothing, and the Kconfig default `SPEED_OPTIMIZATIONS` applies |
 | `build.lto` | `true`: `CONFIG_LTO=y` + `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`; `false`: `CONFIG_LTO=n` |
 | `cache.dcache` / `cache.icache` | `CONFIG_DCACHE` / `CONFIG_ICACHE` `=y` or `=n` |
 | `runtime.cpp` | `c++17` / `c++20`: `CONFIG_CPP=y` + `CONFIG_STD_CPP17=y` / `CONFIG_STD_CPP20=y`; `off`: nothing |

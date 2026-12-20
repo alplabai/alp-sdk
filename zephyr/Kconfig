@@ -18,6 +18,19 @@ config ALP_SDK
 	  backend is compiled and <alp/...> headers are added to the
 	  application include path.
 
+# Speed optimisation (-O2) by default for every image that enables the SDK
+# (#3205).  Zephyr's default is -Os (-Oz on Clang).  Measured on an E1M-AEN803
+# M55-HE: memcpy/memset 5-19x faster (-O2 links picolibc's speed multilib
+# instead of the byte-loop "space" one), CRC 36 %, q15 MAC 33 %, k_sem 16 %
+# faster, for +3972 B of text.  This module's Kconfig is sourced before
+# Kconfig.zephyr defines the choice, so this default comes first and wins.
+# Images without CONFIG_ALP_SDK (MCUboot and other sysbuild images) keep
+# Zephyr's default.  Opt out with CONFIG_SIZE_OPTIMIZATIONS=y in prj.conf, or
+# `optimization: size` under the core's `build:` block in board.yaml.
+choice COMPILER_OPTIMIZATIONS
+	default SPEED_OPTIMIZATIONS if ALP_SDK
+endchoice
+
 if ALP_SDK
 
 # Subsystem fragments (issue #458): each covers one surface/vendor

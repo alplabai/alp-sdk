@@ -854,12 +854,12 @@
         "build": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and the defaults stay: -O2 (the SDK's CONFIG_SPEED_OPTIMIZATIONS default for every image with CONFIG_ALP_SDK, #3205) and no LTO.  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
           "properties": {
             "optimization": {
               "type": "string",
               "enum": ["size", "speed", "debug", "none"],
-              "description": "Compiler optimisation level.  Emits exactly one member of Zephyr's COMPILER_OPTIMIZATIONS choice: `size` -> CONFIG_SIZE_OPTIMIZATIONS=y (-Os, Zephyr's default), `speed` -> CONFIG_SPEED_OPTIMIZATIONS=y (-O2), `debug` -> CONFIG_DEBUG_OPTIMIZATIONS=y (-Og), `none` -> CONFIG_NO_OPTIMIZATIONS=y (-O0)."
+              "description": "Compiler optimisation level.  Omitted means `speed`: alp-sdk's zephyr/Kconfig makes CONFIG_SPEED_OPTIMIZATIONS (-O2) the default for every image with CONFIG_ALP_SDK=y (#3205); MCUboot and other sysbuild images keep Zephyr's -Os.  Set `size` to opt a core out.  Emits exactly one member of Zephyr's COMPILER_OPTIMIZATIONS choice: `size` -> CONFIG_SIZE_OPTIMIZATIONS=y (-Os), `speed` -> CONFIG_SPEED_OPTIMIZATIONS=y (-O2), `debug` -> CONFIG_DEBUG_OPTIMIZATIONS=y (-Og), `none` -> CONFIG_NO_OPTIMIZATIONS=y (-O0)."
             },
             "lto": {
               "type": "boolean",

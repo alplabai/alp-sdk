@@ -424,6 +424,13 @@ as its reference/parity producer:
    directly and streams its stdout; no separate `tan run` step is
    needed.
 
+The application image builds at `-O2` (`CONFIG_SPEED_OPTIMIZATIONS`), not
+Zephyr's `-Os`: alp-sdk makes speed the default for every image that enables
+the SDK (#3205). MCUboot keeps `-Os`. To build an app for size instead, add
+`CONFIG_SIZE_OPTIMIZATIONS=y` to its `prj.conf` (or `optimization: size` under
+the core's `build:` block in `board.yaml`; see
+[`board-config-features.md`](board-config-features.md#per-slice-build-choices-coresidbuild--cache--runtime)).
+
 This example targets real silicon, so `tan build` above only cross-compiles
 it (step 4's "runs the produced binary" applies to a `native_sim` target,
 not this one) — flash it and open a serial monitor to see illustrative

@@ -26,6 +26,10 @@ if TYPE_CHECKING:
     from .models import BoardProject  # noqa: F401
 
 # `build.optimization` -> member of Zephyr's COMPILER_OPTIMIZATIONS choice.
+# Omitted emits nothing: zephyr/Kconfig defaults that choice to
+# SPEED_OPTIMIZATIONS for every image with CONFIG_ALP_SDK=y (#3205), which
+# also covers apps built without this emitter (tan, an app's own prj.conf).
+# `size` is the documented opt-out.
 OPTIMIZATION_KCONFIG = {
     "size": "SIZE_OPTIMIZATIONS",
     "speed": "SPEED_OPTIMIZATIONS",
