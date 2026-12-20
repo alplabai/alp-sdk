@@ -6,6 +6,49 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-20 — a post-link check holds every Zephyr Arm image to packed enums)
+
+#3215. One compiler per project (below) keeps the cores' enum sizes equal
+only while every Clang object comes through `alp_clang.cmake`. A library
+prebuilt with Clang, or out-of-tree code compiled without `-fshort-enums`,
+has 4-byte enums, and neither ld nor lld compares the Arm build attribute
+`Tag_ABI_enum_size`, so it links silently.
+
+- **The check.** `zephyr/cmake/alp_enum_size_guard.cmake` adds a post-build
+  command (Zephyr's `extra_post_build_commands`) to every AArch32 image built
+  with GCC or Clang in a workspace that has the alp-sdk module, MCUboot
+  included, whether or not it sets `CONFIG_ALP_SDK`. After the final link,
+  `alp_enum_size_check.cmake` runs the toolchain's `readelf -A`
+  (`arm-zephyr-eabi-readelf` or `llvm-readelf`, both formats parsed) on every
+  object and archive member the link map names, and fails the build when one
+  is not "Packed", naming each such object. Objects with no tag (assembly) or
+  tag 0 are ignored. On failure it deletes `zephyr.elf`, so the next build
+  links and checks again.
+- **Packed, not just "all equal".** GCC is Packed by default and
+  `alp_clang.cmake` makes Clang Packed, so holding every image to Packed
+  makes every core of a project agree without a cross-image step. The system
+  manifest records it: each `os: zephyr` slice with toolchain
+  `arm-zephyr-eabi` gains the optional `enum_size: packed` (additive under
+  `schema_version` 1).
+- **Why the link map.** Zephyr builds the final link's library list from
+  generator expressions and target properties that are final only at
+  generate time. The map, written by GNU ld and lld alike, names exactly the
+  inputs that reached the image, prebuilt archives included, and leaves out
+  archive members nobody referenced. The ELF's own attribute section is no
+  use: the linker merges the inputs' values and drops the odd one.
+- **Allowed by default:** the Clang toolchain's runtime libraries (`libc.a`,
+  `libm.a`, `libc++.a`, `libc++abi.a`, `libunwind.a`, `libclang_rt.*.a`) and
+  hal_alif's `libjpeg_hantro_sw_llvm.a`, which are 4-byte-enum builds that
+  `alp_clang.cmake` checked for enums crossing into the image.
+  `-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>` allows more file names after the same
+  review; `-DALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.
+- **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1: a Clang
+  `aen-mcuboot-smoke` sysbuild build passes (application: 267 Packed inputs
+  plus 60 allowed from `libc.a` and `libclang_rt.builtins.a`; GCC MCUboot:
+  138 Packed), a GCC `aen-core-microbench` build passes, and an application
+  linking one object compiled by Clang without `-fshort-enums` fails naming
+  `libodd.a(odd.o): int`. The check takes about 0.2 s per image.
+
 ## Amendment (2026-12-20 — project-wide `build.compiler` selects LLVM; the plan names the components)
 
 #3200 step 3. The compiler is chosen once per project with a new field, not

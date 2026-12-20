@@ -680,7 +680,13 @@ What to know before you use it:
   `zephyr/cmake/` directory) so its objects match GCC-built prebuilt
   libraries such as hal_alif's `libisp_gcc.a`.  The LLVM toolchain's own
   C and C++ libraries are built with 4-byte enums; the comment in that
-  CMake file records what was checked.
+  CMake file records what was checked.  After every link, GCC or Clang,
+  the build reads each linked object's enum size and fails, naming the
+  object, when one is not packed: typically a library you prebuilt with
+  Clang without `-fshort-enums`.  Rebuild it with `-fshort-enums`; if
+  you checked that none of its enums cross into your code, allow it with
+  `-DALP_ENUM_SIZE_ALLOW_EXTRA='^libfoo\.a$'`.
+  `-DALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.
 - **Orphan sections.**  The link keeps Zephyr's
   `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
   and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,

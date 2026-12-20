@@ -137,6 +137,19 @@ def test_emit_system_manifest_round_trip(tmp_path: Path) -> None:
     assert gd32["flash_policy"] == "recovery_only"
 
 
+def test_emit_system_manifest_records_enum_size_on_zephyr_arm_slices(
+        tmp_path: Path) -> None:
+    """#3215: an arm-zephyr-eabi Zephyr slice carries `enum_size: packed`
+    (the post-link check enforces it); a Yocto slice carries none."""
+    path = _write_board(tmp_path, V2N_HAPPY)
+    parsed = yaml.safe_load(emit_system_manifest(load_board_yaml(path)))
+    by_core = {s["core_id"]: s for s in parsed["slices"]}
+    assert by_core["m33_sm"]["toolchain"] == "arm-zephyr-eabi"
+    assert by_core["m33_sm"]["enum_size"] == "packed"
+    assert by_core["a55_cluster"]["os"] == "yocto"
+    assert "enum_size" not in by_core["a55_cluster"]
+
+
 def test_emit_system_manifest_includes_hw_info_eeprom_feature(
     tmp_path: Path,
 ) -> None:

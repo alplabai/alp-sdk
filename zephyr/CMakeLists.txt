@@ -22,6 +22,12 @@ include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
 # Clang.  Before the CONFIG_ALP_SDK early return: MCUboot does not set it.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_compiler_guard.cmake)
 
+# Post-link enum-size check (alp-sdk#3215): fail when a linked object's enums
+# are not packed (a Clang object built without -fshort-enums), GCC or Clang
+# image alike (opt-out -DALP_SKIP_ENUM_SIZE_CHECK=ON).  Before the
+# CONFIG_ALP_SDK early return, like alp_clang.cmake.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_enum_size_guard.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Alp Lab AB
+#
+# Post-link enum-size check for Zephyr Arm images (alp-sdk#3215).
+#
+# arm-zephyr-eabi GCC makes an enum only as large as its values need (build
+# attribute Tag_ABI_enum_size "Packed"); Clang's Arm bare-metal target makes
+# every enum 4 bytes ("Int32").  alp_clang.cmake adds -fshort-enums to every
+# C/C++ source a Clang image compiles, so both compilers produce the same
+# layout.  An object compiled with Clang anywhere else does not get it: a
+# prebuilt library, out-of-tree code linked in by path.  Neither ld nor lld
+# compares the tag, so such an object links silently, and any struct holding
+# an enum that crosses into it has a different layout on each side.
+#
+# After the final link, alp_enum_size_check.cmake reads the tag of every object
+# and archive member the link map names and fails the build, naming each
+# object that is not Packed.  Every Zephyr Arm image of an alp-sdk project is
+# Packed, so every core of a multi-core project agrees too, and the system
+# manifest records `enum_size: packed` for each arm-zephyr-eabi Zephyr slice.
+#
+# Hook: Zephyr's `extra_post_build_commands` global property, which Zephyr
+# appends to the final ELF target's POST_BUILD after it copies the map to
+# ${KERNEL_MAP_NAME}.  It runs once per image (MCUboot too) and only when the
+# ELF is relinked.  The link map was chosen over the link command line: Zephyr
+# assembles the library list from generator expressions and target properties
+# that are only final at generate time, while the map, written by GNU ld and
+# lld alike, names exactly the inputs that reached the image, prebuilt archives
+# included.  Cost: one readelf run per ~48 input files, under a second on an
+# AEN application image.
+#
+# Scope: every Arm (AArch32) image in a workspace that has the alp-sdk module,
+# GCC or Clang, CONFIG_ALP_SDK or not, for the reason alp_clang.cmake gives.
+# Not checked: other architectures (no such tag), compilers other than GCC or
+# Clang, and a toolchain whose readelf was not found (a warning).
+#
+# Allowed by default (ALP_ENUM_SIZE_ALLOW): the Clang toolchain's runtime
+# libraries and hal_alif's libjpeg_hantro_sw_llvm.a, which are Int32 and were
+# checked in alp_clang.cmake for enums crossing into the image.
+# -DALP_ENUM_SIZE_ALLOW_EXTRA=<regex> allows more file names after the same
+# review; -DALP_SKIP_ENUM_SIZE_CHECK=ON skips the check.
+
+if(NOT CONFIG_ARM)
+  return()
+endif()
+
+zephyr_get(ALP_SKIP_ENUM_SIZE_CHECK)
+if(ALP_SKIP_ENUM_SIZE_CHECK)
+  return()
+endif()
+
+if(NOT COMPILER STREQUAL "gcc" AND NOT COMPILER STREQUAL "clang")
+  return()
+endif()
+
+if(NOT CMAKE_READELF)
+  message(WARNING
+    "alp-sdk enum-size check (alp-sdk#3215): no readelf found for the "
+    "'${COMPILER}' toolchain (CMAKE_READELF); skipping it.")
+  return()
+endif()
+
+set(_alp_enum_allow
+  "^(libc|libm|libc\\+\\+|libc\\+\\+abi|libunwind|libclang_rt\\.[^/]*|libjpeg_hantro_sw_llvm)\\.a$")
+zephyr_get(ALP_ENUM_SIZE_ALLOW_EXTRA)
+if(ALP_ENUM_SIZE_ALLOW_EXTRA)
+  string(APPEND _alp_enum_allow "|${ALP_ENUM_SIZE_ALLOW_EXTRA}")
+endif()
+
+get_filename_component(_alp_enum_image "${APPLICATION_SOURCE_DIR}" NAME)
+if(SYSBUILD AND TARGET sysbuild_cache)
+  get_property(_alp_enum_image TARGET sysbuild_cache PROPERTY SYSBUILD_NAME)
+endif()
+
+# The inputs go through a file: the post-build command is not VERBATIM, and the
+# allow regex holds shell metacharacters (| + ( )).
+set(_alp_enum_cfg ${PROJECT_BINARY_DIR}/alp_enum_size_check_inputs.cmake)
+file(CONFIGURE OUTPUT ${_alp_enum_cfg} CONTENT
+"set(ALP_MAP_FILE [==[${PROJECT_BINARY_DIR}/${KERNEL_MAP_NAME}]==])
+set(ALP_WORKDIR [==[${CMAKE_BINARY_DIR}]==])
+set(ALP_READELF [==[${CMAKE_READELF}]==])
+set(ALP_ELF [==[${PROJECT_BINARY_DIR}/${KERNEL_ELF_NAME}]==])
+set(ALP_IMAGE [==[${_alp_enum_image}]==])
+set(ALP_ENUM_SIZE_ALLOW [==[${_alp_enum_allow}]==])
+" @ONLY)
+
+set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
+  COMMAND ${CMAKE_COMMAND} -DALP_ENUM_SIZE_INPUTS=${_alp_enum_cfg}
+    -P ${CMAKE_CURRENT_LIST_DIR}/alp_enum_size_check.cmake
+)
+
+unset(_alp_enum_allow)
+unset(_alp_enum_cfg)
+unset(_alp_enum_image)

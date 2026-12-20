@@ -398,7 +398,9 @@ single derived projection of `board.yaml` — one `slices[]` entry per
 per-core image (its `os`, `build_dir`, `output_artefact`,
 `board`/`machine`, and `flash_method`/`flash_args`, plus the optional
 `flash_method_resolved` a flasher records when it dispatched to a different
-backend than the declared `flash_method`), plus the `ipc:`
+backend than the declared `flash_method`, and `enum_size: packed` on each
+`arm-zephyr-eabi` Zephyr slice: the enum size every core's post-link
+check enforces, so cores sharing an enum over IPC agree, #3215), plus the `ipc:`
 links, `helper_mcus:`, the resolved `storage:` partitions, and the
 `memory:` region table those last two refer INTO by name
 (`ipc[].carve_out_region` and `storage[].flash_device` each name a
