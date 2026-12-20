@@ -6,6 +6,89 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-20 — project-wide `build.compiler` selects LLVM; the plan names the components)
+
+#3200 step 3. The compiler is chosen once per project with a new field, not
+with `toolchain`:
+
+- **`build.compiler: gnu | llvm`**, top level in board.yaml. Absent means
+  `gnu`. `llvm` moves every Zephyr core of the project to the Zephyr SDK's
+  Clang; Yocto and bare-metal cores ignore the field (no error). There is no
+  per-core `cores.<core>.compiler` and no SoM `topology.<core>.compiler`
+  default: both schemas refuse the key.
+- **Why one compiler per project.** Cores of one system share C structures
+  over IPC. GCC and Clang disagree on ABI details unless every flag lines up
+  (Zephyr v4.5.0 passes no `-fshort-enums` for `zephyr/llvm`, while
+  `arm-zephyr-eabi-gcc` has it on by default; only alp-sdk's
+  `alp_clang.cmake` makes the enum sizes match). One compiler for every core
+  keeps the ABI identical across cores. It is also the one setting a
+  customer learns; a SoM vendor does not offer a mixed-compiler system.
+- **`toolchain` is not the compiler.** `toolchain` keeps meaning the target
+  identity (`arm-zephyr-eabi`, `poky-glibc`), which feeds `targetTriple`,
+  `-DALP_TOOLCHAIN=`, the system manifest and the build receipt.
+  `toolchain: llvm` (or `clang`, `zephyr/llvm`) used to be accepted and still
+  built with GCC; the loader now refuses it and points at `build.compiler:
+  llvm`. The previous amendment's "per-core `toolchain: zephyr/gnu` escape
+  hatch" becomes the project-wide `build.compiler: gnu`.
+- **The variant is image-scoped, not slice env.** Zephyr v4.5.0 has no
+  `cmake/toolchain/llvm`; the Zephyr SDK's Clang is
+  `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which Zephyr splits into
+  `ZEPHYR_TOOLCHAIN_VARIANT=zephyr` plus `TOOLCHAIN_VARIANT_COMPILER=llvm`.
+  For a sysbuild slice the plan passes
+  `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which only the
+  application image reads, so MCUboot and every other sysbuild image stay on
+  GCC. A slice env variable would have reached every image. Without sysbuild
+  it is the plain
+  `-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`.
+- **A configure guard checks the result.** Every Zephyr slice, gnu or llvm,
+  passes `-DALP_REQUESTED_COMPILER=<gnu|llvm>` (global, not image-prefixed).
+  `zephyr/cmake/alp_compiler_guard.cmake` reads it with `zephyr_get(...
+  SYSBUILD LOCAL)` (the main image only) and fails the configure when the
+  image configured a different compiler: a stale `CMakeCache.txt` in either
+  direction (measured: a build dir configured for llvm, re-run with the gnu
+  plan, fails instead of quietly building with Clang), a variant set in the
+  environment, or an image prefix that names the wrong image. It also fails a
+  non-main sysbuild image (MCUboot) that configured Clang unrequested;
+  `-DALP_SKIP_COMPILER_CHECK=ON` opts out of that rule. With a `gnu` request
+  or none, the guard does not judge two kinds of toolchain: host toolchains
+  (native_sim) pass silently, and any compiler other than GCC or Clang
+  (armclang, IAR) passes with a CMake warning, so a customer's supported
+  Zephyr toolchain keeps building. An `llvm` request is always checked, so it
+  never builds quietly with GCC or another compiler.
+- **The plan names the toolchain components.** An llvm slice carries
+  `toolchain.variant: "zephyr/llvm"`, `toolchain.compiler: "clang"` and
+  `toolchain.components: ["minimal-sdk", "arm-zephyr-eabi-toolchain",
+  "llvm-toolchain"]` (ids from `metadata/toolchains.json`), and the plan
+  carries `executionPolicy.missingToolchainComponent: "fail"`. tan picks an
+  SDK directory that has every listed component, and fails, never skips, when
+  none does. These keys are additive under build-plan `schemaVersion` 1 and
+  are emitted only when a slice selects `llvm`. A plan with no llvm core
+  differs from before only by the `-DALP_REQUESTED_COMPILER=gnu` command arg.
+- **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1 for
+  `examples/aen/aen-mcuboot-smoke` on `alp_e1m_aen801_m55_he` with MCUboot:
+  the application image's `CMakeCache.txt` has
+  `CMAKE_C_COMPILER=<sdk>/llvm/bin/clang` and `TOOLCHAIN_VARIANT_COMPILER=llvm`;
+  MCUboot's has `<sdk>/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc` and
+  `TOOLCHAIN_VARIANT_COMPILER=gnu`.
+- **TF-M.** No AEN, V2N or V2M board target in this repo builds TF-M. Zephyr
+  v4.5.0's `BUILD_WITH_TFM` depends on `TRUSTED_EXECUTION_NONSECURE` and a
+  `TFM_BOARD`, which only non-secure (`/ns`) board targets on its list have;
+  no `alp_e1m_*` board has one. Should one gain it, Zephyr builds TF-M from
+  inside the application image with the application's compiler
+  (`modules/trusted-firmware-m/CMakeLists.txt` picks `toolchain_ATFE.cmake`
+  from `<sdk>/llvm/bin` for `TOOLCHAIN_VARIANT_COMPILER=llvm`), so TF-M would
+  follow `build.compiler`, not stay on GCC. board.yaml `security.psa.tfm:
+  true` therefore takes effect only on a `/ns` target with a `TFM_BOARD`,
+  which none of our boards has; when TF-M is built, it follows
+  `build.compiler`.
+- **Corrections to the amendment below** (LLVM toolchain pinned, kept as
+  history): TF-M does not stay on GCC on Zephyr v4.5.0, it follows
+  `build.compiler`; the per-core `toolchain: zephyr/gnu` escape hatch is now
+  the project-wide `build.compiler: gnu`; and "a core selects
+  `zephyr/llvm`" now means the project sets `build.compiler: llvm`.
+
+GCC stays the default. Changing the default to `llvm` is #3200 step 5.
+
 ## Amendment (2026-12-20 — the Zephyr SDK LLVM toolchain is pinned; tan must install it)
 
 `metadata/toolchains.json` now pins a third component, `llvm-toolchain`: the

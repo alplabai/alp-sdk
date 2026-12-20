@@ -166,14 +166,16 @@ def test_emit_build_plan_happy(tmp_path: Path) -> None:
     assert m33["buildDir"] == "build/m33_sm-zephyr"
     assert m33["command"]["tool"] == "west"
     assert m33["command"]["args"][:2] == ["build", "-b"]
-    assert m33["command"]["args"][-3] == "--"
+    assert m33["command"]["args"][-4] == "--"
     # Issue #865: a literal ${PYTHON} token, not a baked-in sys.executable --
     # tan-cli substitutes its own interpreter at materialise time.
-    assert m33["command"]["args"][-2] == "-DPython3_EXECUTABLE=${PYTHON}"
+    assert m33["command"]["args"][-3] == "-DPython3_EXECUTABLE=${PYTHON}"
     # Option A (#871): non-sysbuild Zephyr slices wire the per-core
     # alp.conf via -DEXTRA_CONF_FILE (${PROJECT_ROOT}-tokened, #865).
-    assert m33["command"]["args"][-1].startswith("-DEXTRA_CONF_FILE=")
-    assert m33["command"]["args"][-1].endswith(f"/{m33['buildDir']}/alp.conf")
+    assert m33["command"]["args"][-2].startswith("-DEXTRA_CONF_FILE=")
+    assert m33["command"]["args"][-2].endswith(f"/{m33['buildDir']}/alp.conf")
+    # #3200: every Zephyr slice names its compiler for the configure guard.
+    assert m33["command"]["args"][-1] == "-DALP_REQUESTED_COMPILER=gnu"
     assert m33["command"]["cwd"] == m33["buildDir"]
     assert m33["env"]["ALP_SDK_ROOT"]
     confs = {a["path"]: a["contents"] for a in m33["configArtefacts"]}
@@ -678,7 +680,9 @@ def test_zephyr_slice_command_wires_sysbuild_overlay(tmp_path: Path) -> None:
                 if a.startswith("-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=")]
     assert len(key_args) == 1
     assert "${PROJECT_ROOT}/keys/dev_rsa.pem" in key_args[0]
-    args = [a for a in args if a not in key_args]
+    # #3200: the compiler request trails the command; checked, then dropped.
+    assert args[-1] == "-DALP_REQUESTED_COMPILER=gnu"
+    args = [a for a in args[:-1] if a not in key_args]
 
     # Anchored on the board.yaml's own directory (`base_dir`, #596), never
     # the test-runner's CWD -- `_write_board` drops board.yaml straight
@@ -712,10 +716,11 @@ def test_zephyr_slice_command_wires_sysbuild_overlay(tmp_path: Path) -> None:
     assert "--sysbuild" not in z2["command"]["args"]
     assert not any(a.startswith("-DSB_CONF_FILE=")
                    for a in z2["command"]["args"])
-    assert z2["command"]["args"][-3] == "--"
-    assert z2["command"]["args"][-2] == "-DPython3_EXECUTABLE=${PYTHON}"
-    assert z2["command"]["args"][-1].startswith("-DEXTRA_CONF_FILE=")
-    assert z2["command"]["args"][-1].endswith(f"/{z2['buildDir']}/alp.conf")
+    assert z2["command"]["args"][-4] == "--"
+    assert z2["command"]["args"][-3] == "-DPython3_EXECUTABLE=${PYTHON}"
+    assert z2["command"]["args"][-2].startswith("-DEXTRA_CONF_FILE=")
+    assert z2["command"]["args"][-2].endswith(f"/{z2['buildDir']}/alp.conf")
+    assert z2["command"]["args"][-1] == "-DALP_REQUESTED_COMPILER=gnu"
 
 
 # Every option the emitter is allowed to hand to `west build`: the exact set
@@ -1328,7 +1333,7 @@ cores:
   delta_off:
     os: 'off'
   alpha_zephyr:
-    toolchain: llvm
+    toolchain: arm-none-eabi
 """
 
 
@@ -1354,10 +1359,10 @@ def test_emit_build_plan_toolchain_override_flows_to_slice(
 
     alpha = next(s for s in plan["slices"] if s["coreId"] == "alpha_zephyr")
     assert alpha["toolchain"] == {
-        "targetTriple": "llvm",
-        "compiler":     "llvm-gcc",
+        "targetTriple": "arm-none-eabi",
+        "compiler":     "arm-none-eabi-gcc",
         "sysroot":      None,
-        "id":           "llvm",
+        "id":           "arm-none-eabi",
     }
 
     bravo = next(s for s in plan["slices"] if s["coreId"] == "bravo_zephyr")

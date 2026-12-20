@@ -19,6 +19,7 @@ from typing import Any, Optional
 import yaml
 
 from . import cameras as _cameras
+from .compiler import zephyr_compiler_defines
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
 from .secure import (emit_sysbuild_conf, emit_tfm_sysbuild_conf,
@@ -541,11 +542,15 @@ def _slice_command(
             alp_conf = Path(base_dir) / alp_conf
         alp_conf = alp_conf.resolve()
         extra_var = "EXTRA_CONF_FILE"
+        image = None
         if is_sysbuild:
             image = _zephyr_app_dir(slice_.app, base_dir).name
             extra_var = f"{image}_EXTRA_CONF_FILE"
         defines.append(
             f"-D{extra_var}={_tokenize(alp_conf, base_dir, REPO)}")
+        # build.compiler (#3200): Clang for the application image only;
+        # the same image-prefix CAVEAT as EXTRA_CONF_FILE above applies.
+        defines.extend(zephyr_compiler_defines(slice_, image))
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
         # the cmake-args listing via cameras.zephyr_shield_define.
         # Sysbuild: `-D<image>_SHIELD` so MCUboot does not get the shields.

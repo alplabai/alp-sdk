@@ -375,6 +375,33 @@ def _enforce_os_matches_core_class(slice_: Slice, core_type: str) -> None:
             f"disable it or 'baremetal' for no-OS firmware -- got os: '{slice_.os}'.")
 
 
+#: `toolchain:` values that name a compiler rather than a target identity.
+#: Before #3200 `toolchain: llvm` was accepted and only renamed the plan's
+#: toolchain id -- the build still ran GCC.
+_COMPILER_NAMES_AS_TOOLCHAIN = ("llvm", "clang", "zephyr/llvm")
+
+
+def _enforce_compiler_choice(slice_: Slice) -> None:
+    """`build.compiler` (issue #3200): a resolved compiler is gnu or llvm,
+    and Clang is never spelled as `toolchain: llvm`."""
+    if slice_.os == "off":
+        return
+    # Defensive: the schema enum already limits build.compiler, but a loader
+    # caller that skips schema validation must not quietly build with GCC.
+    if slice_.compiler not in ("gnu", "llvm"):
+        raise OrchestratorError(
+            f"core '{slice_.core_id}': compiler '{slice_.compiler}' is not "
+            f"gnu or llvm (check board.yaml build.compiler)")
+    toolchain = (slice_.toolchain or "").strip().lower()
+    if toolchain in _COMPILER_NAMES_AS_TOOLCHAIN:
+        raise OrchestratorError(
+            f"core '{slice_.core_id}': `toolchain: {slice_.toolchain}` names "
+            f"a compiler, but `toolchain` is the target identity "
+            f"(e.g. arm-zephyr-eabi) and never selected Clang -- the build "
+            f"ran GCC.  Set the project-wide `build.compiler: llvm` and drop "
+            f"the `toolchain:` override.")
+
+
 def _enforce_loader_rules(slice_: Slice, metadata_root: Path) -> None:
     """Loader rules from spec §4.5: every non-off slice must declare
     enough to actually build."""

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# `build.compiler: llvm` on a sysbuild (MCUboot) Zephyr core (issue #3200).
+# Pinned by the `compiler-llvm.build-plan` emit snapshot: the app image gets
+# the image-scoped -Daen-mcuboot-smoke_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm,
+# MCUboot gets nothing, and the slice lists its toolchain components.
+som:
+  sku: E1M-AEN801
+  hw_rev: r2
+
+preset: e1m-evk
+
+build:
+  compiler: llvm
+
+cores:
+  a32_cluster:
+    os: "off"
+  m55_hp:
+    os: "off"
+  m55_he:
+    app: ../../../examples/aen/aen-mcuboot-smoke
+
+boot:
+  method: mcuboot
