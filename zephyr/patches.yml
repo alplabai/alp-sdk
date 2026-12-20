@@ -1098,9 +1098,11 @@ patches:
       Zephyr SDK's Clang is selected as zephyr/llvm (or zephyr plus
       -DTOOLCHAIN_VARIANT_COMPILER=llvm), where the variant is "zephyr", so
       a Clang build silently linked libjpeg_hantro_sw_gcc.a. The patch tests
-      CMAKE_C_COMPILER_ID ("Clang" for every way of selecting it). Silent
-      when absent, so alp_patch_guard.cmake checks it (alp-sdk#3200).
-      Upstream to hal_alif then drop.
+      CMAKE_C_COMPILER_ID ("Clang" for every way of selecting it). Zephyr
+      v4.5.0 has no cmake/toolchain/llvm directory, so the old
+      `ZEPHYR_TOOLCHAIN_VARIANT STREQUAL "llvm"` branch can never match the
+      Zephyr SDK's Clang. Silent when absent, so alp_patch_guard.cmake
+      checks it (alp-sdk#3200). Upstream to hal_alif then drop.
   - path: zephyr/0007-video-buffer-pool-section-name-unquoted.patch
     sha256sum: 899a7ca4ae5e88ee04e31c002513ff867e98d926325a5ec48273602029c12c66
     module: zephyr
@@ -1121,5 +1123,7 @@ patches:
       section name directly; GCC sees the same name as before. Harmless
       under GCC and only an lld warning under Clang when the pool fits, so
       alp_patch_guard.cmake checks it (alp-sdk#3200). The same pattern is
-      in drivers/video/video_stm32_venc.c, which no alp-sdk board builds.
+      in drivers/video/video_stm32_venc.c:55 and
+      tests/drivers/display/display_read_write/src/main.c:20, which no
+      alp-sdk board builds; an upstream fix should cover all three.
       Upstream to Zephyr then drop.

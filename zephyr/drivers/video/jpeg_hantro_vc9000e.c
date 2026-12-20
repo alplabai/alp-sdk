@@ -99,11 +99,10 @@
  * both variants.  Zephyr's Cortex-M FP ABI (FP_HARDABI vs FP_SOFTABI) is a
  * `choice` member under FPU, not a plain bool, so it cannot be `select`ed
  * from Kconfig (see zephyr/kconfigs/vendor-alif-peripherals.kconfig, right
- * after the
- * Kconfig.jpeg_hantro_vc9000e rsource).  Catch a missing hard-float ABI here,
- * at compile time, with a legible message -- instead of leaving the user to
- * decode a bare "uses VFP register arguments, zephyr_pre0.elf does not"
- * linker error.
+ * after the Kconfig.jpeg_hantro_vc9000e rsource).  Catch a missing hard-float
+ * ABI here, at compile time, with a legible message -- instead of leaving the
+ * user to decode a bare "uses VFP register arguments, zephyr_pre0.elf does
+ * not" linker error.
  */
 #if defined(CONFIG_USE_ALIF_JPEG_SW_LIB)
 BUILD_ASSERT(IS_ENABLED(CONFIG_FP_HARDABI),

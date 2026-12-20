@@ -583,6 +583,45 @@ For SoMs without an EVK board file yet, write your own:
 
 `docs/porting-new-som.md` covers the full porting checklist.
 
+### Building with Clang/LLVM (AEN)
+
+Status: experimental, not the default yet (#3200).  GCC
+(`arm-zephyr-eabi`) stays the default and the reference build.
+
+The Zephyr SDK 1.0.1 ships Clang 19 next to GCC.  Select it for the
+whole build with either form, both of which Zephyr reads:
+
+```bash
+# environment: Zephyr's <variant>/<compiler> form
+ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm tan build --project alp-sdk/examples/peripheral-io/gpio-button-led
+
+# or a CMake definition, with ZEPHYR_TOOLCHAIN_VARIANT=zephyr
+tan build --project alp-sdk/examples/peripheral-io/gpio-button-led -D TOOLCHAIN_VARIANT_COMPILER=llvm
+```
+
+The `board.yaml` field `cores.<id>.toolchain: llvm` does not select
+Clang yet: today it only changes the toolchain name written into the
+build plan and `system-manifest.yaml`.  Wiring it through is a later
+step of #3200.
+
+What to know before you use it:
+
+- **Enum size.**  GCC for Arm makes an enum only as large as its values
+  need; Clang makes every enum 4 bytes.  alp-sdk adds `-fshort-enums`
+  to every Clang Cortex-M build (`zephyr/cmake/alp_clang.cmake`) so its
+  objects match GCC-built prebuilt libraries such as hal_alif's
+  `libisp_gcc.a`.  The LLVM toolchain's own C and C++ libraries are
+  built with 4-byte enums; see that file for what was checked.
+- **Orphan sections.**  The link keeps Zephyr's
+  `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
+  and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,
+  which is harmless.  Any other `is being placed in` line in the link
+  output means a section no linker script rule names: check it, it may
+  be a DMA buffer outside the memory it needs.
+- **MCUboot** is planned to stay on GCC.
+- **Known failure:** `examples/aen/aen-trace-runner` overflows FLASH by
+  20440 B under Clang.
+
 ## 8. Vendor licences when integrating against real silicon
 
 The SDK itself ships under Apache-2.0 (see `LICENSE`).  Once you

@@ -12,8 +12,9 @@
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_patch_guard.cmake)
 
 # Clang on Cortex-M (alp-sdk#3200): use GCC's enum size (-fshort-enums).  No
-# effect on a GCC build.  Before the CONFIG_ALP_SDK early return so every image
-# in a sysbuild gets the same enum ABI.
+# effect on a GCC build.  Before the CONFIG_ALP_SDK early return because the
+# GCC-built prebuilts it matches are linked whether or not CONFIG_ALP_SDK is
+# set; alp_clang.cmake has the details.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
 
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
