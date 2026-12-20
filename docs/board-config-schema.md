@@ -28,7 +28,7 @@ Top-level fields:
 | `ipc`            | no       | Cross-core IPC carve-outs (rpmsg / raw_shmem / mailbox_only). |
 | `chips`          | no       | Project-level chip drivers beyond what the board ships.     |
 | `libraries`      | no       | Curated third-party libraries (ADR 0018).  One top-level list, each entry a `{name, cores?}` object (or a bare name as shorthand for a project-wide `{name}`), e.g. `[{name: lvgl}, {name: cmsis-dsp, cores: [m33_sm]}]`.  `name` resolves to a manifest under `metadata/libraries/<name>.yaml`; omit `cores:` for a project-wide selection or list core ids to scope it.  The planner emits the per-OS wiring and rejects an incompatible selection at emit time.  See [`libraries` (ADR 0018)](#libraries-project-wide-adr-0018) below. |
-| `diagnostics`    | no       | `alp_last_error()` + log level.                               |
+| `diagnostics`    | no       | `alp_last_error()`, log level, log mode, console, per-module log levels. |
 
 *Either `preset:` (preset mode) or inline `name:` + `populated:` +
 `e1m_routes:` (customer path).  Both omitted is also fine -- a
@@ -49,6 +49,11 @@ the SoM preset's `topology.<id>` when omitted):
 | `peripherals`  | Zephyr subsystem / Yocto package list for this slice.                                  |
 | `inference`    | App-level inference tuning (`default_arena_kib` only — backend set is silicon-driven). |
 | `iot`          | Wi-Fi / MQTT / BLE / TLS toggles; emitted per OS and wireless provider.                |
+| `memory`       | Zephyr stack / heap / ISR stack / system workqueue stack sizes in KiB.  See [`board-config-features.md`](board-config-features.md#per-slice-memory-coresidmemory). |
+| `power`        | Sleep mode + wake sources.                                                             |
+| `build`        | `optimization` (size / speed / debug / none) and `lto`.  Zephyr only.                  |
+| `cache`        | `dcache` / `icache` on or off; omitted keeps the SoC default.  Zephyr only.            |
+| `runtime`      | `cpp` (off / c++17 / c++20), `full_libcpp`, `printf_float`, `shell`, `assert`.  Zephyr only.  See [`board-config-features.md`](board-config-features.md#per-slice-build-choices-coresidbuild--cache--runtime). |
 
 `cores.<id>.iot` is an emitted build surface, not a comment-only
 declaration.  On Zephyr, `wifi` / `ble` first resolve
