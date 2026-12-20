@@ -620,8 +620,10 @@ Use a Zephyr SDK you installed yourself (for example with `west sdk
 install` as in section 1) and point `ZEPHYR_SDK_INSTALL_DIR` at it.  Do
 not add `llvm/` to tan's own store
 (`~/.alp/toolchains/zephyr-sdk-1.0.1-arm-zephyr-eabi/`): `tan bootstrap`
-deletes and recreates that directory whenever the bytes of
-`metadata/toolchains.json` change, and a hand-added `llvm/` there is
+deletes and recreates that directory whenever its install goes stale
+(with tan 0.9.0-rc2 or later, when a row it installs for this host
+changes; with an older tan, when any byte of
+`metadata/toolchains.json` changes), and a hand-added `llvm/` there is
 lost.
 
 Select Clang for the whole build through Zephyr's `<variant>/<compiler>`
