@@ -157,20 +157,28 @@ static struct bench_bufs BUF_SECTION __aligned(32) bufs;
 #define BUFS_START (DT_REG_ADDR(DT_NODELABEL(sram0)) + AEN_MICROBENCH_SRAM0_OFFSET)
 #define BUFS_END   (BUFS_START + sizeof(struct bench_bufs))
 
+/* The struct is 32-byte aligned; an unaligned offset would make the linker
+ * pad it upward, and the range checks below would then be off by up to 31 B. */
+BUILD_ASSERT((AEN_MICROBENCH_SRAM0_OFFSET % 32u) == 0u,
+             "AEN_MICROBENCH_SRAM0_OFFSET must be a multiple of 32");
+
 /* The buffers must end inside SRAM0. */
 BUILD_ASSERT(BUFS_END <= DT_REG_ADDR(DT_NODELABEL(sram0)) + DT_REG_SIZE(DT_NODELABEL(sram0)),
              "AEN_MICROBENCH_SRAM0_OFFSET puts the buffers past the end of SRAM0");
 
-/* Keep a custom offset off the two ranges seen in use on the reference
- * bench: a foreign writer at 0x0200A070..0x0200A15F and the shared page at
- * 0x0237F000.  Clearing these does NOT make the placement safe -- other
- * images use SRAM0 too (see above) -- it only refuses the two known
- * collisions. */
+/* Keep a custom offset off the ranges known to be in use: the two seen on
+ * the reference bench (a foreign writer at 0x0200A070..0x0200A15F and the
+ * shared page at 0x0237F000) and the SDK-declared sram_ipc window.  Clearing
+ * these does NOT make the placement safe -- other images use SRAM0 too (see
+ * above) -- it only refuses the known collisions. */
 #define OVERLAPS(lo, hi) (BUFS_START < (hi) && BUFS_END > (lo))
 BUILD_ASSERT(!OVERLAPS(0x0200A070u, 0x0200A160u),
              "SRAM0 buffers overlap the bench's foreign writer at 0x0200A070..0x0200A15F");
 BUILD_ASSERT(!OVERLAPS(0x0237F000u, 0x02380000u),
              "SRAM0 buffers overlap the shared page at 0x0237F000");
+/* sram_ipc in metadata/e1m_modules/E1M-AEN803.yaml: 64 KiB HE+HP IPC window. */
+BUILD_ASSERT(!OVERLAPS(0x023E0000u, 0x023F0000u),
+             "SRAM0 buffers overlap the sram_ipc window at 0x023E0000..0x023EFFFF");
 #endif
 
 static float   f_a[MAC_LEN], f_b[MAC_LEN], f_c[MAC_LEN], f_out[MAC_LEN];
