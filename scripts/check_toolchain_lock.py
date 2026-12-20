@@ -24,8 +24,11 @@ fails loudly when:
      and a bare `pip install` both routinely have none).
   3. ANY `.github/workflows/*.yml` file -- not a curated list -- names the
      sdk-ng release URL (derived from `zephyrSdk.baseUrl`) or one of the
-     manifest's own artifact filename shapes (derived from each
-     `zephyrSdk.artifacts[].filename`) with a version slot that is not the
+     manifest's own versioned artifact filename shapes (derived from each
+     `zephyrSdk.artifacts[].filename` that contains the version -- today
+     only the `minimal-sdk` rows; the version-less `toolchain_gnu_*` /
+     `toolchain_llvm_*` names are not filename triggers, see
+     `_artifact_filename_triggers`) with a version slot that is not the
      manifest-sourced `${{ env.ZEPHYR_SDK_VERSION }}` / `${ZEPHYR_SDK_VERSION}`
      reference; or names either one with no `ZEPHYR_SDK_SHA256` reference
      anywhere in the file (a download with no integrity check); or has a
@@ -399,14 +402,24 @@ def _sdk_ng_url_trigger(zephyr_sdk: dict) -> re.Pattern:
 
 
 def _artifact_filename_triggers(zephyr_sdk: dict) -> list[re.Pattern]:
-    """One regex per artifact row in `zephyrSdk.artifacts`, each derived by
-    wildcarding the CURRENT pinned version substring out of that artifact's
-    own recorded `filename` -- e.g. `zephyr-sdk-1.0.1_linux-x86_64_minimal.
-    tar.xz` becomes `zephyr-sdk-(.+?)_linux-x86_64_minimal\\.tar\\.xz`. Never
-    a second hardcoded copy of the `zephyr-sdk-<ver>_<host>_minimal.*` /
-    `toolchain_gnu_<host>_arm-zephyr-eabi.*` shapes in this gate -- the
-    manifest's own filenames are the only place those shapes are spelled
-    out."""
+    """One regex per artifact row in `zephyrSdk.artifacts` whose `filename`
+    contains the pinned version, each derived by wildcarding the CURRENT
+    pinned version substring out of that filename -- e.g. `zephyr-sdk-1.0.1_
+    linux-x86_64_minimal.tar.xz` becomes `zephyr-sdk-(.+?)_linux-x86_64_
+    minimal\\.tar\\.xz`. Never a second hardcoded copy of the
+    `zephyr-sdk-<ver>_<host>_minimal.*` shape in this gate -- the manifest's
+    own filenames are the only place it is spelled out.
+
+    Only the `minimal-sdk` rows produce a trigger. The
+    `toolchain_gnu_<host>_arm-zephyr-eabi.*` and `toolchain_llvm_<host>.*`
+    filenames carry no version, so they are skipped below: a workflow
+    naming one of them is scanned only if it also spells out the release
+    URL (`_sdk_ng_url_trigger`), and even then the file-wide
+    `ZEPHYR_SDK_SHA256` check does not tie a sha256 to that particular
+    archive. The `zephyr/llvm` CI
+    leg in #3200 step 4 is the first workflow to download a toolchain
+    archive by name, so it must extend this trigger to the version-less
+    toolchain filenames and add a per-artifact sha256 check."""
     version = zephyr_sdk["version"]
     triggers: list[re.Pattern] = []
     for art in zephyr_sdk["artifacts"]:

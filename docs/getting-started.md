@@ -593,10 +593,39 @@ The Zephyr SDK 1.0.1 ships Clang 19 next to GCC, as a separate
 URL, size and sha256 are pinned in
 [`metadata/toolchains.json`](../metadata/toolchains.json) as the
 `llvm-toolchain` rows (ADR 0021, 2026-12-20 Amendment).  `tan
-bootstrap` does not install it yet, so add it to your SDK install
-yourself before building with Clang.  Select it for the
-whole build through Zephyr's `<variant>/<compiler>` form of the
-toolchain variable:
+bootstrap` does not install it yet, so add it to a Zephyr SDK 1.0.1
+install yourself before building with Clang:
+
+1. In `metadata/toolchains.json`, find the `llvm-toolchain` row for your
+   host (`linux-x86_64`, `windows-x86_64` or `macos-aarch64`) and
+   download `zephyrSdk.baseUrl` followed by that row's `filename`, for
+   example
+   `https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/toolchain_llvm_linux-x86_64.tar.xz`.
+2. Check the archive against the row's `sha256` before extracting it,
+   and stop if they differ:
+
+   ```bash
+   sha256sum toolchain_llvm_linux-x86_64.tar.xz            # Linux
+   shasum -a 256 toolchain_llvm_macos-aarch64.tar.xz       # macOS
+   ```
+   ```powershell
+   Get-FileHash -Algorithm SHA256 toolchain_llvm_windows-x86_64.7z   # Windows
+   ```
+3. Extract it in the SDK root so the result is `<sdk>/llvm/` next to
+   `<sdk>/gnu/`, for example
+   `tar -xJf toolchain_llvm_linux-x86_64.tar.xz -C "$ZEPHYR_SDK_INSTALL_DIR"`
+   (on Windows, `7z x toolchain_llvm_windows-x86_64.7z -o<sdk>`).
+
+Use a Zephyr SDK you installed yourself (for example with `west sdk
+install` as in section 1) and point `ZEPHYR_SDK_INSTALL_DIR` at it.  Do
+not add `llvm/` to tan's own store
+(`~/.alp/toolchains/zephyr-sdk-1.0.1-arm-zephyr-eabi/`): `tan bootstrap`
+deletes and recreates that directory whenever the bytes of
+`metadata/toolchains.json` change, and a hand-added `llvm/` there is
+lost.
+
+Select Clang for the whole build through Zephyr's `<variant>/<compiler>`
+form of the toolchain variable:
 
 ```bash
 ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm tan build --project alp-sdk/examples/peripheral-io/gpio-button-led
