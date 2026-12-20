@@ -84,9 +84,16 @@ BUILD_ASSERT(RUNS >= 2 && RUNS <= 64, "AEN_MICROBENCH_RUNS must be 2..64");
  * `zephyr,sram` -- the DTCM on both M55 cores.  A TCM is not behind the data
  * cache, so with the default placement turning CONFIG_DCACHE on or off cannot
  * change these numbers.  -DAEN_MICROBENCH_BUF_SRAM0=1 moves the buffers into
- * the global SRAM0 bank (0x02000000, 4 MiB), which IS cacheable; use it for
- * the D-cache rows of the matrix.  The SRAM0 output section is NOLOAD, so a
+ * the global SRAM0 bank (0x02000000, 4 MiB), which sits behind the D-cache;
+ * use it for the D-cache rows of the matrix.  Whether an access there is
+ * actually cached also depends on the MPU attributes for that address (see
+ * mpu_ctrl in BENCH-HW).  The SRAM0 output section is NOLOAD, so a
  * RAM-run image does not grow by the buffer size.
+ *
+ * Only these two buffers move.  The CRC lookup table (crc_lut in kernels.c)
+ * and the f_* / q_* multiply-add arrays below stay in the DTCM in every
+ * setting, so they are never cached and the D-cache cannot change the
+ * multiply-add lines or the table-lookup half of the CRC line.
  */
 #if defined(AEN_MICROBENCH_BUF_SRAM0) && AEN_MICROBENCH_BUF_SRAM0
 #if !DT_NODE_EXISTS(DT_NODELABEL(sram0))
@@ -194,10 +201,20 @@ static void dwt_arm(void)
 /* Measurement harness                                                      */
 /* ------------------------------------------------------------------------ */
 
-/* One workload: does its work once and returns a value the caller may use
- * as (part of) the checksum.  The call goes through a function pointer, so
- * the same call overhead is in every measurement -- the `overhead` line
- * reports how big it is. */
+/*
+ * One workload: does its work once and returns a value the caller may use
+ * as (part of) the checksum.
+ *
+ * The call boundary must be the same in every configuration of the matrix,
+ * or the -Os and -O2 rows would time different code.  measure() is always
+ * passed a constant function, so at -O2 the compiler could clone measure()
+ * for each workload and inline the workload into the timed loop -- something
+ * -Os does not do.  Three things prevent that: measure() and every bench_*
+ * function are __noinline, and measure() calls through a `volatile` copy of
+ * the pointer, which the compiler must read back at run time and so cannot
+ * resolve to a known function.  Every timed run is therefore one real
+ * indirect call; the `overhead` line reports what that call costs.
+ */
 typedef uint32_t (*bench_fn)(void);
 
 struct stats {
@@ -210,6 +227,37 @@ struct stats {
 static unsigned int n_results;
 static unsigned int n_fails;
 static unsigned int n_dwt_stalls;
+static unsigned int n_kdisagree;
+
+/*
+ * The kernel-counter cross-check.
+ *
+ * k_cycle_get_32() is driven by the Cortex-M SysTick on these boards.  When
+ * SysTick counts the processor clock (SYST_CSR.CLKSOURCE = 1, read from the
+ * register at boot), one kernel cycle IS one CPU cycle, the same unit as the
+ * DWT, so `min` and `kmin` must agree -- apart from a fixed offset: `kmin`
+ * also includes part of the two k_cycle_get_32() calls around the DWT reads.
+ * That offset is measured once on the empty workload (`overhead` line).
+ *
+ * When SysTick is not on the CPU clock (or is not the kernel timer), the
+ * ratio between the two counters is not known here, so the check is skipped
+ * and BENCH-HW says `kratio=unknown`.  The check catches a DWT counter that
+ * stopped or ran slow for part of a workload, which a zero minimum alone
+ * (the `dwt_stalls` count) does not.
+ */
+static bool     kratio_known;
+static uint32_t k_offset; /* kmin - min of the empty workload, CPU cycles */
+
+/* Agreement tolerance: 3 % of the DWT figure plus 64 cycles of slack for
+ * the timer-read jitter, which matters only for the shortest workloads. */
+static bool kmin_agrees(const struct stats *st, uint32_t per)
+{
+	const int64_t expect = (int64_t)st->min + (int64_t)(k_offset / per);
+	const int64_t diff   = (int64_t)st->kmin - expect;
+	const int64_t tol    = (int64_t)st->min * 3 / 100 + 64;
+
+	return diff <= tol && diff >= -tol;
+}
 
 /* Insertion sort: RUNS is at most 64, and this runs outside the timing. */
 static void sort_u32(uint32_t *v, int n)
@@ -236,21 +284,27 @@ static void sort_u32(uint32_t *v, int n)
  * minimum discards it; the median shows how often it happens.
  *
  * The DWT reads sit INSIDE the kernel-counter reads, so the DWT figure does
- * not include the cost of k_cycle_get_32() itself.
+ * not include the cost of k_cycle_get_32() itself.  The compiler barriers
+ * next to the DWT reads stop the optimiser (LTO in particular, which can see
+ * that a workload has no side effects) from moving the call or the store of
+ * its result across a counter read.
  */
-static void measure(bench_fn fn, uint32_t per, struct stats *st)
+static __noinline void measure(bench_fn fn, uint32_t per, struct stats *st)
 {
+	bench_fn volatile call = fn; /* see the bench_fn comment above */
 	uint32_t samples[RUNS];
 	uint32_t kbest = UINT32_MAX;
 
 	dwt_arm();
-	st->last = fn(); /* warm-up: fills the I-cache, faults in nothing else */
+	st->last = call(); /* warm-up: fills the I-cache, faults in nothing else */
 
 	for (int r = 0; r < RUNS; r++) {
 		const uint32_t k0 = k_cycle_get_32();
 		const uint32_t d0 = DWT->CYCCNT;
 
-		st->last = fn();
+		compiler_barrier();
+		st->last = call();
+		compiler_barrier();
 
 		const uint32_t d1 = DWT->CYCCNT;
 		const uint32_t k1 = k_cycle_get_32();
@@ -264,8 +318,14 @@ static void measure(bench_fn fn, uint32_t per, struct stats *st)
 	}
 
 	sort_u32(samples, RUNS);
-	st->min  = samples[0];
-	st->med  = (uint32_t)(((uint64_t)samples[RUNS / 2 - 1] + samples[RUNS / 2]) / 2u);
+	st->min = samples[0];
+	/* Median: the middle sample for an odd RUNS, the mean of the middle two
+	 * for an even RUNS. */
+	if ((RUNS % 2) != 0) {
+		st->med = samples[RUNS / 2];
+	} else {
+		st->med = (uint32_t)(((uint64_t)samples[RUNS / 2 - 1] + samples[RUNS / 2]) / 2u);
+	}
 	st->kmin = kbest;
 }
 
@@ -276,16 +336,25 @@ static void measure(bench_fn fn, uint32_t per, struct stats *st)
  *         kmin=<cyc> sum=0x<8 hex> ok=<0|1>
  *
  * `n` is how much work one unit is (bytes, elements, or round trips per
- * timed call); `unit` says what min/med are cycles OF.  Keep this format
- * stable: the matrix tooling parses it.
+ * timed call); `unit` says what min/med are cycles OF; `per` is n for a
+ * round-trip line and 1 otherwise (what the samples were divided by).  `ok`
+ * is the caller's self-check AND the kernel-counter agreement check, when
+ * the counter ratio is known.  Keep this format stable: the matrix tooling
+ * parses it.
  */
 static void report(const char         *name,
                    uint32_t            n,
                    const char         *unit,
+                   uint32_t            per,
                    const struct stats *st,
                    uint32_t            sum,
                    bool                ok)
 {
+	if (kratio_known && !kmin_agrees(st, per)) {
+		n_kdisagree++;
+		ok = false;
+	}
+
 	printk("BENCH name=%s n=%u unit=%s min=%u med=%u kmin=%u sum=0x%08x ok=%d\n",
 	       name,
 	       (unsigned int)n,
@@ -301,7 +370,8 @@ static void report(const char         *name,
 		n_fails++;
 	}
 	/* A zero DWT minimum next to a non-zero kernel minimum means the DWT
-	 * counter stopped during this workload; its min/med are not usable. */
+	 * counter stopped for a whole run; its min/med are not usable.  A counter
+	 * that stopped for PART of a run is caught by the kmin check above. */
 	if (st->min == 0u && st->kmin > 0u) {
 		n_dwt_stalls++;
 	}
@@ -336,7 +406,7 @@ static uint32_t rng_next(void)
 /* Workload 0: harness overhead                                             */
 /* ------------------------------------------------------------------------ */
 
-static uint32_t bench_empty(void)
+static __noinline uint32_t bench_empty(void)
 {
 	return 0u;
 }
@@ -365,13 +435,13 @@ static uint8_t       *cur_dst;
 static const uint8_t *cur_src;
 static size_t         cur_len;
 
-static uint32_t bench_memcpy(void)
+static __noinline uint32_t bench_memcpy(void)
 {
 	(void)memcpy_fn(cur_dst, cur_src, cur_len);
 	return 0u;
 }
 
-static uint32_t bench_memset(void)
+static __noinline uint32_t bench_memset(void)
 {
 	(void)memset_fn(cur_dst, MEMSET_VALUE, cur_len);
 	return 0u;
@@ -419,7 +489,7 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 	}
 	ok = ok && guards_intact(cur_dst, len);
 
-	report(name, (uint32_t)len, "call", &st, fnv1a(cur_dst, len), ok);
+	report(name, (uint32_t)len, "call", 1u, &st, fnv1a(cur_dst, len), ok);
 }
 
 static void run_mem_suite(void)
@@ -453,12 +523,12 @@ static void run_mem_suite(void)
  * figure needs the input in MRAM, i.e. an XIP build that reads a const
  * array; that is a later configuration, not this one.
  */
-static uint32_t bench_crc_table(void)
+static __noinline uint32_t bench_crc_table(void)
 {
 	return crc32_table(src_buf, BIG_LEN);
 }
 
-static uint32_t bench_crc_bitwise(void)
+static __noinline uint32_t bench_crc_bitwise(void)
 {
 	return crc32_bitwise(src_buf, BIG_LEN);
 }
@@ -479,8 +549,8 @@ static void run_crc_suite(void)
 	/* The two methods must agree on the 64 KiB buffer as well. */
 	const bool same = st_tbl.last == st_bit.last;
 
-	report("crc32_table_64k", BIG_LEN, "call", &st_tbl, st_tbl.last, tbl_ok && same);
-	report("crc32_bitwise_64k", BIG_LEN, "call", &st_bit, st_bit.last, bit_ok && same);
+	report("crc32_table_64k", BIG_LEN, "call", 1u, &st_tbl, st_tbl.last, tbl_ok && same);
+	report("crc32_bitwise_64k", BIG_LEN, "call", 1u, &st_bit, st_bit.last, bit_ok && same);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -511,13 +581,13 @@ static int f_ic(uint32_t i)
 	return (int)(i % 7u) - 3; /* c = ic / 8, in [-0.375, 0.375] */
 }
 
-static uint32_t bench_fmac(void)
+static __noinline uint32_t bench_fmac(void)
 {
 	fmac_f32(f_a, f_b, f_c, f_out, MAC_LEN);
 	return 0u;
 }
 
-static uint32_t bench_q15(void)
+static __noinline uint32_t bench_q15(void)
 {
 	mac_q15(q_a, q_b, q_c, q_out, MAC_LEN);
 	return 0u;
@@ -545,7 +615,7 @@ static void run_mac_suite(void)
 			break;
 		}
 	}
-	report("fmac_f32_1024", MAC_LEN, "call", &st, fnv1a(f_out, sizeof(f_out)), ok);
+	report("fmac_f32_1024", MAC_LEN, "call", 1u, &st, fnv1a(f_out, sizeof(f_out)), ok);
 
 	/* q15 inputs: full-range pseudo-random values, so the saturation path
 	 * in mac_q15() is taken for some elements. */
@@ -568,7 +638,7 @@ static void run_mac_suite(void)
 			break;
 		}
 	}
-	report("mac_q15_1024", MAC_LEN, "call", &st, fnv1a(q_out, sizeof(q_out)), ok);
+	report("mac_q15_1024", MAC_LEN, "call", 1u, &st, fnv1a(q_out, sizeof(q_out)), ok);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -619,7 +689,7 @@ K_THREAD_DEFINE(partner_tid,
                 0,
                 0);
 
-static uint32_t bench_ksem(void)
+static __noinline uint32_t bench_ksem(void)
 {
 	for (uint32_t i = 0; i < ROUND_TRIPS; i++) {
 		k_sem_give(&ping);
@@ -638,7 +708,7 @@ static void run_ksem_suite(void)
 	 * a give or take was lost. */
 	const uint32_t want = (uint32_t)(RUNS + 1) * ROUND_TRIPS;
 
-	report("ksem_pingpong", ROUND_TRIPS, "roundtrip", &st, st.last, st.last == want);
+	report("ksem_pingpong", ROUND_TRIPS, "roundtrip", ROUND_TRIPS, &st, st.last, st.last == want);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -682,25 +752,39 @@ static void print_header(void)
 	       RUNS);
 
 	/*
-	 * BENCH-HW: what the core is actually DOING, read back from the
-	 * hardware.  Kconfig says what was asked for; these registers say what
-	 * happened (a boot stage could have left a cache on or off):
+	 * BENCH-HW: the run-time state.  Most fields are read back from the
+	 * core's registers, because Kconfig says what was asked for and the
+	 * registers say what happened (a boot stage could have left a cache on
+	 * or off):
 	 *   SCB->CCR bit 16 (DC) / bit 17 (IC): data / instruction cache enabled
 	 *   SCB->CPACR bits 20-23: CP10/CP11 (the FPU and MVE) access granted
 	 *   DWT->CTRL NOCYCCNT (bit 25): set if this core has no cycle counter
+	 *   MPU->CTRL: bit 0 MPU enabled, bit 2 PRIVDEFENA (addresses no region
+	 *     covers fall back to the architectural default memory map).
+	 *     ccr_dc=1 alone does not say whether buf_addr is cacheable: that is
+	 *     decided by the MPU region (and its MAIR attribute) covering it, or
+	 *     by the default map when none does.  This app only reads MPU->CTRL;
+	 *     it does not walk the regions, which would mean writing MPU->RNR.
+	 * Two fields are NOT hardware reads:
+	 *   ktimer_hz: sys_clock_hw_cycles_per_sec(), the kernel timer rate from
+	 *     Kconfig/devicetree -- the CPU clock only if the timer runs on it.
+	 *   kratio: `1` when the kmin cross-check is armed (SysTick on the CPU
+	 *     clock, see kratio_known), `unknown` otherwise.
 	 */
 	const uintptr_t code = (uintptr_t)&print_header;
 
-	printk("BENCH-HW cpu_hz=%u code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d ccr_ic=%d "
-	       "cpacr_fpu=%d dwt_cyccnt=%d\n",
+	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
+	       "ccr_ic=%d cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x\n",
 	       (unsigned int)sys_clock_hw_cycles_per_sec(),
+	       kratio_known ? "1" : "unknown",
 	       code_region(code),
 	       (unsigned int)code,
 	       (unsigned int)(uintptr_t)src_buf,
 	       (SCB->CCR & SCB_CCR_DC_Msk) ? 1 : 0,
 	       (SCB->CCR & SCB_CCR_IC_Msk) ? 1 : 0,
 	       ((SCB->CPACR >> 20) & 0xFu) == 0xFu ? 1 : 0,
-	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1);
+	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,
+	       (unsigned int)MPU->CTRL);
 }
 
 int main(void)
@@ -712,25 +796,42 @@ int main(void)
 	}
 	crc32_table_init();
 
+	/* Arm the kernel-counter cross-check only when the kernel timer is the
+	 * SysTick AND the SysTick counts the processor clock (SYST_CSR bit 2,
+	 * CLKSOURCE).  Zephyr has started the SysTick before main() runs. */
+	kratio_known =
+	    IS_ENABLED(CONFIG_CORTEX_M_SYSTICK) && (SysTick->CTRL & SysTick_CTRL_CLKSOURCE_Msk) != 0u;
+
 	print_header();
 
 	/* What a timed call costs with an empty body: subtract it mentally from
-	 * the 64-byte cases, where it is a visible fraction of the total. */
+	 * the 64-byte cases, where it is a visible fraction of the total.  The
+	 * same run fixes the offset between the two counters (k_offset) that
+	 * every later line's kmin check allows for; this line itself therefore
+	 * agrees by construction. */
 	struct stats st;
 
 	measure(bench_empty, 1u, &st);
-	report("overhead", 0u, "call", &st, 0u, true);
+	k_offset = st.kmin > st.min ? st.kmin - st.min : 0u;
+	report("overhead", 0u, "call", 1u, &st, 0u, true);
 
 	run_mem_suite();
 	run_crc_suite();
 	run_mac_suite();
 	run_ksem_suite();
 
-	printk("BENCH-DONE results=%u fails=%u dwt_stalls=%u\n", n_results, n_fails, n_dwt_stalls);
+	printk("BENCH-DONE results=%u fails=%u dwt_stalls=%u kdisagree=%u\n",
+	       n_results,
+	       n_fails,
+	       n_dwt_stalls,
+	       n_kdisagree);
 	if (n_fails == 0u && n_dwt_stalls == 0u) {
 		printk("RESULT PASS: aen-core-microbench %u results\n", n_results);
 	} else {
-		printk("RESULT FAIL: %u self-check failure(s), %u DWT stall(s)\n", n_fails, n_dwt_stalls);
+		printk("RESULT FAIL: %u failed line(s) (%u kmin disagreement(s)), %u DWT stall(s)\n",
+		       n_fails,
+		       n_kdisagree,
+		       n_dwt_stalls);
 	}
 
 	/*
