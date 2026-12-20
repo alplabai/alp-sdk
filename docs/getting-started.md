@@ -588,7 +588,13 @@ For SoMs without an EVK board file yet, write your own:
 Status: experimental, not the default yet (#3200).  GCC
 (`arm-zephyr-eabi`) stays the default and the reference build.
 
-The Zephyr SDK 1.0.1 ships Clang 19 next to GCC.  Select it for the
+The Zephyr SDK 1.0.1 ships Clang 19 next to GCC, as a separate
+`toolchain_llvm_<host>` archive that extracts to `<sdk>/llvm/`.  Its
+URL, size and sha256 are pinned in
+[`metadata/toolchains.json`](../metadata/toolchains.json) as the
+`llvm-toolchain` rows (ADR 0021, 2026-12-20 Amendment).  `tan
+bootstrap` does not install it yet, so add it to your SDK install
+yourself before building with Clang.  Select it for the
 whole build through Zephyr's `<variant>/<compiler>` form of the
 toolchain variable:
 

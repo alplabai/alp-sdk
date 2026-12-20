@@ -6,6 +6,44 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-20 — the Zephyr SDK LLVM toolchain is a pinned, installed component)
+
+`metadata/toolchains.json` now pins a third component, `llvm-toolchain`: the
+Zephyr SDK 1.0.1 LLVM/Clang toolchain, one row per host, at the same upstream
+`baseUrl` (#3200 step 2). Sizes are the GitHub release-asset sizes; sha256
+values are copied from upstream's `sha256.sum` for v1.0.1.
+
+| Host | Archive | Size (bytes) |
+|---|---|---|
+| `linux-x86_64` | `toolchain_llvm_linux-x86_64.tar.xz` | 263061912 |
+| `windows-x86_64` | `toolchain_llvm_windows-x86_64.7z` | 300884587 |
+| `macos-aarch64` | `toolchain_llvm_macos-aarch64.tar.xz` | 284398880 |
+
+Each archive extracts to one top-level `llvm/` directory, which belongs at
+`<sdk>/llvm/` beside `gnu/`. Upstream's `toolchain_llvm_linux-aarch64.tar.xz`
+is left out for the same reason as the GNU linux-aarch64 archive: nothing
+here reads it.
+
+What this changes:
+
+- **Tier and licence.** Tier A, like the other rows: a sha256-verified
+  hermetic archive with no elevation. `licence` is null: sdk-ng builds the
+  archive from its `llvm` and `picolibc` submodules, so it has no single SPDX
+  id (the #1603 rule). It is roughly 2.6x to 3.8x the GNU `arm-zephyr-eabi`
+  archive for the same host; upstream ships one LLVM archive per host, not
+  one per target as it does for GNU.
+- **GNU stays installed.** `arm-zephyr-eabi` is still needed for `gdb`,
+  MCUboot and TF-M (which stay on GCC), and the per-core
+  `toolchain: zephyr/gnu` escape hatch. Installing LLVM never replaces it.
+- **tan installs both, and a missing LLVM fails.** tan's toolchain phase must
+  download and verify the `llvm-toolchain` row the same way it does the GNU
+  row (2026-10-21 Amendment). Once any core defaults to `zephyr/llvm`, a
+  missing or hash-mismatched LLVM toolchain fails `tan bootstrap` and `tan
+  build`; it is never skipped with a warning.
+- **Pin, don't rehost** is unchanged: origin URL plus sha256, no mirror.
+- **The default compiler is still GCC.** No core selects `zephyr/llvm` until
+  #3200 step 5; this amendment only makes the toolchain available.
+
 ## Amendment (2026-12-18 — bootstrap installs `requirements-base.txt`)
 
 Where the Context below says `tan bootstrap` installs Zephyr's

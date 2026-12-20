@@ -552,7 +552,8 @@ def _check_still_reads_manifest(path: Path) -> list[str]:
 def _check_artifact_provenance_consistency(manifest: dict) -> list[str]:
     """Check 5 (module docstring, issue #1603): `tier`/`licence` are per-row
     fields (schema `$defs.artifact`) but `component` is the real artifact
-    identity -- `minimal-sdk` and `arm-zephyr-eabi-toolchain` are each ONE
+    identity -- `minimal-sdk`, `arm-zephyr-eabi-toolchain` and
+    `llvm-toolchain` (issue #3200) are each ONE
     logical upstream artifact repeated across three `host` rows (issue
     #1603's own field placement, chosen to avoid restructuring the existing
     per-host `sizeBytes`/`sha256` shape rather than inventing a
