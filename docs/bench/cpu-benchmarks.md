@@ -22,8 +22,9 @@ that will replace this page with per-release tables is #3205.
   mostly because `-O2` links picolibc's speed build. That is why SDK images
   now default to `-O2`.
 - With the FPU enabled, picolibc's `memset` switches to an assembly routine
-  that is about 40 % slower than its own generic C version on the M55. The
-  fix is going upstream (picolibc/picolibc#1520), not into an alp-sdk fork.
+  that is about 40 % slower than its own generic C version on the M55. A
+  faster routine, 3.1 times the speed of the current one, is submitted
+  upstream (picolibc/picolibc#1521); alp-sdk images do not contain it yet.
 
 ## Hardware
 
@@ -141,8 +142,30 @@ about 5 cycles per 16 bytes; Clang: eight `strd` per 64 bytes, about 12
 cycles per 64 bytes). So enabling the FPU makes `memset` slower, while
 `memcpy` is unaffected. The Clang FPU-off row is also the fastest `memset`
 measured here, 0.601 of GCC's. The issue is reported upstream as
-[picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520);
-the fix is planned as a faster assembly loop submitted upstream (#3227).
+[picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520).
+
+### The proposed fix (picolibc/picolibc#1521)
+
+We submitted a faster bulk loop: eight `strd` per 64 bytes, the last one
+post-indexed. It is open for review upstream and is **not** in the Zephyr SDK's
+picolibc, so an alp-sdk image still gets the routine measured above.
+
+Measured on an E1M-AEN803 M55-HE (160 MHz configured), Zephyr v4.5.0, GCC
+14.3.0, hard-float ABI, code in ITCM, data in DTCM, instruction and data caches
+on (read back from the core's `CCR`). One image holds all versions. DWT cycles,
+minimum of 20 runs with the call overhead subtracted, identical in three
+separate runs and equal to SysTick:
+
+| Destination offset, length | Current assembly | Proposed assembly | Generic C | Generic C built with Helium |
+|---|---|---|---|---|
+| 0, 65536 | 28705 | 9252 | 12327 | 8230 |
+| 1, 65528 | 28726 | 9274 | 12354 | 8260 |
+| 0, 256 | 145 | 72 | 87 | 70 |
+| 3, 31 | 61 | 61 | 70 | 74 |
+
+Generic C here is picolibc's `memset.c` built with `-O2` for the M55, without
+Helium in the first C column. It is not the prebuilt FPU-off library of table 3,
+so its cycle count differs from the 20549 there. Only the M55-HE was timed.
 
 ## What this means for your build
 
@@ -239,5 +262,6 @@ table 1), and the run used for table 2 is not published as a capture file.
 - [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; table 2.
 - [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
+- [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.
 - [`aen-core-microbench` README](../../examples/aen/aen-core-microbench/README.md): the benchmark app, its output format and the configuration matrix.
 - [model-perf-capture.md](model-perf-capture.md): the separate recipe for bench-measured model inference points.
