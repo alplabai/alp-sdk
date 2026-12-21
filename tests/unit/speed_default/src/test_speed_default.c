@@ -15,8 +15,8 @@
 #include <zephyr/ztest.h>
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_SPEED_OPTIMIZATIONS),
-	     "CONFIG_ALP_SDK=y with no optimisation pin must default to "
-	     "CONFIG_SPEED_OPTIMIZATIONS (zephyr/Kconfig, #3205)");
+             "CONFIG_ALP_SDK=y with no optimisation pin must default to "
+             "CONFIG_SPEED_OPTIMIZATIONS (zephyr/Kconfig, #3205)");
 
 ZTEST_SUITE(alp_speed_default, NULL, NULL, NULL, NULL, NULL);
 
