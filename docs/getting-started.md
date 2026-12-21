@@ -680,7 +680,25 @@ What to know before you use it:
   `zephyr/cmake/` directory) so its objects match GCC-built prebuilt
   libraries such as hal_alif's `libisp_gcc.a`.  The LLVM toolchain's own
   C and C++ libraries are built with 4-byte enums; the comment in that
-  CMake file records what was checked.
+  CMake file records what was checked.  After every link, GCC or Clang,
+  the build reads each linked object's enum size and fails, naming the
+  object and deleting the image files, when one is not packed: typically
+  a library you prebuilt with Clang without `-fshort-enums`.  Rebuild it
+  with `-fshort-enums`.  If you checked that none of its enums cross into
+  your code, allow its file name instead; the value is a CMake regex
+  matched against the file name, so anchor it with `^` and `$` or it
+  also allows `libfoo.a.bak` and `mylibfoo.a`.  The double quotes keep
+  `^` and `$` literal in bash, cmd and PowerShell alike:
+
+  ```sh
+  tan build "--define=ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"
+  ```
+
+  `tan build --define=ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
+  CMake cache variables, so `west build ... -- -DALP_SKIP_ENUM_SIZE_CHECK=ON`
+  works too.  With LTO (`build.lto: true`) a Clang build cannot check
+  prebuilt LLVM bitcode inputs, which carry no enum size, and prints a
+  warning saying so; prebuilt ELF objects and archives are still checked.
 - **Orphan sections.**  The link keeps Zephyr's
   `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
   and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,

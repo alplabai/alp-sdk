@@ -48,7 +48,8 @@ endif()
 #     boundary uses, and the LLVM build is the one Alif ships for Clang.  Its
 #     one undefined symbol, __aeabi_memset, comes from picolibc.
 # A new prebuilt library, or a new libc++ object in the link, needs the same
-# check; the prebuilt-library ABI gate planned in alp-sdk#3200 automates it.
+# check.  alp_enum_size_guard.cmake (alp-sdk#3215) fails the build when one
+# that is not Packed links; its allow list is the Int32 column above.
 #
 # Scope: every Clang Cortex-M image in a workspace that has the alp-sdk module,
 # not only images with CONFIG_ALP_SDK=y.  That is why zephyr/CMakeLists.txt
