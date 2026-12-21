@@ -52,7 +52,7 @@ the SoM preset's `topology.<id>` when omitted):
 | `iot`          | Wi-Fi / MQTT / BLE / TLS toggles; emitted per OS and wireless provider.                |
 | `memory`       | Zephyr stack / heap / ISR stack / system workqueue stack sizes in KiB.  See [`board-config-features.md`](board-config-features.md#per-slice-memory-coresidmemory). |
 | `power`        | Sleep mode + wake sources.                                                             |
-| `build`        | `optimization` (size / speed / debug / none) and `lto`.  Zephyr only.                  |
+| `build`        | `optimization` (size / speed / debug / none; omitted = speed, -O2, #3205) and `lto`.  Zephyr only.  `optimization: size` opts the core out of -O2. |
 | `cache`        | `dcache` / `icache` on or off; omitted keeps the SoC default.  Zephyr only.            |
 | `runtime`      | `cpp` (off / c++17 / c++20), `full_libcpp`, `printf_float`, `shell`, `assert`.  Zephyr only.  See [`board-config-features.md`](board-config-features.md#per-slice-build-choices-coresidbuild--cache--runtime). |
 

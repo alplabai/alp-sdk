@@ -137,6 +137,136 @@ def test_optimization_agreeing_with_app_conf_ok(tmp_path: Path) -> None:
     assert "CONFIG_SPEED_OPTIMIZATIONS=y" in live
 
 
+def test_optimization_absent_leaves_speed_default_to_kconfig(
+        tmp_path: Path) -> None:
+    """#3205: omitted -> no optimisation line; the -O2 default is Kconfig's.
+
+    The alp.conf emits CONFIG_ALP_SDK=y on every Zephyr slice, and
+    zephyr/Kconfig defaults the COMPILER_OPTIMIZATIONS choice to
+    SPEED_OPTIMIZATIONS for such images, so the slice still builds at -O2.
+    """
+    live = _live(_conf(tmp_path, _aen_board()))
+    assert "CONFIG_ALP_SDK=y" in live
+    assert not [line for line in live if "_OPTIMIZATIONS" in line]
+
+
+_REPO = Path(__file__).resolve().parents[2]
+
+# Zephyr v4.5.0 Kconfig.zephyr:458-463, parsed AFTER the module Kconfig as
+# in a real build (Kconfig.zephyr sources modules/Kconfig at line 42).
+_ZEPHYR_CHOICE = """
+config DEBUG
+\tbool "debug"
+config COVERAGE
+\tbool "coverage"
+source "{alp_kconfig}"
+choice COMPILER_OPTIMIZATIONS
+\tprompt "Optimization level"
+\tdefault NO_OPTIMIZATIONS    if COVERAGE
+\tdefault DEBUG_OPTIMIZATIONS if DEBUG
+\tdefault SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+\tdefault SIZE_OPTIMIZATIONS
+config SIZE_OPTIMIZATIONS
+\tbool "size"
+config SIZE_OPTIMIZATIONS_AGGRESSIVE
+\tbool "size aggressive"
+config SPEED_OPTIMIZATIONS
+\tbool "speed"
+config DEBUG_OPTIMIZATIONS
+\tbool "debug"
+config NO_OPTIMIZATIONS
+\tbool "none"
+endchoice
+"""
+
+# Preprocessor functions alp-sdk's Kconfig fragments call; Zephyr's real
+# kconfigfunctions needs a devicetree, so these stubs answer "n".
+_STUB_FUNCTIONS = '''
+def _n(kconf, name, *args):
+    return "n"
+functions = {name: (_n, 0, 255) for name in (
+    "dt_compat_enabled", "dt_compat_any_has_prop", "dt_alias_enabled",
+    "dt_nodelabel_enabled", "dt_chosen_enabled", "dt_has_compat")}
+'''
+
+
+def _kconfiglib(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Zephyr's bundled kconfiglib, or skip."""
+    import importlib.util
+    import os
+    bases = [os.environ.get("ZEPHYR_BASE"), str(_REPO.parent / "zephyr")]
+    for base in filter(None, bases):
+        lib = Path(base) / "scripts" / "kconfig" / "kconfiglib.py"
+        if lib.is_file():
+            break
+    else:
+        why = "Zephyr's kconfiglib not found (set ZEPHYR_BASE)"
+        if os.environ.get("ALP_REQUIRE_ZEPHYR_ORACLE") == "1":
+            pytest.fail(f"ALP_REQUIRE_ZEPHYR_ORACLE=1 but {why}")
+        pytest.skip(why)
+    (tmp_path / "alp_stub_kconfigfunctions.py").write_text(
+        _STUB_FUNCTIONS, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("KCONFIG_FUNCTIONS", "alp_stub_kconfigfunctions")
+    # The fragments `source` Zephyr templates (subsys/logging/...).
+    monkeypatch.setenv("srctree", str(Path(base)))
+    spec = importlib.util.spec_from_file_location("alp_kconfiglib", lib)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("assign, expected", [
+    ({"ALP_SDK": 2}, "SPEED_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "DEBUG": 2}, "DEBUG_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "COVERAGE": 2}, "NO_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "SIZE_OPTIMIZATIONS": 2}, "SIZE_OPTIMIZATIONS"),
+    ({}, "SIZE_OPTIMIZATIONS"),
+])
+def test_zephyr_kconfig_speed_default(monkeypatch: pytest.MonkeyPatch,
+                                      tmp_path: Path, assign: dict,
+                                      expected: str) -> None:
+    """#3205: zephyr/Kconfig's default, evaluated by Zephyr's kconfiglib.
+
+    The SDK default comes first, so it must yield to Zephyr's DEBUG and
+    COVERAGE defaults, to an explicit pin, and to an image without the SDK
+    (MCUboot), which keeps -Os.
+    """
+    kconfiglib = _kconfiglib(monkeypatch, tmp_path)
+    top = tmp_path / "Kconfig"
+    top.write_text(_ZEPHYR_CHOICE.format(
+        alp_kconfig=(_REPO / "zephyr" / "Kconfig").as_posix()), encoding="utf-8")
+    kconf = kconfiglib.Kconfig(str(top), warn=False)
+    for name, value in assign.items():
+        kconf.syms[name].set_value(value)
+    choice = kconf.named_choices["COMPILER_OPTIMIZATIONS"]
+    assert choice.selection is not None
+    assert choice.selection.name == expected
+
+
+def test_size_opt_out_emits_size(tmp_path: Path) -> None:
+    """The documented one-line opt-out: `optimization: size`."""
+    live = _live(_conf(tmp_path, _aen_board("build: {optimization: size}")))
+    assert "CONFIG_SIZE_OPTIMIZATIONS=y" in live
+    assert "CONFIG_SPEED_OPTIMIZATIONS=y" not in live
+
+
+def test_size_opt_out_agrees_with_app_size_pin(tmp_path: Path) -> None:
+    """board.yaml `size` next to a prj.conf size pin is agreement, not a clash."""
+    _with_app(tmp_path, "CONFIG_SIZE_OPTIMIZATIONS=y\n")
+    live = _live(_conf(tmp_path, _aen_board("build: {optimization: size}")))
+    assert live.count("CONFIG_SIZE_OPTIMIZATIONS=y") == 1
+
+
+def test_speed_refused_against_app_size_pin(tmp_path: Path) -> None:
+    """An app kept at -Os (prj.conf) refuses an explicit board.yaml `speed`."""
+    _with_app(tmp_path, "CONFIG_SIZE_OPTIMIZATIONS=y\n")
+    with pytest.raises(OrchestratorError,
+                       match=r"build\.optimization.*SIZE_OPTIMIZATIONS=y "
+                             r"\(same Kconfig choice\)"):
+        _conf(tmp_path, _aen_board("build: {optimization: speed}"))
+
+
 def test_lto_true_brings_local_isr_tables(tmp_path: Path) -> None:
     live = _live(_conf(tmp_path, _aen_board("build: {lto: true}")))
     assert "CONFIG_LTO=y" in live
