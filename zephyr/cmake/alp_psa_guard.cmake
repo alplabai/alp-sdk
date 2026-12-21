@@ -34,9 +34,16 @@
 # Inputs: CONF_FILE / EXTRA_CONF_FILE (relative entries resolve against
 # APPLICATION_CONFIG_DIR, else APPLICATION_SOURCE_DIR, as Zephyr does),
 # ALP_PSA_KEY_SLOTS, and the resolved CONFIG_BUILD_WITH_TFM /
-# CONFIG_MBEDTLS_PSA_CRYPTO_C / CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT.  Under
-# `cmake -P` (tests/scripts/test_zephyr_psa_guard.py) the same inputs come
-# in as -D variables.
+# CONFIG_MBEDTLS_PSA_CRYPTO_C / CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT.
+# ALP_PSA_KEY_SLOTS is read with zephyr_get(... SYSBUILD LOCAL), like
+# ALP_REQUESTED_COMPILER in alp_compiler_guard.cmake: under sysbuild a bare
+# -D lands in the sysbuild cache and only the main image sees it.  Under
+# `cmake -P` (tests/scripts/test_zephyr_psa_guard.py) there is no zephyr_get;
+# the same inputs come in as -D variables.
+
+if(COMMAND zephyr_get)
+  zephyr_get(ALP_PSA_KEY_SLOTS SYSBUILD LOCAL)
+endif()
 
 # Last assignment of CONFIG_<symbol> across the conf files, in merge order.
 # `# CONFIG_<symbol> is not set` counts as `n`.  Sets <out_value> and

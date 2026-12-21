@@ -553,12 +553,14 @@ def _slice_command(
         # the requested count, and zephyr/cmake/alp_psa_guard.cmake fails
         # the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C
         # with a different MBEDTLS_PSA_KEY_SLOT_COUNT -- including one the
-        # planner could not predict builds PSA Crypto.  Application image
-        # only under sysbuild (same prefix CAVEAT as EXTRA_CONF_FILE).
+        # planner could not predict builds PSA Crypto.  Unprefixed even
+        # under sysbuild: the guard reads it with zephyr_get(... SYSBUILD
+        # LOCAL), which hands it to the main image only (the
+        # ALP_REQUESTED_COMPILER pattern); an image-prefixed form would
+        # never reach the guard.
         slots = psa_key_slot_count(project)
         if slots is not None:
-            prefix = f"{image}_" if image else ""
-            defines.append(f"-D{prefix}ALP_PSA_KEY_SLOTS={slots}")
+            defines.append(f"-DALP_PSA_KEY_SLOTS={slots}")
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
         # the cmake-args listing via cameras.zephyr_shield_define.
         # Sysbuild: `-D<image>_SHIELD` so MCUboot does not get the shields.

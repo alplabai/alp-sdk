@@ -433,16 +433,16 @@ def test_slice_command_no_sysbuild_for_tfm_without_boot(
     assert not any("ALP_PSA_KEY_SLOTS" in a for a in cmd)
 
 
-@pytest.mark.parametrize("boot,want", [
-    (False, "-DALP_PSA_KEY_SLOTS=24"),
-    (True, "-Dm55_hp_ALP_PSA_KEY_SLOTS=24"),
-])
+@pytest.mark.parametrize("boot", [False, True])
 def test_slice_command_passes_key_slots_to_every_zephyr_slice(
-    tmp_path: Path, boot: bool, want: str,
+    tmp_path: Path, boot: bool,
 ) -> None:
-    """`persistent_slots` reaches every Zephyr slice as -DALP_PSA_KEY_SLOTS
-    (app-image prefixed under sysbuild), even a core the planner does not
-    see building PSA Crypto, so alp_psa_guard.cmake can check it there."""
+    """`persistent_slots` reaches every Zephyr slice as -DALP_PSA_KEY_SLOTS,
+    even a core the planner does not see building PSA Crypto, so
+    alp_psa_guard.cmake can check it there.  Unprefixed under sysbuild
+    too: the guard reads it with zephyr_get(... SYSBUILD LOCAL), and an
+    image-prefixed form never reaches it (seen on a real v4.5.0 build)."""
+    want = "-DALP_PSA_KEY_SLOTS=24"
     from dataclasses import replace
     from alp_orchestrate.buildplan import _slice_build_dir
     from alp_orchestrate.orchestrator import _slice_command
