@@ -6,6 +6,77 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-21 — a post-link check holds every Zephyr Arm image to packed enums)
+
+#3215. One compiler per project (below) keeps the cores' enum sizes equal
+only while every Clang object comes through `alp_clang.cmake`. A library
+prebuilt with Clang, or out-of-tree code compiled without `-fshort-enums`,
+has 4-byte enums. lld does not compare the Arm build attribute
+`Tag_ABI_enum_size` and GNU ld only warns, so it links.
+
+- **The check.** `zephyr/cmake/alp_enum_size_guard.cmake` adds a post-build
+  command (Zephyr's `extra_post_build_commands`) to every AArch32 image built
+  with GCC or Clang in a workspace that has the alp-sdk module, MCUboot
+  included, whether or not it sets `CONFIG_ALP_SDK`. After the final link,
+  `alp_enum_size_check.cmake` runs the toolchain's `readelf -A`
+  (`arm-zephyr-eabi-readelf` or `llvm-readelf`, both formats parsed) on every
+  object and archive member the link map names, and fails the build when one
+  is not "Packed", naming each such object. Objects with no tag (assembly) or
+  tag 0 are ignored. Every failure deletes the image files (`zephyr.elf`,
+  `.hex`, `.bin` and the other flashable formats), so nothing flashable is
+  left from a rejected image and the next build links and checks again.
+- **Fails rather than skips.** The input field of each map line is read
+  whole, so paths with spaces and parentheses (`OneDrive - Alp Lab`,
+  `Program Files (x86)`) work. A map input that does not exist (relative
+  paths are tried against the build directory and `build/zephyr`, where the
+  Ninja and Makefile generators link), a map with no input, or a readelf
+  error fails the build. The one exception is a readelf error on an archive
+  member the linker did not pull in (GNU readelf exits 1 on a non-ELF member),
+  which only warns. An image whose inputs carry no tag at all warns. A
+  missing link map fails too.
+- **LTO.** With `CONFIG_LTO` the map's input sections name the LTO code
+  generator's object, a deleted linker temporary (GNU `*.ltrans0.ltrans.o`
+  and, with `-g`, `*.debug.temp.o`; lld `<output>.lto.o`); those names are
+  skipped, any other missing input still fails. With GNU ld the inputs are
+  read from the map's `LOAD` lines and archive-member list instead; GCC's
+  LTO objects are ELF and carry the tag. lld's map names no input that went
+  into LTO and Clang's LTO objects are LLVM bitcode with no build
+  attributes, so a Clang LTO image warns that they were not checked and
+  passes: every source the build compiles gets `-fshort-enums`, and only a
+  prebuilt bitcode library escapes it. Linked
+  bitcode that readelf meets warns the same way; unlinked bitcode archive
+  members are ignored like any other unlinked member.
+- **Packed everywhere, not a cross-core comparison.** The issue proposed
+  recording each image's measured enum size and having the orchestrator
+  refuse cores that disagree. Instead every image is held to Packed: GCC is
+  Packed by default and `alp_clang.cmake` makes Clang Packed, so cores agree
+  without a cross-image step. The system manifest records the layout each
+  image is built for: each `os: zephyr` slice with toolchain
+  `arm-zephyr-eabi` gains the optional `enum_size: packed` (additive under
+  `schema_version` 1). It is a plan-time value, not a measurement; the
+  post-link check is what fails a build that breaks it.
+- **Why the link map.** Zephyr builds the final link's library list from
+  generator expressions and target properties that are final only at
+  generate time. The map, written by GNU ld and lld alike, names exactly the
+  inputs that reached the image, prebuilt archives included, and leaves out
+  archive members nobody referenced. The ELF's own attribute section is no
+  use: the linker merges the inputs' values and drops the odd one.
+- **Allowed by default:** the Clang toolchain's runtime libraries (`libc.a`,
+  `libm.a`, `libc++.a`, `libc++abi.a`, `libunwind.a`, `libclang_rt.*.a`) and
+  hal_alif's `libjpeg_hantro_sw_llvm.a`, which are 4-byte-enum builds that
+  `alp_clang.cmake` checked for enums crossing into the image.
+  `-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>` allows more file names after the same
+  review; `-DALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.
+- **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1: a Clang
+  `aen-mcuboot-smoke` sysbuild build passes (application: 267 Packed inputs
+  plus 60 allowed from `libc.a` and `libclang_rt.builtins.a`; GCC MCUboot:
+  138 Packed), GCC `aen-core-microbench` (109) and `edgeai-vision-aen` (548,
+  links TensorFlow Lite Micro) builds pass, and an application linking an
+  archive under `odd dir (x)/` with one object compiled by Clang without
+  `-fshort-enums` fails naming `libodd.a(odd.o): int` and leaves no
+  `zephyr.elf`, `.hex` or `.bin`. The check takes 0.20 s on
+  `edgeai-vision-aen`'s 1977468-byte map.
+
 ## Amendment (2026-12-20 — project-wide `build.compiler` selects LLVM; the plan names the components)
 
 #3200 step 3. The compiler is chosen once per project with a new field, not

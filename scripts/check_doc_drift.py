@@ -493,6 +493,10 @@ def collect_known_symbols(root: pathlib.Path) -> set[str]:
     harvest(root / "CMakeLists.txt")
     harvest_tree(root / "src", "CMakeLists.txt")
     harvest_tree(root / "cmake", "*.cmake")
+    # The Zephyr module's CMake guards (zephyr/cmake/*.cmake) read cache
+    # options a user passes with -D (ALP_SKIP_ENUM_SIZE_CHECK,
+    # ALP_ENUM_SIZE_ALLOW_EXTRA, ...); docs/getting-started.md names them.
+    harvest_tree(root / "zephyr" / "cmake", "*.cmake")
     harvest_tree(root / "vendors", "CMakeLists.txt")
     # Generators / orchestrator / project tooling -- emit board target
     # names, ALP_HW_BUILD_* / ALP_SOC_* macros, board.yaml field identifiers.
