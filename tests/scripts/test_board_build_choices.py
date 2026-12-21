@@ -200,7 +200,10 @@ def _kconfiglib(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         if lib.is_file():
             break
     else:
-        pytest.skip("Zephyr's kconfiglib not found (set ZEPHYR_BASE)")
+        why = "Zephyr's kconfiglib not found (set ZEPHYR_BASE)"
+        if os.environ.get("ALP_REQUIRE_ZEPHYR_ORACLE") == "1":
+            pytest.fail(f"ALP_REQUIRE_ZEPHYR_ORACLE=1 but {why}")
+        pytest.skip(why)
     (tmp_path / "alp_stub_kconfigfunctions.py").write_text(
         _STUB_FUNCTIONS, encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))

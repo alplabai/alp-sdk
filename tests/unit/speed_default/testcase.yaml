@@ -2,6 +2,8 @@
 
 tests:
   alp.unit.speed_default:
+    # The SDK default yields to Zephyr's -O0 / -Og for these builds.
+    filter: not CONFIG_COVERAGE and not CONFIG_DEBUG
     platform_allow:
       - native_sim
       - native_sim/native/64
