@@ -116,7 +116,7 @@ Rules of thumb:
   authoritative split.
 * `tan sdk list` and `tan sdk current` work. `tan sdk install` and `tan sdk
   switch` currently refuse with `sdk.not-ported`; use `--sdk-root`, a project
-  `.alp/sdk-path` written by `tan init --sdk-root`, or a sibling `alp-sdk/`
+  `.alp/sdk-path` written by `tan init --sdk-root <path>`, or a sibling `alp-sdk/`
   checkout.
 
 ## Verb reference

@@ -11,7 +11,7 @@ build settings do, and every capture records the settings it was built with.
 | M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 8 KiB, read over SWD |
 | M55-HP | `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` | HP ITCM (SES-booted `M55_HP` ATOC) | UART5 (E1M edge "UART0"), 115200 8N1 |
 
-No `board.yaml`: build each core on its own with `tan build --board`. The per-core files
+No `board.yaml`: build each core on its own with `tan build --board <target>`. The per-core files
 in `boards/` are applied by Zephyr automatically.
 
 ## What it measures
