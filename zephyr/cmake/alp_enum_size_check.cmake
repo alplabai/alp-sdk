@@ -15,25 +15,43 @@
 #
 # Inputs, as -D or from the file ALP_ENUM_SIZE_INPUTS names (the build passes
 # that file; the tests pass -D):
-#   ALP_MAP_FILE         the final link map (zephyr.map); its paths are
-#                         relative to ALP_WORKDIR
-#   ALP_WORKDIR           the directory the link ran in (CMAKE_BINARY_DIR)
+#   ALP_MAP_FILE          the final link map (zephyr.map)
+#   ALP_WORKDIR           directory a relative map path is tried against first
+#                         (CMAKE_BINARY_DIR: the Ninja generator links there)
+#   ALP_LINKDIR           tried second (PROJECT_BINARY_DIR, build/zephyr: the
+#                         Makefile generators link there)
 #   ALP_READELF           readelf of the image's toolchain (GNU or LLVM)
-#   ALP_ELF               the final ELF; deleted on failure, so the next build
-#                         links and checks again instead of skipping the step
+#   ALP_OUTPUTS           the image files (ELF, HEX, BIN, ...); every failure
+#                         deletes them, so nothing flashable is left from a
+#                         rejected image and the next build links and checks
+#                         again instead of calling the image up to date
 #   ALP_IMAGE             image name for the messages
 #   ALP_ENUM_SIZE_ALLOW   regex matched against an input's file name (the
 #                         archive's for an archive member); "" allows nothing
 #   ALP_READELF_OUTPUT    test hook: a file holding readelf -A output, used
-#                         instead of running ALP_READELF
+#                         instead of running ALP_READELF.  The map is still
+#                         parsed and every input must still exist.
+#   ALP_READELF_ERRORS    test hook, with ALP_READELF_OUTPUT: readelf's stderr,
+#                         as if readelf had exited with status 1
 #
-# Which inputs: the map file lists every object and archive member the linker
-# pulled in (GNU ld and lld both write their paths into it), and only those
-# reach the image; an archive member nobody referenced does not.  Zephyr's own
-# libraries (libzephyr.a, libapp.a, module libraries) go into the link as whole
-# archives, and prebuilt libraries as plain archives, so this covers both.  The
-# ELF's own attribute section cannot be used instead: the linker merges the
-# inputs' attributes into one value and does not keep the odd one out.
+# Which inputs: the map lists every object and archive member the linker pulled
+# in, and only those reach the image; an archive member nobody referenced does
+# not.  Zephyr's own libraries (libzephyr.a, libapp.a, module libraries) go
+# into the link as whole archives, and prebuilt libraries as plain archives, so
+# this covers both.  The ELF's own attribute section cannot be used instead:
+# the linker merges the inputs' attributes into one value and does not keep
+# the odd one out.
+#
+# Map formats.  The input file is read as a whole field, so a path may hold
+# spaces and parentheses (`OneDrive - Alp Lab`, `Program Files (x86)`):
+#   GNU ld:  ` <section> 0x<addr> 0x<size> <input>`, the section name possibly
+#            on the line before; <input> is the rest of the line.
+#   lld:     `<vma> <lma> <size> <align>         <input>:(<section>)`, input
+#            sections indented 8 past the Out column; <input> runs up to the
+#            final `:(`.
+# <input> is an object path, or `<archive>(<member>)`.  A path that is neither
+# an existing file nor an existing archive plus member fails the check: a
+# silently skipped input is an unchecked input.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -46,62 +64,111 @@ foreach(_v ALP_MAP_FILE ALP_WORKDIR)
     message(FATAL_ERROR "alp_enum_size_check.cmake: ${_v} is not set")
   endif()
 endforeach()
-
+if(NOT ALP_LINKDIR)
+  set(ALP_LINKDIR "${ALP_WORKDIR}")
+endif()
 if(NOT DEFINED ALP_ENUM_SIZE_ALLOW)
   set(ALP_ENUM_SIZE_ALLOW "")
 endif()
 
-# 1. The inputs the map names.  `lib.a(member.o)` for an archive member;
-#    otherwise a path ending in .o / .obj.
-file(READ "${ALP_MAP_FILE}" _map)
-set(_member_re "[^ \t\r\n()]+\\.a\\([^()\r\n]+\\)")
-string(REGEX MATCHALL "${_member_re}" _members "${_map}")
-list(REMOVE_DUPLICATES _members)
-string(REGEX REPLACE "${_member_re}" "" _map "${_map}")
-string(REGEX MATCHALL "[^ \t\r\n()]+\\.o(bj)?" _objects "${_map}")
-list(REMOVE_DUPLICATES _objects)
-unset(_map)
+set(_alp_tail
+  "-DALP_SKIP_ENUM_SIZE_CHECK=ON skips the check.  The image files were deleted so the next build links and checks again.")
 
-# A file named in the map but absent on disk is not a linker input (a linker
-# script pattern, a section name ending in .o); skip it.
-macro(_alp_exists out path)
+# Delete the image files, then stop the build.  The message parts must not
+# hold a `;`: ARGN would split there and the `;` would be lost.
+function(_alp_fail)
+  foreach(_o IN LISTS ALP_OUTPUTS)
+    file(REMOVE "${_o}")
+  endforeach()
+  string(CONCAT _msg ${ARGN})
+  message(FATAL_ERROR "alp-sdk enum-size check (alp-sdk#3215): image "
+                      "'${ALP_IMAGE}': ${_msg}")
+endfunction()
+
+# An existing file named by a map path, or "".
+function(_alp_resolve out path)
+  set(_r "")
   if(IS_ABSOLUTE "${path}")
-    set(${out} "${path}")
+    if(EXISTS "${path}" AND NOT IS_DIRECTORY "${path}")
+      set(_r "${path}")
+    endif()
   else()
-    set(${out} "${ALP_WORKDIR}/${path}")
+    foreach(_d "${ALP_WORKDIR}" "${ALP_LINKDIR}")
+      if(EXISTS "${_d}/${path}" AND NOT IS_DIRECTORY "${_d}/${path}")
+        set(_r "${_d}/${path}")
+        break()
+      endif()
+    endforeach()
   endif()
-  if(NOT ALP_READELF_OUTPUT AND NOT EXISTS "${${out}}")
-    set(${out} "")
-  endif()
-endmacro()
+  set(${out} "${_r}" PARENT_SCOPE)
+endfunction()
 
-set(_files "")
-foreach(_m IN LISTS _members)
-  string(REGEX REPLACE "\\(.*$" "" _archive "${_m}")
-  set("_alp_pulled_${_m}" 1)
-  list(APPEND _files "${_archive}")
-endforeach()
-list(APPEND _files ${_objects})
-list(REMOVE_DUPLICATES _files)
+# 1. The input field of every input-section line.
+file(STRINGS "${ALP_MAP_FILE}" _head LIMIT_COUNT 1)
+if(_head MATCHES "VMA +LMA +Size +Align +Out +In")
+  set(_prefix "^ *[0-9a-fA-F]+ +[0-9a-fA-F]+ +[0-9a-fA-F]+ +[0-9]+         ")
+  file(STRINGS "${ALP_MAP_FILE}" _fields REGEX "${_prefix}[^ ].*:\\(")
+  list(TRANSFORM _fields REPLACE "${_prefix}" "")
+  list(TRANSFORM _fields REPLACE ":\\([^()]*\\)$" "")
+else()
+  set(_prefix "^ [^ \t]* +0x[0-9a-fA-F]+ +0x[0-9a-fA-F]+ ")
+  file(STRINGS "${ALP_MAP_FILE}" _fields REGEX "${_prefix}[^ ]")
+  list(FILTER _fields EXCLUDE REGEX "^ \\*fill\\* ")
+  list(TRANSFORM _fields REPLACE "${_prefix}" "")
+  # An output section whose name is too long for its column continues on the
+  # next line with the same shape: ` 0x<addr> 0x<size> load address 0x<lma>`.
+  list(FILTER _fields EXCLUDE REGEX "^load address 0x[0-9a-fA-F]+$")
+endif()
+list(TRANSFORM _fields STRIP)
+list(REMOVE_DUPLICATES _fields)
+# Linker-made sections, not files.
+list(REMOVE_ITEM _fields "" "linker stubs" "<internal>")
 
+# 2. Resolve each field to an object or an archive member.  Keys are the
+#    resolved paths, spelled as readelf will print them in `File:` headers.
 set(_inputs "")
-foreach(_f IN LISTS _files)
-  _alp_exists(_p "${_f}")
+set(_n_fields 0)
+foreach(_f IN LISTS _fields)
+  math(EXPR _n_fields "${_n_fields} + 1")
+  _alp_resolve(_p "${_f}")
   if(_p)
-    list(APPEND _inputs "${_f}")
+    set("_alp_obj_${_p}" 1)
+    list(APPEND _inputs "${_p}")
+    continue()
   endif()
+  if(_f MATCHES "^(.+)\\(([^()]+)\\)$")
+    set(_member "${CMAKE_MATCH_2}")
+    _alp_resolve(_p "${CMAKE_MATCH_1}")
+    if(_p)
+      set("_alp_member_${_p}(${_member})" 1)
+      list(APPEND _inputs "${_p}")
+      continue()
+    endif()
+  endif()
+  _alp_fail("the link map ${ALP_MAP_FILE} names the input '${_f}', which "
+            "is neither a file nor a member of an archive that exists "
+            "(relative paths tried against ${ALP_WORKDIR} and "
+            "${ALP_LINKDIR}), so its enum size cannot be checked.  "
+            "${_alp_tail}")
 endforeach()
+list(REMOVE_DUPLICATES _inputs)
 
 if(NOT _inputs)
-  return()
+  _alp_fail("found no linker input in ${ALP_MAP_FILE}: the map format is "
+            "not one this check reads (GNU ld or lld).  ${_alp_tail}")
 endif()
 
-# 2. readelf -A over those files, a chunk at a time to stay well inside the
-#    Windows command-line limit.  Paths are passed as the map wrote them, so
-#    readelf's `File: lib.a(member)` headers match the map's spelling.
+# 3. readelf -A over those files, a chunk at a time to stay well inside the
+#    Windows command-line limit.
 set(_out "")
+set(_err "")
+set(_failed_rc "")
 if(ALP_READELF_OUTPUT)
   file(READ "${ALP_READELF_OUTPUT}" _out)
+  if(ALP_READELF_ERRORS)
+    file(READ "${ALP_READELF_ERRORS}" _err)
+    set(_failed_rc 1)
+  endif()
 else()
   if(NOT ALP_READELF)
     message(FATAL_ERROR "alp_enum_size_check.cmake: ALP_READELF is not set")
@@ -114,28 +181,54 @@ else()
     math(EXPR _i "${_i} + 1")
     list(LENGTH _chunk _c)
     if(_c EQUAL 48 OR _i EQUAL _n)
-      list(LENGTH _chunk _c)
       if(_c EQUAL 1)
-        # One file: readelf prints no `File:` header, so add it here.
+        # One file: readelf prints no `File:` header for an object.
         string(APPEND _out "\nFile: ${_chunk}\n")
       endif()
       execute_process(COMMAND "${ALP_READELF}" -A ${_chunk}
-                      WORKING_DIRECTORY "${ALP_WORKDIR}"
                       OUTPUT_VARIABLE _o ERROR_VARIABLE _e
                       RESULT_VARIABLE _rc)
-      if(NOT _rc EQUAL 0)
-        message(FATAL_ERROR
-          "alp-sdk enum-size check (alp-sdk#3215): '${ALP_READELF} -A' "
-          "failed (${_rc}) in ${ALP_WORKDIR}:\n${_e}\nSkip the check with "
-          "-DALP_SKIP_ENUM_SIZE_CHECK=ON.")
-      endif()
       string(APPEND _out "${_o}")
+      string(APPEND _err "${_e}")
+      if(NOT _rc EQUAL 0)
+        set(_failed_rc "${_rc}")
+      endif()
       set(_chunk "")
     endif()
   endforeach()
 endif()
 
-# 3. Parse.  GNU readelf:   `  Tag_ABI_enum_size: small|int|forced to int|unused`
+# readelf errors.  GNU readelf exits non-zero on a non-ELF archive member
+# (`readelf: Error: <archive>(<member>): Failed to read file header`); one the
+# linker never pulled in cannot affect the image, so it only warns.  Any other
+# error, or a non-zero exit with no error to account for it, fails.
+string(REGEX MATCHALL "[^\r\n]*[Ee]rror[^\r\n]*" _err_lines "${_err}")
+set(_ignored "")
+set(_fatal "")
+foreach(_l IN LISTS _err_lines)
+  set(_key "")
+  if(_l MATCHES "[Ee]rror: '?(.+\\([^()]+\\))'?: ")
+    set(_key "${CMAKE_MATCH_1}")
+  endif()
+  if(_key AND NOT DEFINED "_alp_member_${_key}")
+    list(APPEND _ignored "${_l}")
+  else()
+    list(APPEND _fatal "${_l}")
+  endif()
+endforeach()
+if(_fatal OR (_failed_rc AND NOT _ignored))
+  list(JOIN _fatal "\n  " _fatal)
+  _alp_fail("'${ALP_READELF} -A' failed (exit ${_failed_rc}):\n  ${_fatal}\n"
+            "${_alp_tail}")
+endif()
+if(_ignored)
+  list(JOIN _ignored "\n  " _ignored)
+  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
+                  "'${ALP_IMAGE}': readelf could not read archive members "
+                  "the linker did not pull in; ignored:\n  ${_ignored}")
+endif()
+
+# 4. Parse.  GNU readelf:   `  Tag_ABI_enum_size: small|int|forced to int|unused`
 #            llvm-readelf:  `Value: <0..3>` then `TagName: ABI_enum_size`
 #    Keep only the lines that matter before looping.
 string(REGEX MATCHALL
@@ -170,14 +263,13 @@ foreach(_l IN LISTS _lines)
     continue()
   endif()
 
-  # An archive member counts only if the linker pulled it in.
-  if(_cur MATCHES "^(.+\\.a)\\(.+\\)$")
-    if(NOT DEFINED "_alp_pulled_${_cur}")
-      continue()
-    endif()
+  # Count an object the map named, or an archive member the linker pulled in.
+  if(DEFINED "_alp_obj_${_cur}")
+    set(_file "${_cur}")
+  elseif(DEFINED "_alp_member_${_cur}" AND _cur MATCHES "^(.+)\\([^()]+\\)$")
     set(_file "${CMAKE_MATCH_1}")
   else()
-    set(_file "${_cur}")
+    continue()
   endif()
 
   if(_v STREQUAL "packed")
@@ -204,24 +296,24 @@ if(_bad)
     math(EXPR _more "${_n_bad} - 20")
     string(APPEND _shown "\n  ... and ${_more} more")
   endif()
-  if(ALP_ELF)
-    file(REMOVE "${ALP_ELF}")
-  endif()
-  message(FATAL_ERROR
-    "alp-sdk enum-size check (alp-sdk#3215): image '${ALP_IMAGE}' links "
-    "${_n_bad} object(s) whose enums are not packed (Arm build attribute "
-    "Tag_ABI_enum_size), while every Zephyr Arm image in an alp-sdk build "
-    "uses GCC's packed enums:\n  ${_shown}\n"
+  _alp_fail(
+    "links ${_n_bad} object(s) whose enums are not packed (Arm build "
+    "attribute Tag_ABI_enum_size), while every Zephyr Arm image in an "
+    "alp-sdk build is built for GCC's packed enums:\n  ${_shown}\n"
     "A struct holding an enum then has a different layout on each side of "
     "the call.  Usual cause: the object was compiled with Clang outside this "
-    "build (a prebuilt library, out-of-tree code) without -fshort-enums; "
-    "rebuild it with -fshort-enums.  If its enums were checked not to cross "
+    "build (a prebuilt library, out-of-tree code) without -fshort-enums.  "
+    "Rebuild it with -fshort-enums.  If its enums were checked not to cross "
     "into this image's code, allow its file name with "
-    "-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>; -DALP_SKIP_ENUM_SIZE_CHECK=ON skips "
-    "the check.  ${ALP_ELF} was deleted so the next build checks again.")
+    "-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>.  ${_alp_tail}")
 endif()
 
-if(_n_allowed GREATER 0)
+if(_packed EQUAL 0 AND _n_allowed EQUAL 0)
+  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
+                  "'${ALP_IMAGE}': none of the ${_n_fields} linker inputs in "
+                  "${ALP_MAP_FILE} carries Tag_ABI_enum_size, so nothing was "
+                  "checked.  Is '${ALP_READELF}' this image's readelf?")
+elseif(_n_allowed GREATER 0)
   message(STATUS
     "alp-sdk enum-size check: ${ALP_IMAGE}: ${_packed} packed object(s), "
     "${_n_allowed} allowed non-packed object(s) from ${_allowed_names}")

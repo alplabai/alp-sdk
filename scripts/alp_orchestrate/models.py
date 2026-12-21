@@ -226,10 +226,11 @@ class Slice:
         from alp_orchestrate.orchestrator import _slice_flash_recipe
 
         flash_method, flash_args = _slice_flash_recipe(self)
-        # Every Zephyr Arm image builds with packed enums (GCC's layout;
-        # Clang gets -fshort-enums), and the post-link check in
-        # zephyr/cmake/alp_enum_size_guard.cmake fails an image that links
-        # any other object (#3215), so all such cores agree on enum size.
+        # The enum layout every Zephyr Arm image is built for: packed (GCC's
+        # default; alp_clang.cmake gives Clang -fshort-enums).  The post-link
+        # check in zephyr/cmake/alp_enum_size_guard.cmake fails an image that
+        # links an object built otherwise (#3215).  Plan-time value, not a
+        # measurement of a built image.
         enum_size = ("packed" if self.os == "zephyr"
                      and self.toolchain == "arm-zephyr-eabi" else None)
         entry: dict[str, Any] = {
@@ -242,7 +243,7 @@ class Slice:
             "board":            self.board,
             "toolchain":        self.toolchain,
             "enum_size":        enum_size,
-            "build_dir":       str(self.build_dir) if self.build_dir else None,
+            "build_dir":        str(self.build_dir) if self.build_dir else None,
             "output_artefact":  self.output_artefact,
             "status":           self.status,
             "log_path":         str(self.log_path) if self.log_path else None,

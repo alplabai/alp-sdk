@@ -682,11 +682,20 @@ What to know before you use it:
   C and C++ libraries are built with 4-byte enums; the comment in that
   CMake file records what was checked.  After every link, GCC or Clang,
   the build reads each linked object's enum size and fails, naming the
-  object, when one is not packed: typically a library you prebuilt with
-  Clang without `-fshort-enums`.  Rebuild it with `-fshort-enums`; if
-  you checked that none of its enums cross into your code, allow it with
-  `-DALP_ENUM_SIZE_ALLOW_EXTRA='^libfoo\.a$'`.
-  `-DALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.
+  object and deleting the image files, when one is not packed: typically
+  a library you prebuilt with Clang without `-fshort-enums`.  Rebuild it
+  with `-fshort-enums`.  If you checked that none of its enums cross into
+  your code, allow its file name instead; the value is a CMake regex
+  matched against the file name, and this form needs no quoting in bash,
+  cmd or PowerShell:
+
+  ```sh
+  tan build -D ALP_ENUM_SIZE_ALLOW_EXTRA=libfoo[.]a
+  ```
+
+  `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
+  CMake cache variables, so `west build ... -- -DALP_SKIP_ENUM_SIZE_CHECK=ON`
+  works too.
 - **Orphan sections.**  The link keeps Zephyr's
   `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
   and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,

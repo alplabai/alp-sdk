@@ -8,15 +8,15 @@
 # every enum 4 bytes ("Int32").  alp_clang.cmake adds -fshort-enums to every
 # C/C++ source a Clang image compiles, so both compilers produce the same
 # layout.  An object compiled with Clang anywhere else does not get it: a
-# prebuilt library, out-of-tree code linked in by path.  Neither ld nor lld
-# compares the tag, so such an object links silently, and any struct holding
-# an enum that crosses into it has a different layout on each side.
+# prebuilt library, out-of-tree code linked in by path.  lld does not compare
+# the tag and GNU ld only warns, so such an object links, and any struct
+# holding an enum that crosses into it has a different layout on each side.
 #
 # After the final link, alp_enum_size_check.cmake reads the tag of every object
 # and archive member the link map names and fails the build, naming each
-# object that is not Packed.  Every Zephyr Arm image of an alp-sdk project is
-# Packed, so every core of a multi-core project agrees too, and the system
-# manifest records `enum_size: packed` for each arm-zephyr-eabi Zephyr slice.
+# object that is not Packed, and deleting the image files.  Every Zephyr Arm
+# image of an alp-sdk project is built for packed enums, which the system
+# manifest records as `enum_size: packed` on each arm-zephyr-eabi Zephyr slice.
 #
 # Hook: Zephyr's `extra_post_build_commands` global property, which Zephyr
 # appends to the final ELF target's POST_BUILD after it copies the map to
@@ -25,8 +25,8 @@
 # assembles the library list from generator expressions and target properties
 # that are only final at generate time, while the map, written by GNU ld and
 # lld alike, names exactly the inputs that reached the image, prebuilt archives
-# included.  Cost: one readelf run per ~48 input files, under a second on an
-# AEN application image.
+# included.  Cost: one readelf run per 48 input files, 0.2 s for an AEN image
+# linking TensorFlow Lite Micro (1977468-byte map, 548 objects).
 #
 # Scope: every Arm (AArch32) image in a workspace that has the alp-sdk module,
 # GCC or Clang, CONFIG_ALP_SDK or not, for the reason alp_clang.cmake gives.
@@ -71,14 +71,24 @@ if(SYSBUILD AND TARGET sysbuild_cache)
   get_property(_alp_enum_image TARGET sysbuild_cache PROPERTY SYSBUILD_NAME)
 endif()
 
+# Deleted on any failure: the ELF so the next build relinks and checks again,
+# and the flashable files Zephyr's earlier post-build steps already made from it.
+set(_alp_enum_outputs "")
+foreach(_alp_n ELF HEX BIN UF2 S19 MOT EXE)
+  if(KERNEL_${_alp_n}_NAME)
+    list(APPEND _alp_enum_outputs "${PROJECT_BINARY_DIR}/${KERNEL_${_alp_n}_NAME}")
+  endif()
+endforeach()
+
 # The inputs go through a file: the post-build command is not VERBATIM, and the
 # allow regex holds shell metacharacters (| + ( )).
 set(_alp_enum_cfg ${PROJECT_BINARY_DIR}/alp_enum_size_check_inputs.cmake)
 file(CONFIGURE OUTPUT ${_alp_enum_cfg} CONTENT
 "set(ALP_MAP_FILE [==[${PROJECT_BINARY_DIR}/${KERNEL_MAP_NAME}]==])
 set(ALP_WORKDIR [==[${CMAKE_BINARY_DIR}]==])
+set(ALP_LINKDIR [==[${PROJECT_BINARY_DIR}]==])
 set(ALP_READELF [==[${CMAKE_READELF}]==])
-set(ALP_ELF [==[${PROJECT_BINARY_DIR}/${KERNEL_ELF_NAME}]==])
+set(ALP_OUTPUTS [==[${_alp_enum_outputs}]==])
 set(ALP_IMAGE [==[${_alp_enum_image}]==])
 set(ALP_ENUM_SIZE_ALLOW [==[${_alp_enum_allow}]==])
 " @ONLY)
@@ -90,4 +100,6 @@ set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
 
 unset(_alp_enum_allow)
 unset(_alp_enum_cfg)
+unset(_alp_enum_outputs)
+unset(_alp_n)
 unset(_alp_enum_image)
