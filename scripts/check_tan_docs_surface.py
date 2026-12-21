@@ -564,11 +564,12 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # between the long name and the metavar (`--define  -D  NAME=VALUE`, tan
 # 0.9.0-rc2 `tan build --help`); without it the metavar was never reached and
 # `--define` read as a switch (alp-sdk#3221). An uppercase metavar may carry
-# `:`/`=`/`.` (`NAME=VALUE`, `CORE:NAME=VALUE`).
+# `:`/`=`/`.` between word parts (`NAME=VALUE`, `CORE:NAME=VALUE`), never
+# at its end, so a description opening on `JSON.` is not read as a metavar.
 _OPTION_LINE_RE = re.compile(
     r"^(?P<flags>(?:-\w|--[a-zA-Z][a-zA-Z0-9-]*)(?:,\s*(?:-\w|--[a-zA-Z][a-zA-Z0-9-]*))*)"
     r"(?:\s+(?P<short>-\w)(?=\s|$))?"
-    r"(?:\s+(?P<metavar><[^>]*>?|\[[^]]+\]|[A-Z][A-Z0-9_:=.-]*))?"
+    r"(?:\s+(?P<metavar><[^>]*>?|\[[^]]+\]|[A-Z][A-Z0-9_-]*(?:[:=.][A-Z0-9_-]+)*))?"
     r"(?:\s{2,}.*)?$"
 )
 # A short option token (`-D`, `-DNAME=VALUE`, a `-abc` switch cluster). A
@@ -711,50 +712,65 @@ def _is_option_token(token: str) -> bool:
     return token.startswith("--") or bool(_SHORT_OPTION_RE.match(token))
 
 
-def _consume_option(tokens: list[str], i: int, arity: dict[str, bool]) -> tuple[int, list[str]]:
+def _consume_option(
+    tokens: list[str], i: int, arity: dict[str, bool]
+) -> tuple[int, str | None, str | None]:
     """Step over the option at TOKENS[i] and its value, if it takes one.
-    Returns the next index and the unknown flag names met. A long option
-    takes its value inline (`--define=X`) or as the next token; a short one
-    takes it attached (`-DX`) or as the next token (`-D X`), and a run of
-    short switches may share one dash (`-vq`). An unknown flag stops the
-    walk over its token and is reported; the next token is NOT consumed,
-    since its arity is unknown."""
+    Returns (next index, unknown flag or None, value-less flag or None). A
+    long option takes its value inline (`--define=X`) or as the next token;
+    a short one takes it attached (`-DX`) or as the next token (`-D X`), and
+    a run of short switches may share one dash (`-vq`). An unknown flag
+    stops the walk over its token and is reported; the next token is NOT
+    consumed, since its arity is unknown. A value-taking flag that ends the
+    command line (`tan build -D`) is reported as value-less."""
     t = tokens[i]
     if t.startswith("--"):
         flag, eq, _value = t.partition("=")
         if flag not in arity:
-            return i + 1, [flag]
-        if arity[flag] and not eq and i + 1 < len(tokens):
-            return i + 2, []
-        return i + 1, []
+            return i + 1, flag, None
+        if arity[flag] and not eq:
+            if i + 1 < len(tokens):
+                return i + 2, None, None
+            return i + 1, None, flag
+        return i + 1, None, None
     for pos in range(1, len(t)):
         flag = "-" + t[pos]
         if flag not in arity:
-            return i + 1, [flag]
+            return i + 1, flag, None
         if arity[flag]:
-            if pos + 1 == len(t) and i + 1 < len(tokens):
-                return i + 2, []
-            return i + 1, []  # value attached to the flag, `-DNAME=VALUE`
-    return i + 1, []
+            if pos + 1 < len(t):
+                return i + 1, None, None  # value attached to the flag, `-DNAME=VALUE`
+            if i + 1 < len(tokens):
+                return i + 2, None, None
+            return i + 1, None, flag
+    return i + 1, None, None
 
 
-def _find_verb(tokens: list[str], global_arity: dict[str, bool]) -> tuple[str | None, int]:
+def _find_verb(
+    tokens: list[str], global_arity: dict[str, bool]
+) -> tuple[str | None, int, list[str]]:
     """TOKENS is everything after the leading `tan`. Global options may
     appear BEFORE the subcommand (`tan --project <path> build` parses on a
     real `tan`, proven by hand) -- walk past any of those to find the actual
-    verb token and its index in TOKENS. Returns (None, -1) if TOKENS never
-    reaches a bare, verb-shaped token (`tan --version`, `tan --help`)."""
+    verb token and its index in TOKENS. Also returns every flag before the
+    verb that `tan --help` does not list. Returns (None, -1, ...) if TOKENS
+    never reaches a bare, verb-shaped token (`tan --version`, `tan --help`)."""
+    unknown_globals: list[str] = []
     i = 0
     while i < len(tokens):
         t = tokens[i]
         if _is_option_token(t):
-            # An unknown global is stepped over as a switch.
-            i, _unknown = _consume_option(tokens, i, global_arity)
+            # An unknown global is recorded, then stepped over as a switch:
+            # its arity is unknown, so the next token is tried as the verb.
+            i, unknown, _missing = _consume_option(tokens, i, global_arity)
+            if unknown:
+                unknown_globals.append(unknown)
             continue
         if _VERB_TOKEN_RE.match(t):
-            return t, i
-        return None, -1  # a bare non-flag, non-verb-shaped token -- give up, not a real invocation
-    return None, -1
+            return t, i, unknown_globals
+        # a bare non-flag, non-verb-shaped token -- give up, not a real invocation
+        return None, -1, unknown_globals
+    return None, -1, unknown_globals
 
 
 def _check_one_invocation(
@@ -774,19 +790,29 @@ def _check_one_invocation(
         return None  # unbalanced quote in a prose fragment, not a real command line
     if not tokens or tokens[0] != "tan":
         return None
-    verb, idx = _find_verb(tokens[1:], global_arity)
-    if verb is None or verb in _UNMODELLED_VERBS:
+    verb, idx, unknown_globals = _find_verb(tokens[1:], global_arity)
+    if verb is None:
         return None
+
+    # A flag before the verb is parsed by `tan` itself, whatever the verb's
+    # own grammar, so it is reported even for an unmodelled/forwarding verb.
+    problems = [f"`{flag}` is not a recognised global flag of `tan`" for flag in unknown_globals]
+
+    def _result() -> str | None:
+        return f"`{invocation}` -- " + "; ".join(problems) if problems else None
+
+    if verb in _UNMODELLED_VERBS:
+        return _result()
 
     if verb not in verb_help_cache:
         proc = _run_tan(tan_bin, verb, "--help")
         verb_help_cache[verb] = proc.stdout if proc.returncode == 0 else None
     help_text = verb_help_cache[verb]
     if help_text is None:
-        return None  # nonexistent verb -- already reported by check_surface
+        return _result()  # nonexistent verb -- already reported by check_surface
 
     if _has_legacy_passthrough_args(help_text):
-        return None  # verbatim-forwarded verb -- anything after it is legal by design
+        return _result()  # verbatim-forwarded verb -- anything after it is legal by design
 
     local_arity = {**global_arity, **_parse_option_arity(help_text)}
     accepts_positional = _verb_accepts_positional(_usage_line(help_text))
@@ -795,26 +821,29 @@ def _check_one_invocation(
     i = 0
     positionals: list[str] = []
     unknown_flags: list[str] = []
+    valueless_flags: list[str] = []
     while i < len(rest):
         t = rest[i]
         if _is_option_token(t):
-            i, unknown = _consume_option(rest, i, local_arity)
-            unknown_flags.extend(unknown)
+            i, unknown, missing = _consume_option(rest, i, local_arity)
+            if unknown:
+                unknown_flags.append(unknown)
+            if missing:
+                valueless_flags.append(missing)
             continue
         positionals.append(t)
         i += 1
 
-    problems = []
     for flag in unknown_flags:
         problems.append(f"`{flag}` is not a recognised flag of `tan {verb}`")
+    for flag in valueless_flags:
+        problems.append(f"`{flag}` needs a value")
     if positionals and not accepts_positional:
         problems.append(
             f"`tan {verb}` takes no positional argument, but this invocation "
             f"has one ({positionals[0]!r})"
         )
-    if not problems:
-        return None
-    return f"`{invocation}` -- " + "; ".join(problems)
+    return _result()
 
 
 def check_invocation_shapes(repo_root: Path, tan_bin: str) -> list[str]:

@@ -145,14 +145,31 @@ def _install_tan_stub(bin_dir: Path, body: str) -> Path:
     return tan_path
 
 
-def _write_fake_tan(bin_dir: Path, *, recognized: dict[str, set[str]], missing: set[str]) -> Path:
+# Flags the stubs print with no metavar, as real `tan` does for a switch: a
+# value-taking flag with nothing after it is reported (#3221), and the shared
+# docroot writes `tan doctor --build` bare.
+_STUB_SWITCHES = frozenset({"--build"})
+
+
+def _write_fake_tan(
+    bin_dir: Path,
+    *,
+    recognized: dict[str, set[str]],
+    missing: set[str],
+    positional_verbs: frozenset[str] = frozenset(),
+) -> Path:
     """A stub `tan` whose `<verb> --help` prints the given flags for a
     recognized verb (exit 0) or errors like real clap does for `missing`
-    verbs (exit 2, message on stderr, nothing on stdout)."""
+    verbs (exit 2, message on stderr, nothing on stdout). A flag in
+    `_STUB_SWITCHES` is printed bare, every other one with a `<VALUE>`
+    metavar; a verb in POSITIONAL_VERBS gets a Usage line taking one
+    positional."""
     lines = [
         "import sys",
         f"RECOGNIZED = {recognized!r}",
         f"MISSING = {missing!r}",
+        f"SWITCHES = {set(_STUB_SWITCHES)!r}",
+        f"POSITIONAL = {set(positional_verbs)!r}",
         "verb = sys.argv[1] if len(sys.argv) > 1 else ''",
         # --version is checked before MISSING/RECOGNIZED: it's a real clap
         # global flag, not a subcommand, so it must resolve the same way
@@ -166,9 +183,11 @@ def _write_fake_tan(bin_dir: Path, *, recognized: dict[str, set[str]], missing: 
         "    print(f\"error: unrecognized subcommand {verb!r}\", file=sys.stderr)",
         "    sys.exit(2)",
         "if verb in RECOGNIZED:",
+        "    if verb in POSITIONAL:",
+        "        print(f'Usage: tan {verb} [OPTIONS] [TARGET]')",
         "    print('Options:')",
         "    for f in sorted(RECOGNIZED[verb]):",
-        "        print(f'      {f} <VALUE>')",
+        "        print(f'      {f}' if f in SWITCHES else f'      {f} <VALUE>')",
         "    sys.exit(0)",
         "print(f\"error: unrecognized subcommand {verb!r}\", file=sys.stderr)",
         "sys.exit(2)",
@@ -188,6 +207,7 @@ def _write_ansi_colored_fake_tan(bin_dir: Path, *, recognized: dict[str, set[str
     lines = [
         "import sys",
         f"RECOGNIZED = {recognized!r}",
+        f"SWITCHES = {set(_STUB_SWITCHES)!r}",
         "verb = sys.argv[1] if len(sys.argv) > 1 else ''",
         "if verb == '--version':",
         "    print('tan 0.0.0-test')",
@@ -196,7 +216,7 @@ def _write_ansi_colored_fake_tan(bin_dir: Path, *, recognized: dict[str, set[str
         "    print('Options:')",
         "    for f in sorted(RECOGNIZED[verb]):",
         r"        colored = '\x1b[1;36m' + f[:1] + '\x1b[0m\x1b[1;36m' + f[1:] + '\x1b[0m'",
-        "        print(f'      {colored} <VALUE>')",
+        "        print(f'      {colored}' if f in SWITCHES else f'      {colored} <VALUE>')",
         "    sys.exit(0)",
         "print(f\"error: unrecognized subcommand {verb!r}\", file=sys.stderr)",
         "sys.exit(2)",
@@ -286,6 +306,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
 TABLE = __TABLE__
+SWITCHES = {"--build"}  # printed with no metavar; see _STUB_SWITCHES
 
 argv = sys.argv[1:]
 if not argv or argv[0] == "--help":
@@ -303,7 +324,7 @@ if verb not in TABLE:
 print(" Usage: tan " + verb + " [OPTIONS]")
 print("╭─ Options ──╮")
 for flag in sorted(TABLE[verb]):
-    print("│ " + flag + "   TEXT   what it does │")
+    print("│ " + flag + ("" if flag in SWITCHES else "   TEXT") + "   what it does │")
 print("╰────╯")
 sys.exit(0)
 '''
@@ -577,7 +598,14 @@ def test_heading_embedded_non_flag_token_is_not_treated_as_a_flag(tmp_path):
         ),
         encoding="utf-8",
     )
-    tan_bin = _write_fake_tan(tmp_path / "bin", recognized=dict(_ALL_RECOGNIZED), missing=set())
+    # `tan doctor` takes a positional here, so the invocation-shape check
+    # accepts `status`; this test is about the heading's flag extraction.
+    tan_bin = _write_fake_tan(
+        tmp_path / "bin",
+        recognized=dict(_ALL_RECOGNIZED),
+        missing=set(),
+        positional_verbs=frozenset({"doctor"}),
+    )
 
     proc = _run(doc_root, tmp_path / "bin")
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -1658,8 +1686,8 @@ def test_global_bool_flag_is_a_switch_in_both_typer_renders(help_text):
     arity = _mod._parse_option_arity(help_text)
     assert arity == {"--version": False, "--format": True, "--help": False}
     # A global switch must not swallow the verb that follows it.
-    assert _mod._find_verb(["--version", "validate"], arity) == ("validate", 1)
-    assert _mod._find_verb(["--format", "json", "validate"], arity) == ("validate", 2)
+    assert _mod._find_verb(["--version", "validate"], arity) == ("validate", 1, [])
+    assert _mod._find_verb(["--format", "json", "validate"], arity) == ("validate", 2, [])
 
 
 def test_non_bool_metavar_shapes_stay_value_taking():
@@ -1773,8 +1801,81 @@ def test_stray_positional_after_a_short_switch_value_is_still_reported():
 
 def test_short_global_option_is_stepped_over_to_find_the_verb():
     arity = {"-C": True, "--project": True, "-v": False}
-    assert _mod._find_verb(["-C", "app", "build"], arity) == ("build", 2)
-    assert _mod._find_verb(["-Capp", "-v", "build"], arity) == ("build", 2)
+    assert _mod._find_verb(["-C", "app", "build"], arity) == ("build", 2, [])
+    assert _mod._find_verb(["-Capp", "-v", "build"], arity) == ("build", 2, [])
+
+
+def test_unknown_global_before_the_verb_is_returned_and_reported():
+    arity = {"--project": True, "--format": True}
+    assert _mod._find_verb(["--bogus", "-Z", "build"], arity) == ("build", 2, ["--bogus", "-Z"])
+    cache = {"build": _RC2_BUILD_DEFINE_HELP}
+    problem = _mod._check_one_invocation("tan --bogus build -D A=1", arity, cache, "unused")
+    assert problem is not None
+    assert "`--bogus` is not a recognised global flag of `tan`" in problem
+    assert _mod._check_one_invocation("tan --project app build", arity, cache, "unused") is None
+
+
+def test_unknown_global_is_reported_even_for_an_unmodelled_verb():
+    problem = _mod._check_one_invocation("tan --bogus sdk switch x", {}, {}, "unused")
+    assert problem is not None
+    assert "`--bogus` is not a recognised global flag of `tan`" in problem
+
+
+@pytest.mark.parametrize(
+    ("invocation", "flag"),
+    [
+        ("tan build -D", "-D"),
+        ("tan build --define", "--define"),
+        ("tan build --pristine --core", "--core"),
+    ],
+)
+def test_value_taking_flag_with_no_value_is_reported(invocation, flag):
+    cache = {"build": _RC2_BUILD_DEFINE_HELP}
+    problem = _mod._check_one_invocation(invocation, {}, cache, "unused")
+    assert problem is not None
+    assert f"`{flag}` needs a value" in problem
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "│ --json    JSON.        Emit machine-readable output.                  │",
+        "│ --json    JSON:        Emit machine-readable output.                  │",
+        "│ --json    JSON=        Emit machine-readable output.                  │",
+    ],
+)
+def test_description_starting_with_a_punctuated_caps_word_is_not_a_metavar(row):
+    assert _mod._parse_option_arity(row) == {"--json": False}
+
+
+def test_rich_short_alias_with_bool_metavar_is_a_switch():
+    row = "│ --offline            -o      <bool>           Run only the structural checks.            │"
+    assert _mod._parse_option_arity(row) == {"--offline": False, "-o": False}
+
+
+_CLAP_SHORT_SWITCH_HELP = (
+    "Usage: tan build [OPTIONS]\n\nOptions:\n"
+    "  -v, --verbose              More output\n"
+    "  -D, --define <NAME=VALUE>  A CMake definition\n"
+)
+
+
+def test_unknown_short_flag_inside_a_switch_cluster_is_reported():
+    cache = {"build": _CLAP_SHORT_SWITCH_HELP}
+    problem = _mod._check_one_invocation("tan build -vX", {}, cache, "unused")
+    assert problem is not None
+    assert "`-X` is not a recognised flag of `tan build`" in problem
+    # A known switch cluster ending in a value-taking flag takes the next token.
+    assert _mod._check_one_invocation("tan build -vD A=1", {}, cache, "unused") is None
+
+
+@pytest.mark.parametrize("token", ["-1", "-"])
+def test_dash_digit_and_bare_dash_stay_positionals(token):
+    cache = {"build": _CLAP_SHORT_SWITCH_HELP}
+    problem = _mod._check_one_invocation(f"tan build {token}", {}, cache, "unused")
+    assert problem is not None
+    assert "not a recognised flag" not in problem
+    assert f"has one ({token!r})" in problem
 
 
 def test_typer_rich_help_usage_preserves_positional_contract():
