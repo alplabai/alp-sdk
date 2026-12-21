@@ -482,17 +482,20 @@ def test_cli_emit_tfm_conf_and_old_mode_rejected(tmp_path: Path) -> None:
     import os
     import subprocess
     path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
-    env = dict(os.environ, PYTHONPATH=str(REPO / "scripts"))
+    env = dict(os.environ, PYTHONPATH=str(REPO / "scripts"),
+               PYTHONIOENCODING="utf-8")
     ok = subprocess.run(
         [sys.executable, "-m", "alp_orchestrate", "--input", str(path),
          "--emit", "tfm-conf"],
-        capture_output=True, text=True, env=env, cwd=str(tmp_path))
+        capture_output=True, text=True, encoding="utf-8", env=env,
+        cwd=str(tmp_path))
     assert ok.returncode == 0, ok.stderr
     assert ok.stdout == ""          # tfm: false -> no lines
     old = subprocess.run(
         [sys.executable, "-m", "alp_orchestrate", "--input", str(path),
          "--emit", "tfm-sysbuild-conf"],
-        capture_output=True, text=True, env=env, cwd=str(tmp_path))
+        capture_output=True, text=True, encoding="utf-8", env=env,
+        cwd=str(tmp_path))
     assert old.returncode == 2
     assert "invalid choice" in old.stderr
 
