@@ -43,7 +43,7 @@ static void make_valid_aen_manifest(alp_hw_info_eeprom_t *m, const char *hw_rev)
 	strcpy(m->family, "aen");
 	strcpy(m->sku, "E1M-AEN801");
 	/* Copies at most sizeof(hw_rev) bytes, so it may leave it unterminated -- see callers. */
-	memcpy(m->hw_rev, hw_rev, strnlen(hw_rev, sizeof(m->hw_rev)));
+	memcpy(m->hw_rev, hw_rev, MIN(strlen(hw_rev), sizeof(m->hw_rev)));
 	strcpy(m->serial, "ALP-AEN801-26W36-00007");
 	m->mfg_year  = 2026;
 	m->mfg_month = 9;
