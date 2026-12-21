@@ -382,6 +382,12 @@ if(CONFIG_USE_RZ_FSP_MHU_B)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # ipc_service backend for the V2N/V2M CM33 <-> A55 rpmsg link, so <alp/rpc.h>
@@ -410,6 +416,12 @@ if(CONFIG_USE_RZ_FSP_WDT_RZV)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # Alif Ensemble ARM MHUv2 inter-core mailbox driver -- vendor-ext,
