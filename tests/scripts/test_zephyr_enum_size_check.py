@@ -455,7 +455,7 @@ LOAD linker stubs
 
 
 LTRANS = "/tmp/ccEKMdTO.ltrans0.ltrans.o"
-LTRANS_WIN = r"C:\Users\x\AppData\Local\Temp\ccEKMdTO.ltrans0.ltrans.o"
+LTRANS_WIN = r"D:\build\tmp\ccEKMdTO.ltrans0.ltrans.o"
 
 
 def _lto_readelf(t: Tree, override: dict | None = None) -> str:
