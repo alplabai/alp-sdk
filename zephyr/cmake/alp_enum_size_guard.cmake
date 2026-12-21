@@ -80,8 +80,13 @@ foreach(_alp_n ELF HEX BIN UF2 S19 MOT EXE)
   endif()
 endforeach()
 
-# The inputs go through a file: the post-build command is not VERBATIM, and the
-# allow regex holds shell metacharacters (| + ( )).
+# No path goes on the post-build command line: it is not VERBATIM, so a
+# workspace path holding `(` breaks it under /bin/sh, and the allow regex holds
+# shell metacharacters (| + ( )).  The checker is copied, and its inputs
+# written, into ${PROJECT_BINARY_DIR}, the directory the final ELF's
+# post-build commands run in, and named relative to it.
+configure_file(${CMAKE_CURRENT_LIST_DIR}/alp_enum_size_check.cmake
+               ${PROJECT_BINARY_DIR}/alp_enum_size_check.cmake COPYONLY)
 set(_alp_enum_cfg ${PROJECT_BINARY_DIR}/alp_enum_size_check_inputs.cmake)
 file(CONFIGURE OUTPUT ${_alp_enum_cfg} CONTENT
 "set(ALP_MAP_FILE [==[${PROJECT_BINARY_DIR}/${KERNEL_MAP_NAME}]==])
@@ -94,8 +99,8 @@ set(ALP_ENUM_SIZE_ALLOW [==[${_alp_enum_allow}]==])
 " @ONLY)
 
 set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
-  COMMAND ${CMAKE_COMMAND} -DALP_ENUM_SIZE_INPUTS=${_alp_enum_cfg}
-    -P ${CMAKE_CURRENT_LIST_DIR}/alp_enum_size_check.cmake
+  COMMAND ${CMAKE_COMMAND} -DALP_ENUM_SIZE_INPUTS=alp_enum_size_check_inputs.cmake
+    -P alp_enum_size_check.cmake
 )
 
 unset(_alp_enum_allow)

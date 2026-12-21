@@ -32,7 +32,19 @@ has 4-byte enums. lld does not compare the Arm build attribute
   Ninja and Makefile generators link), a map with no input, or a readelf
   error fails the build. The one exception is a readelf error on an archive
   member the linker did not pull in (GNU readelf exits 1 on a non-ELF member),
-  which only warns. An image whose inputs carry no tag at all warns.
+  which only warns. An image whose inputs carry no tag at all warns. A
+  missing link map fails too.
+- **LTO.** With `CONFIG_LTO` the map's input sections name the LTO code
+  generator's object, a deleted linker temporary (GNU `*.ltrans0.ltrans.o`,
+  lld `<output>.lto.o`); those names are skipped, any other missing input
+  still fails. With GNU ld the inputs are read from the map's `LOAD` lines
+  and archive-member list instead; GCC's LTO objects are ELF and carry the
+  tag. lld's map names no input that went into LTO and Clang's LTO objects
+  are LLVM bitcode with no build attributes, so a Clang LTO image warns that
+  they were not checked and passes: every source the build compiles gets
+  `-fshort-enums`, and only a prebuilt bitcode library escapes it. Linked
+  bitcode that readelf meets warns the same way; unlinked bitcode archive
+  members are ignored like any other unlinked member.
 - **Packed everywhere, not a cross-core comparison.** The issue proposed
   recording each image's measured enum size and having the orchestrator
   refuse cores that disagree. Instead every image is held to Packed: GCC is

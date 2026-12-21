@@ -686,11 +686,12 @@ What to know before you use it:
   a library you prebuilt with Clang without `-fshort-enums`.  Rebuild it
   with `-fshort-enums`.  If you checked that none of its enums cross into
   your code, allow its file name instead; the value is a CMake regex
-  matched against the file name, and this form needs no quoting in bash,
-  cmd or PowerShell:
+  matched against the file name, so anchor it with `^` and `$` or it
+  also allows `libfoo.a.bak` and `mylibfoo.a`.  The double quotes keep
+  `^` and `$` literal in bash, cmd and PowerShell alike:
 
   ```sh
-  tan build -D ALP_ENUM_SIZE_ALLOW_EXTRA=libfoo[.]a
+  tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"
   ```
 
   `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are

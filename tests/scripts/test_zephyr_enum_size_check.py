@@ -184,12 +184,15 @@ def _llvm_readelf(t: Tree, override: dict | None = None) -> str:
     return "".join(_llvm_member(p, v) for p, v in rows.items())
 
 
-def _run(t: Tree, map_text: str, readelf_text: str | None = None, *,
+def _run(t: Tree, map_text: str | None, readelf_text: str | None = None, *,
          allow: str = ALLOW, errors: str | None = None,
          readelf: str | None = None) -> subprocess.CompletedProcess:
+    """`errors` is appended to the readelf output (stdout and stderr are one
+    stream) and makes readelf exit 1.  `map_text=None` writes no map."""
     tmp = t.work.parent
     map_file = t.link / "zephyr.map"
-    map_file.write_text(map_text, encoding="utf-8")
+    if map_text is not None:
+        map_file.write_text(map_text, encoding="utf-8")
     defs = {
         "ALP_MAP_FILE": map_file.as_posix(),
         "ALP_WORKDIR": t.work.as_posix(),
@@ -202,12 +205,11 @@ def _run(t: Tree, map_text: str, readelf_text: str | None = None, *,
         defs["ALP_READELF"] = readelf
     else:
         out_file = tmp / "readelf.txt"
-        out_file.write_text(readelf_text or "", encoding="utf-8")
+        out_file.write_text((readelf_text or "") + (errors or ""),
+                            encoding="utf-8")
         defs["ALP_READELF_OUTPUT"] = out_file.as_posix()
         if errors is not None:
-            err_file = tmp / "readelf.err"
-            err_file.write_text(errors, encoding="utf-8")
-            defs["ALP_READELF_ERRORS"] = err_file.as_posix()
+            defs["ALP_READELF_EXIT"] = "1"
     cmd = ["cmake"] + [f"-D{k}={v}" for k, v in defs.items()]
     cmd += ["-P", str(CHECK)]
     return subprocess.run(cmd, capture_output=True, text=True,
@@ -355,10 +357,179 @@ def test_readelf_error_on_pulled_member_fails(t):
 
 
 def test_readelf_other_error_fails(t):
-    r = _run(t, _gnu_map(t), _gnu_readelf(t),
-             errors="readelf: Error: out of memory\n")
+    r = _run(t, _gnu_map(t), "readelf: Error: out of memory\n" + _gnu_readelf(t),
+             errors="")
     assert r.returncode != 0
     assert _outputs_gone(t)
+
+
+def test_unnamed_error_goes_to_the_preceding_file(t):
+    """An error naming no file is about the last `File:` header: a linked
+    object here, so it fails."""
+    err = "readelf: Error: Unable to read in 0x40 bytes of section headers\n"
+    r = _run(t, _gnu_map(t), _gnu_readelf(t) + _gnu_member(t.isr, None) + err,
+             errors="")
+    assert r.returncode != 0
+    assert "Unable to read in 0x40 bytes" in _flat(r)
+    assert _outputs_gone(t)
+
+
+# GNU readelf 2.43.1 (Zephyr SDK 1.0.1) on a Clang -flto member, verbatim:
+# the `File:` header, then an error that does not name the member, exit 1.
+GNU_BITCODE = ("readelf: Error: This is a LLVM bitcode file - try extracting "
+               "and then using llvm-bcanalyzer\n")
+
+
+def test_unlinked_bitcode_member_only_warns(t):
+    out = _gnu_readelf(t) + f"\nFile: {t.libodd('bc.o')}\n" + GNU_BITCODE
+    r = _run(t, _gnu_map(t), out, errors="")
+    assert r.returncode == 0, r.stderr
+    assert "did not pull in; ignored" in _flat(r)
+    assert "LLVM bitcode" in _flat(r)
+
+
+def test_linked_bitcode_member_warns_unchecked(t):
+    """GNU readelf: the error follows the member's header."""
+    gm = _gnu_map(t).replace("(odd.o)", "(bc.o)")
+    out = (_gnu_readelf(t) + f"\nFile: {t.libodd('bc.o')}\n" + GNU_BITCODE)
+    r = _run(t, gm, out, errors="")
+    assert r.returncode == 0, r.stderr
+    flat = _flat(r)
+    assert "are LLVM bitcode" in flat
+    assert f"{t.libodd('bc.o')}" in flat
+    assert all(o.exists() for o in t.outputs)
+
+
+def test_linked_bitcode_object_llvm_readelf_warns_unchecked(t):
+    """llvm-readelf 19 names the file in a warning and exits 0."""
+    out = (_llvm_readelf(t) +
+           f"llvm-readelf: warning: '{t.isr}': bitcode files are not "
+           "supported\n")
+    r = _run(t, _lld_map(t), out)
+    assert r.returncode == 0, r.stderr
+    assert f"are LLVM bitcode, which carries no Arm build attributes" \
+        in _flat(r)
+
+
+def test_missing_map_fails_and_deletes_outputs(t):
+    r = _run(t, None, _gnu_readelf(t))
+    assert r.returncode != 0
+    assert "zephyr.map' does not exist" in _flat(r)
+    assert _outputs_gone(t)
+
+
+# ---- LTO: the map names the linker's deleted LTO object -------------------
+
+def _gnu_lto_map(t: Tree, ltrans: str) -> str:
+    """A GNU ld -flto map, in the shape GCC 14 / binutils 2.43.1 writes it:
+    the input sections all come from the ltrans object; the IR objects are
+    only in the archive-member list and the LOAD lines."""
+    return f"""\
+Archive member included to satisfy reference by file (symbol)
+
+app/libapp.a(main.c.obj)      zephyr/CMakeFiles/zephyr_final.dir/isr_tables.c.obj (symbol from plugin) (main)
+{t.odd.as_posix()}(odd.o)
+                              app/libapp.a(main.c.obj) (symbol from plugin) (odd)
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x80000000         0x00040000         xr
+
+Linker script and memory map
+
+LOAD zephyr/CMakeFiles/zephyr_final.dir/isr_tables.c.obj
+LOAD {ltrans}
+LOAD app/libapp.a
+LOAD {t.odd.as_posix()}
+.text           0x80010000     0x5c38
+ .text          0x80010000       0x40 {ltrans}
+ .text.memcpy   0x80010074       0x30 {t.sdk_libc.as_posix()}(libc_string_memcpy.o)
+LOAD linker stubs
+"""
+
+
+LTRANS = "/tmp/ccEKMdTO.ltrans0.ltrans.o"
+LTRANS_WIN = r"C:\Users\x\AppData\Local\Temp\ccEKMdTO.ltrans0.ltrans.o"
+
+
+def _lto_readelf(t: Tree, override: dict | None = None) -> str:
+    rows = {
+        t.isr: "small",
+        t.libapp("main.c.obj"): "small",
+        t.libapp("unused.c.obj"): "int",
+        t.libodd("odd.o"): "small",
+        t.libc("libc_string_memcpy.o"): "small",
+    }
+    rows.update(override or {})
+    return "".join(_gnu_member(p, v) for p, v in rows.items())
+
+
+@pytest.mark.parametrize("ltrans", [LTRANS, LTRANS_WIN])
+def test_gnu_lto_reads_load_lines_and_archive_members(t, ltrans):
+    # isr_tables is a real object; the fixture archives would be skipped.
+    Path(t.isr).write_bytes(b"\x7fELF")
+    r = _run(t, _gnu_lto_map(t, ltrans), _lto_readelf(t))
+    assert r.returncode == 0, r.stderr
+    flat = _flat(r)
+    assert "app: 4 packed object(s) (LTO: inputs read from" in flat
+    assert all(o.exists() for o in t.outputs)
+
+
+def test_gnu_lto_int_ir_member_fails(t):
+    Path(t.isr).write_bytes(b"\x7fELF")
+    r = _run(t, _gnu_lto_map(t, LTRANS),
+             _lto_readelf(t, {t.libodd("odd.o"): "int"}))
+    assert r.returncode != 0
+    assert f"{t.libodd('odd.o')}: int" in _flat(r)
+    assert _outputs_gone(t)
+
+
+def test_gnu_lto_missing_non_temp_input_still_fails(t):
+    Path(t.isr).write_bytes(b"\x7fELF")
+    t.odd.unlink()
+    r = _run(t, _gnu_lto_map(t, LTRANS), _lto_readelf(t))
+    assert r.returncode != 0
+    # Named by its LOAD line or its archive-member entry.
+    assert f"names the input '{t.odd.as_posix()}" in _flat(r)
+    assert _outputs_gone(t)
+
+
+def test_gnu_lto_missing_ir_object_fails(t):
+    """An IR object given on the command line is only in a LOAD line."""
+    Path(t.isr).unlink()
+    r = _run(t, _gnu_lto_map(t, LTRANS), _lto_readelf(t))
+    assert r.returncode != 0
+    assert ("names the input 'zephyr/CMakeFiles/zephyr_final.dir/"
+            "isr_tables.c.obj'") in _flat(r)
+    assert _outputs_gone(t)
+
+
+@pytest.mark.parametrize("temp", ["zephyr.elf.lto.o",
+                                  "zephyr.elf.lto.main.c.o",
+                                  "ld-temp.o", "lto.tmp"])
+def test_lld_lto_warns_and_passes(t, temp):
+    """lld 19 (Zephyr SDK 1.0.1) names the LTO object `<output>.lto.o`, or
+    `<output>.lto.<input>.o` for ThinLTO; older lld `ld-temp.o`/`lto.tmp`."""
+    m = _lld_map(t) + (f"80020000 80020000       10     4         "
+                       f"{temp}:(.text.main)\n")
+    r = _run(t, m, _llvm_readelf(t))
+    assert r.returncode == 0, r.stderr
+    flat = _flat(r)
+    assert f"linked with LTO ({temp})" in flat
+    assert "app: 4 packed object(s)" in flat
+
+
+def test_lto_temp_name_that_exists_is_checked(t):
+    """-save-temps keeps the LTO object: it is then an ordinary input."""
+    kept = t.work / "zephyr.elf.lto.o"
+    kept.write_bytes(b"\x7fELF")
+    m = _lld_map(t) + ("80020000 80020000       10     4         "
+                       "zephyr.elf.lto.o:(.text.main)\n")
+    out = _llvm_readelf(t) + _llvm_member(kept.as_posix(), 2)
+    r = _run(t, m, out)
+    assert r.returncode != 0
+    assert f"{kept.as_posix()}: int" in _flat(r)
 
 
 # ---- the real Zephyr SDK GCC + readelf, when installed --------------------
@@ -442,3 +613,103 @@ def test_real_readelf_packed_object_passes_despite_unpulled_junk(tmp_path):
     assert "app: 1 packed object(s)" in flat
     assert "junk.txt" in flat          # warned about, not fatal
     assert (tmp_path / "zephyr.elf").exists()
+
+
+def _real_lto_link(tmp: Path, a_flag: str) -> Path:
+    """A real GCC -flto link: b.o calls f() from liba.a(a.o), both IR objects.
+    The map's input sections then all name the deleted ltrans object."""
+    d = tmp / "lto (x)"
+    d.mkdir()
+    (d / "a.c").write_text(
+        "enum m { A, B }; struct s { enum m m; char c; };\n"
+        "int f(void) { return (int)sizeof(struct s); }\n", encoding="utf-8")
+    (d / "b.c").write_text(
+        "int f(void);\nvoid _start(void) { f(); for (;;) { } }\n",
+        encoding="utf-8")
+    cc = [_tool("gcc"), "-mcpu=cortex-m55", "-O2", "-flto"]
+    subprocess.run(cc + [a_flag, "-c", "a.c", "-o", "a.o"], cwd=d, check=True)
+    subprocess.run(cc + ["-c", "b.c", "-o", "b.o"], cwd=d, check=True)
+    subprocess.run([_tool("ar"), "rcs", "liba.a", "a.o"], cwd=d, check=True)
+    subprocess.run(cc + ["-nostdlib", "-Wl,-Map=lto.map", "b.o", "liba.a",
+                         "-o", "lto.elf"], cwd=d, check=True)
+    text = (d / "lto.map").read_text(encoding="utf-8")
+    assert ".ltrans0.ltrans.o" in text and "liba.a(a.o)" in text
+    return d
+
+
+def _run_real_lto(d: Path) -> subprocess.CompletedProcess:
+    cmd = ["cmake", f"-DALP_MAP_FILE={(d / 'lto.map').as_posix()}",
+           f"-DALP_WORKDIR={d.as_posix()}", f"-DALP_READELF={_tool('readelf')}",
+           f"-DALP_OUTPUTS={(d / 'lto.elf').as_posix()}", "-DALP_IMAGE=app",
+           f"-DALP_ENUM_SIZE_ALLOW={ALLOW}", "-P", str(CHECK)]
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          encoding="utf-8")
+
+
+@real_readelf
+def test_real_gnu_lto_link_packed_passes(tmp_path):
+    d = _real_lto_link(tmp_path, "-fshort-enums")
+    r = _run_real_lto(d)
+    assert r.returncode == 0, r.stderr
+    assert "app: 2 packed object(s) (LTO: inputs read from" in _flat(r)
+    assert (d / "lto.elf").exists()
+
+
+@real_readelf
+def test_real_gnu_lto_link_int_ir_object_fails(tmp_path):
+    d = _real_lto_link(tmp_path, "-fno-short-enums")
+    r = _run_real_lto(d)
+    assert r.returncode != 0, r.stdout
+    assert f"{(d / 'liba.a').as_posix()}(a.o): int" in _flat(r)
+    assert not (d / "lto.elf").exists()
+
+
+# ---- the guard's post-build command line ----------------------------------
+
+def _generators() -> list[str]:
+    gens = []
+    if shutil.which("ninja"):
+        gens.append("Ninja")
+    if os.name != "nt" and shutil.which("make"):
+        gens.append("Unix Makefiles")
+    return gens
+
+
+@pytest.mark.parametrize("gen", _generators())
+def test_guard_command_survives_parentheses_in_paths(tmp_path, gen):
+    """alp_enum_size_guard.cmake's post-build command, run the way Zephyr runs
+    it (extra_post_build_commands on a POST_BUILD, not VERBATIM), from a
+    source and build tree whose paths hold `(`, `)` and spaces.  /bin/sh used
+    to stop at `(` before the checker ran.  The map names no input, so the
+    checker fails on purpose, which proves it ran with its inputs file."""
+    guard = ROOT / "zephyr" / "cmake" / "alp_enum_size_guard.cmake"
+    src = tmp_path / "par(en) src"
+    bld = tmp_path / "par(en) build"
+    src.mkdir()
+    (src / "CMakeLists.txt").write_text(f"""\
+cmake_minimum_required(VERSION 3.20)
+project(t NONE)
+macro(zephyr_get)
+endmacro()
+set(CONFIG_ARM y)
+set(COMPILER gcc)
+set(CMAKE_READELF readelf)
+set(APPLICATION_SOURCE_DIR "${{CMAKE_CURRENT_SOURCE_DIR}}")
+set(KERNEL_ELF_NAME zephyr.elf)
+set(KERNEL_MAP_NAME zephyr.map)
+file(WRITE "${{PROJECT_BINARY_DIR}}/zephyr.map" "Linker script and memory map\\n")
+file(WRITE "${{PROJECT_BINARY_DIR}}/zephyr.elf" "x")
+include([==[{guard.as_posix()}]==])
+get_property(cmds GLOBAL PROPERTY extra_post_build_commands)
+add_custom_target(t ALL)
+add_custom_command(TARGET t POST_BUILD COMMAND ${{CMAKE_COMMAND}} -E echo hi
+                   ${{cmds}} COMMAND_EXPAND_LISTS)
+""", encoding="utf-8")
+    subprocess.run(["cmake", "-G", gen, "-S", str(src), "-B", str(bld)],
+                   check=True, capture_output=True)
+    r = subprocess.run(["cmake", "--build", str(bld)], capture_output=True,
+                       text=True, encoding="utf-8")
+    flat = _flat(r)
+    assert "Syntax error" not in flat and "unexpected" not in flat, flat
+    assert "found no linker input" in flat, flat
+    assert not (bld / "zephyr.elf").exists()

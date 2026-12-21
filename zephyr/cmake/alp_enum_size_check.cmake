@@ -28,11 +28,12 @@
 #   ALP_IMAGE             image name for the messages
 #   ALP_ENUM_SIZE_ALLOW   regex matched against an input's file name (the
 #                         archive's for an archive member); "" allows nothing
-#   ALP_READELF_OUTPUT    test hook: a file holding readelf -A output, used
-#                         instead of running ALP_READELF.  The map is still
-#                         parsed and every input must still exist.
-#   ALP_READELF_ERRORS    test hook, with ALP_READELF_OUTPUT: readelf's stderr,
-#                         as if readelf had exited with status 1
+#   ALP_READELF_OUTPUT    test hook: a file holding readelf -A output, stdout
+#                         and stderr merged, used instead of running
+#                         ALP_READELF.  The map is still parsed and every input
+#                         must still exist.
+#   ALP_READELF_EXIT      test hook, with ALP_READELF_OUTPUT: readelf's exit
+#                         status (default 0)
 #
 # Which inputs: the map lists every object and archive member the linker pulled
 # in, and only those reach the image; an archive member nobody referenced does
@@ -52,6 +53,26 @@
 # <input> is an object path, or `<archive>(<member>)`.  A path that is neither
 # an existing file nor an existing archive plus member fails the check: a
 # silently skipped input is an unchecked input.
+#
+# LTO (CONFIG_LTO, board.yaml `build.lto: true`).  The input-section lines then
+# name the object the LTO code generator made, a linker temporary that is gone
+# by the time this runs: GNU `<tmp>/ccXXXX.ltrans0.ltrans.o`, lld
+# `<output>.lto.o` or `<output>.lto.<input>.o` (older lld: `ld-temp.o`,
+# `lto.tmp`).  Such a name is skipped instead of failing.  The objects that
+# went into it are not in any input-section line:
+#   GNU ld:  they are read from the `LOAD <file>` lines (objects; archives are
+#            skipped) and the "Archive member included to satisfy reference"
+#            list (`<archive>(<member>)`, cut at the first double space, where
+#            ld pads before the referencing file).  GCC's LTO objects are ELF
+#            and carry Tag_ABI_enum_size, so they are checked like any other.
+#   lld:     its map names no input that went into LTO, and Clang's LTO
+#            objects are LLVM bitcode, which carries no Arm build attributes.
+#            The check warns that they were not checked and passes: every
+#            source this build compiles gets -fshort-enums (alp_clang.cmake),
+#            so only a prebuilt bitcode library escapes it.
+# Linked LLVM bitcode that readelf meets anyway (GNU readelf: `This is a LLVM
+# bitcode file`; llvm-readelf: `bitcode files are not supported`) warns the
+# same way.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -59,11 +80,9 @@ if(ALP_ENUM_SIZE_INPUTS)
   include("${ALP_ENUM_SIZE_INPUTS}")
 endif()
 
-foreach(_v ALP_MAP_FILE ALP_WORKDIR)
-  if(NOT ${_v})
-    message(FATAL_ERROR "alp_enum_size_check.cmake: ${_v} is not set")
-  endif()
-endforeach()
+if(NOT ALP_WORKDIR)
+  message(FATAL_ERROR "alp_enum_size_check.cmake: ALP_WORKDIR is not set")
+endif()
 if(NOT ALP_LINKDIR)
   set(ALP_LINKDIR "${ALP_WORKDIR}")
 endif()
@@ -103,9 +122,36 @@ function(_alp_resolve out path)
   set(${out} "${_r}" PARENT_SCOPE)
 endfunction()
 
+# Whether an existing file is an archive (`!<arch>` or thin `!<thin>`).
+function(_alp_is_archive out path)
+  file(READ "${path}" _m LIMIT 7 HEX)
+  if(_m STREQUAL "213c617263683e" OR _m STREQUAL "213c7468696e3e")
+    set(${out} 1 PARENT_SCOPE)
+  else()
+    set(${out} 0 PARENT_SCOPE)
+  endif()
+endfunction()
+
+# The object an LTO code generator wrote for the linker (see "LTO" above).
+set(_alp_lto_temp
+  "[.]ltrans[0-9]*[.]ltrans[.]o$|[.]lto([.][^/]+)?[.]o$|(^|/|\\\\)(ld-temp[.]o|lto[.]tmp[0-9]*)$")
+
+if(NOT ALP_MAP_FILE OR NOT EXISTS "${ALP_MAP_FILE}" OR IS_DIRECTORY "${ALP_MAP_FILE}")
+  _alp_fail("the link map '${ALP_MAP_FILE}' does not exist, so no input "
+            "could be checked.  ${_alp_tail}")
+endif()
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.29)
+  if(NOT IS_READABLE "${ALP_MAP_FILE}")
+    _alp_fail("the link map '${ALP_MAP_FILE}' cannot be read, so no input "
+              "could be checked.  ${_alp_tail}")
+  endif()
+endif()
+
 # 1. The input field of every input-section line.
 file(STRINGS "${ALP_MAP_FILE}" _head LIMIT_COUNT 1)
+set(_lld 0)
 if(_head MATCHES "VMA +LMA +Size +Align +Out +In")
+  set(_lld 1)
   set(_prefix "^ *[0-9a-fA-F]+ +[0-9a-fA-F]+ +[0-9a-fA-F]+ +[0-9]+         ")
   file(STRINGS "${ALP_MAP_FILE}" _fields REGEX "${_prefix}[^ ].*:\\(")
   list(TRANSFORM _fields REPLACE "${_prefix}" "")
@@ -123,6 +169,63 @@ list(TRANSFORM _fields STRIP)
 list(REMOVE_DUPLICATES _fields)
 # Linker-made sections, not files.
 list(REMOVE_ITEM _fields "" "linker stubs" "<internal>")
+
+# 1a. LTO temporaries: skipped; under GNU ld the inputs behind them come from
+#     the LOAD lines and the archive-member list.
+set(_lto_temps "")
+foreach(_f IN LISTS _fields)
+  if(_f MATCHES "${_alp_lto_temp}")
+    _alp_resolve(_p "${_f}")
+    if(NOT _p)
+      list(APPEND _lto_temps "${_f}")
+    endif()
+  endif()
+endforeach()
+if(_lto_temps)
+  list(REMOVE_ITEM _fields ${_lto_temps})
+endif()
+if(_lto_temps AND NOT _lld)
+  file(STRINGS "${ALP_MAP_FILE}" _loads REGEX "^LOAD ")
+  list(TRANSFORM _loads REPLACE "^LOAD " "")
+  list(TRANSFORM _loads STRIP)
+  foreach(_f IN LISTS _loads)
+    if(_f STREQUAL "linker stubs" OR _f STREQUAL "")
+      continue()
+    endif()
+    _alp_resolve(_p "${_f}")
+    if(_p)
+      _alp_is_archive(_ar "${_p}")
+      if(_ar)
+        continue()
+      endif()
+    elseif(_f MATCHES "${_alp_lto_temp}")
+      continue()
+    endif()
+    list(APPEND _fields "${_f}")
+  endforeach()
+
+  file(STRINGS "${ALP_MAP_FILE}" _col0 REGEX "^[^ \t\r]")
+  set(_in 0)
+  foreach(_l IN LISTS _col0)
+    string(STRIP "${_l}" _l)
+    if(_l MATCHES "^Archive member included to satisfy reference by file")
+      set(_in 1)
+    elseif(NOT _in)
+      continue()
+    elseif(_l MATCHES "^(Discarded input sections|There are no discarded input sections|Allocating common symbols|Common symbol |Memory Configuration|Linker script and memory map|As-needed library included)")
+      break()
+    else()
+      string(FIND "${_l}" "  " _at)
+      if(_at GREATER 0)
+        string(SUBSTRING "${_l}" 0 ${_at} _l)
+      endif()
+      if(_l MATCHES "\\([^()]+\\)$")
+        list(APPEND _fields "${_l}")
+      endif()
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES _fields)
+endif()
 
 # 2. Resolve each field to an object or an archive member.  Keys are the
 #    resolved paths, spelled as readelf will print them in `File:` headers.
@@ -159,20 +262,21 @@ if(NOT _inputs)
 endif()
 
 # 3. readelf -A over those files, a chunk at a time to stay well inside the
-#    Windows command-line limit.
+#    Windows command-line limit.  stdout and stderr go to one file: readelf
+#    flushes stdout before each message, so an error that does not name its
+#    file (GNU readelf on a bitcode member) follows that file's `File:` header.
 set(_out "")
-set(_err "")
 set(_failed_rc "")
 if(ALP_READELF_OUTPUT)
   file(READ "${ALP_READELF_OUTPUT}" _out)
-  if(ALP_READELF_ERRORS)
-    file(READ "${ALP_READELF_ERRORS}" _err)
-    set(_failed_rc 1)
+  if(ALP_READELF_EXIT)
+    set(_failed_rc "${ALP_READELF_EXIT}")
   endif()
 else()
   if(NOT ALP_READELF)
     message(FATAL_ERROR "alp_enum_size_check.cmake: ALP_READELF is not set")
   endif()
+  get_filename_component(_tmp "${ALP_MAP_FILE}.readelf.txt" ABSOLUTE)
   set(_chunk "")
   list(LENGTH _inputs _n)
   set(_i 0)
@@ -186,56 +290,40 @@ else()
         string(APPEND _out "\nFile: ${_chunk}\n")
       endif()
       execute_process(COMMAND "${ALP_READELF}" -A ${_chunk}
-                      OUTPUT_VARIABLE _o ERROR_VARIABLE _e
+                      OUTPUT_FILE "${_tmp}" ERROR_FILE "${_tmp}"
                       RESULT_VARIABLE _rc)
+      file(READ "${_tmp}" _o)
       string(APPEND _out "${_o}")
-      string(APPEND _err "${_e}")
       if(NOT _rc EQUAL 0)
         set(_failed_rc "${_rc}")
       endif()
       set(_chunk "")
     endif()
   endforeach()
+  file(REMOVE "${_tmp}")
 endif()
 
-# readelf errors.  GNU readelf exits non-zero on a non-ELF archive member
-# (`readelf: Error: <archive>(<member>): Failed to read file header`); one the
-# linker never pulled in cannot affect the image, so it only warns.  Any other
-# error, or a non-zero exit with no error to account for it, fails.
-string(REGEX MATCHALL "[^\r\n]*[Ee]rror[^\r\n]*" _err_lines "${_err}")
-set(_ignored "")
-set(_fatal "")
-foreach(_l IN LISTS _err_lines)
-  set(_key "")
-  if(_l MATCHES "[Ee]rror: '?(.+\\([^()]+\\))'?: ")
-    set(_key "${CMAKE_MATCH_1}")
-  endif()
-  if(_key AND NOT DEFINED "_alp_member_${_key}")
-    list(APPEND _ignored "${_l}")
-  else()
-    list(APPEND _fatal "${_l}")
-  endif()
-endforeach()
-if(_fatal OR (_failed_rc AND NOT _ignored))
-  list(JOIN _fatal "\n  " _fatal)
-  _alp_fail("'${ALP_READELF} -A' failed (exit ${_failed_rc}):\n  ${_fatal}\n"
-            "${_alp_tail}")
-endif()
-if(_ignored)
-  list(JOIN _ignored "\n  " _ignored)
-  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
-                  "'${ALP_IMAGE}': readelf could not read archive members "
-                  "the linker did not pull in; ignored:\n  ${_ignored}")
-endif()
-
-# 4. Parse.  GNU readelf:   `  Tag_ABI_enum_size: small|int|forced to int|unused`
-#            llvm-readelf:  `Value: <0..3>` then `TagName: ABI_enum_size`
-#    Keep only the lines that matter before looping.
+# 4. Parse, in output order.  GNU readelf:
+#      `  Tag_ABI_enum_size: small|int|forced to int|unused`
+#    llvm-readelf: `Value: <0..3>` then `TagName: ABI_enum_size`.
+#    Plus readelf's own error and warning lines.  Keep only the lines that
+#    matter before looping.
 string(REGEX MATCHALL
-  "File: [^\r\n]+|Tag_ABI_enum_size: [^\r\n]+|Value: [0-9]+[\r\n]+[ \t]*TagName: ABI_enum_size"
+  "File: [^\r\n]+|Tag_ABI_enum_size: [^\r\n]+|Value: [0-9]+[\r\n]+[ \t]*TagName: ABI_enum_size|[^\r\n]*: ([Ee]rror|[Ww]arning): [^\r\n]*"
   _lines "${_out}")
 unset(_out)
 
+# readelf errors.  The file an error is about is the one it names, else the
+# last `File:` header.  GNU readelf exits non-zero on a non-ELF archive member
+# (`readelf: Error: <archive>(<member>): Failed to read file header`, or for
+# LLVM bitcode `readelf: Error: This is a LLVM bitcode file ...` after the
+# member's header); one the linker never pulled in cannot affect the image, so
+# it only warns.  Linked bitcode cannot be checked (see "LTO" above) and
+# warns.  Any other error, or a non-zero exit with no error to account for it,
+# fails.  Warnings other than bitcode ones are readelf's business.
+set(_ignored "")
+set(_bitcode "")
+set(_fatal "")
 set(_bad "")
 set(_allowed "")
 set(_packed 0)
@@ -243,6 +331,32 @@ set(_cur "")
 foreach(_l IN LISTS _lines)
   if(_l MATCHES "^File: (.+)$")
     set(_cur "${CMAKE_MATCH_1}")
+    continue()
+  endif()
+  if(_l MATCHES ": ([Ee]rror|[Ww]arning): ")
+    set(_is_error 0)
+    if(CMAKE_MATCH_1 MATCHES "^[Ee]")
+      set(_is_error 1)
+    endif()
+    set(_key "${_cur}")
+    if(_l MATCHES ": [EeWw][a-z]+: '?(.+\\([^()]+\\))'?: ")
+      set(_key "${CMAKE_MATCH_1}")
+    elseif(_l MATCHES ": [EeWw][a-z]+: '([^']+)': ")
+      set(_key "${CMAKE_MATCH_1}")
+    endif()
+    set(_linked 0)
+    if(NOT _key STREQUAL "" AND (DEFINED "_alp_obj_${_key}" OR DEFINED "_alp_member_${_key}"))
+      set(_linked 1)
+    endif()
+    if(_key MATCHES "\\([^()]+\\)$" AND NOT _linked)
+      if(_is_error)
+        list(APPEND _ignored "${_l}")
+      endif()
+    elseif(_linked AND _l MATCHES "[Bb]itcode")
+      list(APPEND _bitcode "${_key}")
+    elseif(_is_error)
+      list(APPEND _fatal "${_l}")
+    endif()
     continue()
   endif()
   if(_l MATCHES "Tag_ABI_enum_size: (.+)$")
@@ -284,6 +398,35 @@ foreach(_l IN LISTS _lines)
   endif()
 endforeach()
 
+if(_fatal OR (_failed_rc AND NOT _ignored AND NOT _bitcode))
+  list(JOIN _fatal "\n  " _fatal)
+  _alp_fail("'${ALP_READELF} -A' failed (exit ${_failed_rc}):\n  ${_fatal}\n"
+            "${_alp_tail}")
+endif()
+if(_ignored)
+  list(JOIN _ignored "\n  " _ignored)
+  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
+                  "'${ALP_IMAGE}': readelf could not read archive members "
+                  "the linker did not pull in; ignored:\n  ${_ignored}")
+endif()
+if(_bitcode)
+  list(REMOVE_DUPLICATES _bitcode)
+  list(JOIN _bitcode "\n  " _bitcode)
+  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
+                  "'${ALP_IMAGE}': these linked inputs are LLVM bitcode, which "
+                  "carries no Arm build attributes, so their enum size was "
+                  "not checked:\n  ${_bitcode}")
+endif()
+if(_lto_temps AND _lld)
+  list(JOIN _lto_temps ", " _lto_names)
+  message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
+                  "'${ALP_IMAGE}': linked with LTO (${_lto_names}).  lld's "
+                  "map does not name the bitcode inputs that went into LTO, "
+                  "so their enum size was not checked.  Sources this build "
+                  "compiles get -fshort-enums; a prebuilt bitcode library "
+                  "must too.")
+endif()
+
 list(LENGTH _allowed _n_allowed)
 list(REMOVE_DUPLICATES _allowed)
 list(JOIN _allowed ", " _allowed_names)
@@ -308,6 +451,10 @@ if(_bad)
     "-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>.  ${_alp_tail}")
 endif()
 
+set(_how "")
+if(_lto_temps AND NOT _lld)
+  set(_how " (LTO: inputs read from the LOAD lines and archive-member list)")
+endif()
 if(_packed EQUAL 0 AND _n_allowed EQUAL 0)
   message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
                   "'${ALP_IMAGE}': none of the ${_n_fields} linker inputs in "
@@ -316,8 +463,8 @@ if(_packed EQUAL 0 AND _n_allowed EQUAL 0)
 elseif(_n_allowed GREATER 0)
   message(STATUS
     "alp-sdk enum-size check: ${ALP_IMAGE}: ${_packed} packed object(s), "
-    "${_n_allowed} allowed non-packed object(s) from ${_allowed_names}")
+    "${_n_allowed} allowed non-packed object(s) from ${_allowed_names}${_how}")
 else()
   message(STATUS
-    "alp-sdk enum-size check: ${ALP_IMAGE}: ${_packed} packed object(s)")
+    "alp-sdk enum-size check: ${ALP_IMAGE}: ${_packed} packed object(s)${_how}")
 endif()
