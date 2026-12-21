@@ -96,8 +96,10 @@ jobs:
         # either way. scripts/alp_model/ stays in alp-sdk for now --
         # docs/adr/0028-tan-owns-the-model-engine.md (Status: Proposed) is
         # the relocation decision to python/tan/model/; it is not enacted,
-        # so this extra stays installed.
-        run: pip install -e ".[dev,model-compile]"
+        # so this extra stays installed. The mcp extra lets
+        # test_alp_mcp.py build the real alp-mcp server instead of skipping,
+        # so an mcp API rename fails here (#3198).
+        run: pip install -e ".[dev,model-compile,mcp]"
 
       - name: Validate every SoC file against the v1 schema
         run: python3 scripts/validate_metadata.py

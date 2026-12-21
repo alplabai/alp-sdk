@@ -57,7 +57,7 @@ requires-dist = [
     { name = "flatbuffers", marker = "extra == 'model-compile'", specifier = ">=23.1.21" },
     { name = "flatbuffers", marker = "extra == 'model-io'", specifier = ">=23.1.21" },
     { name = "jsonschema", specifier = ">=4.0" },
-    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.2" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0" },
     { name = "pytest-snapshot", marker = "extra == 'dev'", specifier = ">=0.9" },
