@@ -149,6 +149,11 @@ _alp_pg_check(hal_alif/0012 alif "${ZEPHYR_ALIF_MODULE_DIR}"
 _alp_pg_check(hal_alif/0013 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h IMX296_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
+# Under GCC an unsupported pixel format reaches the ISP library as 255; under
+# Clang the wrapper does not compile (alp-sdk#3200).
+_alp_pg_check(hal_alif/0019 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/isp_api_wrapper.c "pix_fmt = isp_pixelfmt_from_fourcc"
+  CONFIG_VIDEO_ISP_VSI)
 
 # Clang builds (alp-sdk#3200).  Both are silent without the patch: 0018 links
 # the GCC software-JPEG library into a zephyr/llvm build, and 0007 leaves the

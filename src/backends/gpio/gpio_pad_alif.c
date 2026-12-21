@@ -47,10 +47,24 @@ struct pad_port {
 	uint8_t              port;
 };
 
+/* The cast is safe because of the BUILD_ASSERT below.  Without it Clang's
+ * -Wconstant-conversion checks both arms of the conditional for every instance,
+ * and the gpioN arm of the lpgpio instance (0x42002000 - 0x49000000 wraps) does
+ * not fit a uint8_t, although that arm is never the result. */
 #define ALP_PAD_PORT(n) \
-	((DT_INST_REG_ADDR(n) == ALP_ALIF_LPGPIO_BASE) \
-	     ? ALP_ALIF_LPGPIO_PORT \
-	     : ((DT_INST_REG_ADDR(n) - ALP_ALIF_GPIO_BASE) >> 12))
+	((uint8_t)((DT_INST_REG_ADDR(n) == ALP_ALIF_LPGPIO_BASE) \
+	               ? ALP_ALIF_LPGPIO_PORT \
+	               : ((DT_INST_REG_ADDR(n) - ALP_ALIF_GPIO_BASE) >> 12)))
+
+/* Every controller is lpgpio or a gpioN below the lpgpio port number. */
+#define ALP_PAD_PORT_CHECK(n) \
+	BUILD_ASSERT( \
+	    (DT_INST_REG_ADDR(n) == ALP_ALIF_LPGPIO_BASE) || \
+	        ((DT_INST_REG_ADDR(n) >= ALP_ALIF_GPIO_BASE) && \
+	         (((DT_INST_REG_ADDR(n) - ALP_ALIF_GPIO_BASE) >> 12) < ALP_ALIF_LPGPIO_PORT)), \
+	    "snps,designware-gpio controller outside the Alif gpioN / lpgpio map");
+
+DT_INST_FOREACH_STATUS_OKAY(ALP_PAD_PORT_CHECK)
 
 #define ALP_PAD_ENTRY(n) { DEVICE_DT_INST_GET(n), ALP_PAD_PORT(n) },
 
