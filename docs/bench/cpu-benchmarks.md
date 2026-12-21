@@ -3,8 +3,8 @@
 This page publishes the CPU measurements behind three alp-sdk build
 decisions: Clang/LLVM as the planned default Cortex-M compiler (#3200), `-O2`
 as the default optimisation level for SDK images (#3205), and the measured
-approach to hand-optimised kernels (#3227). Every figure is a cycle count
-from Alp Lab silicon, copied from the issue or change that recorded it.
+approach to hand-optimised kernels (#3227). Every figure was measured
+on Alp Lab hardware and copied from the issue or change that recorded it.
 
 **These figures are a dated snapshot, December 2026.** They hold for the
 toolchains, Zephyr revision and core named next to each table. A newer
