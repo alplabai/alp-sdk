@@ -88,7 +88,7 @@ up and 20 times timed, and keep the minimum. Without `-fshort-enums` the two
 objects disagree on enum size; with `-ffreestanding` Clang stops inlining
 `memcpy` and CRC-16 became 5x slower. The fixed app for repeatable compiler
 comparisons is now [`aen-core-microbench`](../../examples/aen/aen-core-microbench/)
-(see [Reproducing](#reproducing)); it does not contain these five workloads.
+(see "Reproducing" below); it does not contain these five workloads.
 
 ## Table 2: `-O2` vs `-Os` (#3205)
 
@@ -263,5 +263,5 @@ table 1), and the run used for table 2 is not published as a capture file.
 - [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
 - [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.
-- [`aen-core-microbench` README](../../examples/aen/aen-core-microbench/README.md): the benchmark app, its output format and the configuration matrix.
+- [`aen-core-microbench` README](../../examples/aen/aen-core-microbench/): the benchmark app, its output format and the configuration matrix.
 - [model-perf-capture.md](model-perf-capture.md): the separate recipe for bench-measured model inference points.
