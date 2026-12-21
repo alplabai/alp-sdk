@@ -557,10 +557,14 @@ def _slice_command(
         # under sysbuild: the guard reads it with zephyr_get(... SYSBUILD
         # LOCAL), which hands it to the main image only (the
         # ALP_REQUESTED_COMPILER pattern); an image-prefixed form would
-        # never reach the guard.
+        # never reach the guard.  Always emitted, empty when the field is
+        # unset: CMake caches a -D (in the image cache, or the sysbuild
+        # cache copied into <image>_sysbuild_cache.txt on every rebuild),
+        # so dropping `persistent_slots` and rebuilding in the same dir
+        # would otherwise keep checking the stale count.
         slots = psa_key_slot_count(project)
-        if slots is not None:
-            defines.append(f"-DALP_PSA_KEY_SLOTS={slots}")
+        defines.append(
+            f"-DALP_PSA_KEY_SLOTS={'' if slots is None else slots}")
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
         # the cmake-args listing via cameras.zephyr_shield_define.
         # Sysbuild: `-D<image>_SHIELD` so MCUboot does not get the shields.

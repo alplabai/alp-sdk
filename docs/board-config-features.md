@@ -618,8 +618,10 @@ none is silently ignored.
 Crypto core; persistent and volatile keys share it. It becomes
 `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` (Zephyr v4.5.0 default 16) in the
 `alp.conf` of every Zephyr core that builds PSA Crypto: `libraries:
-[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. Every
-Zephyr slice also gets `-DALP_PSA_KEY_SLOTS=<n>`, so an image that pulls
+[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. The value
+must be 1–65535. Every Zephyr slice also gets `-DALP_PSA_KEY_SLOTS=<n>`
+(empty when the field is unset, so a count cached by an earlier build
+is cleared; only the main sysbuild image reads it), so an image that pulls
 in PSA Crypto another way (a Kconfig `select`, a snippet, an extra conf
 file) fails its configure unless it ends up with the same count. A value
 other than 16 is refused when no core visibly builds PSA Crypto; set

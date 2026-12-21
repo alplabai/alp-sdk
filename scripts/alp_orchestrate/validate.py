@@ -354,7 +354,8 @@ def _enforce_psa_fields_wired(project: "BoardProject") -> None:
             f"CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT, but no Zephyr core in this "
             f"project visibly builds Mbed TLS's PSA Crypto (add `mbedtls` "
             f"to `libraries:`, or set CONFIG_PSA_CRYPTO=y in the app's "
-            f"prj.conf -- also when a Kconfig select already enables it), "
+            f"prj.conf (not on a TF-M core) -- also when a Kconfig select "
+            f"already enables it), "
             f"so the value could do nothing.  Drop `persistent_slots` or "
             f"build PSA Crypto.")
     for field in ("its_storage", "ps_storage"):

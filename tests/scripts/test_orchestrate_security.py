@@ -249,11 +249,14 @@ def test_persistent_slots_non_default_refused_without_psa_crypto(
     assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT" in msg
 
 
-def test_persistent_slots_zero_rejected_by_schema(tmp_path: Path) -> None:
-    """A zero-slot PSA Crypto core cannot hold a key; the schema minimum
-    is 1."""
+@pytest.mark.parametrize("value", [0, 65536])
+def test_persistent_slots_out_of_range_rejected_by_schema(
+    tmp_path: Path, value: int,
+) -> None:
+    """A zero-slot PSA Crypto core cannot hold a key (minimum 1); above
+    65535 is refused before it can reach alp_psa_guard.cmake's math()."""
     path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY.replace(
-        "persistent_slots: 32", "persistent_slots: 0"))
+        "persistent_slots: 32", f"persistent_slots: {value}"))
     with pytest.raises(OrchestratorError, match="persistent_slots"):
         load_board_yaml(path)
 
@@ -429,8 +432,9 @@ def test_slice_command_no_sysbuild_for_tfm_without_boot(
     assert "--sysbuild" not in cmd
     assert not any("SB_CONF_FILE" in a for a in cmd)
     assert cmd[cmd.index("-b") + 1].endswith("/ns")
-    # No persistent_slots in board.yaml -> no guard define.
-    assert not any("ALP_PSA_KEY_SLOTS" in a for a in cmd)
+    # No persistent_slots in board.yaml -> the define is still passed, empty,
+    # so a count cached by an earlier build in the same dir is cleared.
+    assert "-DALP_PSA_KEY_SLOTS=" in cmd
 
 
 @pytest.mark.parametrize("boot", [False, True])

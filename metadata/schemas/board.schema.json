@@ -288,6 +288,8 @@
             "persistent_slots": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 65535,
+              "$comment": "65535: far above any realistic table (Zephyr's Kconfig help puts each slot at ~40 B of RAM plus, with static slots, the largest enabled key, so 65535 slots is >= 2.5 MiB) and well inside Mbed TLS's hard ceiling, where static slots are keyed by volatile key id from PSA_KEY_ID_VENDOR_MIN 0x40000000 up to MBEDTLS_PSA_KEY_ID_BUILTIN_MIN 0x7fff0000 (0x3fff0000 ids).  It also keeps the value inside alp_psa_guard.cmake's 9-digit limit.",
               "default": 16,
               "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core visibly building PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf), and passes -DALP_PSA_KEY_SLOTS on every Zephyr slice so zephyr/cmake/alp_psa_guard.cmake fails the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C with another count.  A value other than 16 is refused when no core visibly builds PSA Crypto (#3217)."
             },

@@ -149,11 +149,73 @@ def test_board_slots_checked_on_unpredicted_psa_image(tmp_path: Path) -> None:
     assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT='16'" in _flat(r)
 
 
-@pytest.mark.parametrize("crypto,resolved", [("", ""), ("y", "32")])
-def test_board_slots_pass_without_psa_or_when_equal(
-    tmp_path: Path, crypto: str, resolved: str,
+@pytest.mark.parametrize("board,crypto,resolved", [
+    ("32", "", ""),      # image builds no PSA Crypto
+    ("32", "y", "32"),   # counts agree
+    ("", "y", "16"),     # field unset: the planner passes it empty
+])
+def test_board_slots_pass_without_psa_when_equal_or_unset(
+    tmp_path: Path, board: str, crypto: str, resolved: str,
 ) -> None:
-    r = _run(tmp_path, "", ALP_PSA_KEY_SLOTS="32",
+    r = _run(tmp_path, "", ALP_PSA_KEY_SLOTS=board,
              CONFIG_MBEDTLS_PSA_CRYPTO_C=crypto,
              CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=resolved)
     assert r.returncode == 0, r.stderr
+
+
+# zephyr_get(... SYSBUILD LOCAL) stand-ins, as in test_zephyr_compiler_guard.
+_MCUBOOT = {"SYSBUILD": "ON", "SYSBUILD_NAME": "mcuboot",
+            "SYSBUILD_MAIN_APP": ""}
+_APP = {"SYSBUILD": "ON", "SYSBUILD_NAME": "app", "SYSBUILD_MAIN_APP": "True"}
+
+
+def test_board_slots_skip_non_main_sysbuild_image(tmp_path: Path) -> None:
+    """MCUboot builds its own crypto at its own count; the global
+    ALP_PSA_KEY_SLOTS is the main image's only."""
+    r = _run(tmp_path, "", ALP_PSA_KEY_SLOTS="32",
+             CONFIG_MBEDTLS_PSA_CRYPTO_C="y",
+             CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT="16", **_MCUBOOT)
+    assert r.returncode == 0, r.stderr
+
+
+def test_board_slots_checked_on_main_sysbuild_image(tmp_path: Path) -> None:
+    r = _run(tmp_path, "", ALP_PSA_KEY_SLOTS="32",
+             CONFIG_MBEDTLS_PSA_CRYPTO_C="y",
+             CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT="16", **_APP)
+    assert r.returncode != 0
+    assert "`security.psa.persistent_slots: 32`" in _flat(r)
+
+
+def test_board_slots_overridden_by_other_conf_names_it(tmp_path: Path) -> None:
+    """An app EXTRA_CONF_FILE sets its own count and Kconfig keeps it: the
+    error names that file and gives no prj.conf advice."""
+    app_extra = tmp_path / "app-extra.conf"
+    app_extra.write_text("CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=8\n",
+                         encoding="utf-8")
+    alp_conf = tmp_path / "alp.conf"
+    alp_conf.write_text("", encoding="utf-8")
+    r = _run(tmp_path, "",
+             EXTRA_CONF_FILE=f"{alp_conf.as_posix()};{app_extra.as_posix()}",
+             ALP_PSA_KEY_SLOTS="32", CONFIG_MBEDTLS_PSA_CRYPTO_C="y",
+             CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT="8")
+    assert r.returncode != 0
+    flat = _flat(r)
+    assert "app-extra.conf sets CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=8" in flat
+    assert "`security.psa.persistent_slots: 32`" in flat
+    assert "prj.conf" not in flat
+
+
+@pytest.mark.parametrize("conf,defs", [
+    ("", {"ALP_PSA_KEY_SLOTS": "1234567890"}),
+    ("CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=0x123456789\n", {}),
+    ("", {"CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT": "99999999999999999999"}),
+])
+def test_oversized_slot_count_gets_guard_error(
+    tmp_path: Path, conf: str, defs: dict,
+) -> None:
+    """More than 9 digits is refused by the guard itself, never a raw
+    math(EXPR) overflow error."""
+    r = _run(tmp_path, conf, **defs)
+    assert r.returncode != 0
+    assert "out of range" in _flat(r)
+    assert "math" not in r.stderr.lower()
