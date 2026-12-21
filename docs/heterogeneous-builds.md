@@ -350,8 +350,9 @@ original planner as the reference/parity producer:
 4. `tan` writes the planner's shared generated artefacts
    (`generated/alp/system_ipc.h`, `generated/dts-reservations.dtsi`,
    `generated/dts-partitions.dtsi`, plus `generated/storage_mount_table.c`
-   when `storage:` declares a mountable partition, and the sysbuild / TF-M
-   conf files when their emit is non-empty).
+   when `storage:` declares a mountable partition, and `alp_sysbuild.conf`
+   when `boot:` is set; TF-M has no shared file, its lines ride the `/ns`
+   core's `alp.conf`).
 5. `tan` materialises the helper-MCU artefacts (GD32, CC3501E) the
    plan registers.
 6. `tan` dispatches slice builds in parallel (`west` / `bitbake` /

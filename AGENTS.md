@@ -59,7 +59,7 @@ Two loaders fan `board.yaml` into per-core slices:
 
 - `scripts/alp_project.py --emit {zephyr-conf,cmake-args,yocto-conf,hw-info-h,dts-overlay,west-libraries,os-topology,native-sim-overlay,system-manifest,dts-reservations,ipc-contract-h,composed-route-table,carrier-netlist,zephyr-board,scaffold}`
   — the per-slice build config. Run from the repo root.
-- `python -m alp_orchestrate --emit {system-manifest,build-plan,ipc-contract-h,dts-reservations,dts-partitions,storage-mounts-c,tfm-sysbuild-conf,kconfig}`
+- `python -m alp_orchestrate --emit {system-manifest,build-plan,ipc-contract-h,dts-reservations,dts-partitions,storage-mounts-c,tfm-conf,kconfig}`
   — the cross-core / system artefacts. The package lives under `scripts/`, so
   run it as `PYTHONPATH=scripts python -m alp_orchestrate …` (or with `scripts/`
   on your path). Per ADR 0026, `build-plan` is the one mode that moves to tan;

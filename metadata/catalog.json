@@ -30,8 +30,8 @@
       "mode": "system-manifest"
     },
     {
-      "description": "TF-M sysbuild Kconfig fragment for the secure-processing-environment build.",
-      "mode": "tfm-sysbuild-conf"
+      "description": "App-image Kconfig lines that build TF-M from a non-secure (/ns) board target.",
+      "mode": "tfm-conf"
     }
   ],
   "examples": {
