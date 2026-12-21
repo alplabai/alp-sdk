@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# aen-evk-demo application Kconfig.
+
+# Optimisation level, against the SDK's -O2 default (#3205).  The AEN801/AEN803
+# M55-HE overlays link this image into the 256 KB ITCM (zephyr,flash = &itcm)
+# for the bench RAM-run.
+#
+# GCC: -Os.  It uses 229224 B (87 %); at -O2 the link fails with region `FLASH'
+# overflowed by 9540 bytes.
+#
+# Clang (#3200): -Oz.  At -Os the image is 10216 bytes too large for the ITCM;
+# at -Oz it uses 254340 B (97 %).
+choice COMPILER_OPTIMIZATIONS
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+	default SIZE_OPTIMIZATIONS
+endchoice
+
+source "Kconfig.zephyr"

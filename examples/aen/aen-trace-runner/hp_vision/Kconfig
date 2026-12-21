@@ -10,4 +10,16 @@
 config TR_CLKCTL_PATCHED
 	def_bool $(shell,$(PYTHON_EXECUTABLE) -c "import os;print('y' if 'ALIF_EXPMST0_CTRL_REG_OFF' in open(os.environ['ZEPHYR_BASE']+'/drivers/clock_control/clock_control_alif.c').read() else 'n')")
 
+# Optimisation level, against the SDK's -O2 default (#3205).  This image is
+# linked into the 256 KB ITCM.
+#
+# GCC: -Os.  At -O2 it overflows `FLASH' by 3796 bytes (191640 B, 73 %, at -Os).
+#
+# Clang (#3200): -Oz.  At -Os the sound scenarios are 26356 bytes too large for
+# the ITCM.
+choice COMPILER_OPTIMIZATIONS
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+	default SIZE_OPTIMIZATIONS
+endchoice
+
 source "Kconfig.zephyr"

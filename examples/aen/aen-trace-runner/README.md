@@ -331,6 +331,14 @@ The runner builds and runs the host unit tests (game logic, vision post-processi
 goldens, the release interlocks). When `arm-none-eabi-gcc` and `qemu-arm` are on `PATH`, it also
 runs the renderer tests under A32 NEON and compile-checks the M55 sources.
 
+## Building with Clang
+
+With GCC the HE and HP images are built for speed (`-O2`), except `hp_vision`, which uses `-Os`.
+With Clang (`ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`) they are built with `-Oz`, set in
+`Kconfig` and `hp_vision/Kconfig`, because at `-O2` the M55-HE image no longer fits the
+256 KB ITCM. Frame timing of a Clang build has not been measured on hardware yet. Measure it
+before Clang becomes the default compiler.
+
 ## Known SDK gaps
 
 - `<alp/display.h>` has no page-flip operation. `src/platform/display.c` calls the CDC200

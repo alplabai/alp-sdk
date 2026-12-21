@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# aen-trace-runner application Kconfig.
+
+# Optimisation level.  The M55-HE image is linked into the 256 KB ITCM.
+#
+# GCC: -O2, for render and flip timing.  TR_RENDER=M55 uses 257700 B (98.3 %).
+#
+# Clang (#3200): -Oz.  At -O2 every M55-HE scenario is 19264-30900 bytes too
+# large for the ITCM; at -Oz TR_RENDER=M55 uses 241072 B (92 %).  Frame timing
+# of a Clang build is not yet measured on hardware: measure it before Clang
+# becomes the default compiler.
+choice COMPILER_OPTIMIZATIONS
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+	default SPEED_OPTIMIZATIONS
+endchoice
+
+source "Kconfig.zephyr"
