@@ -296,10 +296,14 @@ static void process_one_block(void)
      * ALP_ERR_OUT_OF_RANGE on every short block. */
 	bool fft_ran = false;
 	if (g_state.dsp_ok) {
-		size_t take = BLOCK_FRAMES;
-		if (s_fft_fill + take > FFT_POINTS) {
-			take = FFT_POINTS - s_fft_fill;
+		/* s_fft_fill < FFT_POINTS between calls: a full frame always
+		 * fires below and resets it.  The guard states that for the
+		 * compiler, so take is provably <= BLOCK_FRAMES and every copy
+		 * stays inside s_pcm_in. */
+		if (s_fft_fill >= FFT_POINTS) {
+			s_fft_fill = 0;
 		}
+		size_t take = MIN((size_t)BLOCK_FRAMES, FFT_POINTS - s_fft_fill);
 		memcpy(&s_fft_in[s_fft_fill], s_pcm_in, take * sizeof(int16_t));
 		s_fft_fill += take;
 
@@ -316,9 +320,9 @@ static void process_one_block(void)
 			}
 			/* Carry the leftover tail of this block (the samples that
              * didn't fit before the FFT fired) to the front of the
-             * next frame. */
+             * next frame.  take + leftover == BLOCK_FRAMES, so the
+             * copy ends exactly at the end of s_pcm_in. */
 			size_t leftover = BLOCK_FRAMES - take;
-			if (leftover > FFT_POINTS) leftover = FFT_POINTS;
 			memmove(s_fft_in, &s_pcm_in[take], leftover * sizeof(int16_t));
 			s_fft_fill = leftover;
 		}
