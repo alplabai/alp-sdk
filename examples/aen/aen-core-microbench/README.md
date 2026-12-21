@@ -11,7 +11,7 @@ build settings do, and every capture records the settings it was built with.
 | M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 8 KiB, read over SWD |
 | M55-HP | `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` | HP ITCM (SES-booted `M55_HP` ATOC) | UART5 (E1M edge "UART0"), 115200 8N1 |
 
-No `board.yaml`: build each core on its own with `tan build --board`. The per-core files
+No `board.yaml`: build each core on its own with `tan build --board <target>`. The per-core files
 in `boards/` are applied by Zephyr automatically.
 
 ## What it measures
@@ -214,7 +214,7 @@ default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
 | caches on | `-D CONFIG_DCACHE=y -D AEN_MICROBENCH_BUF_SRAM0=1`: Zephyr's Alif `soc_reset_hook` enables both caches; expect `ccr_dc=1 ccr_ic=1` |
 | caches off | `-D CONFIG_DCACHE=y -D CONFIG_INIT_ARCH_HW_AT_BOOT=y -D AEN_MICROBENCH_BUF_SRAM0=1`: measured on silicon as `ccr_dc=0 ccr_ic=0`. This is the only option set known to turn the D-cache off, and it turns the I-cache off too, so the row is "caches off", not "D-cache off". It works through a Zephyr/Alif boot-order quirk, tracked under #3205 / #2397: the reset path calls the Alif `soc_reset_hook` first, which enables both caches, and then `z_arm_init_arch_hw_at_boot()`, which cleans, invalidates and disables each cache that is configured, and nothing enables them again. Both steps act on the D-cache only when `CONFIG_DCACHE=y`, so `CONFIG_DCACHE=n` with `CONFIG_INIT_ARCH_HW_AT_BOOT=y` leaves the inherited D-cache state alone. The app still never touches the caches; this is a Kconfig option |
 | hard float | `-D CONFIG_FPU=y`; check `fpu=1` and `cpacr_fpu=1` (`cpacr_cp10_11=0x5`) |
-| SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y` (the baseline `-Os`), `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
+| SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y`, `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. The size pin is needed because `CONFIG_ALP_SDK=y` switches the default to `-O2` (#3205, `zephyr/Kconfig`). `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
 | XIP | not wired yet: needs a Flow D variant that links the code into MRAM slot0, like `aen-inference-latency/flowd/` |
 
 For both cache rows: the DTCM is not behind the D-cache, so the memcpy/memset/CRC

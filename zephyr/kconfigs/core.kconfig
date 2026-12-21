@@ -121,7 +121,11 @@ config ALP_SDK_FAST_MEMCPY
 	  the send-bound case run 223 actually hit is still unmeasured. The
 	  full CONFIG_SPEED_OPTIMIZATIONS build copies faster but is not
 	  always an option: it overflowed that same app's ITCM budget by
-	  about 41 KB running from ITCM RAM.
+	  about 41 KB running from ITCM RAM.  -O2 is the SDK default since
+	  #3205 (zephyr/Kconfig), so an app that wants this override must
+	  also set CONFIG_SIZE_OPTIMIZATIONS=y. Without it this option is
+	  silently dropped to n (Kconfig only prints a warning) and memcpy()
+	  stays picolibc's.
 
 	  This overrides memcpy()/__aeabi_memcpy*() with a word-at-a-time
 	  loop (src/common/alp_fast_memcpy_core.c) that keeps -Os code

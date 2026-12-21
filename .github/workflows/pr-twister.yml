@@ -531,6 +531,20 @@ jobs:
           ALP_REQUIRE_ZEPHYR_ORACLE: '1'
         run: python3 -m pytest tests/scripts/test_bootstrap_python_requirements.py -q
 
+      # Same oracle again (#3205): the SDK's -O2 default in zephyr/Kconfig,
+      # evaluated by the PINNED Zephyr's kconfiglib (plain, DEBUG,
+      # COVERAGE, size pin, no SDK).  The bare-checkout pytest sweeps skip
+      # it for lack of a Zephyr tree.
+      - name: check · -O2 default under the pinned Zephyr's kconfiglib (#3205)
+        if: matrix.shard == 1
+        working-directory: ${{ github.workspace }}/alp-sdk
+        env:
+          ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
+          ALP_REQUIRE_ZEPHYR_ORACLE: '1'
+        run: |
+          python3 -m pytest tests/scripts/test_board_build_choices.py -q \
+            -k test_zephyr_kconfig_speed_default
+
       # --emit kconfig (#893) is the SDK's first WORKSPACE-dependent emit
       # mode -- it needs a real board's Kconfig tree resolved by Zephyr's
       # own CMake, which (unlike native_sim) needs a real cross-toolchain.

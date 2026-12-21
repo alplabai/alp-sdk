@@ -211,7 +211,9 @@ static int16_t q_a[MAC_LEN], q_b[MAC_LEN], q_c[MAC_LEN], q_out[MAC_LEN];
  * these is set.  "speed" is -O2, "size" is -Os, "size_aggressive" is -Oz,
  * "debug" is -Og.  The default differs by compiler: GCC builds get
  * SIZE_OPTIMIZATIONS (-Os) and Clang builds SIZE_OPTIMIZATIONS_AGGRESSIVE
- * (-Oz), so a GCC-vs-Clang comparison must pin the level (README). */
+ * (-Oz), so a GCC-vs-Clang comparison must pin the level (README).
+ * With CONFIG_ALP_SDK=y the SDK's own default, SPEED_OPTIMIZATIONS,
+ * applies to both compilers instead (zephyr/Kconfig, #3205). */
 #if defined(CONFIG_SPEED_OPTIMIZATIONS)
 #define OPT_LEVEL "speed"
 #elif defined(CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE)
