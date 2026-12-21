@@ -46,8 +46,10 @@ Two independent checks run over that surface:
      cannot see what comes after a verb in a source outside docs/cli.md's
      own flag tables. Deliberately still narrower than a real clap parser --
      see `check_invocation_shapes`'s own docstring for what it doesn't
-     model (`tan sdk`'s nested subcommands, short flags, quoted values that
-     themselves contain `--`-looking substrings).
+     model (`tan sdk`'s nested subcommands, quoted values that themselves
+     contain `--`-looking substrings). Short options (`-D VALUE`,
+     `-DVALUE`) are parsed with the arity of the long name their help row
+     pairs them with (alp-sdk#3221).
 
 Extraction is mechanical, not a hand-maintained list:
   - A `tan <subcommand>` mention only counts if it appears INSIDE markdown
@@ -558,11 +560,20 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # only thing that matters here is "some value slot follows the flag", which
 # the still-unclosed `<...` on the first row already proves; the exact
 # wrapped choices are not otherwise used by this script.
+# `short`: Typer/Rich prints an option's short alias in its own column
+# between the long name and the metavar (`--define  -D  NAME=VALUE`, tan
+# 0.9.0-rc2 `tan build --help`); without it the metavar was never reached and
+# `--define` read as a switch (alp-sdk#3221). An uppercase metavar may carry
+# `:`/`=`/`.` (`NAME=VALUE`, `CORE:NAME=VALUE`).
 _OPTION_LINE_RE = re.compile(
     r"^(?P<flags>(?:-\w|--[a-zA-Z][a-zA-Z0-9-]*)(?:,\s*(?:-\w|--[a-zA-Z][a-zA-Z0-9-]*))*)"
-    r"(?:\s+(?P<metavar><[^>]*>?|\[[^]]+\]|[A-Z][A-Z0-9_-]*))?"
+    r"(?:\s+(?P<short>-\w)(?=\s|$))?"
+    r"(?:\s+(?P<metavar><[^>]*>?|\[[^]]+\]|[A-Z][A-Z0-9_:=.-]*))?"
     r"(?:\s{2,}.*)?$"
 )
+# A short option token (`-D`, `-DNAME=VALUE`, a `-abc` switch cluster). A
+# `-` followed by a digit or nothing is a positional (a negative number, stdin).
+_SHORT_OPTION_RE = re.compile(r"\A-[A-Za-z]")
 # Typer 0.29 (tan-cli#1603) prints `<bool>` in the metavar column of every
 # on/off flag (`--offline <bool>`, `--help <bool>`); older Typer prints
 # nothing there. Both mean a switch that takes no value (alp-sdk#3176).
@@ -603,20 +614,26 @@ def _parse_option_arity(help_text: str) -> dict[str, bool]:
     (which repeats the same globals plus its own flags -- verified by hand:
     every non-forwarding verb's --help lists `--project`/`--board-yaml`/
     `--sdk-root`/... again, so there is no separate "local-only" arity to
-    maintain)."""
+    maintain).
+
+    Short aliases (`-D`) are mapped too, to the same arity as the long name
+    on their row -- whether Clap/Click joins them (`-D, --define <V>`) or
+    Typer/Rich gives them their own column (`--define  -D  NAME=VALUE`)."""
     arity: dict[str, bool] = {}
     for line in help_text.splitlines():
         m = _OPTION_LINE_RE.match(_clean_help_line(line))
         if m:
             metavar = m.group("metavar")
             takes_value = metavar is not None and metavar.lower() not in _SWITCH_METAVARS
-            # A single row can declare more than one long name for the same
-            # option (`--board,--board-yaml`) -- both must resolve to the
-            # SAME arity, or whichever alias a doc happens to use would be
-            # misjudged.
-            for name in m.group("flags").split(","):
-                name = name.strip()
-                if name.startswith("--"):
+            # A single row can declare more than one name for the same
+            # option (`--board,--board-yaml`, `-D`) -- all must resolve to
+            # the SAME arity, or whichever alias a doc happens to use would
+            # be misjudged.
+            names = [name.strip() for name in m.group("flags").split(",")]
+            if m.group("short"):
+                names.append(m.group("short"))
+            for name in names:
+                if name.startswith("-"):
                     arity[name] = takes_value
     return arity
 
@@ -690,6 +707,37 @@ def extract_tan_invocations(markdown_text: str) -> list[str]:
     return candidates
 
 
+def _is_option_token(token: str) -> bool:
+    return token.startswith("--") or bool(_SHORT_OPTION_RE.match(token))
+
+
+def _consume_option(tokens: list[str], i: int, arity: dict[str, bool]) -> tuple[int, list[str]]:
+    """Step over the option at TOKENS[i] and its value, if it takes one.
+    Returns the next index and the unknown flag names met. A long option
+    takes its value inline (`--define=X`) or as the next token; a short one
+    takes it attached (`-DX`) or as the next token (`-D X`), and a run of
+    short switches may share one dash (`-vq`). An unknown flag stops the
+    walk over its token and is reported; the next token is NOT consumed,
+    since its arity is unknown."""
+    t = tokens[i]
+    if t.startswith("--"):
+        flag, eq, _value = t.partition("=")
+        if flag not in arity:
+            return i + 1, [flag]
+        if arity[flag] and not eq and i + 1 < len(tokens):
+            return i + 2, []
+        return i + 1, []
+    for pos in range(1, len(t)):
+        flag = "-" + t[pos]
+        if flag not in arity:
+            return i + 1, [flag]
+        if arity[flag]:
+            if pos + 1 == len(t) and i + 1 < len(tokens):
+                return i + 2, []
+            return i + 1, []  # value attached to the flag, `-DNAME=VALUE`
+    return i + 1, []
+
+
 def _find_verb(tokens: list[str], global_arity: dict[str, bool]) -> tuple[str | None, int]:
     """TOKENS is everything after the leading `tan`. Global options may
     appear BEFORE the subcommand (`tan --project <path> build` parses on a
@@ -699,12 +747,9 @@ def _find_verb(tokens: list[str], global_arity: dict[str, bool]) -> tuple[str | 
     i = 0
     while i < len(tokens):
         t = tokens[i]
-        if t.startswith("--"):
-            flag = t.split("=", 1)[0]
-            takes_value = global_arity.get(flag, False)
-            i += 1
-            if takes_value and "=" not in t and i < len(tokens):
-                i += 1
+        if _is_option_token(t):
+            # An unknown global is stepped over as a switch.
+            i, _unknown = _consume_option(tokens, i, global_arity)
             continue
         if _VERB_TOKEN_RE.match(t):
             return t, i
@@ -752,16 +797,9 @@ def _check_one_invocation(
     unknown_flags: list[str] = []
     while i < len(rest):
         t = rest[i]
-        if t.startswith("--"):
-            flag = t.split("=", 1)[0]
-            if flag not in local_arity:
-                unknown_flags.append(flag)
-                i += 1
-                continue
-            takes_value = local_arity[flag]
-            i += 1
-            if takes_value and "=" not in t and i < len(rest):
-                i += 1
+        if _is_option_token(t):
+            i, unknown = _consume_option(rest, i, local_arity)
+            unknown_flags.extend(unknown)
             continue
         positionals.append(t)
         i += 1
@@ -787,7 +825,7 @@ def check_invocation_shapes(repo_root: Path, tan_bin: str) -> list[str]:
     `tan`. Deliberately narrower than a real shell/CLI parser -- see the
     module docstring's blind-spots section for what this still misses
     (quoted multi-word values with embedded `--`-looking substrings, `tan
-    sdk`'s nested subcommand grammar, short flags)."""
+    sdk`'s nested subcommand grammar)."""
     global_proc = _run_tan(tan_bin, "--help")
     global_arity = _parse_option_arity(global_proc.stdout)
 

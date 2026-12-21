@@ -1689,6 +1689,94 @@ def test_comma_joined_long_aliases_both_register_the_same_arity():
     assert arity["--board-yaml"] is True
 
 
+# Rows of a real capture, `COLUMNS=120`, `tan build --help` (`tan 0.9.0-rc2`):
+# Rich prints the short alias in its own column between the long name and the
+# metavar (`--define  -D  NAME=VALUE`), and metavars may carry `=`/`:`
+# (alp-sdk#3221).
+_RC2_BUILD_DEFINE_HELP = """\
+ Usage: tan build [OPTIONS]
+
+╭─ Options ────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ --project                    PATH             Project root (defaults to '.').                                        │
+│ --define             -D      NAME=VALUE       A CMake definition passed after `--` to west on every Zephyr slice (or │
+│                                               those named by --core), repeatable (`-D SHIELD=...`, `-D CONFIG_X=y`). │
+│ --core                       ID               Scope -D to the Zephyr slice(s) with this coreId, repeatable (default: │
+│                                               every Zephyr slice).                                                   │
+│ --core-define                CORE:NAME=VALUE  A CMake definition for ONE Zephyr slice (its coreId), repeatable, so   │
+│                                               one run can give each core its own -D (`--core-define m55_hp:SHIELD=a  │
+│ --pristine                                    Force-wipe every slice's build dir before dispatch, regardless of the  │
+│ --help                                        Show this message and exit.                                            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+"""
+
+
+def test_short_alias_column_registers_both_names_with_the_value_arity():
+    arity = _mod._parse_option_arity(_RC2_BUILD_DEFINE_HELP)
+    assert arity == {
+        "--project": True,
+        "--define": True,
+        "-D": True,
+        "--core": True,
+        "--core-define": True,
+        "--pristine": False,
+        "--help": False,
+    }
+
+
+def test_clap_joined_short_alias_registers_the_same_arity():
+    help_text = (
+        "Usage: tan build [OPTIONS]\n\nOptions:\n"
+        "  -D, --define <NAME=VALUE>  A CMake definition\n"
+        "  -q, --quiet                Less output\n"
+    )
+    assert _mod._parse_option_arity(help_text) == {
+        "-D": True,
+        "--define": True,
+        "-q": False,
+        "--quiet": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "invocation",
+    [
+        "tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON",
+        'tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"',
+        "tan build -DALP_SKIP_ENUM_SIZE_CHECK=ON",
+        "tan build --define ALP_SKIP_ENUM_SIZE_CHECK=ON",
+        "tan build --define=ALP_SKIP_ENUM_SIZE_CHECK=ON",
+        "tan build -D A=1 --core m55_he --pristine -D B=2",
+        "tan build --core-define m55_hp:SHIELD=a",
+    ],
+    ids=["-D VALUE", "-D quoted", "-DVALUE", "--define VALUE", "--define=VALUE", "mixed", "core-define"],
+)
+def test_define_forms_parse_against_the_rc2_build_help(invocation):
+    cache = {"build": _RC2_BUILD_DEFINE_HELP}
+    assert _mod._check_one_invocation(invocation, {}, cache, "unused") is None
+
+
+def test_unknown_short_flag_is_reported():
+    cache = {"build": _RC2_BUILD_DEFINE_HELP}
+    problem = _mod._check_one_invocation("tan build -X foo", {}, cache, "unused")
+    assert problem is not None
+    assert "`-X` is not a recognised flag of `tan build`" in problem
+
+
+def test_stray_positional_after_a_short_switch_value_is_still_reported():
+    # `-D` consumes exactly one token; a second bare token is a positional.
+    cache = {"build": _RC2_BUILD_DEFINE_HELP}
+    problem = _mod._check_one_invocation("tan build -D A=1 app/", {}, cache, "unused")
+    assert problem is not None
+    assert "takes no positional argument" in problem
+    assert "'app/'" in problem
+
+
+def test_short_global_option_is_stepped_over_to_find_the_verb():
+    arity = {"-C": True, "--project": True, "-v": False}
+    assert _mod._find_verb(["-C", "app", "build"], arity) == ("build", 2)
+    assert _mod._find_verb(["-Capp", "-v", "build"], arity) == ("build", 2)
+
+
 def test_typer_rich_help_usage_preserves_positional_contract():
     assert _mod._usage_line(_RICH_BUILD_HELP) == "Usage: tan build [OPTIONS]"
     assert not _mod._verb_accepts_positional(_mod._usage_line(_RICH_BUILD_HELP))
