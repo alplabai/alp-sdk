@@ -80,8 +80,13 @@ mechanism is now:
   - `persistent_slots` becomes `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT`
     (`modules/mbedtls/Kconfig.tf-psa-crypto`, default 16, inside
     `if MBEDTLS_PSA_CRYPTO_C`) on every Zephyr core that builds Mbed TLS's
-    PSA Crypto core.  A value other than 16 is refused when no core
-    does.
+    PSA Crypto core, as far as the planner can see.  Every Zephyr slice
+    also gets `-DALP_PSA_KEY_SLOTS=<n>`, so the configure guard below
+    catches an image that builds PSA Crypto through a path the planner
+    cannot see (a Kconfig `select`, a snippet, an extra conf file).  A
+    value other than 16 is refused when no core visibly builds PSA
+    Crypto: the slices are separate builds, so no configure step could
+    see that none of them did.
   - `its_storage`, `ps_storage` and a non-`none` `attestation_root`
     have no clean v4.5.0 mapping, so any value is refused until #3218
     wires them.  Without TF-M, ITS would be `subsys/secure_storage`;
@@ -91,9 +96,12 @@ mechanism is now:
 - **Configure-time guard.** The planner can check for `/ns` but not for a
   `TFM_BOARD` port, and Kconfig only warns when it drops a value.
   `zephyr/cmake/alp_psa_guard.cmake` therefore fails the configure when
-  a conf file asked for `CONFIG_BUILD_WITH_TFM=y` and the resolved
-  configuration has none. It does the same when the resolved
-  `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs from the requested value.
+  the last `CONFIG_BUILD_WITH_TFM` assignment in merge order is `y` and
+  the resolved configuration has none. It does the same when the
+  resolved `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs numerically from
+  the last requested value, or from `ALP_PSA_KEY_SLOTS` on an image that
+  resolved `CONFIG_MBEDTLS_PSA_CRYPTO_C=y`.  It names board.yaml only
+  when the line came from `alp.conf`.
 
 ## Consequences
 

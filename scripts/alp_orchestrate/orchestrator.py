@@ -22,8 +22,8 @@ from . import cameras as _cameras
 from .compiler import zephyr_compiler_defines
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
-from .secure import (emit_sysbuild_conf, sysbuild_default_signing_key,
-                      sysbuild_family_base_conf)
+from .secure import (emit_sysbuild_conf, psa_key_slot_count,
+                      sysbuild_default_signing_key, sysbuild_family_base_conf)
 
 
 def iter_buildable_slices(project: BoardProject):
@@ -549,6 +549,16 @@ def _slice_command(
         # build.compiler (#3200): Clang for the application image only;
         # the same image-prefix CAVEAT as EXTRA_CONF_FILE above applies.
         defines.extend(zephyr_compiler_defines(slice_, image))
+        # security.psa.persistent_slots (#3217): every Zephyr image gets
+        # the requested count, and zephyr/cmake/alp_psa_guard.cmake fails
+        # the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C
+        # with a different MBEDTLS_PSA_KEY_SLOT_COUNT -- including one the
+        # planner could not predict builds PSA Crypto.  Application image
+        # only under sysbuild (same prefix CAVEAT as EXTRA_CONF_FILE).
+        slots = psa_key_slot_count(project)
+        if slots is not None:
+            prefix = f"{image}_" if image else ""
+            defines.append(f"-D{prefix}ALP_PSA_KEY_SLOTS={slots}")
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
         # the cmake-args listing via cameras.zephyr_shield_define.
         # Sysbuild: `-D<image>_SHIELD` so MCUboot does not get the shields.

@@ -618,8 +618,12 @@ none is silently ignored.
 Crypto core; persistent and volatile keys share it. It becomes
 `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` (Zephyr v4.5.0 default 16) in the
 `alp.conf` of every Zephyr core that builds PSA Crypto: `libraries:
-[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. A value
-other than 16 is refused when no core builds it.
+[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. Every
+Zephyr slice also gets `-DALP_PSA_KEY_SLOTS=<n>`, so an image that pulls
+in PSA Crypto another way (a Kconfig `select`, a snippet, an extra conf
+file) fails its configure unless it ends up with the same count. A value
+other than 16 is refused when no core visibly builds PSA Crypto; set
+`CONFIG_PSA_CRYPTO=y` in the app's `prj.conf` to make it visible.
 
 `its_storage`, `ps_storage` and an `attestation_root` other than `none`
 have no clean Zephyr v4.5.0 mapping yet, so any value is refused, citing
@@ -647,10 +651,13 @@ as `build:`. When `tfm: false`, PSA Crypto runs entirely non-secure
 
 Kconfig drops a value whose dependencies are not met with only a
 warning, so `zephyr/cmake/alp_psa_guard.cmake` checks the result at
-configure time. The configure fails when a conf file asked for
-`CONFIG_BUILD_WITH_TFM=y` and the image has none, for example a `/ns`
-target with no TF-M port. It also fails when the resolved
-`CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs from the requested one.
+configure time. The configure fails when the last
+`CONFIG_BUILD_WITH_TFM` assignment across the conf files is `y` and the
+image has none, for example a `/ns` target with no TF-M port. It also
+fails when the resolved `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs
+(compared as numbers, so `0x20` equals `32`) from the last requested
+one, or from `persistent_slots` on any image with
+`CONFIG_MBEDTLS_PSA_CRYPTO_C=y`.
 
 The TF-M secure partition runs on the same M55-HP core as the
 non-secure app via the Armv8-M security extension (TrustZone-M split,

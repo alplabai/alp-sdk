@@ -249,6 +249,15 @@ def test_persistent_slots_non_default_refused_without_psa_crypto(
     assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT" in msg
 
 
+def test_persistent_slots_zero_rejected_by_schema(tmp_path: Path) -> None:
+    """A zero-slot PSA Crypto core cannot hold a key; the schema minimum
+    is 1."""
+    path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY.replace(
+        "persistent_slots: 32", "persistent_slots: 0"))
+    with pytest.raises(OrchestratorError, match="persistent_slots"):
+        load_board_yaml(path)
+
+
 def test_persistent_slots_follows_app_prj_conf_psa_crypto(
     tmp_path: Path,
 ) -> None:
@@ -420,6 +429,47 @@ def test_slice_command_no_sysbuild_for_tfm_without_boot(
     assert "--sysbuild" not in cmd
     assert not any("SB_CONF_FILE" in a for a in cmd)
     assert cmd[cmd.index("-b") + 1].endswith("/ns")
+    # No persistent_slots in board.yaml -> no guard define.
+    assert not any("ALP_PSA_KEY_SLOTS" in a for a in cmd)
+
+
+@pytest.mark.parametrize("boot,want", [
+    (False, "-DALP_PSA_KEY_SLOTS=24"),
+    (True, "-Dm55_hp_ALP_PSA_KEY_SLOTS=24"),
+])
+def test_slice_command_passes_key_slots_to_every_zephyr_slice(
+    tmp_path: Path, boot: bool, want: str,
+) -> None:
+    """`persistent_slots` reaches every Zephyr slice as -DALP_PSA_KEY_SLOTS
+    (app-image prefixed under sysbuild), even a core the planner does not
+    see building PSA Crypto, so alp_psa_guard.cmake can check it there."""
+    from dataclasses import replace
+    from alp_orchestrate.buildplan import _slice_build_dir
+    from alp_orchestrate.orchestrator import _slice_command
+    app = tmp_path / "m55_hp"
+    app.mkdir()
+    (app / "CMakeLists.txt").write_text("", encoding="utf-8")
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "dev.pem").write_text("", encoding="utf-8")
+    body = (
+        "name: test-aen801-slots-cmd\n"
+        "som:\n  sku: E1M-AEN801\n"
+        "libraries:\n  - name: mbedtls\n    cores: [m55_hp]\n"
+        "cores:\n"
+        "  m55_hp:\n    os: zephyr\n    app: ./m55_hp\n"
+        "  m55_he:\n    os: zephyr\n    app: ./m55_hp\n"
+        "security:\n  psa:\n    persistent_slots: 24\n")
+    if boot:
+        body += ("boot:\n  method: mcuboot\n  signing:\n"
+                 "    algorithm: ecdsa_p256\n    key_file: keys/dev.pem\n")
+    project = load_board_yaml(_write_board(tmp_path, body))
+    for core in ("m55_hp", "m55_he"):
+        slice_ = project.cores[core]
+        slice_ = replace(slice_,
+                         build_dir=_slice_build_dir(Path("build"), slice_))
+        cmd = _slice_command(project, slice_, tmp_path)
+        assert cmd is not None
+        assert want in cmd, (core, cmd)
 
 
 def test_cli_emit_tfm_conf_and_old_mode_rejected(tmp_path: Path) -> None:
@@ -561,7 +611,7 @@ def test_security_psa_ps_storage_refused_on_unassembled_ospi(
     assert "metadata/e1m_modules/E1M-AEN801.yaml" in msg
 
 
-def test_security_psa_its_storage_accepted_on_assembled_ospi(
+def test_security_psa_its_storage_assembled_ospi_passes_population_then_refused_unwired(
     tmp_path: Path,
 ) -> None:
     """E1M-AEN803 fits `ospi0` (`assembled: true`) -- the reference passes
@@ -574,7 +624,7 @@ def test_security_psa_its_storage_accepted_on_assembled_ospi(
     assert "assembled: false" not in msg
 
 
-def test_security_psa_its_storage_accepted_on_optional_ospi(
+def test_security_psa_its_storage_optional_ospi_passes_population_then_refused_unwired(
     tmp_path: Path,
 ) -> None:
     """E1M-AEN301 declares `ospi0` `assembled: optional` -- `optional`

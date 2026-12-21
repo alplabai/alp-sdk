@@ -296,7 +296,8 @@ diagnostics:
 # see docs/adr/0013-tfm-boundary-m55-hp-trustzone.md.
 #
 # `persistent_slots:` sets CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT on every
-# core that builds PSA Crypto (`libraries: [mbedtls]`).  `its_storage:`,
+# core that builds PSA Crypto (`libraries: [mbedtls]`), and the configure
+# fails on any image whose PSA Crypto ends up with another count.  `its_storage:`,
 # `ps_storage:` and an `attestation_root:` other than `none` are not
 # wired to the build yet and are refused (#3218).
 #

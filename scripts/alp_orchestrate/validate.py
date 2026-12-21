@@ -330,8 +330,15 @@ def _enforce_psa_fields_wired(project: "BoardProject") -> None:
     """Refuse a `security.psa` value that no build input would carry (#3217).
 
     - `persistent_slots` becomes CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT on every
-      core that builds Mbed TLS's PSA Crypto; a non-default value with no
-      such core would do nothing.
+      core the planner can see builds Mbed TLS's PSA Crypto
+      (`psa_crypto_cores`); a core it cannot see (a Kconfig `select`, a
+      snippet, an extra conf the app adds) is caught at configure time by
+      zephyr/cmake/alp_psa_guard.cmake via -DALP_PSA_KEY_SLOTS.  A
+      non-default value with no visible core is refused here: the slices
+      are separate builds, so no configure step sees them all and can tell
+      that none built PSA Crypto.  The refusal may be stricter than needed
+      (PSA Crypto pulled in by a `select` only); naming CONFIG_PSA_CRYPTO=y
+      in the app's prj.conf makes it visible and is harmless.
     - `its_storage` / `ps_storage` / `attestation_root` have no clean
       Zephyr v4.5.0 mapping yet (#3218); any value is refused.  A non-`none`
       `attestation_root` also needs `tfm: true`.
@@ -345,10 +352,11 @@ def _enforce_psa_fields_wired(project: "BoardProject") -> None:
         raise OrchestratorError(
             f"board.yaml `security.psa.persistent_slots: {slots}` sets "
             f"CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT, but no Zephyr core in this "
-            f"project builds Mbed TLS's PSA Crypto (add `mbedtls` to "
-            f"`libraries:`, or set CONFIG_PSA_CRYPTO=y in the app's "
-            f"prj.conf), so the value would do nothing.  Drop "
-            f"`persistent_slots` or build PSA Crypto.")
+            f"project visibly builds Mbed TLS's PSA Crypto (add `mbedtls` "
+            f"to `libraries:`, or set CONFIG_PSA_CRYPTO=y in the app's "
+            f"prj.conf -- also when a Kconfig select already enables it), "
+            f"so the value could do nothing.  Drop `persistent_slots` or "
+            f"build PSA Crypto.")
     for field in ("its_storage", "ps_storage"):
         if psa.get(field) is not None:
             raise OrchestratorError(

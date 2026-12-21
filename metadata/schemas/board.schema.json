@@ -287,9 +287,9 @@
           "properties": {
             "persistent_slots": {
               "type": "integer",
-              "minimum": 0,
+              "minimum": 1,
               "default": 16,
-              "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core that builds PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf).  A value other than 16 is refused when no core builds PSA Crypto (#3217)."
+              "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core visibly building PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf), and passes -DALP_PSA_KEY_SLOTS on every Zephyr slice so zephyr/cmake/alp_psa_guard.cmake fails the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C with another count.  A value other than 16 is refused when no core visibly builds PSA Crypto (#3217)."
             },
             "its_storage": {
               "type": "string",
