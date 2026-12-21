@@ -37,6 +37,9 @@ consumed as a schema-validated envelope:
 | REIMPL — tan re-implements the renderer against alp-sdk's raw metadata | 19 | `zephyr-conf`, `cmake-args`, `yocto-conf`, `dts-overlay`, `native-sim-overlay`, `hw-info-h`, `west-libraries`, `zephyr-board`, `composed-route-table`, `carrier-netlist`, `os-topology`, `ipc-contract-h`, `system-manifest`, `dts-reservations`, `dts-partitions`, `storage-mounts-c`, `tfm-sysbuild-conf`, `build-plan`, `kconfig` |
 | VENDORED — byte-for-byte snapshot checked into tan | 1 | `scaffold` |
 
+(Later rename: `tfm-sysbuild-conf` became `tfm-conf` in alp-sdk#3217;
+the table keeps the name as it was when this was written.)
+
 The only path on which tan runs the SDK's own emit code is the
 `TAN_GENERATE_EXECUTOR=subprocess` escape hatch at
 `tan-cli/python/tan/commands/generate_cmd.py:780-816`, documented as a path

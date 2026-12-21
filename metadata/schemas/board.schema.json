@@ -283,32 +283,32 @@
         "psa": {
           "type": "object",
           "additionalProperties": false,
-          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator appends `CONFIG_BUILD_WITH_TFM=y` to the alp.conf of each Zephyr core on a non-secure (`/ns`) board target, and refuses the flag when there is no such core (#3217); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).  `persistent_slots`, `its_storage`, `ps_storage` and `attestation_root` are validated but not yet wired to Kconfig.",
+          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator appends `CONFIG_BUILD_WITH_TFM=y` to the alp.conf of each Zephyr core on a non-secure (`/ns`) board target, and refuses the flag when there is no such core (#3217); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).  `persistent_slots` becomes CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT; `its_storage`, `ps_storage` and a non-`none` `attestation_root` are refused until #3218 wires them.  A configure-time guard (zephyr/cmake/alp_psa_guard.cmake) fails the build when Kconfig drops either emitted value.",
           "properties": {
             "persistent_slots": {
               "type": "integer",
               "minimum": 0,
               "default": 16,
-              "description": "Number of PSA Crypto persistent key slots.  Not yet wired to Kconfig: Zephyr v4.5.0 has no matching symbol (#3217)."
+              "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core that builds PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf).  A value other than 16 is refused when no core builds PSA Crypto (#3217)."
             },
             "its_storage": {
               "type": "string",
-              "description": "ITS (Internal Trusted Storage) backing region.  References the SoM preset's `memory_map:` name -- typically `mram_secure` on AEN, `ocram_secure` on V2N."
+              "description": "ITS (Internal Trusted Storage) backing region: a SoM `memory_map:` name, a `storage[].name` or an assembled `on_module.ospi_memories:` key.  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "ps_storage": {
               "type": "string",
-              "description": "PS (Protected Storage) backing region.  Optional; references an on-module OSPI / EEPROM region when the customer wants encrypted-at-rest persistence outside the secure MRAM.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311); on a SKU with no OSPI fitted (e.g. E1M-AEN801), point this at `mram_main` instead."
+              "description": "PS (Protected Storage) backing region; same references as `its_storage`.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311).  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "tfm": {
               "type": "boolean",
               "default": false,
-              "description": "Build the TF-M secure image.  Zephyr v4.5.0 builds TF-M only from inside the app image of a non-secure (`/ns`) board target with a TF-M port (TFM_BOARD), so true needs a Zephyr core on such a target and is refused otherwise; no E1M-AEN, V2N or V2M board target has one today (#3217).  When false PSA Crypto runs entirely non-secure (mbedTLS-only)."
+              "description": "Build the TF-M secure image.  Zephyr v4.5.0 builds TF-M only from inside the app image of a non-secure (`/ns`) board target with a TF-M port (TFM_BOARD), so true needs a Zephyr core on such a target and is refused otherwise; no E1M-AEN, V2N or V2M board target has one today (#3217).  On a `/ns` target without a TF-M port the configure fails (zephyr/cmake/alp_psa_guard.cmake).  When false PSA Crypto runs entirely non-secure (mbedTLS-only)."
             },
             "attestation_root": {
               "type": "string",
               "enum": ["optiga_trust_m", "tfm_internal", "none"],
               "default": "none",
-              "description": "Source of the attestation root key.  `optiga_trust_m` uses the on-module secure element (AEN family); `tfm_internal` keeps the root in TF-M's secure storage; `none` disables attestation."
+              "description": "Source of the attestation root key.  `optiga_trust_m` would use the on-module secure element (refused on SKUs where it is not assembled, e.g. every E1M-AEN); `tfm_internal` would keep the root in TF-M's secure storage; `none` disables attestation.  Only `none` is accepted today: any other value needs `tfm: true` and is not wired to the build yet (#3218)."
             }
           }
         }

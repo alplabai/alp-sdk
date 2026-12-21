@@ -348,11 +348,11 @@ def emit_tfm_conf(project: BoardProject) -> str:
     `tfm: false` -- PSA Crypto then runs entirely non-secure
     (mbedTLS-only) and no TF-M image is built.
 
-    Only symbols Zephyr v4.5.0 defines are written.  `persistent_slots`,
-    `its_storage`, `ps_storage` and `attestation_root` are validated by
-    the loader but have no Kconfig wiring yet; TF-M's partitions keep
-    their upstream defaults.  The TF-M boundary is TrustZone-M on the
-    app core; see ADR 0013.
+    Only symbols Zephyr v4.5.0 defines are written.  `persistent_slots`
+    is wired separately (`emit_psa_key_slot_conf`); `its_storage`,
+    `ps_storage` and `attestation_root` are refused by the validator
+    until #3218 wires them.  The TF-M boundary is TrustZone-M on the app
+    core; see ADR 0013.
     """
     if not tfm_requested(project):
         return ""
@@ -375,3 +375,61 @@ def emit_tfm_conf(project: BoardProject) -> str:
                 f"use one of Release, Debug, MinSizeRel.")
         lines.append(kc)
     return "\n".join(lines) + "\n"
+
+
+# Zephyr v4.5.0 modules/mbedtls/Kconfig.tf-psa-crypto: MBEDTLS_PSA_KEY_SLOT_COUNT
+# (int, default 16) inside `if MBEDTLS_PSA_CRYPTO_C`, which itself
+# `depends on !BUILD_WITH_TFM`.  board.yaml's schema default matches.
+PSA_KEY_SLOT_DEFAULT = 16
+
+
+def psa_crypto_cores(project: BoardProject) -> list[str]:
+    """Zephyr cores that build Mbed TLS's PSA Crypto core.
+
+    A core qualifies when `libraries: [mbedtls]` is in its scope (that
+    library emits CONFIG_PSA_CRYPTO=y, whose Mbed TLS provider selects
+    MBEDTLS_PSA_CRYPTO_C) or its app conf sets CONFIG_PSA_CRYPTO=y /
+    CONFIG_MBEDTLS_PSA_CRYPTO_C=y.  A TF-M host is excluded:
+    MBEDTLS_PSA_CRYPTO_C depends on !BUILD_WITH_TFM there.
+    """
+    from . import build_choices as _bc
+    from . import libraries as _libs
+    hosts = set(tfm_host_cores(project))
+    out: list[str] = []
+    for core_id, s in project.cores.items():
+        if s.os != "zephyr" or core_id in hosts:
+            continue
+        if "mbedtls" in _libs.scoped_names(project, slice_=s):
+            out.append(core_id)
+            continue
+        for path in _bc._app_conf_files(project, s):
+            try:
+                conf = _bc._parse_conf(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "y" in (conf.get("PSA_CRYPTO"), conf.get("MBEDTLS_PSA_CRYPTO_C")):
+                out.append(core_id)
+                break
+    return out
+
+
+def psa_key_slot_count(project: BoardProject) -> Optional[int]:
+    """`security.psa.persistent_slots` when board.yaml sets it, else None."""
+    psa = (project.security or {}).get("psa") or {}
+    value = psa.get("persistent_slots")
+    return None if value is None else int(value)
+
+
+def emit_psa_key_slot_conf(project: BoardProject) -> list[str]:
+    """CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT for `security.psa.persistent_slots`.
+
+    Appended to the alp.conf of every `psa_crypto_cores` core.  Nothing
+    when the field is unset (Zephyr's default 16 stays).  The validator
+    refuses a non-default value when no core builds PSA Crypto.
+    """
+    count = psa_key_slot_count(project)
+    if count is None:
+        return []
+    return ["# board.yaml `security.psa.persistent_slots`: PSA Crypto key "
+            "slots.",
+            f"CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT={count}"]

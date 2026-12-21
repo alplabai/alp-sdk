@@ -246,9 +246,6 @@ storage:
 
 security:
   psa:
-    persistent_slots: 32
-    its_storage: psa_its
-    ps_storage: psa_ps
     tfm: false
 """
 

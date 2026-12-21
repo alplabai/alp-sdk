@@ -295,18 +295,15 @@ diagnostics:
 # TF-M boundary is the Armv8-M TrustZone-M split on the app core --
 # see docs/adr/0013-tfm-boundary-m55-hp-trustzone.md.
 #
-# `its_storage:` and `ps_storage:` reference either a SoM
-# `memory_map:` region name or a `storage[].name` from the storage
-# block above.  `attestation_root: optiga_trust_m` requires the SoM
-# to physically ship OPTIGA Trust M (AEN + V2N families do).
+# `persistent_slots:` sets CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT on every
+# core that builds PSA Crypto (`libraries: [mbedtls]`).  `its_storage:`,
+# `ps_storage:` and an `attestation_root:` other than `none` are not
+# wired to the build yet and are refused (#3218).
 #
 # security:
 #   psa:
-#     persistent_slots: 16
-#     its_storage:      mram_main          # or e.g. psa_its from storage[]
-#     ps_storage:       ospi0              # optional
+#     persistent_slots: 16                 # needs mbedtls when not 16
 #     tfm:              false              # true needs a /ns board target
-#     attestation_root: none               # optiga_trust_m | tfm_internal | none
 
 # -------------------------------------------------------------------
 # Note on `preset:` (SDK-internal -- you don't need it)

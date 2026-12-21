@@ -49,6 +49,10 @@ name: test-aen301-security
 som:
   sku: E1M-AEN301
 
+libraries:
+  - name: mbedtls
+    cores: [m55_he]
+
 cores:
   m55_hp:
     os: zephyr
@@ -57,23 +61,10 @@ cores:
     os: zephyr
     app: ./m55_he
 
-storage:
-  - name: psa_its
-    size_kib: 64
-    fs: raw
-    flash_device: mram_main
-  - name: psa_ps
-    size_kib: 64
-    fs: raw
-    flash_device: mram_main
-
 security:
   psa:
     persistent_slots: 32
-    its_storage: psa_its
-    ps_storage: psa_ps
     tfm: false
-    attestation_root: tfm_internal
 """
 
 
@@ -141,7 +132,7 @@ def test_emit_tfm_conf_tfm_false_emits_nothing(
             app: ./m55_hp
         security:
           psa:
-            persistent_slots: 8
+            persistent_slots: 16
             tfm: false
     """
     path = _write_board(tmp_path, body)
@@ -209,23 +200,139 @@ def test_is_nonsecure_board_target(board, expected) -> None:
 
 
 def test_security_psa_schema_round_trip(tmp_path: Path) -> None:
-    """Schema-level: every documented security.psa.* field survives
-    the loader and lands in BoardProject.security."""
+    """Schema-level: the wired security.psa fields survive the loader and
+    land in BoardProject.security."""
     path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
     project = load_board_yaml(path)
     psa = project.security["psa"]
     assert psa["persistent_slots"] == 32
-    assert psa["its_storage"] == "psa_its"
-    assert psa["ps_storage"] == "psa_ps"
     assert psa["tfm"] is False
-    assert psa["attestation_root"] == "tfm_internal"
 
 
-def test_security_psa_its_storage_resolves_to_memory_map(
+# ---- persistent_slots -> CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (#3217) ----
+
+
+def test_persistent_slots_emitted_only_on_psa_crypto_core(
     tmp_path: Path,
 ) -> None:
-    """ITS backing store may reference a SoM memory_map region directly,
-    not just a storage[] partition."""
+    """`persistent_slots` lands on the core that builds mbedtls (m55_he)
+    and not on the one that does not (m55_hp)."""
+    project = load_board_yaml(_write_board(tmp_path, _AEN301_SECURITY_HAPPY))
+    he = _slice_alp_conf(project, project.cores["m55_he"])
+    hp = _slice_alp_conf(project, project.cores["m55_hp"])
+    assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32" in he
+    assert "CONFIG_PSA_CRYPTO=y" in he
+    assert "MBEDTLS_PSA_KEY_SLOT_COUNT" not in hp
+
+
+def test_persistent_slots_non_default_refused_without_psa_crypto(
+    tmp_path: Path,
+) -> None:
+    """No core builds PSA Crypto -> a non-default slot count would do
+    nothing, so it is refused."""
+    path = _write_board(tmp_path, """
+        name: test-slots-no-mbedtls
+        som:
+          sku: E1M-AEN301
+        cores:
+          m55_hp:
+            os: zephyr
+            app: ./m55_hp
+        security:
+          psa:
+            persistent_slots: 32
+    """)
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(path)
+    msg = str(excinfo.value)
+    assert "security.psa.persistent_slots: 32" in msg
+    assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT" in msg
+
+
+def test_persistent_slots_follows_app_prj_conf_psa_crypto(
+    tmp_path: Path,
+) -> None:
+    """An app prj.conf with CONFIG_PSA_CRYPTO=y counts as building PSA
+    Crypto, without `libraries: [mbedtls]`."""
+    app = tmp_path / "m55_hp"
+    app.mkdir()
+    (app / "CMakeLists.txt").write_text("", encoding="utf-8")
+    (app / "prj.conf").write_text("CONFIG_PSA_CRYPTO=y\n", encoding="utf-8")
+    project = load_board_yaml(_write_board(tmp_path, """
+        name: test-slots-prj
+        som:
+          sku: E1M-AEN301
+        cores:
+          m55_hp:
+            os: zephyr
+            app: ./m55_hp
+        security:
+          psa:
+            persistent_slots: 24
+    """))
+    assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=24" in _slice_alp_conf(
+        project, project.cores["m55_hp"])
+
+
+def test_persistent_slots_contradicting_prj_conf_refused(
+    tmp_path: Path,
+) -> None:
+    """#3217 item: the key-slot line goes through the same prj.conf
+    contradiction check as `build:`."""
+    app = tmp_path / "m55_he"
+    app.mkdir()
+    (app / "CMakeLists.txt").write_text("", encoding="utf-8")
+    (app / "prj.conf").write_text(
+        "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=8\n", encoding="utf-8")
+    project = load_board_yaml(_write_board(tmp_path, _AEN301_SECURITY_HAPPY))
+    with pytest.raises(OrchestratorError) as excinfo:
+        _slice_alp_conf(project, project.cores["m55_he"])
+    msg = str(excinfo.value)
+    assert "security.psa.persistent_slots" in msg
+    assert "CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=8" in msg
+
+
+@pytest.mark.parametrize("prj,clash", [
+    ("CONFIG_BUILD_WITH_TFM=n\n", "CONFIG_BUILD_WITH_TFM=n"),
+    ("CONFIG_TFM_CMAKE_BUILD_TYPE_RELEASE=y\n",
+     "CONFIG_TFM_CMAKE_BUILD_TYPE_RELEASE=y (same Kconfig choice)"),
+])
+def test_tfm_lines_contradicting_prj_conf_refused(
+    tmp_path: Path, prj: str, clash: str,
+) -> None:
+    """The TF-M lines go through the prj.conf contradiction check too."""
+    app = tmp_path / "m55_hp"
+    app.mkdir()
+    (app / "CMakeLists.txt").write_text("", encoding="utf-8")
+    (app / "prj.conf").write_text(prj, encoding="utf-8")
+    project = load_board_yaml(_write_board(tmp_path, _AEN301_SECURITY_HAPPY))
+    project.boot = {"build_type": "Debug"}
+    _tfm_on_ns(project)
+    with pytest.raises(OrchestratorError) as excinfo:
+        _slice_alp_conf(project, project.cores["m55_hp"])
+    msg = str(excinfo.value)
+    assert "security.psa.tfm" in msg
+    assert clash in msg
+
+
+def test_persistent_slots_skipped_on_tfm_host(tmp_path: Path) -> None:
+    """MBEDTLS_PSA_CRYPTO_C depends on !BUILD_WITH_TFM: a TF-M host never
+    gets the key-slot line."""
+    project = load_board_yaml(_write_board(tmp_path, _AEN301_SECURITY_HAPPY))
+    _tfm_on_ns(project, core="m55_he")
+    out = _slice_alp_conf(project, project.cores["m55_he"])
+    assert "CONFIG_BUILD_WITH_TFM=y" in out
+    assert "MBEDTLS_PSA_KEY_SLOT_COUNT" not in out
+
+
+# ---- its_storage / ps_storage / attestation_root: refused (#3218) ----
+
+
+def test_security_psa_its_storage_resolves_then_refused_unwired(
+    tmp_path: Path,
+) -> None:
+    """ITS backing store may reference a SoM memory_map region directly;
+    the reference resolves, then the field is refused as not wired."""
     body = """
         name: test-aen301-its-memmap
         som:
@@ -239,9 +346,101 @@ def test_security_psa_its_storage_resolves_to_memory_map(
             its_storage: mram_main
             tfm: false
     """
-    path = _write_board(tmp_path, body)
-    project = load_board_yaml(path)
-    assert project.security["psa"]["its_storage"] == "mram_main"
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(_write_board(tmp_path, body))
+    msg = str(excinfo.value)
+    assert "security.psa.its_storage: mram_main" in msg
+    assert "not wired" in msg
+    assert "#3218" in msg
+    assert "does not resolve" not in msg
+
+
+@pytest.mark.parametrize("root", ["tfm_internal", "optiga_trust_m"])
+def test_attestation_root_refused_without_tfm(
+    tmp_path: Path, root: str,
+) -> None:
+    """A non-`none` attestation root needs a secure side.  E1M-V2N101 fits
+    the OPTIGA, so the population check passes and this rule decides."""
+    path = _write_board(tmp_path, f"""
+        name: test-att-no-tfm
+        som:
+          sku: E1M-V2N101
+        cores:
+          m33_sm:
+            os: zephyr
+            app: ./m33_sm
+        security:
+          psa:
+            attestation_root: {root}
+            tfm: false
+    """)
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(path)
+    msg = str(excinfo.value)
+    assert f"attestation_root: {root}" in msg
+    assert "`security.psa.tfm` is false" in msg
+
+
+def test_attestation_root_refused_unwired_with_tfm(tmp_path: Path) -> None:
+    """With TF-M on, a non-`none` root is still refused as not wired."""
+    from alp_orchestrate.validate import _enforce_psa_fields_wired
+    project = load_board_yaml(_write_board(tmp_path, _AEN301_SECURITY_HAPPY))
+    _tfm_on_ns(project)
+    project.security["psa"]["attestation_root"] = "tfm_internal"
+    with pytest.raises(OrchestratorError, match="not wired.*#3218"):
+        _enforce_psa_fields_wired(project)
+
+
+def test_slice_command_no_sysbuild_for_tfm_without_boot(
+    tmp_path: Path,
+) -> None:
+    """TF-M is built from the /ns app image, not a sysbuild image: with no
+    `boot:` block the command carries no --sysbuild and no SB_CONF_FILE."""
+    from alp_orchestrate.orchestrator import _slice_command
+    # E1M-AEN801: a SKU whose board tree exists (AEN301 has none yet).
+    project = load_board_yaml(_write_board(tmp_path, """
+        name: test-aen801-tfm-cmd
+        som:
+          sku: E1M-AEN801
+        cores:
+          m55_hp:
+            os: zephyr
+            app: ./m55_hp
+        security:
+          psa:
+            tfm: false
+    """))
+    _tfm_on_ns(project)
+    from dataclasses import replace
+    from alp_orchestrate.buildplan import _slice_build_dir
+    slice_ = project.cores["m55_hp"]
+    slice_ = replace(slice_, build_dir=_slice_build_dir(Path("build"), slice_))
+    cmd = _slice_command(project, slice_, tmp_path)
+    assert cmd is not None
+    assert "--sysbuild" not in cmd
+    assert not any("SB_CONF_FILE" in a for a in cmd)
+    assert cmd[cmd.index("-b") + 1].endswith("/ns")
+
+
+def test_cli_emit_tfm_conf_and_old_mode_rejected(tmp_path: Path) -> None:
+    """`--emit tfm-conf` works; the retired `tfm-sysbuild-conf` mode is an
+    argparse error (exit 2)."""
+    import os
+    import subprocess
+    path = _write_board(tmp_path, _AEN301_SECURITY_HAPPY)
+    env = dict(os.environ, PYTHONPATH=str(REPO / "scripts"))
+    ok = subprocess.run(
+        [sys.executable, "-m", "alp_orchestrate", "--input", str(path),
+         "--emit", "tfm-conf"],
+        capture_output=True, text=True, env=env, cwd=str(tmp_path))
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout == ""          # tfm: false -> no lines
+    old = subprocess.run(
+        [sys.executable, "-m", "alp_orchestrate", "--input", str(path),
+         "--emit", "tfm-sysbuild-conf"],
+        capture_output=True, text=True, env=env, cwd=str(tmp_path))
+    assert old.returncode == 2
+    assert "invalid choice" in old.stderr
 
 
 def test_security_psa_its_storage_unknown_reference_rejected(
@@ -365,20 +564,28 @@ def test_security_psa_ps_storage_refused_on_unassembled_ospi(
 def test_security_psa_its_storage_accepted_on_assembled_ospi(
     tmp_path: Path,
 ) -> None:
-    """E1M-AEN803 fits `ospi0` (`assembled: true`) -- unaffected."""
+    """E1M-AEN803 fits `ospi0` (`assembled: true`) -- the reference passes
+    the population check; the field is then refused only as not wired."""
     path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN803", tfm=False))
-    project = load_board_yaml(path)
-    assert project.security["psa"]["its_storage"] == "ospi0"
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(path)
+    msg = str(excinfo.value)
+    assert "not wired" in msg and "#3218" in msg
+    assert "assembled: false" not in msg
 
 
 def test_security_psa_its_storage_accepted_on_optional_ospi(
     tmp_path: Path,
 ) -> None:
     """E1M-AEN301 declares `ospi0` `assembled: optional` -- `optional`
-    is not the literal `False` the guard keys on, so it stays legal."""
+    is not the literal `False` the guard keys on, so the reference passes;
+    the field is then refused only as not wired."""
     path = _write_board(tmp_path, _its_ospi0_board("E1M-AEN301", tfm=False))
-    project = load_board_yaml(path)
-    assert project.security["psa"]["its_storage"] == "ospi0"
+    with pytest.raises(OrchestratorError) as excinfo:
+        load_board_yaml(path)
+    msg = str(excinfo.value)
+    assert "not wired" in msg and "#3218" in msg
+    assert "assembled: false" not in msg
 
 
 def test_security_psa_attestation_optiga_rejected_when_som_lacks_it(
@@ -473,7 +680,6 @@ def test_security_psa_build_type_inherits_from_boot(tmp_path: Path) -> None:
         security:
           psa:
             tfm: false
-            its_storage: mram_main
     """
     path = _write_board(tmp_path, body)
     project = _tfm_on_ns(load_board_yaml(path))
@@ -516,14 +722,13 @@ def test_security_psa_attestation_optiga_follows_population(
     assert f"assembled: false in metadata/e1m_modules/{sku}.yaml" in msg
 
 
-def test_security_psa_attestation_optiga_accepted_when_fitted(
+def test_security_psa_emit_never_names_an_attestation_symbol(
     tmp_path: Path,
 ) -> None:
-    """Accept path: E1M-V2N101 ships OPTIGA fitted (no `assembled: false`,
-    `capabilities.optiga_trust_m: true`), so an `optiga_trust_m` attestation
-    root loads.  The root has no Kconfig wiring yet (#3217), so the TF-M
-    lines name no OPTIGA symbol."""
-    path = _write_board(tmp_path, """
+    """E1M-V2N101 fits the OPTIGA, but no attestation root is wired
+    (#3218): even with one forced in memory past the validator, the TF-M
+    lines carry only symbols Zephyr v4.5.0 defines."""
+    project = load_board_yaml(_write_board(tmp_path, """
         name: test-v2n101-optiga
         som:
           sku: E1M-V2N101
@@ -533,11 +738,9 @@ def test_security_psa_attestation_optiga_accepted_when_fitted(
             app: ./m33_sm
         security:
           psa:
-            attestation_root: optiga_trust_m
             tfm: false
-    """)
-    project = load_board_yaml(path)
-    assert project.security["psa"]["attestation_root"] == "optiga_trust_m"
+    """))
+    project.security["psa"]["attestation_root"] = "optiga_trust_m"
     out = emit_tfm_conf(_tfm_on_ns(project, core="m33_sm"))
     assert _assigned_symbols(out) <= _TFM_DEFINED_SYMBOLS
     assert "OPTIGA" not in out

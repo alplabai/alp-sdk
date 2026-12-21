@@ -58,7 +58,8 @@ from .models import BoardProject, OrchestratorError, Slice
 from .ownership import project_m33_overlay
 from .paths import REPO
 from .partition import resolve_storage_partitions
-from .secure import emit_tfm_conf, tfm_host_cores
+from .secure import (emit_psa_key_slot_conf, emit_tfm_conf, psa_crypto_cores,
+                     tfm_host_cores)
 from .slugs import (
     _BLOCK_SLUGS,
     _board_define_slug,
@@ -2204,9 +2205,21 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     # board.yaml build:/cache:/runtime: (#3204); conflict checks need the
     # fragment so far and the app's own conf files.
     lines.extend(_build_choices.emit_build_choices(project, slice_, lines))
-    # security.psa.tfm: TF-M is built from inside a `/ns` app image (#3217).
-    if slice_.core_id in tfm_host_cores(project):
-        lines.extend(emit_tfm_conf(project).splitlines())
+    # security.psa (#3217): TF-M is built from inside a `/ns` app image, and
+    # persistent_slots sizes Mbed TLS's PSA key-slot table.  Same app-conf
+    # contradiction checks as build:/cache:/runtime:.
+    for psa_key, psa_lines in (
+            ("security.psa.tfm",
+             emit_tfm_conf(project).splitlines()
+             if slice_.core_id in tfm_host_cores(project) else []),
+            ("security.psa.persistent_slots",
+             emit_psa_key_slot_conf(project)
+             if slice_.core_id in psa_crypto_cores(project) else [])):
+        if psa_lines:
+            _build_choices.check_against_app_conf(
+                project, slice_, psa_lines, psa_key, lines)
+            lines.extend(psa_lines)
+            lines.append("")
     lines.extend(_emit_storage(project))
     lines.extend(_emit_ota(project))
     # Passed the fragment built so far: a per-module log-level override is
