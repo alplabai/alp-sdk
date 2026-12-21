@@ -56,7 +56,8 @@
 #
 # LTO (CONFIG_LTO, board.yaml `build.lto: true`).  The input-section lines then
 # name the object the LTO code generator made, a linker temporary that is gone
-# by the time this runs: GNU `<tmp>/ccXXXX.ltrans0.ltrans.o`, lld
+# by the time this runs: GNU `<tmp>/ccXXXX.ltrans0.ltrans.o` (plus, with -g,
+# one `<tmp>/ccXXXX.debug.temp.o` early-debug object per input), lld
 # `<output>.lto.o` or `<output>.lto.<input>.o` (older lld: `ld-temp.o`,
 # `lto.tmp`).  Such a name is skipped instead of failing.  The objects that
 # went into it are not in any input-section line:
@@ -134,7 +135,7 @@ endfunction()
 
 # The object an LTO code generator wrote for the linker (see "LTO" above).
 set(_alp_lto_temp
-  "[.]ltrans[0-9]*[.]ltrans[.]o$|[.]lto([.][^/]+)?[.]o$|(^|/|\\\\)(ld-temp[.]o|lto[.]tmp[0-9]*)$")
+  "[.]ltrans[0-9]*[.]ltrans[.]o$|[.]debug[.]temp[.]o$|[.]lto([.][^/]+)?[.]o$|(^|/|\\\\)(ld-temp[.]o|lto[.]tmp[0-9]*)$")
 
 if(NOT ALP_MAP_FILE OR NOT EXISTS "${ALP_MAP_FILE}" OR IS_DIRECTORY "${ALP_MAP_FILE}")
   _alp_fail("the link map '${ALP_MAP_FILE}' does not exist, so no input "

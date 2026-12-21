@@ -421,9 +421,11 @@ def test_missing_map_fails_and_deletes_outputs(t):
 # ---- LTO: the map names the linker's deleted LTO object -------------------
 
 def _gnu_lto_map(t: Tree, ltrans: str) -> str:
-    """A GNU ld -flto map, in the shape GCC 14 / binutils 2.43.1 writes it:
-    the input sections all come from the ltrans object; the IR objects are
-    only in the archive-member list and the LOAD lines."""
+    """A GNU ld -flto map, in the shape GCC 14 / binutils 2.43.1 writes it
+    (cut from a CONFIG_LTO=y aen-core-microbench build): the input sections
+    come from the ltrans object and, with -g, a `.debug.temp.o` early-debug
+    object per input; the IR objects are only in the archive-member list and
+    the LOAD lines."""
     return f"""\
 Archive member included to satisfy reference by file (symbol)
 
@@ -445,6 +447,7 @@ LOAD {t.odd.as_posix()}
 .text           0x80010000     0x5c38
  .text          0x80010000       0x40 {ltrans}
  .text.memcpy   0x80010074       0x30 {t.sdk_libc.as_posix()}(libc_string_memcpy.o)
+ .debug_info    0x00000000       0x1e /tmp/ccKCBga6.debug.temp.o
 LOAD linker stubs
 """
 
