@@ -203,7 +203,8 @@ static inline void dac_set_config(const struct device *dev)
 	sys_write32(data, (reg_base + DAC_REG1));
 }
 
-/* No caller in this copy; kept for parity with the zephyr_alif source.
+/* dac_clear_config(), dac_hp_mode_enable() and dac_lp_mode_enable() have no
+ * caller in this copy; kept for parity with the zephyr_alif source.
  * __maybe_unused keeps Clang's -Wunused-function quiet (alp-sdk#3200). */
 static inline __maybe_unused void dac_clear_config(const struct device *dev)
 {
@@ -213,7 +214,7 @@ static inline __maybe_unused void dac_clear_config(const struct device *dev)
 	sys_write32(data, (regs + DAC_REG1));
 }
 
-static inline void dac_hp_mode_enable(uintptr_t dac)
+static inline __maybe_unused void dac_hp_mode_enable(uintptr_t dac)
 {
 	uint32_t data;
 
@@ -222,7 +223,7 @@ static inline void dac_hp_mode_enable(uintptr_t dac)
 	sys_write32(data, (dac + DAC_REG1));
 }
 
-static inline void dac_lp_mode_enable(uintptr_t dac)
+static inline __maybe_unused void dac_lp_mode_enable(uintptr_t dac)
 {
 	uint32_t data;
 
