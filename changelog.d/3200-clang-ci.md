@@ -15,3 +15,7 @@
 **`-fshort-enums` is now passed as two single-language options.** The combined `$<COMPILE_LANGUAGE:C,CXX>` generator expression reached the micro-ROS external build as raw text and broke its CMake configure.
 
 **micro-ROS on the V2N CM33 builds its colcon libraries with Clang.** `examples/multicore/microros-ros2-v2n/m33_sm/patches/0003-microros-clang-target.patch` passes `--target` to the micro-ROS library build, which otherwise rejected `-mcpu=cortex-m33` and `-mtp=soft`.
+
+**`aen-evk-demo`, `aen-trace-runner` and `aen-trace-runner/hp_vision` build at `-Oz` under Clang, so their ITCM images fit.** At their GCC levels (`-Os`, `-O2` and `-Os`), the Clang images overflowed the 256 KB ITCM by 10216 to 30900 bytes. Each example's `Kconfig` now selects `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` when the toolchain is LLVM and keeps the GCC level otherwise. Frame timing of `aen-trace-runner` built with Clang has not been measured on hardware yet. It must be measured before Clang becomes the default compiler.
+
+**The Clang CI job has four known failures, listed in `docs/ci/README.md`.** All four also fail with GCC. `audio-wake-word`, `acoustic-anomaly-wind-turbine` and `acoustic-safety-events` overflow `RAM` on the E1M-AEN801 M55-HE. Twister skips that overflow under GCC but reports lld's as an error. The micro-ROS V2N CM33 build stops on `-Werror=unused-parameter` in micro-ROS's `rcutils`.

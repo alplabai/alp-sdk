@@ -717,11 +717,22 @@ What to know before you use it:
 - **Image size.**  A Clang image is larger than the same image built
   with GCC.  Two causes were measured on `examples/aen/aen-evk-demo`
   for the M55-HE: the picolibc that ships with the Zephyr SDK's LLVM
-  toolchain, and Clang's code generation.  Every M55-HE image of
-  `aen-evk-demo` and `aen-trace-runner` is linked into the 256 KB ITCM.
-  It overflows `FLASH` under Clang by 10216-30900 B, as does the
-  `hp_vision` sound scenario on the M55-HP.  The nightly Clang CI job
-  (`.github/workflows/pr-twister-llvm.yml`) reports these failures.
+  toolchain, and Clang's code generation.  An image linked into the
+  256 KB ITCM can therefore fit with GCC and overflow `FLASH` with
+  Clang.  `aen-evk-demo`, `aen-trace-runner` and
+  `aen-trace-runner/hp_vision` did, by 10216-30900 B.  Each now
+  defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` (`-Oz`) when
+  Clang builds it, in the example's own `Kconfig`, and keeps its GCC
+  setting.  Do the same in your application if a Clang image does not
+  fit:
+
+  ```kconfig
+  choice COMPILER_OPTIMIZATIONS
+  	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+  endchoice
+
+  source "Kconfig.zephyr"
+  ```
 - **Twister marks an lld overflow as an error.**  Twister recognises
   only the GNU ld overflow message, so it skips a GCC image that does
   not fit.  The same image built with Clang, overflowing in lld, is
