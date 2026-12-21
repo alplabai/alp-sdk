@@ -698,10 +698,10 @@ What to know before you use it:
   `^` and `$` literal in bash, cmd and PowerShell alike:
 
   ```sh
-  tan build "--define=ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"
+  tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"
   ```
 
-  `tan build --define=ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
+  `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
   CMake cache variables, so `west build ... -- -DALP_SKIP_ENUM_SIZE_CHECK=ON`
   works too.  With LTO (`build.lto: true`) a Clang build cannot check
   prebuilt LLVM bitcode inputs, which carry no enum size, and prints a
