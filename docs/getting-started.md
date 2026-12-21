@@ -714,8 +714,18 @@ What to know before you use it:
   be a DMA buffer outside the memory it needs.
 - **MCUboot** stays on GCC; the alp-sdk Zephyr module fails the
   configure of an MCUboot image that ended up on Clang.
-- **Known failure:** `examples/aen/aen-trace-runner` overflows FLASH by
-  20440 B under Clang.
+- **Image size.**  A Clang image is larger than the same image built
+  with GCC.  Two causes were measured on `examples/aen/aen-evk-demo`
+  for the M55-HE: the picolibc that ships with the Zephyr SDK's LLVM
+  toolchain, and Clang's code generation.  Every M55-HE image of
+  `aen-evk-demo` and `aen-trace-runner` is linked into the 256 KB ITCM.
+  It overflows `FLASH` under Clang by 10216-30900 B, as does the
+  `hp_vision` sound scenario on the M55-HP.  The nightly Clang CI job
+  (`.github/workflows/pr-twister-llvm.yml`) reports these failures.
+- **Twister marks an lld overflow as an error.**  Twister recognises
+  only the GNU ld overflow message, so it skips a GCC image that does
+  not fit.  The same image built with Clang, overflowing in lld, is
+  reported as an error.
 
 ## 8. Vendor licences when integrating against real silicon
 
