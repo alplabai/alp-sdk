@@ -107,12 +107,16 @@ struct msg {
 static alp_rpc_channel_t *g_ch;
 static volatile uint32_t  g_cnt; /* HP: pongs received | HE: pings received */
 
+#if !IS_HOST
 /* HE only: pongs SUCCESSFULLY sent back -- a separate counter from g_cnt,
  * since receiving a ping proves nothing about whether the echo that
  * followed actually went out. g_last_send_rc is the rc of the most recent
- * alp_rpc_send, for the FAIL message if every echo fails. */
+ * alp_rpc_send, for the FAIL message if every echo fails.  Declared only in
+ * the HE image, so the HP image does not carry unused statics (Clang
+ * rejects those under -Werror). */
 static volatile uint32_t     g_echoed;
 static volatile alp_status_t g_last_send_rc;
+#endif
 
 /*
  * Link-liveness demo (<alp/rpc.h>, issue #1643): alp_rpc_set_link_callback()

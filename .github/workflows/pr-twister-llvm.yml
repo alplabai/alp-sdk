@@ -140,6 +140,14 @@ jobs:
           pip3 install "$pin"
           vela --version
 
+      # examples/multicore/microros-ros2-v2n cross-builds micro-ROS with colcon
+      # at configure time (micro_ros_zephyr_module's documented host
+      # prerequisites).  empy 4 changed the API rosidl's templates use, so it
+      # stays on 3.x.
+      - name: pip install micro-ROS build prerequisites (colcon)
+        timeout-minutes: 20
+        run: pip3 install colcon-common-extensions catkin_pkg lark 'empy<4'
+
       # metadata/toolchains.json is the single source for the Zephyr SDK pin;
       # scripts/check_toolchain_lock.py keeps workflows from copying it.  Read
       # the minimal SDK and the LLVM toolchain rows for linux-x86_64.

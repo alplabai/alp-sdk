@@ -60,7 +60,15 @@ endif()
 # images with the mismatch.  The cost is that an upstream sample built with
 # Clang in this workspace gets GCC's enum size, which is what the same sample
 # gets from GCC anyway.
-zephyr_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fshort-enums>)
+#
+# One generator expression per language, not $<COMPILE_LANGUAGE:C,CXX>: Zephyr's
+# zephyr_get_compile_options_for_lang() (process_flags) only understands the
+# single-language form.  Modules that build an external project with the
+# Zephyr flags (micro-ROS's libmicroros) otherwise get the raw expression in a
+# custom command, which CMake refuses at generate time, and their objects
+# would miss -fshort-enums.
+zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:-fshort-enums>)
+zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fshort-enums>)
 
 # Orphan sections stay at Zephyr's --orphan-handling=warn.  =error would catch
 # a mis-named DMA buffer section at link time, but lld also reports its own
