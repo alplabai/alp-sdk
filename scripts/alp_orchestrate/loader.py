@@ -1274,9 +1274,9 @@ def _validate_cross_fields(
                     f"board.yaml `security.psa.attestation_root: "
                     f"optiga_trust_m` names on-module part "
                     f"'optiga_trust_m', which is not assembled on "
-                    f"{where} (assembled: false in {yaml_ref}); pick "
-                    f"`tfm_internal` or `none`, or switch to a SKU that "
-                    f"carries OPTIGA Trust M")
+                    f"{where} (assembled: false in {yaml_ref}); set "
+                    f"`attestation_root: none` (no attestation root is "
+                    f"wired to the build yet, #3218)")
             on_module = som_preset.get("on_module") or {}
             chip_set: set[str] = set()
             for key, val in on_module.items():
@@ -1295,9 +1295,9 @@ def _validate_cross_fields(
                     f"optiga_trust_m` requires the SoM preset to "
                     f"ship OPTIGA Trust M on-module, but SoM SKU "
                     f"{sku} does not list it under `on_module:` or "
-                    f"`capabilities:`.  Pick `tfm_internal` or "
-                    f"`none`, or switch to a SoM that carries OPTIGA "
-                    f"(AEN family).")
+                    f"`capabilities:`.  Set `attestation_root: none` "
+                    f"(no attestation root is wired to the build yet, "
+                    f"#3218).")
 
     return security_block
 

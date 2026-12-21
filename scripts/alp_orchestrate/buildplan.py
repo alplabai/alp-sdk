@@ -40,7 +40,7 @@ from .kconfig import (
 from .models import BoardProject, OrchestratorError, Slice
 from .ownership import project_m33_overlay
 from .paths import REPO
-from .secure import emit_sysbuild_conf, emit_tfm_sysbuild_conf
+from .secure import emit_sysbuild_conf
 
 # The skip-vs-fail policy a slice dispatcher MUST apply, published verbatim
 # in the plan envelope so a consumer (tan-cli) stops hand-porting it: an
@@ -451,7 +451,7 @@ def _shared_artefacts(
 
     Single source for `_materialise_shared` and `emit_build_plan`
     (same byte-parity contract as `_slice_config_artefact`).
-    Conditional artefacts (sysbuild / TF-M) follow absence-emits-
+    Conditional artefacts (sysbuild / storage mounts) follow absence-emits-
     nothing: they only appear when their emit is non-empty.
     """
     build_root = Path(build_root)
@@ -470,10 +470,6 @@ def _shared_artefacts(
     sysbuild_conf = emit_sysbuild_conf(project)
     if sysbuild_conf:
         out.append((build_root / "alp_sysbuild.conf", sysbuild_conf))
-    tfm_conf = emit_tfm_sysbuild_conf(project)
-    if tfm_conf:
-        out.append((build_root / "sysbuild" / "tfm" / "tfm.conf",
-                    tfm_conf))
     # Opt-in C mount table: only when board.yaml `storage:` declares a
     # mountable partition (the standalone emit otherwise prints an empty
     # table, which a consumer has no reason to compile).

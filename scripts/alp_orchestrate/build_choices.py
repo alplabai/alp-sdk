@@ -49,14 +49,18 @@ LOG_MODE_KCONFIG = {
 
 # Every member of each Kconfig choice a field selects into (Zephyr v4.5.0:
 # Kconfig.zephyr COMPILER_OPTIMIZATIONS, lib/cpp/Kconfig STD_CPP,
-# subsys/logging/Kconfig.mode LOG_MODE).  Selecting one member while another
-# is `=y` elsewhere is a contradiction even though the symbol names differ.
+# subsys/logging/Kconfig.mode LOG_MODE, Kconfig.tfm TFM_CMAKE_BUILD_TYPE).
+# Selecting one member while another is `=y` elsewhere is a contradiction
+# even though the symbol names differ.
 _CHOICES = (
     ("SIZE_OPTIMIZATIONS", "SIZE_OPTIMIZATIONS_AGGRESSIVE",
      "SPEED_OPTIMIZATIONS", "DEBUG_OPTIMIZATIONS", "NO_OPTIMIZATIONS"),
     ("STD_CPP98", "STD_CPP11", "STD_CPP14", "STD_CPP17", "STD_CPP2A",
      "STD_CPP20", "STD_CPP2B", "STD_CPP23", "STD_CPP26"),
     ("LOG_MODE_DEFERRED", "LOG_MODE_IMMEDIATE", "LOG_MODE_MINIMAL"),
+    # modules/trusted-firmware-m/Kconfig.tfm (security.psa.tfm, #3217).
+    ("TFM_CMAKE_BUILD_TYPE_RELEASE", "TFM_CMAKE_BUILD_TYPE_RELWITHDEBINFO",
+     "TFM_CMAKE_BUILD_TYPE_MINSIZEREL", "TFM_CMAKE_BUILD_TYPE_DEBUG"),
 )
 _CHOICE_OF = {member: group for group in _CHOICES for member in group}
 
@@ -249,9 +253,35 @@ def emit_build_choices(project: "BoardProject", slice_: Slice,
     if not wanted:
         return []
 
-    fragment = _parse_conf("\n".join(existing_lines))
+    sources = _conf_sources(project, slice_, existing_lines)
+    fragment = sources[0][1]
+
+    ota = project.ota if isinstance(project.ota, dict) else {}
+    if (slice_.runtime or {}).get("shell") is False \
+            and str(ota.get("provider") or "").lower() == "hawkbit":
+        raise OrchestratorError(
+            f"core '{slice_.core_id}': cores.{slice_.core_id}.runtime.shell "
+            f"is false, but ota.provider: hawkbit emits CONFIG_HAWKBIT_SHELL=y, "
+            f"which depends on CONFIG_SHELL.  Drop runtime.shell or use "
+            f"another OTA provider.")
+
+    _check_wanted(project, slice_, wanted, sources)
+
+    body = [f"CONFIG_{symbol}={value}" for symbol, value, _ in wanted
+            if symbol not in fragment]
+    if not body:
+        return []
+    return ["# Per-slice build choices (board.yaml cores.<id>.build: / "
+            "cache: / runtime:)", *body, ""]
+
+
+def _conf_sources(project: "BoardProject", slice_: Slice,
+                  existing_lines: list[str]
+                  ) -> list[tuple[str, dict[str, str]]]:
+    """(label, assignments) for the fragment so far, then each app conf."""
     sources: list[tuple[str, dict[str, str]]] = [
-        ("this core's generated alp.conf already sets", fragment)]
+        ("this core's generated alp.conf already sets",
+         _parse_conf("\n".join(existing_lines)))]
     root = project.source_dir
     for path in _app_conf_files(project, slice_):
         try:
@@ -265,16 +295,13 @@ def emit_build_choices(project: "BoardProject", slice_: Slice,
             except ValueError:
                 pass
         sources.append((f"{shown.as_posix()} sets", _parse_conf(text)))
+    return sources
 
-    ota = project.ota if isinstance(project.ota, dict) else {}
-    if (slice_.runtime or {}).get("shell") is False \
-            and str(ota.get("provider") or "").lower() == "hawkbit":
-        raise OrchestratorError(
-            f"core '{slice_.core_id}': cores.{slice_.core_id}.runtime.shell "
-            f"is false, but ota.provider: hawkbit emits CONFIG_HAWKBIT_SHELL=y, "
-            f"which depends on CONFIG_SHELL.  Drop runtime.shell or use "
-            f"another OTA provider.")
 
+def _check_wanted(project: "BoardProject", slice_: Slice,
+                  wanted: list[tuple[str, str, str]],
+                  sources: list[tuple[str, dict[str, str]]]) -> None:
+    """Refuse a wanted value that contradicts any source (see module doc)."""
     for symbol, value, key in wanted:
         for where, assigned in sources:
             prior = assigned.get(symbol)
@@ -293,9 +320,16 @@ def emit_build_choices(project: "BoardProject", slice_: Slice,
         if symbol == "LTO" and value == "y":
             _check_lto_target(project, slice_, key, sources)
 
-    body = [f"CONFIG_{symbol}={value}" for symbol, value, _ in wanted
-            if symbol not in fragment]
-    if not body:
-        return []
-    return ["# Per-slice build choices (board.yaml cores.<id>.build: / "
-            "cache: / runtime:)", *body, ""]
+
+def check_against_app_conf(project: "BoardProject", slice_: Slice,
+                           lines: list[str], key: str,
+                           existing_lines: list[str]) -> None:
+    """Run the `build:` contradiction checks on other board.yaml-driven lines.
+
+    @p lines are `CONFIG_X=v` lines (comments ignored) that board.yaml @p key
+    asks for, e.g. the `security.psa` TF-M and key-slot lines (#3217).
+    """
+    wanted = [(sym, val, key) for sym, val in _parse_conf("\n".join(lines)).items()]
+    if wanted:
+        _check_wanted(project, slice_, wanted,
+                      _conf_sources(project, slice_, existing_lines))
