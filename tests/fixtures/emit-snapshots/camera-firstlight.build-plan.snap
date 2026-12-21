@@ -71,6 +71,7 @@
           "-DPython3_EXECUTABLE=${PYTHON}",
           "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_he-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
+          "-DALP_PSA_KEY_SLOTS=",
           "-DSHIELD=e1m_evk_rpi_csi innomaker_cam_ov9281"
         ],
         "cwd": "build/m55_he-zephyr"
@@ -144,7 +145,8 @@
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
           "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_hp-zephyr/alp.conf",
-          "-DALP_REQUESTED_COMPILER=gnu"
+          "-DALP_REQUESTED_COMPILER=gnu",
+          "-DALP_PSA_KEY_SLOTS="
         ],
         "cwd": "build/m55_hp-zephyr"
       },

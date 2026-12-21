@@ -283,32 +283,34 @@
         "psa": {
           "type": "object",
           "additionalProperties": false,
-          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator emits a TF-M sysbuild child-image overlay at `build/sysbuild/tfm/tfm.conf` (SB_CONFIG_TFM + CONFIG_PSA_CRYPTO_*); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).",
+          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator appends `CONFIG_BUILD_WITH_TFM=y` to the alp.conf of each Zephyr core on a non-secure (`/ns`) board target, and refuses the flag when there is no such core (#3217); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).  `persistent_slots` becomes CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT; `its_storage`, `ps_storage` and a non-`none` `attestation_root` are refused until #3218 wires them.  A configure-time guard (zephyr/cmake/alp_psa_guard.cmake) fails the build when Kconfig drops either emitted value.",
           "properties": {
             "persistent_slots": {
               "type": "integer",
-              "minimum": 0,
+              "minimum": 1,
+              "maximum": 65535,
+              "$comment": "65535: far above any realistic table (Zephyr's Kconfig help puts each slot at ~40 B of RAM plus, with static slots, the largest enabled key, so 65535 slots is >= 2.5 MiB) and well inside Mbed TLS's hard ceiling, where static slots are keyed by volatile key id from PSA_KEY_ID_VENDOR_MIN 0x40000000 up to MBEDTLS_PSA_KEY_ID_BUILTIN_MIN 0x7fff0000 (0x3fff0000 ids).  It also keeps the value inside alp_psa_guard.cmake's 9-digit limit.",
               "default": 16,
-              "description": "Number of PSA Crypto persistent key slots (emits CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT)."
+              "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core visibly building PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf), and passes -DALP_PSA_KEY_SLOTS on every Zephyr slice so zephyr/cmake/alp_psa_guard.cmake fails the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C with another count.  A value other than 16 is refused when no core visibly builds PSA Crypto (#3217)."
             },
             "its_storage": {
               "type": "string",
-              "description": "ITS (Internal Trusted Storage) backing region.  References the SoM preset's `memory_map:` name -- typically `mram_secure` on AEN, `ocram_secure` on V2N."
+              "description": "ITS (Internal Trusted Storage) backing region: a SoM `memory_map:` name, a `storage[].name` or an assembled `on_module.ospi_memories:` key.  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "ps_storage": {
               "type": "string",
-              "description": "PS (Protected Storage) backing region.  Optional; references an on-module OSPI / EEPROM region when the customer wants encrypted-at-rest persistence outside the secure MRAM.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311); on a SKU with no OSPI fitted (e.g. E1M-AEN801), point this at `mram_main` instead."
+              "description": "PS (Protected Storage) backing region; same references as `its_storage`.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311).  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "tfm": {
               "type": "boolean",
               "default": false,
-              "description": "Enable the TF-M secure-side partition image.  When true the orchestrator emits SB_CONFIG_TFM_BUILD_TYPE + a sysbuild child image; when false PSA Crypto runs entirely non-secure (mbedTLS-only)."
+              "description": "Build the TF-M secure image.  Zephyr v4.5.0 builds TF-M only from inside the app image of a non-secure (`/ns`) board target with a TF-M port (TFM_BOARD), so true needs a Zephyr core on such a target and is refused otherwise; no E1M-AEN, V2N or V2M board target has one today (#3217).  On a `/ns` target without a TF-M port the configure fails (zephyr/cmake/alp_psa_guard.cmake).  When false PSA Crypto runs entirely non-secure (mbedTLS-only)."
             },
             "attestation_root": {
               "type": "string",
               "enum": ["optiga_trust_m", "tfm_internal", "none"],
               "default": "none",
-              "description": "Source of the attestation root key.  `optiga_trust_m` uses the on-module secure element (AEN family); `tfm_internal` keeps the root in TF-M's secure storage; `none` disables attestation."
+              "description": "Source of the attestation root key.  `optiga_trust_m` would use the on-module secure element (refused on SKUs where it is not assembled, e.g. every E1M-AEN); `tfm_internal` would keep the root in TF-M's secure storage; `none` disables attestation.  Only `none` is accepted today: any other value needs `tfm: true` and is not wired to the build yet (#3218)."
             }
           }
         }
@@ -351,7 +353,7 @@
           "type": "string",
           "enum": ["Release", "Debug", "MinSizeRel"],
           "default": "Release",
-          "description": "Build flavour propagated to sysbuild child images (MCUboot + TF-M).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
+          "description": "Build flavour propagated to MCUboot and, when `security.psa.tfm` builds it, to TF-M (CONFIG_TFM_CMAKE_BUILD_TYPE_*).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
         }
       }
     },
@@ -854,7 +856,7 @@
         "build": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers the sysbuild child images (MCUboot, TF-M).  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and Zephyr's defaults stay (-Os, no LTO).  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers MCUboot and TF-M.  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
           "properties": {
             "optimization": {
               "type": "string",

@@ -606,40 +606,60 @@ The `system-manifest.yaml` carries every resolved partition's
 ```yaml
 security:
   psa:
-    persistent_slots:  16
-    its_storage:       mram_main          # SoM memory_map region OR storage[] name
-    ps_storage:        mram_main          # optional (PS)
-    tfm:               true               # enable TF-M secure partition
-    attestation_root:  optiga_trust_m     # optiga_trust_m | tfm_internal | none
+    persistent_slots:  32                 # -> CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT
+    tfm:               false              # true needs a /ns board target (see below)
+    # its_storage / ps_storage / attestation_root: refused until #3218
 ```
 
-Any `storage[].flash_device`, `security.psa.its_storage`, or
-`security.psa.ps_storage` that names an `on_module.ospi_memories:` key
-must resolve to a part the chosen SKU actually carries: a key marked
-`assembled: false` in that SKU's `metadata/e1m_modules/<SKU>.yaml`
-(e.g. E1M-AEN801's `ospi0`/`ospi1`, which are a designed-in PCB
-footprint the module doesn't populate) is refused with the reason at
-load time, not silently accepted. Point these fields at a `storage[]`
-partition, a SoM `memory_map:` region (like `mram_main` above), or an
-OSPI key that SKU assembles.
+Every field here either reaches the build or is refused at load time;
+none is silently ignored.
 
-Project-wide. When `tfm: true` the planner emits a sysbuild
-child-image overlay at `build/sysbuild/tfm/tfm.conf` containing
-`SB_CONFIG_TFM=y`, `SB_CONFIG_TFM_BUILD_TYPE=<Release|Debug|MinSizeRel>`
-(inherited from `boot.build_type` when set), the
-`CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT` value, and string-form
-`CONFIG_PSA_CRYPTO_{ITS,PS}_BACKING_STORE` references resolving to a
-`storage[].name` or a SoM `memory_map:` region.  When `tfm: false`
-PSA Crypto runs entirely non-secure (mbedTLS-only) and the overlay is
-not written.
+`persistent_slots` is the size of the key-slot table in Mbed TLS's PSA
+Crypto core; persistent and volatile keys share it. It becomes
+`CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` (Zephyr v4.5.0 default 16) in the
+`alp.conf` of every Zephyr core that builds PSA Crypto: `libraries:
+[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. The value
+must be 1–65535. Every Zephyr slice also gets `-DALP_PSA_KEY_SLOTS=<n>`
+(empty when the field is unset, so a count cached by an earlier build
+is cleared; only the main sysbuild image reads it), so an image that pulls
+in PSA Crypto another way (a Kconfig `select`, a snippet, an extra conf
+file) fails its configure unless it ends up with the same count. A value
+other than 16 is refused when no core visibly builds PSA Crypto; set
+`CONFIG_PSA_CRYPTO=y` in the app's `prj.conf` to make it visible.
 
-`attestation_root: optiga_trust_m` only validates when the SoM preset
-physically ships OPTIGA Trust M with the part fitted (V2N family today;
-every E1M-AEN SKU shares one SoM PCB on which OPTIGA IC1 is DNP, so the
-loader refuses it there with `assembled: false`); the
-emitter additionally surfaces `CONFIG_ALP_SDK_PSA_ATTESTATION_OPTIGA=y`
-and a comment pointing at the `src/security/optiga_trust_m_bridge.c`
-PSA <-> OPTIGA bridge driver.
+`its_storage`, `ps_storage` and an `attestation_root` other than `none`
+have no clean Zephyr v4.5.0 mapping yet, so any value is refused, citing
+#3218. The loader still checks the reference first. A
+`storage[].flash_device`, `its_storage` or `ps_storage` that names an
+`on_module.ospi_memories:` key marked `assembled: false` in that SKU's
+`metadata/e1m_modules/<SKU>.yaml` (e.g. E1M-AEN801's `ospi0`/`ospi1`)
+is refused with that reason. A non-`none` `attestation_root` with
+`tfm: false` is refused as needing a secure side.
+
+Project-wide. `tfm: true` is refused today on every E1M-AEN, V2N and
+V2M SKU (#3217). Zephyr v4.5.0 builds TF-M only from inside the app
+image of a non-secure (`/ns`) board target that has a TF-M port
+(`TFM_BOARD`): `CONFIG_BUILD_WITH_TFM` depends on
+`TRUSTED_EXECUTION_NONSECURE` and `TFM_BOARD`. No `alp_e1m_*` board
+target has a `/ns` variant, so the loader refuses the flag and names
+the targets it found, rather than building firmware with no secure
+image. On a project with a `/ns` Zephyr core, the planner appends
+`CONFIG_BUILD_WITH_TFM=y` to that core's `alp.conf`. It also adds
+`CONFIG_TFM_CMAKE_BUILD_TYPE_<RELEASE|DEBUG|MINSIZEREL>=y` when
+`boot.build_type` is set (`--emit tfm-conf` prints the same lines).
+Both kinds of line go through the same `prj.conf` contradiction check
+as `build:`. When `tfm: false`, PSA Crypto runs entirely non-secure
+(mbedTLS-only).
+
+Kconfig drops a value whose dependencies are not met with only a
+warning, so `zephyr/cmake/alp_psa_guard.cmake` checks the result at
+configure time. The configure fails when the last
+`CONFIG_BUILD_WITH_TFM` assignment across the conf files is `y` and the
+image has none, for example a `/ns` target with no TF-M port. It also
+fails when the resolved `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs
+(compared as numbers, so `0x20` equals `32`) from the last requested
+one, or from `persistent_slots` on any image with
+`CONFIG_MBEDTLS_PSA_CRYPTO_C=y`.
 
 The TF-M secure partition runs on the same M55-HP core as the
 non-secure app via the Armv8-M security extension (TrustZone-M split,

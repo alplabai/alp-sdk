@@ -22,6 +22,11 @@ include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
 # Clang.  Before the CONFIG_ALP_SDK early return: MCUboot does not set it.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_compiler_guard.cmake)
 
+# board.yaml `security.psa:` guard (alp-sdk#3217): fail when a requested
+# CONFIG_BUILD_WITH_TFM / CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT did not survive
+# Kconfig.  Before the CONFIG_ALP_SDK early return: alp.conf applies either way.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_psa_guard.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits

@@ -202,6 +202,17 @@ def test_requested_compiler_llvm_arg_still_fails():
     assert _fails(*_with_extra_arg("-DALP_REQUESTED_COMPILER=llvm"))
 
 
+def test_psa_key_slots_unset_arg_stripped():
+    """#3217: every Zephyr slice gains `-DALP_PSA_KEY_SLOTS=` (empty when
+    board.yaml sets no persistent_slots)."""
+    assert not _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS="))
+
+
+def test_psa_key_slots_count_still_fails():
+    """No oracle board sets persistent_slots: a count is a real change."""
+    assert _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS=32"))
+
+
 # ---------------------------------------------------------------------
 # #1344 / alplabai/tan-cli#550 -- the two keys the 97ad481b oracle
 # predates entirely, allowed through ONLY at their inert default.
