@@ -1,0 +1,243 @@
+# CPU benchmarks: compiler, optimisation level and C library on the AEN M55
+
+This page publishes the CPU measurements behind three alp-sdk build
+decisions: Clang/LLVM as the planned default Cortex-M compiler (#3200), `-O2`
+as the default optimisation level for SDK images (#3205), and the measured
+approach to hand-optimised kernels (#3227). Every figure is a cycle count
+from Alp Lab silicon, copied from the issue or change that recorded it.
+
+**These figures are a dated snapshot, December 2026.** They hold for the
+toolchains, Zephyr revision and core named next to each table. A newer
+compiler, Zephyr or picolibc can move them. The broader benchmark suite
+that will replace this page with per-release tables is #3205.
+
+## Summary
+
+- On the E1M-AEN803 M55-HE, the same C source built with Clang ran up to
+  3x faster than the GCC build (a Q15 FIR, where Clang emits Helium and GCC
+  14 does not), and never more than 0.1 % slower.
+- GCC at `-O3` changed no timing by more than 7 cycles, so the gap comes from
+  the compiler back end, not the optimisation level.
+- `-O2` instead of `-Os` made `memcpy` and `memset` 5 to 19 times faster,
+  mostly because `-O2` links picolibc's speed build. That is why SDK images
+  now default to `-O2`.
+- With the FPU enabled, picolibc's `memset` switches to an assembly routine
+  that is about 40 % slower than its own generic C version on the M55. The
+  fix is going upstream (picolibc/picolibc#1520), not into an alp-sdk fork.
+
+## Hardware
+
+| Item | Value |
+|---|---|
+| SoM | E1M-AEN803 (Alif Ensemble E8) for tables 1 and 2; an Alif Ensemble E8 for table 3 (its SoM SKU is not recorded) |
+| Core | Cortex-M55, high-efficiency core (M55-HE) |
+| Board target | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` for tables 1 and 2; not recorded for table 3 |
+| Core clock | 160 MHz for table 1; not recorded for tables 2 and 3 |
+| Code placement | ITCM, RAM-run (table 1; table 2's app links its M55-HE image into ITCM) or TCM (table 3). No XIP from MRAM in any table |
+
+Each table below names its own toolchain, Zephyr revision and method,
+because the three measurements were taken separately.
+
+## Table 1: Clang vs GCC on the same C source (#3200)
+
+**Setup.** One Zephyr image links two copies of the same benchmark C file:
+one built by the Zephyr SDK's GCC, one built by Clang with its symbols
+renamed with a `cl_` prefix. Both copies run against the same kernel, the
+same inputs and in the same run, so the comparison is A/B inside one image.
+
+| Item | Value |
+|---|---|
+| Zephyr | v4.4.1 |
+| GCC | Zephyr SDK 1.0.1 `arm-zephyr-eabi` (GCC 14.3.0), `-O2` |
+| Clang | Ubuntu clang 21.1.8, `-O2` (not the Zephyr SDK's LLVM; see the caveats) |
+| Kconfig | `CONFIG_FPU=y`, `CONFIG_FP_SOFTABI=y` |
+| Placement | code in ITCM (RAM-run); data placement and cache state not recorded |
+| Timing | CPU cycles from SysTick, cross-checked against the DWT `CYCCNT` (they agreed within 52 cycles) |
+| Runs | best (minimum) of 20 |
+| Correctness | the results matched between the two builds on every workload |
+
+| Workload | GCC `-O2` (cycles) | Clang `-O2` (cycles) | Clang / GCC |
+|---|---|---|---|
+| CRC-16/CCITT-FALSE, 4 KiB (the SDK's `alp_crc16_ccitt_false()`, slicing-by-4) | 21586 | 15972 | 0.740 |
+| CRC-32 (IEEE), 4 KiB, one table | 28759 | 28770 | 1.000 |
+| 128 GD32 bridge replies checked (SOF `0xA5`, status, 64-byte payload, CRC-16) | 51556 | 41526 | 0.805 |
+| Q15 FIR, 32 taps x 1024 outputs | 162901 | 54360 | 0.334 |
+| 256-byte ring buffer, 200 x 200 push/pop | 524088 | 374139 | 0.714 |
+
+Lower is better; a ratio below 1 means Clang was faster.
+
+- **GCC `-O3` does not close the gap.** Rebuilding the GCC copy with
+  `CONFIG_COMPILER_OPT="-O3"` changed no timing by more than 7 cycles.
+- **The FIR row is Helium.** Clang emits MVE instructions (`vldrh.u16`,
+  `vmlalva.s16` in a low-overhead loop); GCC 14 from the SDK keeps the loop
+  scalar.
+- **The CRC-16 and bridge rows run on every bridge frame.** Both the GD32
+  and the CC3501E bridge protocols check each frame through
+  `<alp/protocol/crc16.h>`.
+- **Clang code is larger.** Per function, 1.4x to 3.9x the GCC size at
+  `-O2` (CRC-16 658 B vs 168 B, ring buffer 362 B vs 118 B).
+
+**The harness is not in the repository.** These figures come from a
+one-off measurement image built for #3200. To reproduce the method: build
+one Zephyr app for the board target above that links the benchmark C file
+twice, once compiled by the Zephyr SDK GCC and once by Clang with
+`-fshort-enums` (and `-mfloat-abi=softfp` to match `CONFIG_FP_SOFTABI=y`),
+the Clang copy's functions renamed `cl_*`; run each workload once to warm
+up and 20 times timed, and keep the minimum. Without `-fshort-enums` the two
+objects disagree on enum size; with `-ffreestanding` Clang stops inlining
+`memcpy` and CRC-16 became 5x slower. The fixed app for repeatable compiler
+comparisons is now [`aen-core-microbench`](../../examples/aen/aen-core-microbench/)
+(see [Reproducing](#reproducing)); it does not contain these five workloads.
+
+## Table 2: `-O2` vs `-Os` (#3205)
+
+Measured with `aen-core-microbench` on an E1M-AEN803 M55-HE, GCC, FPU off,
+one build per optimisation level. The change that made `-O2` the default
+(#3222) records the gains as ratios; the raw cycle counts were not
+published.
+
+| Workload | `-O2` against `-Os` |
+|---|---|
+| `memcpy` and `memset` | 5 to 19 times faster |
+| table CRC-32 | 36 % faster |
+| q15 multiply-add | 33 % faster |
+| `k_sem` give/take round trip | 16 % faster |
+| `.text` of the benchmark image | +3972 B |
+
+Most of the `memcpy`/`memset` gain is the C library, not the app: an `-Os`
+image links picolibc's size build, whose copy and fill are byte loops, and
+an `-O2` image links its speed build. An image that links the whole SDK
+grows by more than 3972 B at `-O2`; two ITCM-linked examples overflowed and
+stay at `-Os` (CHANGELOG, #3205).
+
+## Table 3: picolibc `memset`, FPU on vs off (picolibc/picolibc#1520)
+
+**Setup.** A 64 KiB aligned `memset`, timed on the Cortex-M55 high-efficiency
+core of an Alif Ensemble E8.
+
+| Item | Value |
+|---|---|
+| Zephyr | v4.5.0 |
+| C library | Zephyr SDK 1.0.1's prebuilt picolibc (`CONFIG_PICOLIBC_USE_TOOLCHAIN=y`) |
+| Application | built with `-O2` |
+| Placement | code and data in tightly-coupled memory (TCM) |
+| Caches | on |
+| Timing | DWT cycle counter |
+| Runs | minimum of 20 |
+
+| Toolchain | FPU | multilib | `memset` comes from | Cycles | vs GCC, FPU off |
+|---|---|---|---|---|---|
+| GCC 14.3.0 | off | `thumb/v8-m.main/nofp` | `memset.c` (generic C) | 20549 | 1.000 |
+| GCC 14.3.0 | on (`-mfloat-abi=hard -mfpu=fpv5-sp-d16`) | `thumb/v8-m.main+fp/hard` | `memset.S` (`memset-thumb2.S`) | 28733 | 1.398 |
+| Clang 19.1.7 | off | `armv8.1m.main_soft_nofp_nomve` | `memset.c` (generic C) | 12356 | 0.601 |
+| Clang 19.1.7 | on (`-mfloat-abi=hard`) | `armv8.1m.main_hard_fpdp_nomve` | `memset.S` (`memset-thumb2.S`) | 28737 | 1.398 |
+
+Ratios are computed from the cycle counts; lower is better.
+
+picolibc selects `memset-thumb2.S` whenever `__ARM_FP` is set and the build
+is not size-optimised. Its bulk loop stores one word per `str` (about 7
+cycles per 16 bytes); the generic C version compiles to `strd` pairs (GCC:
+about 5 cycles per 16 bytes; Clang: eight `strd` per 64 bytes, about 12
+cycles per 64 bytes). So enabling the FPU makes `memset` slower, while
+`memcpy` is unaffected. The Clang FPU-off row is also the fastest `memset`
+measured here, 0.601 of GCC's. The issue is reported upstream as
+[picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520);
+the fix is planned as a faster assembly loop submitted upstream (#3227).
+
+## What this means for your build
+
+- **Optimisation level.** SDK images (`CONFIG_ALP_SDK=y`) build at `-O2`
+  by default with either compiler (table 2). Opt back to `-Os` with
+  `CONFIG_SIZE_OPTIMIZATIONS=y` in the app's `prj.conf` when the image does
+  not fit its ITCM or MRAM slot. MCUboot and the other sysbuild images keep
+  `-Os`.
+- **Compiler.** Pick it once per project in `board.yaml`:
+
+  ```yaml
+  build:
+    compiler: llvm        # gnu (default) | llvm
+  ```
+
+  `llvm` builds every Zephyr core's application image with the Zephyr SDK's
+  Clang; MCUboot stays on GCC, and Yocto and bare-metal cores ignore the
+  field. Choose `llvm` for DSP-style loops and protocol code (table 1), and
+  check the image size against your ITCM or MRAM budget, because Clang's code
+  is larger. Clang needs the Zephyr SDK's LLVM toolchain installed; see
+  [Building with Clang/LLVM (AEN)](../getting-started.md#building-with-clangllvm-aen)
+  and the `build` row of [board-config-schema.md](../board-config-schema.md).
+- **The default.** `gnu` is the default today. It changes to `llvm` once
+  every example that builds with GCC also builds with Clang in CI and the
+  AEN and V2N bench runs pass (#3200); the CHANGELOG entry for that release
+  will name `build.compiler: gnu` as the way back.
+- **Hand-written kernels.** The order alp-sdk follows is compiler first
+  (Clang, `-O2`, then LTO), then hardware blocks and vendor libraries
+  (CMSIS-DSP, CMSIS-NN, on-chip accelerators), then ACLE/MVE intrinsics, and
+  hand-written assembly only for a measured hot spot. Every such kernel keeps
+  a C fallback, is selected per core at build time and lands only with
+  bench numbers (#3227). Table 3 shows why: assembly that was the fast path
+  on older cores is now slower than compiled C on the M55.
+
+## Reproducing
+
+[`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
+is the fixed app for compiler and optimisation comparisons. It times
+`memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
+multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
+runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
+placement state (`BENCH-HW`) with every capture. Its README has the full
+matrix and the correctness checks; the short form, from inside the west
+workspace:
+
+```sh
+A=<alp-sdk>/examples/aen/aen-core-microbench
+# -O2 row; add -D CONFIG_FPU=y for the FPU-on row
+tan build --sdk-root <alp-sdk> --project "$A" \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D CONFIG_SPEED_OPTIMIZATIONS=y
+# RAM-run on the M55-HE and read the RAM console
+tan flash --sdk-root <alp-sdk> --project "$A" \
+  --ram --core m55_he --confirm --ram-console --wait 5 --format json > he-run.json
+```
+
+The console text is the `ramConsole.text` field of the JSON envelope. The
+app README covers probe selection and the M55-HP run.
+
+For a Clang row, delete `$A/build/` and run the same build with
+`ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment (the app has no
+`board.yaml`, so `build.compiler` does not apply), and pin the same
+optimisation level on both compiler rows. Compare rows only when every
+`sum=` matches and `ok=1`, `kok=1` hold, and read the actual cache state
+from `ccr_dc` in `BENCH-HW`, not from Kconfig.
+
+The app does not reproduce table 1's five workloads (see the note under
+table 1), and the run used for table 2 is not published as a capture file.
+
+## Caveats
+
+- **One SoM, one core.** All figures are from the M55-HE of an Alif
+  Ensemble E8. The M55-HP, the V2N Cortex-M33 and the bridge firmware cores
+  are not measured here; #3205 plans them.
+- **TCM-resident code, not XIP.** Code ran from ITCM. Code executed in place
+  from MRAM, the usual layout of a flashed image, is not measured.
+- **Table 1 compiled only the benchmark kernels with Clang**, and with
+  Ubuntu clang 21.1.8 rather than the Zephyr SDK's Clang 19.1.7; the Zephyr
+  kernel, HAL and drivers in that image were built by GCC. A whole image
+  built with LLVM was not measured.
+- **Table 1 and table 3 used different Zephyr revisions** (v4.4.1 and
+  v4.5.0) and different Clang versions; compare rows within a table, not
+  across tables.
+- **Cache state is only partly recorded.** Table 3 ran with caches on;
+  table 1 does not record it. On an AEN RAM-run the D-cache state can be
+  inherited from an earlier boot stage (see the `ccr_dc` note in the
+  `aen-core-microbench` README).
+- **A dated snapshot.** These numbers will not be updated in place; the
+  #3205 suite will publish new tables per release.
+
+## References
+
+- [#3200](https://github.com/alplabai/alp-sdk/issues/3200): build Cortex-M C with LLVM; table 1 and the rollout plan.
+- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; table 2.
+- [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
+- [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
+- [`aen-core-microbench` README](../../examples/aen/aen-core-microbench/README.md): the benchmark app, its output format and the configuration matrix.
+- [model-perf-capture.md](model-perf-capture.md): the separate recipe for bench-measured model inference points.

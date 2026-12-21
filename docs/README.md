@@ -184,6 +184,10 @@ into the topic-specific docs.
   for a tier-2 bench-measured model-perf point
   (`metadata/model_perf/<SKU>/<hash>.yaml`); the contract ships in
   #1520, `metadata/model_perf/` stays empty until a real capture runs.
+- [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md) — published CPU
+  cycle counts on the E1M-AEN803 M55-HE: Clang vs GCC, `-O2` vs `-Os`,
+  picolibc `memset` with the FPU on and off, and what they mean for
+  `build.compiler` (#3200, #3205).
 
 ## Models / edge-AI
 
