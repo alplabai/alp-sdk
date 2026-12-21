@@ -150,21 +150,95 @@ def test_optimization_absent_leaves_speed_default_to_kconfig(
     assert not [line for line in live if "_OPTIMIZATIONS" in line]
 
 
-def test_speed_default_declared_in_zephyr_kconfig() -> None:
-    """The module Kconfig carries the speed default, guarded by ALP_SDK.
+_REPO = Path(__file__).resolve().parents[2]
 
-    It sits before the first `if ALP_SDK` with the condition spelled out on
-    the default, so an image without the SDK (MCUboot) keeps Zephyr's -Os.
-    Zephyr sources module Kconfig before Kconfig.zephyr defines the choice,
-    so this default is the first one and wins (checked by building).
+# Zephyr v4.5.0 Kconfig.zephyr:458-463, parsed AFTER the module Kconfig as
+# in a real build (Kconfig.zephyr sources modules/Kconfig at line 42).
+_ZEPHYR_CHOICE = """
+config DEBUG
+\tbool "debug"
+config COVERAGE
+\tbool "coverage"
+source "{alp_kconfig}"
+choice COMPILER_OPTIMIZATIONS
+\tprompt "Optimization level"
+\tdefault NO_OPTIMIZATIONS    if COVERAGE
+\tdefault DEBUG_OPTIMIZATIONS if DEBUG
+\tdefault SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+\tdefault SIZE_OPTIMIZATIONS
+config SIZE_OPTIMIZATIONS
+\tbool "size"
+config SIZE_OPTIMIZATIONS_AGGRESSIVE
+\tbool "size aggressive"
+config SPEED_OPTIMIZATIONS
+\tbool "speed"
+config DEBUG_OPTIMIZATIONS
+\tbool "debug"
+config NO_OPTIMIZATIONS
+\tbool "none"
+endchoice
+"""
+
+# Preprocessor functions alp-sdk's Kconfig fragments call; Zephyr's real
+# kconfigfunctions needs a devicetree, so these stubs answer "n".
+_STUB_FUNCTIONS = '''
+def _n(kconf, name, *args):
+    return "n"
+functions = {name: (_n, 0, 255) for name in (
+    "dt_compat_enabled", "dt_compat_any_has_prop", "dt_alias_enabled",
+    "dt_nodelabel_enabled", "dt_chosen_enabled", "dt_has_compat")}
+'''
+
+
+def _kconfiglib(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Zephyr's bundled kconfiglib, or skip."""
+    import importlib.util
+    import os
+    bases = [os.environ.get("ZEPHYR_BASE"), str(_REPO.parent / "zephyr")]
+    for base in filter(None, bases):
+        lib = Path(base) / "scripts" / "kconfig" / "kconfiglib.py"
+        if lib.is_file():
+            break
+    else:
+        pytest.skip("Zephyr's kconfiglib not found (set ZEPHYR_BASE)")
+    (tmp_path / "alp_stub_kconfigfunctions.py").write_text(
+        _STUB_FUNCTIONS, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("KCONFIG_FUNCTIONS", "alp_stub_kconfigfunctions")
+    # The fragments `source` Zephyr templates (subsys/logging/...).
+    monkeypatch.setenv("srctree", str(Path(base)))
+    spec = importlib.util.spec_from_file_location("alp_kconfiglib", lib)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("assign, expected", [
+    ({"ALP_SDK": 2}, "SPEED_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "DEBUG": 2}, "DEBUG_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "COVERAGE": 2}, "NO_OPTIMIZATIONS"),
+    ({"ALP_SDK": 2, "SIZE_OPTIMIZATIONS": 2}, "SIZE_OPTIMIZATIONS"),
+    ({}, "SIZE_OPTIMIZATIONS"),
+])
+def test_zephyr_kconfig_speed_default(monkeypatch: pytest.MonkeyPatch,
+                                      tmp_path: Path, assign: dict,
+                                      expected: str) -> None:
+    """#3205: zephyr/Kconfig's default, evaluated by Zephyr's kconfiglib.
+
+    The SDK default comes first, so it must yield to Zephyr's DEBUG and
+    COVERAGE defaults, to an explicit pin, and to an image without the SDK
+    (MCUboot), which keeps -Os.
     """
-    kconfig = (Path(__file__).resolve().parents[2] / "zephyr" / "Kconfig")
-    text = kconfig.read_text(encoding="utf-8")
-    block = ("choice COMPILER_OPTIMIZATIONS\n"
-             "\tdefault SPEED_OPTIMIZATIONS if ALP_SDK\n"
-             "endchoice\n")
-    assert block in text
-    assert text.index(block) < text.index("\nif ALP_SDK\n")
+    kconfiglib = _kconfiglib(monkeypatch, tmp_path)
+    top = tmp_path / "Kconfig"
+    top.write_text(_ZEPHYR_CHOICE.format(
+        alp_kconfig=(_REPO / "zephyr" / "Kconfig").as_posix()), encoding="utf-8")
+    kconf = kconfiglib.Kconfig(str(top), warn=False)
+    for name, value in assign.items():
+        kconf.syms[name].set_value(value)
+    choice = kconf.named_choices["COMPILER_OPTIMIZATIONS"]
+    assert choice.selection is not None
+    assert choice.selection.name == expected
 
 
 def test_size_opt_out_emits_size(tmp_path: Path) -> None:

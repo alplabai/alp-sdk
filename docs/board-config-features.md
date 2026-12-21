@@ -107,12 +107,20 @@ them).
 makes `CONFIG_SPEED_OPTIMIZATIONS` the default of Zephyr's
 `COMPILER_OPTIMIZATIONS` choice for every image that sets
 `CONFIG_ALP_SDK=y`, on every SoM and with GCC or Clang (Zephyr itself
-defaults to -Os, or -Oz on Clang). Measured on an E1M-AEN803 M55-HE
-(#3205): memcpy/memset 5 to 19 times faster, because -O2 links
-picolibc's speed build instead of its byte-loop size build, table CRC
-36 % faster, q15 MAC 33 %, `k_sem` round trip 16 %, for +3972 B of
-text. MCUboot and the other sysbuild images do not set `CONFIG_ALP_SDK`
-and keep Zephyr's -Os. To build a core at -Os instead, add one line:
+defaults to -Os, or -Oz on Clang). It yields to Zephyr's own defaults
+for a `CONFIG_DEBUG` (-Og) or `CONFIG_COVERAGE` (-O0) build. Measured
+on an E1M-AEN803 M55-HE (#3205): memcpy/memset 5 to 19 times faster,
+because -O2 links picolibc's speed build instead of its byte-loop size
+build, table CRC 36 % faster, q15 MAC 33 %, `k_sem` round trip 16 %.
+The cost on an SDK image is about +25 to +33 KB of text on an AEN
+M55-HE app and +84 to +87 KB on an Ethos-U inference app's M55-HP
+image. MCUboot and the other sysbuild images do not set
+`CONFIG_ALP_SDK` and keep Zephyr's -Os.
+
+An image linked into the 256 KB ITCM (an AEN bench overlay with
+`zephyr,flash = &itcm`, or a Flow C RAM-run) has the least room for
+that growth; if it no longer fits, opt it out. To build a core at -Os
+instead, add one line:
 
 ```yaml
     build:
