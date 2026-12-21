@@ -7,6 +7,10 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Added — docs: published CPU benchmarks for the AEN M55-HE (#3200, #3205)
+
+**New `docs/bench/cpu-benchmarks.md` publishes the cycle counts behind the Clang, `-O2` and hand-kernel decisions, measured on the E1M-AEN803 M55-HE.** It carries three dated tables with their method and toolchain versions: the #3200 same-image Clang vs GCC trial (Q15 FIR 162901 vs 54360 cycles, Clang/GCC 0.334 with Helium; CRC-16 0.740; CRC-32 1.000), the #3205 `-O2` vs `-Os` gains, and picolibc's 64 KiB `memset` with the FPU on and off (20549 cycles generic C vs 28733 for `memset-thumb2.S` on GCC 14.3.0, reported as picolibc/picolibc#1520). The page says how to choose `build.compiler`, when `llvm` becomes the default, and how to reproduce with `aen-core-microbench`; it notes that the #3200 harness was a one-off image not in the repository, and that every figure is ITCM/TCM-resident code on one core, not XIP. Linked from the docs index, the Clang section of `docs/getting-started.md`, the `build` row of `docs/board-config-schema.md` and the `aen-core-microbench` README.
+
 ### Changed — Zephyr app images build at `-O2` by default; one line opts back to `-Os` (#3205)
 
 **Every Zephyr image that sets `CONFIG_ALP_SDK=y` now defaults to `CONFIG_SPEED_OPTIMIZATIONS=y` (`-O2`) instead of Zephyr's `CONFIG_SIZE_OPTIMIZATIONS=y` (`-Os`, or `-Oz` on Clang), on every SoM and with either compiler.** Measured with `aen-core-microbench` on an E1M-AEN803 M55-HE (GCC, FPU off): memcpy and memset 5 to 19 times faster, because `-O2` links picolibc's speed build instead of its byte-loop size build; table CRC-32 36 % faster, q15 MAC 33 %, `k_sem` round trip 16 % (that bare benchmark grew by 3972 B; an SDK image grows far more, see the size cost below).

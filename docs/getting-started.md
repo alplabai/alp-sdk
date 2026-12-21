@@ -593,7 +593,9 @@ For SoMs without an EVK board file yet, write your own:
 ### Building with Clang/LLVM (AEN)
 
 Status: experimental, not the default yet (#3200).  GCC
-(`arm-zephyr-eabi`) stays the default and the reference build.
+(`arm-zephyr-eabi`) stays the default and the reference build.  The
+measurements behind the switch are published in
+[bench/cpu-benchmarks.md](bench/cpu-benchmarks.md).
 
 The Zephyr SDK 1.0.1 ships Clang 19 next to GCC, as a separate
 `toolchain_llvm_<host>` archive that extracts to `<sdk>/llvm/`.  Its
