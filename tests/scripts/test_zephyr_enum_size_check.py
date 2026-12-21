@@ -384,8 +384,10 @@ def test_unlinked_bitcode_member_only_warns(t):
     out = _gnu_readelf(t) + f"\nFile: {t.libodd('bc.o')}\n" + GNU_BITCODE
     r = _run(t, _gnu_map(t), out, errors="")
     assert r.returncode == 0, r.stderr
-    assert "did not pull in; ignored" in _flat(r)
-    assert "LLVM bitcode" in _flat(r)
+    flat = _flat(r)
+    assert "did not pull in; ignored" in flat
+    # Named by the `File:` header the unnamed error was attributed to.
+    assert f"{t.libodd('bc.o')}: readelf: Error: This is a LLVM bitcode" in flat
 
 
 def test_linked_bitcode_member_warns_unchecked(t):
@@ -508,6 +510,20 @@ def test_gnu_lto_missing_ir_object_fails(t):
     assert _outputs_gone(t)
 
 
+def test_gnu_lto_skips_linker_script_load(t):
+    """A LOAD of a linker script standing in for a library (`GROUP(...)`)
+    is not an object; readelf would fail on it."""
+    Path(t.isr).write_bytes(b"\x7fELF")
+    script = t.work / "libc.so"
+    script.write_text("GROUP ( libc.a libm.a )\n", encoding="utf-8")
+    m = _gnu_lto_map(t, LTRANS).replace(
+        "LOAD app/libapp.a\n", "LOAD app/libapp.a\nLOAD libc.so\n")
+    r = _run(t, m, _lto_readelf(t))
+    assert r.returncode == 0, r.stderr
+    assert "libc.so" not in _flat(r)
+    assert "app: 4 packed object(s)" in _flat(r)
+
+
 @pytest.mark.parametrize("temp", ["zephyr.elf.lto.o",
                                   "zephyr.elf.lto.main.c.o",
                                   "ld-temp.o", "lto.tmp"])
@@ -618,9 +634,11 @@ def test_real_readelf_packed_object_passes_despite_unpulled_junk(tmp_path):
     assert (tmp_path / "zephyr.elf").exists()
 
 
-def _real_lto_link(tmp: Path, a_flag: str) -> Path:
+def _real_lto_link(tmp: Path, a_flag: str, save_temps: bool = False) -> Path:
     """A real GCC -flto link: b.o calls f() from liba.a(a.o), both IR objects.
-    The map's input sections then all name the deleted ltrans object."""
+    The map's input sections then all name the deleted ltrans object; with
+    `save_temps` (-g -save-temps) the ltrans and early-debug objects are kept,
+    and the ltrans object alone says nothing about liba.a(a.o)."""
     d = tmp / "lto (x)"
     d.mkdir()
     (d / "a.c").write_text(
@@ -630,13 +648,20 @@ def _real_lto_link(tmp: Path, a_flag: str) -> Path:
         "int f(void);\nvoid _start(void) { f(); for (;;) { } }\n",
         encoding="utf-8")
     cc = [_tool("gcc"), "-mcpu=cortex-m55", "-O2", "-flto"]
+    if save_temps:
+        cc.append("-g")
     subprocess.run(cc + [a_flag, "-c", "a.c", "-o", "a.o"], cwd=d, check=True)
     subprocess.run(cc + ["-c", "b.c", "-o", "b.o"], cwd=d, check=True)
     subprocess.run([_tool("ar"), "rcs", "liba.a", "a.o"], cwd=d, check=True)
-    subprocess.run(cc + ["-nostdlib", "-Wl,-Map=lto.map", "b.o", "liba.a",
-                         "-o", "lto.elf"], cwd=d, check=True)
+    link = cc + ["-nostdlib", "-Wl,-Map=lto.map", "b.o", "liba.a",
+                 "-o", "lto.elf"]
+    if save_temps:
+        link.append("-save-temps")
+    subprocess.run(link, cwd=d, check=True)
     text = (d / "lto.map").read_text(encoding="utf-8")
     assert ".ltrans0.ltrans.o" in text and "liba.a(a.o)" in text
+    if save_temps:
+        assert (d / "lto.elf.ltrans0.ltrans.o").exists()
     return d
 
 
@@ -647,6 +672,40 @@ def _run_real_lto(d: Path) -> subprocess.CompletedProcess:
            f"-DALP_ENUM_SIZE_ALLOW={ALLOW}", "-P", str(CHECK)]
     return subprocess.run(cmd, capture_output=True, text=True,
                           encoding="utf-8")
+
+
+@real_readelf
+def test_real_gnu_lto_save_temps_int_ir_member_fails(tmp_path):
+    """The kept ltrans object is packed; the int IR member must still be
+    found through the archive-member list."""
+    d = _real_lto_link(tmp_path, "-fno-short-enums", save_temps=True)
+    r = _run_real_lto(d)
+    assert r.returncode != 0, r.stdout
+    assert f"{(d / 'liba.a').as_posix()}(a.o): int" in _flat(r)
+    assert not (d / "lto.elf").exists()
+
+
+@real_readelf
+def test_real_gnu_lto_save_temps_packed_passes(tmp_path):
+    d = _real_lto_link(tmp_path, "-fshort-enums", save_temps=True)
+    r = _run_real_lto(d)
+    assert r.returncode == 0, r.stderr
+    assert "(LTO: inputs read from" in _flat(r)
+    assert (d / "lto.elf").exists()
+
+
+@real_readelf
+def test_real_gnu_lto_linker_script_load_is_skipped(tmp_path):
+    """Real readelf fails on a `GROUP(...)` script, so it must not be passed
+    one from a LOAD line."""
+    d = _real_lto_link(tmp_path, "-fshort-enums")
+    (d / "libc.so").write_text("GROUP ( liba.a )\n", encoding="utf-8")
+    m = d / "lto.map"
+    m.write_text(m.read_text(encoding="utf-8").replace(
+        "LOAD b.o\n", "LOAD b.o\nLOAD libc.so\n"), encoding="utf-8")
+    r = _run_real_lto(d)
+    assert r.returncode == 0, r.stderr
+    assert "app: 2 packed object(s)" in _flat(r)
 
 
 @real_readelf

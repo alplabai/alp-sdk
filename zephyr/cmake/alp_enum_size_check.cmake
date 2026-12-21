@@ -59,10 +59,13 @@
 # by the time this runs: GNU `<tmp>/ccXXXX.ltrans0.ltrans.o` (plus, with -g,
 # one `<tmp>/ccXXXX.debug.temp.o` early-debug object per input), lld
 # `<output>.lto.o` or `<output>.lto.<input>.o` (older lld: `ld-temp.o`,
-# `lto.tmp`).  Such a name is skipped instead of failing.  The objects that
-# went into it are not in any input-section line:
-#   GNU ld:  they are read from the `LOAD <file>` lines (objects; archives are
-#            skipped) and the "Archive member included to satisfy reference"
+# `lto.tmp`).  Such a name marks the link as LTO whether or not the file is
+# still there (-save-temps keeps it); a missing one is skipped instead of
+# failing, a kept one is checked.  The objects that went into it are not in any
+# input-section line:
+#   GNU ld:  they are read from the `LOAD <file>` lines (ELF objects only;
+#            archives and linker scripts such as `GROUP(...)` are skipped) and
+#            the "Archive member included to satisfy reference"
 #            list (`<archive>(<member>)`, cut at the first double space, where
 #            ld pads before the referencing file).  GCC's LTO objects are ELF
 #            and carry Tag_ABI_enum_size, so they are checked like any other.
@@ -123,10 +126,11 @@ function(_alp_resolve out path)
   set(${out} "${_r}" PARENT_SCOPE)
 endfunction()
 
-# Whether an existing file is an archive (`!<arch>` or thin `!<thin>`).
-function(_alp_is_archive out path)
-  file(READ "${path}" _m LIMIT 7 HEX)
-  if(_m STREQUAL "213c617263683e" OR _m STREQUAL "213c7468696e3e")
+# Whether an existing file is an ELF object (`\x7fELF`), not an archive or a
+# linker script standing in for a library (`GROUP(...)`).
+function(_alp_is_elf out path)
+  file(READ "${path}" _m LIMIT 4 HEX)
+  if(_m STREQUAL "7f454c46")
     set(${out} 1 PARENT_SCOPE)
   else()
     set(${out} 0 PARENT_SCOPE)
@@ -171,11 +175,16 @@ list(REMOVE_DUPLICATES _fields)
 # Linker-made sections, not files.
 list(REMOVE_ITEM _fields "" "linker stubs" "<internal>")
 
-# 1a. LTO temporaries: skipped; under GNU ld the inputs behind them come from
-#     the LOAD lines and the archive-member list.
+# 1a. LTO.  Any LTO-temporary name marks the link as LTO, whether or not the
+#     file is still there: -save-temps keeps it, and it alone does not say
+#     what went into it.  One that is gone is dropped; one that is kept is
+#     checked like any other object.  Under GNU ld the inputs behind it come
+#     from the LOAD lines and the archive-member list.
+set(_lto_names "")
 set(_lto_temps "")
 foreach(_f IN LISTS _fields)
   if(_f MATCHES "${_alp_lto_temp}")
+    list(APPEND _lto_names "${_f}")
     _alp_resolve(_p "${_f}")
     if(NOT _p)
       list(APPEND _lto_temps "${_f}")
@@ -185,7 +194,9 @@ endforeach()
 if(_lto_temps)
   list(REMOVE_ITEM _fields ${_lto_temps})
 endif()
-if(_lto_temps AND NOT _lld)
+if(_lto_names AND NOT _lld)
+  # Objects only: an archive's members come from the member list, and a
+  # linker script standing in for a library is not an input readelf can read.
   file(STRINGS "${ALP_MAP_FILE}" _loads REGEX "^LOAD ")
   list(TRANSFORM _loads REPLACE "^LOAD " "")
   list(TRANSFORM _loads STRIP)
@@ -195,8 +206,8 @@ if(_lto_temps AND NOT _lld)
     endif()
     _alp_resolve(_p "${_f}")
     if(_p)
-      _alp_is_archive(_ar "${_p}")
-      if(_ar)
+      _alp_is_elf(_elf "${_p}")
+      if(NOT _elf)
         continue()
       endif()
     elseif(_f MATCHES "${_alp_lto_temp}")
@@ -351,7 +362,7 @@ foreach(_l IN LISTS _lines)
     endif()
     if(_key MATCHES "\\([^()]+\\)$" AND NOT _linked)
       if(_is_error)
-        list(APPEND _ignored "${_l}")
+        list(APPEND _ignored "${_key}: ${_l}")
       endif()
     elseif(_linked AND _l MATCHES "[Bb]itcode")
       list(APPEND _bitcode "${_key}")
@@ -418,8 +429,8 @@ if(_bitcode)
                   "carries no Arm build attributes, so their enum size was "
                   "not checked:\n  ${_bitcode}")
 endif()
-if(_lto_temps AND _lld)
-  list(JOIN _lto_temps ", " _lto_names)
+if(_lto_names AND _lld)
+  list(JOIN _lto_names ", " _lto_names)
   message(WARNING "alp-sdk enum-size check (alp-sdk#3215): image "
                   "'${ALP_IMAGE}': linked with LTO (${_lto_names}).  lld's "
                   "map does not name the bitcode inputs that went into LTO, "
@@ -453,7 +464,7 @@ if(_bad)
 endif()
 
 set(_how "")
-if(_lto_temps AND NOT _lld)
+if(_lto_names AND NOT _lld)
   set(_how " (LTO: inputs read from the LOAD lines and archive-member list)")
 endif()
 if(_packed EQUAL 0 AND _n_allowed EQUAL 0)

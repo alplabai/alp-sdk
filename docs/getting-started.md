@@ -696,7 +696,9 @@ What to know before you use it:
 
   `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
   CMake cache variables, so `west build ... -- -DALP_SKIP_ENUM_SIZE_CHECK=ON`
-  works too.
+  works too.  With LTO (`build.lto: true`) a Clang build cannot check
+  prebuilt LLVM bitcode inputs, which carry no enum size, and prints a
+  warning saying so; prebuilt ELF objects and archives are still checked.
 - **Orphan sections.**  The link keeps Zephyr's
   `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
   and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,
