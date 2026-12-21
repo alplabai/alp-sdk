@@ -337,10 +337,12 @@ if(CONFIG_USE_RZ_FSP_SCI_B_SPI)
     # expansions.  Clang rejects that under -Werror
     # (-Wcompound-token-split-by-macro); GCC has no such warning.  The macros
     # are vendor headers and expand to the same code either way, so silence
-    # the warning for this vendored FSP file only (alp-sdk#3200).
+    # the warning for the two FSP files built here, r_sci_b_spi.c and
+    # r_dmac_b.c below, only (alp-sdk#3200).
     if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
         set_source_files_properties(
             ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c
+            ${ZEPHYR_HAL_RENESAS_MODULE_DIR}/drivers/rz/fsp/src/rzv/r_dmac_b/r_dmac_b.c
             PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
     endif()
     # SCI7 DMA fast path: the rzv FSP DMAC-B transfer driver.  hal_renesas
