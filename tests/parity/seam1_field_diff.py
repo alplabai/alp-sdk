@@ -318,6 +318,49 @@ def _strip_863_extra_conf_file_arg(plan):
     return plan
 
 
+# alp-sdk #3200 adds `-DALP_REQUESTED_COMPILER=<gnu|llvm>` to every Zephyr
+# slice's command (the configure guard's input), the same class of
+# command-shape delta as the #863 EXTRA_CONF_FILE arg above.  Every oracle
+# board is a default-compiler project, so only the exact `=gnu` form on a
+# `west` command is stripped: `=llvm`, or the arg on a non-Zephyr command,
+# still fails.  KEEP IN LOCKSTEP with tan-cli's vendored copy.
+_REQUESTED_GNU_ARG = "-DALP_REQUESTED_COMPILER=gnu"
+
+
+def _strip_3200_requested_compiler_arg(plan):
+    """Remove the intended #3200 `-DALP_REQUESTED_COMPILER=gnu` arg from
+    every `west` slice command."""
+    for slice_ in plan.get("slices", []) or []:
+        cmd = slice_.get("command")
+        if not (isinstance(cmd, dict) and cmd.get("tool") == "west"
+                and isinstance(cmd.get("args"), list)):
+            continue
+        cmd["args"] = [a for a in cmd["args"] if a != _REQUESTED_GNU_ARG]
+    return plan
+
+
+# alp-sdk #3217 adds `-DALP_PSA_KEY_SLOTS=<n>` to every Zephyr slice's
+# command (the PSA guard's input), empty when board.yaml sets no
+# `security.psa.persistent_slots`.  Same class of command-shape delta as
+# #3200 above.  No oracle board sets that field, so only the exact empty
+# form on a `west` command is stripped: a non-empty count still fails.
+# KEEP IN LOCKSTEP with tan-cli's vendored copy.
+_PSA_KEY_SLOTS_UNSET_ARG = "-DALP_PSA_KEY_SLOTS="
+
+
+def _strip_3217_psa_key_slots_arg(plan):
+    """Remove the intended #3217 empty `-DALP_PSA_KEY_SLOTS=` arg from
+    every `west` slice command."""
+    for slice_ in plan.get("slices", []) or []:
+        cmd = slice_.get("command")
+        if not (isinstance(cmd, dict) and cmd.get("tool") == "west"
+                and isinstance(cmd.get("args"), list)):
+            continue
+        cmd["args"] = [a for a in cmd["args"]
+                       if a != _PSA_KEY_SLOTS_UNSET_ARG]
+    return plan
+
+
 def _drop_artefact_contents(plan):
     """Drop the materialised CONTENT of every artefact, keeping only its
     `path` in the shape check.
@@ -387,6 +430,8 @@ def normalize_plan(plan: dict) -> dict:
     # -- drop it rather than diff it, same treatment as `sdkCommit`.
     normalized.pop("sdkVersion", None)
     normalized = _strip_863_extra_conf_file_arg(normalized)
+    normalized = _strip_3200_requested_compiler_arg(normalized)
+    normalized = _strip_3217_psa_key_slots_arg(normalized)
     normalized = _drop_artefact_contents(normalized)
     # `planPathMode` is itself a #865 addition the oracle predates (like
     # the #863/#871 command-arg addition above) -- drop it rather than diff

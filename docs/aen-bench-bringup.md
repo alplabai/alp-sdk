@@ -476,10 +476,12 @@ refuses (exit 6) any derived base that isn't `0x0`, the ITCM global alias
 (`0x50000000`/`0x58000000`), or SRAM (`0x02xxxxxx`) — a DTCM address slipping
 through is exactly the failure mode this whole section warns about.
 
-> **Reset caveat:** a J-Link reset asserts **SYSRESETREQ**, which reboots the
-> **SES** (not just the M55). Prefer `loadbin`/`go`; don't `reset` mid-loop.
-> **FIXME:** this contradicts the SYSRESETREQ scope claimed below (§Flow D,
-> "only resets the M55, not the SE") — unresolved, needs a silicon check.
+> **Reset caveat:** J-Link `r` / `RSetType 2` reboots the whole device, the
+> **SES** included, not just the M55 (mechanism unverified). Prefer
+> `loadbin`/`go`; don't `reset` mid-loop. An `AIRCR.SYSRESETREQ` write over
+> OpenOCD is ignored on both M55 cores, halted or running (E1M-AEN803, OpenOCD
+> 0.12.0, 2026-12-20, alp-sdk#3201: AIRCR reads `0xFA050000` right after the
+> write), so it is not how a J-Link reset reboots the device.
 
 ### Flow D — J-Link MRAM flash (built-in Alif loader, no SE-UART)
 
@@ -554,10 +556,10 @@ can't re-halt the secure core. Read back a witness with a second `mem32` connect
 reads work while the CPU runs; register reads error out harmlessly).
 
 **Why `RSetType 2` (nRESET pin) is mandatory.** It re-runs the **SE boot ROM**
-(full-chip), which is what loads/verifies/boots the app from MRAM. A plain J-Link reset
-(`AIRCR.SYSRESETREQ`) only resets the M55, not the SE, so the new image wouldn't boot.
-**FIXME:** this contradicts the reset caveat above (Flow C, "reboots the SES, not just
-the M55") — unresolved, needs a silicon check.
+(full-chip), which is what loads/verifies/boots the app from MRAM. What a plain J-Link
+`r` without `RSetType 2` does to the SE is unverified (see the Flow C reset caveat).
+`AIRCR.SYSRESETREQ` is not a substitute: written over OpenOCD it is ignored on both M55
+cores, halted or running (alp-sdk#3201).
 The pin reset also re-enumerates the FT232R SE-UART (shared reset domain) — which is why
 you can't hold `app-write-mram` open across a reset, and why flow D sidesteps the SE-UART
 ISP-window race entirely.

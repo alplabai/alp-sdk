@@ -116,9 +116,9 @@ def shield_define_for_build(project: BoardProject, slice_: Slice,
     if not check(project, slice_) or slice_.os != "zephyr":
         return None
     from .orchestrator import _zephyr_app_dir
-    from .secure import emit_sysbuild_conf, emit_tfm_sysbuild_conf
+    from .secure import emit_sysbuild_conf
     image = None
-    if emit_sysbuild_conf(project) or emit_tfm_sysbuild_conf(project):
+    if emit_sysbuild_conf(project):
         image = _zephyr_app_dir(
             slice_.app, base_dir or project.source_dir or Path.cwd()).name
     return zephyr_shield_define(project, slice_, image)

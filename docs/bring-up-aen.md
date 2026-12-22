@@ -131,7 +131,8 @@ PMIC's `EVENT_00` status register over BRD_I2C.
    same rack — a wrong value on the E8 means wrong target or reversed
    SWD wiring.
 
-   > pyocd works too, but its `-t` target id depends on the installed
+   > pyocd works too (`pip install pyocd`; bootstrap does not install it),
+   > but its `-t` target id depends on the installed
    > `alif_ensemble-cmsis-dfp` CMSIS-pack (do NOT assume an `alif_e8` id).
 
 3. The attach enumerates the core and reads `CPUID`:
@@ -509,8 +510,8 @@ top of the per-subsystem checks.
    BENCH-VERIFIED on the E1M-AEN801 (2026-06-15).  Wrong values =
    wrong target or reversed SWD wiring.  **Finds no core on a fresh
    un-provisioned SoM** (SES holds the M55) — provision first, see
-   [`aen-provisioning.md`](aen-provisioning.md).  pyocd works too but
-   its `-t` id depends on the installed `alif_ensemble-cmsis-dfp` pack.
+   [`aen-provisioning.md`](aen-provisioning.md).  pyocd works too
+   (`pip install pyocd`), but its `-t` id depends on the installed `alif_ensemble-cmsis-dfp` pack.
 
 2. **UART console capture.**  Wire USB-UART to UART0
    (`USB_UART_TXD`/`_RXD`), 115200 8N1, open a terminal and

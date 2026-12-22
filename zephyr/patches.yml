@@ -1084,3 +1084,82 @@ patches:
       includes the old path in isp_wrapper/src/isp_api_wrapper.c, so the ISP
       wrapper stops compiling on 4.5. Fails at build time when absent, so it
       needs no alp_patch_guard entry. Drop when hal_alif targets Zephyr 4.5.
+  - path: hal_alif/0018-jpeg-pick-llvm-library-by-compiler.patch
+    sha256sum: 64a93655afd8180577d440b2bfc8356bbfd5afdc88b699617c694efcf9c74f40
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      drivers/jpeg/CMakeLists.txt links the prebuilt LLVM software-JPEG
+      library only when ZEPHYR_TOOLCHAIN_VARIANT is exactly "llvm". The
+      Zephyr SDK's Clang is selected as zephyr/llvm (or zephyr plus
+      -DTOOLCHAIN_VARIANT_COMPILER=llvm), where the variant is "zephyr", so
+      a Clang build silently linked libjpeg_hantro_sw_gcc.a. The patch tests
+      CMAKE_C_COMPILER_ID ("Clang" for every way of selecting it). Zephyr
+      v4.5.0 has no cmake/toolchain/llvm directory, so the old
+      `ZEPHYR_TOOLCHAIN_VARIANT STREQUAL "llvm"` branch can never match the
+      Zephyr SDK's Clang. Silent when absent, so alp_patch_guard.cmake
+      checks it (alp-sdk#3200). Upstream to hal_alif then drop.
+  - path: hal_alif/0019-isp-check-pixel-format-before-narrowing.patch
+    sha256sum: 5d754d4c4c205602eb9d61b351c5694ce684ce06469facee273712788c9b86ba
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-21
+    upstreamable: true
+    comments: |
+      isp_vsi_update_cfg() stored isp_pixelfmt_from_fourcc()'s -1 (an
+      unsupported fourcc) in a PIXEL_FORMAT_E field and then compared the
+      field with -1. With -fshort-enums (the arm-zephyr-eabi GCC default,
+      and alp_clang.cmake under Clang) that enum is an unsigned byte, so the
+      check never fired and the ISP library got format 255 instead of the
+      wrapper returning -ENOTSUP. Clang refuses the comparison under -Werror
+      (-Wtautological-constant-out-of-range-compare), which is how
+      alp-sdk#3200's Clang sweep found it. The patch tests the int before
+      storing it. Silent under GCC when absent, so alp_patch_guard.cmake
+      checks it. Upstream to hal_alif then drop.
+  - path: zephyr/0007-video-buffer-pool-section-name-unquoted.patch
+    sha256sum: 899a7ca4ae5e88ee04e31c002513ff867e98d926325a5ec48273602029c12c66
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      subsys/video/buffer.c passes the Kconfig string
+      CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME (already a quoted literal,
+      "SRAM0" on the AEN apps) to Z_GENERIC_SECTION(), which stringifies it
+      again. GNU as strips the extra quotes; Clang keeps them, so the pool
+      lands in a section literally named "SRAM0" with quotes, which no
+      linker script rule matches. lld then places it as an orphan:
+      aen-isp-regcheck failed with `section '"SRAM0"' will not fit in
+      region 'FLASH'`, and an app whose pool fits gets its camera buffers in
+      memory the DMA may not reach. The patch uses the string as the
+      section name directly; GCC sees the same name as before. Harmless
+      under GCC and only an lld warning under Clang when the pool fits, so
+      alp_patch_guard.cmake checks it (alp-sdk#3200). The same pattern is
+      in drivers/video/video_stm32_venc.c:55 and
+      tests/drivers/display/display_read_write/src/main.c:20, which no
+      alp-sdk board builds; an upstream fix should cover all three.
+      Upstream to Zephyr then drop.
+  - path: zephyr/0008-llvm-bintools-s19-without-srec-len.patch
+    sha256sum: 36fdeb6cac726a393722d1f0c7d1f6546f94e43f9427fd9d96b8beb7b658068c
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-22
+    upstreamable: true
+    comments: |
+      cmake/bintools/llvm sets elfconvert_flag_srec_len to --srec-len=,
+      which llvm-objcopy does not accept, so every Clang build with
+      CONFIG_BUILD_OUTPUT_S19 (the RZ/V2N SoC default, so every V2N and
+      V2M CM33 image) failed after the link with `llvm-objcopy: error:
+      unknown argument '--srec-len=1'`. The patch empties the llvm flag
+      and adds the record length to the S19 conversion only when the
+      bintools has a flag for it. GCC builds are unchanged. A missing
+      patch fails the build, so alp_patch_guard.cmake needs no entry
+      (alp-sdk#3200). Upstream to Zephyr then drop.

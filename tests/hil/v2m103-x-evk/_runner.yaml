@@ -25,14 +25,8 @@
 # UIO: v2m103-rpmsg-echo-uio (needs the CM33 rpmsg-v2n image flashed and a
 # DSW1 mode 2 (xSPI) boot -- the mode 1 eMMC-boot BL2 does not start the CM33).
 #
-# NOTE: E1M-V2M101's OWN catalogue entry declares the same 4 GB
-# dram_mbit as this SKU, yet V2M101 currently ships the family-default
-# 8 GB (D16S32) bootloader DDR config, unchanged by the x103 firmware
-# pack work. DECIDED (maintainer, 2026-09-24): firmware stays D16S32 for
-# V2M101. Whether the catalogue or the firmware reflects V2M101's real
-# production DRAM part/tier remains undecided and is a PRODUCTION
-# BLOCKER (see the OPEN comment in meta-alp-sdk's e1m-v2m101-a55.conf and
-# trusted-firmware-a_%.bbappend). Don't read this comment as settling it.
+# NOTE: E1M-V2M101 ships the same 4 GB part and the same D8S32 BL2 DDR
+# config as this SKU (#2991).
 
 schema_version: 1
 board: alp_e1m_v2m103_m33_sm

@@ -96,8 +96,6 @@
 			cam0_csi_in: endpoint {
 				remote-endpoint = <&cam0_sensor_out>;
 				data-lanes = <1 2>;
-				/* clock + data lanes; the connector's `lane_polarity` (rzg2l-csi2 patch 0017). */
-				lane-polarities = <1 1 1>;
 			};
 		};
 	};

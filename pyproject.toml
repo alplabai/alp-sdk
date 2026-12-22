@@ -45,9 +45,10 @@ model-compile = [
 ]
 # Customer-facing MCP (Model Context Protocol) server -- exposes the SDK
 # catalog + validator/emit runtime to an MCP-capable agent.  Optional: only
-# needed to run the `alp-mcp` stdio server.
+# needed to run the `alp-mcp` stdio server.  mcp 2.x renamed FastMCP to
+# `mcp.server.mcpserver.MCPServer`; the server uses the 2.x API only.
 mcp = [
-    "mcp>=1.2",
+    "mcp>=2.3",
 ]
 
 # No `alp` console-script, and no `python -m alp_cli <verb>` front door

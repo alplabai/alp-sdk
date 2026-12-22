@@ -10,3 +10,45 @@ tests:
     tags:
       - alp-sdk
       - dsp
+  # Same tests on the CMSIS-DSP kernels (#3203).
+  alp_sdk.dsp.chain.cmsis:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags:
+      - alp-sdk
+      - dsp
+  # DSP-extension (QEMU Cortex-M33; an521 cpu1 is the core built with
+  # DSP, and only runs tests tagged arm) and Helium (QEMU Cortex-M55)
+  # builds.  Some tests keep 1024-point sample/bin arrays on the stack,
+  # over the 1 KB default ZTEST stack on these boards.
+  alp_sdk.dsp.chain.cmsis.m33:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_ZTEST_STACK_SIZE=16384
+    platform_allow:
+      - mps2/an521/cpu1
+    integration_platforms:
+      - mps2/an521/cpu1
+    timeout: 600
+    tags:
+      - alp-sdk
+      - arm
+      - dsp
+  alp_sdk.dsp.chain.cmsis.m55:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_FPU=y
+      - CONFIG_ZTEST_STACK_SIZE=16384
+    platform_allow:
+      - mps3/corstone300/an547
+    integration_platforms:
+      - mps3/corstone300/an547
+    timeout: 600
+    tags:
+      - alp-sdk
+      - dsp

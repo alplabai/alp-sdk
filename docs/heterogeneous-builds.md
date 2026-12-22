@@ -350,8 +350,9 @@ original planner as the reference/parity producer:
 4. `tan` writes the planner's shared generated artefacts
    (`generated/alp/system_ipc.h`, `generated/dts-reservations.dtsi`,
    `generated/dts-partitions.dtsi`, plus `generated/storage_mount_table.c`
-   when `storage:` declares a mountable partition, and the sysbuild / TF-M
-   conf files when their emit is non-empty).
+   when `storage:` declares a mountable partition, and `alp_sysbuild.conf`
+   when `boot:` is set; TF-M has no shared file, its lines ride the `/ns`
+   core's `alp.conf`).
 5. `tan` materialises the helper-MCU artefacts (GD32, CC3501E) the
    plan registers.
 6. `tan` dispatches slice builds in parallel (`west` / `bitbake` /
@@ -398,7 +399,10 @@ single derived projection of `board.yaml` — one `slices[]` entry per
 per-core image (its `os`, `build_dir`, `output_artefact`,
 `board`/`machine`, and `flash_method`/`flash_args`, plus the optional
 `flash_method_resolved` a flasher records when it dispatched to a different
-backend than the declared `flash_method`), plus the `ipc:`
+backend than the declared `flash_method`, and `enum_size: packed` on each
+`arm-zephyr-eabi` Zephyr slice: the enum layout the image is built for,
+a plan-time value the post-link check holds each build to, not a
+measurement, #3215), plus the `ipc:`
 links, `helper_mcus:`, the resolved `storage:` partitions, and the
 `memory:` region table those last two refer INTO by name
 (`ipc[].carve_out_region` and `storage[].flash_device` each name a
@@ -456,7 +460,11 @@ and the `-DPython3_EXECUTABLE=` / `-DEXTRA_CONF_FILE=` (or, on a `--sysbuild` sl
 `-D<image>_EXTRA_CONF_FILE=`, where `<image>` is the basename of the app
 directory; if that directory is the project root the name depends on the
 root's directory name, so a consumer that relocates the root must re-derive
-the prefix from the substituted app dir) /
+the prefix from the substituted app dir -- and the same `<image>` prefix on
+the slice's other image-scoped args, `-D<image>_ZEPHYR_TOOLCHAIN_VARIANT=`
+(`build.compiler: llvm`, #3200) and `-D<image>_SHIELD=` (`cameras:`); a
+stale `<image>_ZEPHYR_TOOLCHAIN_VARIANT` is ignored by Zephyr, and the
+`-DALP_REQUESTED_COMPILER` guard then fails the configure) /
 `-DSB_CONF_FILE=` / `west build`-appdir command args — is instead a
 literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}` token, so the
 same plan is reusable across checkouts rather than baking in this

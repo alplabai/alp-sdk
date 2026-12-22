@@ -95,7 +95,7 @@ static alp_hw_info_t make_info(const char *hw_rev)
 
 	memset(&info, 0, sizeof(info));
 	if (hw_rev != NULL) {
-		strncpy(info.som_hw_rev, hw_rev, sizeof(info.som_hw_rev) - 1u);
+		memcpy(info.som_hw_rev, hw_rev, MIN(strlen(hw_rev), sizeof(info.som_hw_rev) - 1u));
 	}
 	return info;
 }

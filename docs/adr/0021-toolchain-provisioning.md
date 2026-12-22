@@ -6,6 +6,233 @@ correction, and the item-2 injection-set / dtc-gperf corrections.
 Date: 2026-07-25
 Deciders: alpCaner
 
+## Amendment (2026-12-21 — a post-link check holds every Zephyr Arm image to packed enums)
+
+#3215. One compiler per project (below) keeps the cores' enum sizes equal
+only while every Clang object comes through `alp_clang.cmake`. A library
+prebuilt with Clang, or out-of-tree code compiled without `-fshort-enums`,
+has 4-byte enums. lld does not compare the Arm build attribute
+`Tag_ABI_enum_size` and GNU ld only warns, so it links.
+
+- **The check.** `zephyr/cmake/alp_enum_size_guard.cmake` adds a post-build
+  command (Zephyr's `extra_post_build_commands`) to every AArch32 image built
+  with GCC or Clang in a workspace that has the alp-sdk module, MCUboot
+  included, whether or not it sets `CONFIG_ALP_SDK`. After the final link,
+  `alp_enum_size_check.cmake` runs the toolchain's `readelf -A`
+  (`arm-zephyr-eabi-readelf` or `llvm-readelf`, both formats parsed) on every
+  object and archive member the link map names, and fails the build when one
+  is not "Packed", naming each such object. Objects with no tag (assembly) or
+  tag 0 are ignored. Every failure deletes the image files (`zephyr.elf`,
+  `.hex`, `.bin` and the other flashable formats), so nothing flashable is
+  left from a rejected image and the next build links and checks again.
+- **Fails rather than skips.** The input field of each map line is read
+  whole, so paths with spaces and parentheses (`OneDrive - Alp Lab`,
+  `Program Files (x86)`) work. A map input that does not exist (relative
+  paths are tried against the build directory and `build/zephyr`, where the
+  Ninja and Makefile generators link), a map with no input, or a readelf
+  error fails the build. The one exception is a readelf error on an archive
+  member the linker did not pull in (GNU readelf exits 1 on a non-ELF member),
+  which only warns. An image whose inputs carry no tag at all warns. A
+  missing link map fails too.
+- **LTO.** With `CONFIG_LTO` the map's input sections name the LTO code
+  generator's object, a deleted linker temporary (GNU `*.ltrans0.ltrans.o`
+  and, with `-g`, `*.debug.temp.o`; lld `<output>.lto.o`); those names are
+  skipped, any other missing input still fails. With GNU ld the inputs are
+  read from the map's `LOAD` lines and archive-member list instead; GCC's
+  LTO objects are ELF and carry the tag. lld's map names no input that went
+  into LTO and Clang's LTO objects are LLVM bitcode with no build
+  attributes, so a Clang LTO image warns that they were not checked and
+  passes: every source the build compiles gets `-fshort-enums`, and only a
+  prebuilt bitcode library escapes it. Linked
+  bitcode that readelf meets warns the same way; unlinked bitcode archive
+  members are ignored like any other unlinked member.
+- **Packed everywhere, not a cross-core comparison.** The issue proposed
+  recording each image's measured enum size and having the orchestrator
+  refuse cores that disagree. Instead every image is held to Packed: GCC is
+  Packed by default and `alp_clang.cmake` makes Clang Packed, so cores agree
+  without a cross-image step. The system manifest records the layout each
+  image is built for: each `os: zephyr` slice with toolchain
+  `arm-zephyr-eabi` gains the optional `enum_size: packed` (additive under
+  `schema_version` 1). It is a plan-time value, not a measurement; the
+  post-link check is what fails a build that breaks it.
+- **Why the link map.** Zephyr builds the final link's library list from
+  generator expressions and target properties that are final only at
+  generate time. The map, written by GNU ld and lld alike, names exactly the
+  inputs that reached the image, prebuilt archives included, and leaves out
+  archive members nobody referenced. The ELF's own attribute section is no
+  use: the linker merges the inputs' values and drops the odd one.
+- **Allowed by default:** the Clang toolchain's runtime libraries (`libc.a`,
+  `libm.a`, `libc++.a`, `libc++abi.a`, `libunwind.a`, `libclang_rt.*.a`) and
+  hal_alif's `libjpeg_hantro_sw_llvm.a`, which are 4-byte-enum builds that
+  `alp_clang.cmake` checked for enums crossing into the image.
+  `-DALP_ENUM_SIZE_ALLOW_EXTRA=<regex>` allows more file names after the same
+  review; `-DALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.
+- **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1: a Clang
+  `aen-mcuboot-smoke` sysbuild build passes (application: 267 Packed inputs
+  plus 60 allowed from `libc.a` and `libclang_rt.builtins.a`; GCC MCUboot:
+  138 Packed), GCC `aen-core-microbench` (109) and `edgeai-vision-aen` (548,
+  links TensorFlow Lite Micro) builds pass, and an application linking an
+  archive under `odd dir (x)/` with one object compiled by Clang without
+  `-fshort-enums` fails naming `libodd.a(odd.o): int` and leaves no
+  `zephyr.elf`, `.hex` or `.bin`. The check takes 0.20 s on
+  `edgeai-vision-aen`'s 1977468-byte map.
+
+## Amendment (2026-12-20 — project-wide `build.compiler` selects LLVM; the plan names the components)
+
+#3200 step 3. The compiler is chosen once per project with a new field, not
+with `toolchain`:
+
+- **`build.compiler: gnu | llvm`**, top level in board.yaml. Absent means
+  `gnu`. `llvm` moves every Zephyr core of the project to the Zephyr SDK's
+  Clang; Yocto and bare-metal cores ignore the field (no error). There is no
+  per-core `cores.<core>.compiler` and no SoM `topology.<core>.compiler`
+  default: both schemas refuse the key.
+- **Why one compiler per project.** Cores of one system share C structures
+  over IPC. GCC and Clang disagree on ABI details unless every flag lines up
+  (Zephyr v4.5.0 passes no `-fshort-enums` for `zephyr/llvm`, while
+  `arm-zephyr-eabi-gcc` has it on by default; only alp-sdk's
+  `alp_clang.cmake` makes the enum sizes match). One compiler for every core
+  keeps the ABI identical across cores. It is also the one setting a
+  customer learns; a SoM vendor does not offer a mixed-compiler system.
+- **`toolchain` is not the compiler.** `toolchain` keeps meaning the target
+  identity (`arm-zephyr-eabi`, `poky-glibc`), which feeds `targetTriple`,
+  `-DALP_TOOLCHAIN=`, the system manifest and the build receipt.
+  `toolchain: llvm` (or `clang`, `zephyr/llvm`) used to be accepted and still
+  built with GCC; the loader now refuses it and points at `build.compiler:
+  llvm`. The previous amendment's "per-core `toolchain: zephyr/gnu` escape
+  hatch" becomes the project-wide `build.compiler: gnu`.
+- **The variant is image-scoped, not slice env.** Zephyr v4.5.0 has no
+  `cmake/toolchain/llvm`; the Zephyr SDK's Clang is
+  `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which Zephyr splits into
+  `ZEPHYR_TOOLCHAIN_VARIANT=zephyr` plus `TOOLCHAIN_VARIANT_COMPILER=llvm`.
+  For a sysbuild slice the plan passes
+  `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, which only the
+  application image reads, so MCUboot and every other sysbuild image stay on
+  GCC. A slice env variable would have reached every image. Without sysbuild
+  it is the plain
+  `-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`.
+- **A configure guard checks the result.** Every Zephyr slice, gnu or llvm,
+  passes `-DALP_REQUESTED_COMPILER=<gnu|llvm>` (global, not image-prefixed).
+  `zephyr/cmake/alp_compiler_guard.cmake` reads it with `zephyr_get(...
+  SYSBUILD LOCAL)` (the main image only) and fails the configure when the
+  image configured a different compiler: a stale `CMakeCache.txt` in either
+  direction (measured: a build dir configured for llvm, re-run with the gnu
+  plan, fails instead of quietly building with Clang), a variant set in the
+  environment, or an image prefix that names the wrong image. It also fails a
+  non-main sysbuild image (MCUboot) that configured Clang unrequested;
+  `-DALP_SKIP_COMPILER_CHECK=ON` opts out of that rule. With a `gnu` request
+  or none, the guard does not judge two kinds of toolchain: host toolchains
+  (native_sim) pass silently, and any compiler other than GCC or Clang
+  (armclang, IAR) passes with a CMake warning, so a customer's supported
+  Zephyr toolchain keeps building. An `llvm` request is always checked, so it
+  never builds quietly with GCC or another compiler.
+- **The plan names the toolchain components.** An llvm slice carries
+  `toolchain.variant: "zephyr/llvm"`, `toolchain.compiler: "clang"` and
+  `toolchain.components: ["minimal-sdk", "arm-zephyr-eabi-toolchain",
+  "llvm-toolchain"]` (ids from `metadata/toolchains.json`), and the plan
+  carries `executionPolicy.missingToolchainComponent: "fail"`. tan picks an
+  SDK directory that has every listed component, and fails, never skips, when
+  none does. These keys are additive under build-plan `schemaVersion` 1 and
+  are emitted only when a slice selects `llvm`. A plan with no llvm core
+  differs from before only by the `-DALP_REQUESTED_COMPILER=gnu` command arg.
+- **Measured** on Zephyr v4.5.0 + Zephyr SDK 1.0.1 for
+  `examples/aen/aen-mcuboot-smoke` on `alp_e1m_aen801_m55_he` with MCUboot:
+  the application image's `CMakeCache.txt` has
+  `CMAKE_C_COMPILER=<sdk>/llvm/bin/clang` and `TOOLCHAIN_VARIANT_COMPILER=llvm`;
+  MCUboot's has `<sdk>/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc` and
+  `TOOLCHAIN_VARIANT_COMPILER=gnu`.
+- **TF-M.** No AEN, V2N or V2M board target in this repo builds TF-M. Zephyr
+  v4.5.0's `BUILD_WITH_TFM` depends on `TRUSTED_EXECUTION_NONSECURE` and a
+  `TFM_BOARD`, which only non-secure (`/ns`) board targets on its list have;
+  no `alp_e1m_*` board has one. Should one gain it, Zephyr builds TF-M from
+  inside the application image with the application's compiler
+  (`modules/trusted-firmware-m/CMakeLists.txt` picks `toolchain_ATFE.cmake`
+  from `<sdk>/llvm/bin` for `TOOLCHAIN_VARIANT_COMPILER=llvm`), so TF-M would
+  follow `build.compiler`, not stay on GCC. board.yaml `security.psa.tfm:
+  true` therefore takes effect only on a `/ns` target with a `TFM_BOARD`,
+  which none of our boards has; when TF-M is built, it follows
+  `build.compiler`.
+- **Corrections to the amendment below** (LLVM toolchain pinned, kept as
+  history): TF-M does not stay on GCC on Zephyr v4.5.0, it follows
+  `build.compiler`; the per-core `toolchain: zephyr/gnu` escape hatch is now
+  the project-wide `build.compiler: gnu`; and "a core selects
+  `zephyr/llvm`" now means the project sets `build.compiler: llvm`.
+
+GCC stays the default. Changing the default to `llvm` is #3200 step 5.
+
+## Amendment (2026-12-20 — the Zephyr SDK LLVM toolchain is pinned; tan must install it)
+
+`metadata/toolchains.json` now pins a third component, `llvm-toolchain`: the
+Zephyr SDK 1.0.1 LLVM/Clang toolchain, one row per host, at the same upstream
+`baseUrl` (#3200 step 2). Sizes are the GitHub release-asset sizes; sha256
+values are copied from upstream's `sha256.sum` for v1.0.1.
+
+| Host | Archive | Size (bytes) |
+|---|---|---|
+| `linux-x86_64` | `toolchain_llvm_linux-x86_64.tar.xz` | 263061912 |
+| `windows-x86_64` | `toolchain_llvm_windows-x86_64.7z` | 300884587 |
+| `macos-aarch64` | `toolchain_llvm_macos-aarch64.tar.xz` | 284398880 |
+
+Each archive extracts to one top-level `llvm/` directory, which belongs at
+`<sdk>/llvm/` beside `gnu/`. Upstream's `toolchain_llvm_linux-aarch64.tar.xz`
+is left out for the same reason as the GNU linux-aarch64 archive: nothing
+here reads it. The three rows above are an exception to the manifest's "add
+a row only once something reads it" rule: they land ahead of their readers,
+which are named and scheduled — tan-cli's toolchain install (#3200 step 2)
+and the `zephyr/llvm` CI leg (#3200 step 4).
+
+What this changes:
+
+- **Tier and licence.** Tier A, like the other rows: a sha256-verified
+  hermetic archive with no elevation. `licence` is null: sdk-ng builds the
+  archive from its `llvm` and `picolibc` submodules, so it has no single SPDX
+  id (the #1603 rule). It is roughly 2.6x to 3.8x the GNU `arm-zephyr-eabi`
+  archive for the same host; upstream ships one LLVM archive per host, not
+  one per target as it does for GNU.
+- **GNU stays installed.** `arm-zephyr-eabi` is still needed for `gdb`,
+  MCUboot and TF-M (which stay on GCC), and the per-core
+  `toolchain: zephyr/gnu` escape hatch. Installing LLVM never replaces it.
+- **tan must install it, and a missing LLVM fails.** tan does not install it
+  yet (tan-cli follow-up). tan's toolchain phase must download and verify the
+  `llvm-toolchain` row the same way it does the GNU row (2026-10-21
+  Amendment). Until the default flips in #3200 step 5, tan installs LLVM only
+  when a core selects `zephyr/llvm`. Once a core uses `zephyr/llvm` (selected,
+  or by default), a missing or hash-mismatched LLVM toolchain fails `tan
+  bootstrap` and `tan build`; it is never skipped with a warning.
+- **Measure before tan ships the install.** `measuredFootprint.extractedBytes`
+  covers the GNU install only. The extracted size of `llvm/` must be measured
+  and recorded there before tan installs LLVM, or tan's disk-space preflight
+  undercounts what the install needs. **Now measured** (2026-12-20, #3200
+  step 3): `du -sb llvm/` of each pinned archive is in
+  `measuredFootprint.extractedBytes.llvmToolchain` -- linux-x86_64
+  1735066632 B, windows-x86_64 2586074070 B, macos-aarch64 2187223758 B (the
+  macOS figure was measured on ext4, not APFS). The longest path inside
+  `llvm/` is 168 characters in the linux and windows archives, which
+  matters for Windows' 260-character limit once the store prefix is added.
+  `scripts/check_toolchain_lock.py` fails a host that has an
+  `llvm-toolchain` row but no figure. Method and file counts are in
+  `measuredFootprint.notes`.
+- **Pin, don't rehost** is unchanged: origin URL plus sha256, no mirror.
+- **The default compiler is still GCC.** No core selects `zephyr/llvm` until
+  #3200 step 5; this amendment only pins the toolchain.
+- **Needs tan 0.9.0-rc2 or later.** From tan 0.9.0-rc2 the toolchain stamp
+  covers only the rows tan installs for the running host (tan-cli#1634,
+  #1635), so adding the `llvm-toolchain` rows leaves existing installs valid.
+  An older tan's `ToolchainManifest.digest()` hashes the whole of
+  `metadata/toolchains.json`, so this edit makes its `tan bootstrap` stamp
+  stale although the version is still 1.0.1: `tan doctor` reports the
+  toolchain check failing against a different pin, and `tan build` stops
+  injecting `ZEPHYR_SDK_INSTALL_DIR`, so configure can fail unless another
+  Zephyr SDK is visible. With an older tan, re-run `tan bootstrap` once; it
+  downloads the minimal bundle and the GNU toolchain again.
+
+## Amendment (2026-12-18 — bootstrap installs `requirements-base.txt`)
+
+Where the Context below says `tan bootstrap` installs Zephyr's
+`requirements.txt`, it now installs `requirements-base.txt` plus the
+`pip.sdkExtras` list, both named in `metadata/bootstrap.json`. Since Zephyr
+v4.5.0 the full file needs a C compiler on Linux and macOS (#3188).
+
 ## Amendment (2026-10-21 — Lane 1 P1: tan downloads the pinned archives itself, not `west sdk install --install-dir`)
 
 Since tan-cli#1558 (tan-cli#1556), `tan bootstrap`'s toolchain phase downloads

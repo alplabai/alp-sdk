@@ -11,6 +11,27 @@
 # without it.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_patch_guard.cmake)
 
+# Clang on Cortex-M (alp-sdk#3200): use GCC's enum size (-fshort-enums).  No
+# effect on a GCC build.  Before the CONFIG_ALP_SDK early return because the
+# GCC-built prebuilts it matches are linked whether or not CONFIG_ALP_SDK is
+# set; alp_clang.cmake has the details.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
+
+# board.yaml `compiler:` guard (alp-sdk#3200): fail when an image's compiler is
+# not the one requested (stale cache, inherited variant) or MCUboot ended up on
+# Clang.  Before the CONFIG_ALP_SDK early return: MCUboot does not set it.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_compiler_guard.cmake)
+
+# Post-link enum-size check (alp-sdk#3215): fail when a linked object's enums
+# are not packed (a Clang object built without -fshort-enums), GCC or Clang
+# image alike (opt-out -DALP_SKIP_ENUM_SIZE_CHECK=ON).  Before the
+# CONFIG_ALP_SDK early return, like alp_clang.cmake.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_enum_size_guard.cmake)
+# board.yaml `security.psa:` guard (alp-sdk#3217): fail when a requested
+# CONFIG_BUILD_WITH_TFM / CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT did not survive
+# Kconfig.  Before the CONFIG_ALP_SDK early return: alp.conf applies either way.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_psa_guard.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits
@@ -311,6 +332,19 @@ if(CONFIG_USE_RZ_FSP_SCI_B_SPI)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi)
+    # hal_renesas's R_BSP_MODULE_START/STOP wrap a `{ ... }` block macro in
+    # parentheses, a GNU statement expression split across two macro
+    # expansions.  Clang rejects that under -Werror
+    # (-Wcompound-token-split-by-macro); GCC has no such warning.  The macros
+    # are vendor headers and expand to the same code either way, so silence
+    # the warning for the two FSP files built here, r_sci_b_spi.c and
+    # r_dmac_b.c below, only (alp-sdk#3200).
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c
+            ${ZEPHYR_HAL_RENESAS_MODULE_DIR}/drivers/rz/fsp/src/rzv/r_dmac_b/r_dmac_b.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
     # SCI7 DMA fast path: the rzv FSP DMAC-B transfer driver.  hal_renesas
     # ships it for rzv2n (src/rzv/r_dmac_b + the SCI7 RXI/TXI trigger events in
     # bsp/mcu/rzv2n/bsp_dmac.h) and does compile it under
@@ -348,6 +382,12 @@ if(CONFIG_USE_RZ_FSP_MHU_B)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # ipc_service backend for the V2N/V2M CM33 <-> A55 rpmsg link, so <alp/rpc.h>
@@ -376,6 +416,12 @@ if(CONFIG_USE_RZ_FSP_WDT_RZV)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # Alif Ensemble ARM MHUv2 inter-core mailbox driver -- vendor-ext,
@@ -752,7 +798,8 @@ endif()
 # "verisilicon,hantro-vc9000e-jpeg"), vendored from the Apache-2.0 zephyr_alif
 # fork (drivers/video/jpeg_hantro_vc9000e.c) @ d8eed1926407087dff150a1c4d25ba586d775746
 # (branch main) and PORTED to the v4.4 video API by Alp Lab AB.  Links the
-# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB.
+# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB
+# (libjpeg_hantro_sw_llvm.a in a Clang build, zephyr/patches/hal_alif/0018).
 # ADR 0017 Tier-2 (INTERIM).
 zephyr_library_sources_ifdef(CONFIG_VIDEO_JPEG_HANTRO_VC9000E
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/video/jpeg_hantro_vc9000e.c)

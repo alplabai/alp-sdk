@@ -195,6 +195,19 @@
       }
     },
 
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Project-wide build settings.  Per-core build choices (`optimization`, `lto`) stay under `cores.<id>.build:`.",
+      "properties": {
+        "compiler": {
+          "type": "string",
+          "enum": ["gnu", "llvm"],
+          "description": "The project's compiler family (issue #3200); absent means `gnu`.  `llvm` builds the application image of every Zephyr core with the Zephyr SDK's Clang/LLVM toolchain; Yocto and bare-metal cores ignore it.  One compiler per project, with no per-core or SoM-level choice, so cores that share structures over IPC agree on their C ABI (enum size, struct layout).  Under sysbuild only the application image switches: `--emit build-plan` passes the image-scoped `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`, so MCUboot and other sysbuild images stay on GCC.  Every Zephyr slice also gets `-DALP_REQUESTED_COMPILER=<gnu|llvm>`, which the alp-sdk Zephyr module checks against the compiler the image actually configured.  `llvm` needs the `llvm-toolchain` component of metadata/toolchains.json installed next to the GNU one; the plan lists it in `slices[].toolchain.components`."
+        }
+      }
+    },
+
     "diagnostics": {
       "type": "object",
       "additionalProperties": false,
@@ -210,6 +223,11 @@
           "enum": ["error", "warn", "info", "debug", "trace"],
           "default": "info",
           "description": "Default log level for every Alp SDK module that does not appear in `modules:` below."
+        },
+        "log_mode": {
+          "type": "string",
+          "enum": ["minimal", "immediate", "deferred"],
+          "description": "Logging mode for every Zephyr slice.  Emits exactly one member of Zephyr's LOG_MODE choice: `minimal` -> CONFIG_LOG_MODE_MINIMAL=y (printk-backed, smallest footprint), `immediate` -> CONFIG_LOG_MODE_IMMEDIATE=y (formatted in the caller's context), `deferred` -> CONFIG_LOG_MODE_DEFERRED=y (buffered, processed by the log thread).  Omit to keep the board default: the generated E1M-AEN Zephyr boards default to `minimal` (zephyr/boards/alp/e1m_aen*/Kconfig.defconfig), other silicon boards to Zephyr's `deferred`, native_sim to `immediate`.  On E1M-AEN, `deferred` prints nothing at all when main() never yields: the log thread starves and printk goes through the same queue (issue #1373).  Refused when it contradicts a LOG_MODE_* assignment in the app's prj.conf / boards/*.conf.  Ignored on Yocto slices."
         },
         "console": {
           "type": "string",
@@ -265,32 +283,34 @@
         "psa": {
           "type": "object",
           "additionalProperties": false,
-          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator emits a TF-M sysbuild child-image overlay at `build/sysbuild/tfm/tfm.conf` (SB_CONFIG_TFM + CONFIG_PSA_CRYPTO_*); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).",
+          "description": "PSA Crypto persistent-key storage.  See docs/security-audit-plan.md and ADR-0010 + ADR-0013 for the cross-core trust-boundary discussion.  When `tfm: true` the orchestrator appends `CONFIG_BUILD_WITH_TFM=y` to the alp.conf of each Zephyr core on a non-secure (`/ns`) board target, and refuses the flag when there is no such core (#3217); `tfm: false` keeps PSA Crypto entirely non-secure (mbedTLS-only).  `persistent_slots` becomes CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT; `its_storage`, `ps_storage` and a non-`none` `attestation_root` are refused until #3218 wires them.  A configure-time guard (zephyr/cmake/alp_psa_guard.cmake) fails the build when Kconfig drops either emitted value.",
           "properties": {
             "persistent_slots": {
               "type": "integer",
-              "minimum": 0,
+              "minimum": 1,
+              "maximum": 65535,
+              "$comment": "65535: far above any realistic table (Zephyr's Kconfig help puts each slot at ~40 B of RAM plus, with static slots, the largest enabled key, so 65535 slots is >= 2.5 MiB) and well inside Mbed TLS's hard ceiling, where static slots are keyed by volatile key id from PSA_KEY_ID_VENDOR_MIN 0x40000000 up to MBEDTLS_PSA_KEY_ID_BUILTIN_MIN 0x7fff0000 (0x3fff0000 ids).  It also keeps the value inside alp_psa_guard.cmake's 9-digit limit.",
               "default": 16,
-              "description": "Number of PSA Crypto persistent key slots (emits CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT)."
+              "description": "Number of key slots in Mbed TLS's PSA Crypto core (persistent and volatile keys share them): emits CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT (Zephyr v4.5.0 default 16) into the alp.conf of every Zephyr core visibly building PSA Crypto (`libraries: [mbedtls]`, or CONFIG_PSA_CRYPTO=y in the app's prj.conf), and passes -DALP_PSA_KEY_SLOTS on every Zephyr slice so zephyr/cmake/alp_psa_guard.cmake fails the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C with another count.  A value other than 16 is refused when no core visibly builds PSA Crypto (#3217)."
             },
             "its_storage": {
               "type": "string",
-              "description": "ITS (Internal Trusted Storage) backing region.  References the SoM preset's `memory_map:` name -- typically `mram_secure` on AEN, `ocram_secure` on V2N."
+              "description": "ITS (Internal Trusted Storage) backing region: a SoM `memory_map:` name, a `storage[].name` or an assembled `on_module.ospi_memories:` key.  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "ps_storage": {
               "type": "string",
-              "description": "PS (Protected Storage) backing region.  Optional; references an on-module OSPI / EEPROM region when the customer wants encrypted-at-rest persistence outside the secure MRAM.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311); on a SKU with no OSPI fitted (e.g. E1M-AEN801), point this at `mram_main` instead."
+              "description": "PS (Protected Storage) backing region; same references as `its_storage`.  An `on_module.ospi_memories:` key marked `assembled: false` on the chosen SKU is refused as a backing store (#2311).  Not wired to the build yet, so any value is refused after the reference is checked (#3218)."
             },
             "tfm": {
               "type": "boolean",
               "default": false,
-              "description": "Enable the TF-M secure-side partition image.  When true the orchestrator emits SB_CONFIG_TFM_BUILD_TYPE + a sysbuild child image; when false PSA Crypto runs entirely non-secure (mbedTLS-only)."
+              "description": "Build the TF-M secure image.  Zephyr v4.5.0 builds TF-M only from inside the app image of a non-secure (`/ns`) board target with a TF-M port (TFM_BOARD), so true needs a Zephyr core on such a target and is refused otherwise; no E1M-AEN, V2N or V2M board target has one today (#3217).  On a `/ns` target without a TF-M port the configure fails (zephyr/cmake/alp_psa_guard.cmake).  When false PSA Crypto runs entirely non-secure (mbedTLS-only)."
             },
             "attestation_root": {
               "type": "string",
               "enum": ["optiga_trust_m", "tfm_internal", "none"],
               "default": "none",
-              "description": "Source of the attestation root key.  `optiga_trust_m` uses the on-module secure element (AEN family); `tfm_internal` keeps the root in TF-M's secure storage; `none` disables attestation."
+              "description": "Source of the attestation root key.  `optiga_trust_m` would use the on-module secure element (refused on SKUs where it is not assembled, e.g. every E1M-AEN); `tfm_internal` would keep the root in TF-M's secure storage; `none` disables attestation.  Only `none` is accepted today: any other value needs `tfm: true` and is not wired to the build yet (#3218)."
             }
           }
         }
@@ -333,7 +353,7 @@
           "type": "string",
           "enum": ["Release", "Debug", "MinSizeRel"],
           "default": "Release",
-          "description": "Build flavour propagated to sysbuild child images (MCUboot + TF-M).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
+          "description": "Build flavour propagated to MCUboot and, when `security.psa.tfm` builds it, to TF-M (CONFIG_TFM_CMAKE_BUILD_TYPE_*).  Set to `Debug` for symbol-rich dev builds; `MinSizeRel` matches the upstream sysbuild template's size-optimised default."
         }
       }
     },
@@ -613,17 +633,6 @@
           "pattern": "^fixed-[0-9]+v[0-9]+$",
           "description": "What feeds the module's supply pin on this connector.  `fixed-3v3` = a fixed, always-on 3.3 V pin (the module generates its own sensor rails), so a generator binds every sensor `*-supply` to one fixed-regulator node instead of a controllable regulator.  Omit when the connector has no modelled supply."
         },
-        "lane_polarity": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "enum": [
-              0,
-              1
-            ]
-          },
-          "description": "Per-lane P/N inversion flags, clock lane first then data lanes (1 = inverted), as Linux `lane-polarities`."
-        },
         "linux": {
           "type": "boolean",
           "description": "True when a Linux (Yocto) core can drive a camera on this connector: its sensor devicetree is generated by scripts/gen_camera_dt.py (#2736).  Allowed only on CAM0 of a renesas-rzv2n* board.  A Yocto core is a camera-owner candidate only on a connector with `linux: true`; a Zephyr core only on one with `zephyr_shields`.  Omit/false = no Linux camera path."
@@ -787,7 +796,7 @@
         },
         "toolchain": {
           "type": "string",
-          "description": "Override this slice's toolchain identifier (issue #964), replacing the SoM preset's `topology.<core_id>.toolchain` default (e.g. `arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto). Optional -- omit to keep the derived default; every existing board.yaml keeps its current compiler unchanged. Free-form string, passed through verbatim to `--emit build-plan`'s `slices[].toolchain.id` and `system-manifest.yaml`'s `slices[].toolchain` (the same field the SoM-derived default already populates) -- e.g. `llvm` for a Zephyr slice built with the LLVM toolchain variant. For `os: zephyr`, this value ALSO derives `targetTriple`/`compiler` (`<toolchain>`/`<toolchain>-gcc`) in the emitted build-plan the same way the SoM default does; a non-GCC-triple-shaped override (like `llvm`) still populates `id` correctly but the derived `compiler` name will not be meaningful -- resolving that (a vendor-toolchain path, an enum vs. free-form value set) is an open follow-up, not solved by this field."
+          "description": "Override this slice's toolchain identifier (issue #964), replacing the SoM preset's `topology.<core_id>.toolchain` default (e.g. `arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto). This is the TARGET identity, not the compiler: it is passed through verbatim to `--emit build-plan`'s `slices[].toolchain.id`/`targetTriple`, `-DALP_TOOLCHAIN=`, and `system-manifest.yaml`'s `slices[].toolchain`. Optional -- omit to keep the derived default. To build with Clang, set the top-level `build.compiler: llvm` instead; the loader refuses `toolchain: llvm` (and `clang`) with that hint (issue #3200), because the value never selected a compiler."
         },
         "peripherals": {
           "type": "array",
@@ -836,7 +845,79 @@
               "type": "integer",
               "minimum": 1,
               "description": "ISR stack size in KiB.  Zephyr only; emits CONFIG_ISR_STACK_SIZE."
+            },
+            "workqueue_stack_kib": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "System workqueue thread stack size in KiB.  Zephyr only; emits CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=<bytes>.  Omit to keep Zephyr's default (1024 bytes)."
             }
+          }
+        },
+        "build": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Per-slice compiler choices.  Optional; when omitted (or a key is omitted) nothing is emitted and the defaults stay: -O2 (the SDK's CONFIG_SPEED_OPTIMIZATIONS default for every image with CONFIG_ALP_SDK, #3205) and no LTO.  Zephyr slices only: the loader rejects this block on a `yocto` / `baremetal` core.  Distinct from `boot.build_type`, which only covers MCUboot and TF-M.  Precedence (all of `build:` / `cache:` / `runtime:`, `memory.workqueue_stack_kib` and `diagnostics.log_mode`): a value must agree with any explicit assignment of the same symbol, or another member of the same Kconfig choice, in the app's prj.conf / prj_*.conf / boards/*.conf; a contradiction is refused, not silently overridden.  `tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633).",
+          "properties": {
+            "optimization": {
+              "type": "string",
+              "enum": ["size", "speed", "debug", "none"],
+              "description": "Compiler optimisation level.  Omitted means `speed`: alp-sdk's zephyr/Kconfig makes CONFIG_SPEED_OPTIMIZATIONS (-O2) the default for every image with CONFIG_ALP_SDK=y (#3205), except a CONFIG_DEBUG or CONFIG_COVERAGE build, which keeps Zephyr's -Og / -O0; MCUboot and other sysbuild images keep Zephyr's -Os.  Set `size` to opt a core out.  Emits exactly one member of Zephyr's COMPILER_OPTIMIZATIONS choice: `size` -> CONFIG_SIZE_OPTIMIZATIONS=y (-Os), `speed` -> CONFIG_SPEED_OPTIMIZATIONS=y (-O2), `debug` -> CONFIG_DEBUG_OPTIMIZATIONS=y (-Og), `none` -> CONFIG_NO_OPTIMIZATIONS=y (-O0)."
+            },
+            "lto": {
+              "type": "boolean",
+              "description": "Link-time optimisation.  `true` emits CONFIG_LTO=y plus CONFIG_ISR_TABLES_LOCAL_DECLARATION=y: Zephyr only allows LTO next to the generated ISR tables when they are declared locally, and the Arm port with the Zephyr SDK / GNU Arm Embedded / LLVM toolchain supports that.  `false` emits CONFIG_LTO=n.  `true` is refused where the loader can tell LTO would stay off: CONFIG_USERSPACE, CONFIG_CODE_DATA_RELOCATION or CONFIG_NATIVE_LIBRARY set in the app's conf, a native_sim / POSIX slice board, or an Alif Ensemble slice with CONFIG_NETWORKING (the Ethernet glue's ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION selects CODE_DATA_RELOCATION; set it to n in prj.conf to use LTO).  Not checked: the toolchain, and a `--board native_sim` chosen at build time; there Zephyr keeps LTO off with a Kconfig warning."
+            }
+          }
+        },
+        "cache": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Per-slice CPU cache switches.  Optional; each key emits only when set (`true` -> =y, `false` -> =n), so an omitted key keeps the SoC default (Zephyr turns both caches on wherever the core has one).  Zephyr slices only.  `true` is accepted only on a core that has the cache (Cortex-M52 / M55 / M85; the RZ/V2N Cortex-M33 has none).  E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on this silicon (see scripts/bench/aen/aen-bench-shared.conf), which is why the AEN bench fragments and many AEN examples turn the D-cache off; the generator also forces CONFIG_DCACHE=n on a core that shares a non-cacheable `ipc:` carve-out or drives the Ethos-U NPU, and `dcache: true` on such a core is an error, not an override; so is `dcache: true` over a CONFIG_DCACHE=n in the app's prj.conf / boards/*.conf.  `diagnostics.link: itcm` RAM-run builds layer their own CONFIG_DCACHE=n after this fragment.",
+          "properties": {
+            "dcache": {
+              "type": "boolean",
+              "description": "Data cache.  Emits CONFIG_DCACHE=y|n."
+            },
+            "icache": {
+              "type": "boolean",
+              "description": "Instruction cache.  Emits CONFIG_ICACHE=y|n."
+            }
+          }
+        },
+        "runtime": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Per-slice runtime features an app would otherwise set by hand in prj.conf.  Optional; an omitted key emits nothing and keeps Zephyr's default.  Zephyr slices only.",
+          "properties": {
+            "cpp": {
+              "type": "string",
+              "enum": ["off", "c++17", "c++20"],
+              "description": "C++ support.  `c++17` emits CONFIG_CPP=y + CONFIG_STD_CPP17=y; `c++20` emits CONFIG_CPP=y + CONFIG_STD_CPP20=y.  `off` emits nothing (C++ stays off unless a library or the inference stack needs it)."
+            },
+            "full_libcpp": {
+              "type": "boolean",
+              "description": "Require the complete C++ standard library (std::string, streams, exceptions support) instead of Zephyr's minimal one.  `true` emits CONFIG_REQUIRES_FULL_LIBCPP=y, which also pulls in a full C library.  Needs `cpp: c++17` or `c++20`.  `false` emits nothing: other subsystems may still select it."
+            },
+            "printf_float": {
+              "type": "boolean",
+              "description": "Floating-point conversions (%f, %e, %g) in printf/printk/LOG.  Emits CONFIG_CBPRINTF_FP_SUPPORT=y|n.  Zephyr defaults it on when the FPU is enabled; it costs several KiB of code.  `true` is refused with CONFIG_CBPRINTF_NANO=y in the app's conf (FP support needs CBPRINTF_COMPLETE)."
+            },
+            "shell": {
+              "type": "boolean",
+              "description": "Zephyr shell.  `true` emits CONFIG_SHELL=y; the shell needs a backend (the serial backend follows the `zephyr,shell-uart` chosen node).  `false` emits CONFIG_SHELL=n plus CONFIG_ALP_SDK_CONSOLE=n: the SDK's `alp` console (default y) selects SHELL and is nothing but shell commands, so it goes off too.  `false` is refused when the app's conf sets CONFIG_ALP_SDK_CONSOLE=y and with `ota.provider: hawkbit` (CONFIG_HAWKBIT_SHELL depends on SHELL).  A `select SHELL` from outside the SDK still wins, with a Kconfig warning."
+            },
+            "assert": {
+              "type": "boolean",
+              "description": "Runtime assertion checks (__ASSERT).  Emits CONFIG_ASSERT=y|n."
+            }
+          },
+          "if": {
+            "required": ["full_libcpp"],
+            "properties": { "full_libcpp": { "const": true } }
+          },
+          "then": {
+            "required": ["cpp"],
+            "properties": { "cpp": { "enum": ["c++17", "c++20"] } }
           }
         },
         "power": {

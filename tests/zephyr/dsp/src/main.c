@@ -19,8 +19,9 @@
  *   - alp_dsp_stats_f32 summary statistics.
  *   - alp_dsp_biquad_design (RBJ cookbook) coefficients + arg checks.
  *
- * All math kernels run on the portable C fallback (CMSIS-DSP is OFF
- * on native_sim), so the assertions test the fallback paths.
+ * The default scenario runs the portable C fallback; the .cmsis
+ * scenario (CONFIG_CMSIS_DSP=y, scalar CMSIS-DSP on native_sim) runs
+ * the same assertions on the CMSIS-DSP kernels.
  */
 
 #include <math.h>

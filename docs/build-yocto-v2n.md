@@ -14,23 +14,16 @@ the V2N-specific BSP, deploy, and on-board verification detail.
 > [`e1m-x-v2n-sdk-integration.md`](e1m-x-v2n-sdk-integration.md)).
 >
 > **The firmware pack is per memory tier, not shared across a family.**
-> `E1M-V2N103` / `E1M-V2M103` populate a different (4 GB) DRAM tier of the
-> same V2N-family PCB as `E1M-V2N101` / `E1M-V2M101`, and their BL2 needs a
-> different DDR param (`L4X.R2W32X16D8S32.ADEE` vs the family's
-> `L4X.R2W32X16D16S32.ADEE`) plus a different U-Boot `CONFIG_SYS_SDRAM_SIZE`
-> / control-DT memory node — selected automatically by `MACHINE` in
-> `meta-alp-sdk/recipes-bsp/{trusted-firmware-a,u-boot}/*_%.bbappend`. This
-> only matters if you rebuild the bootloader yourself (`alp-sdk-internal`
-> flow above); the on-module xSPI you receive already carries the right one
-> for your SoM.
->
-> **OPEN: production `E1M-V2N101`/`E1M-V2M101` DRAM part/tier undecided.**
-> Their catalogue entry (`metadata/e1m_modules/E1M-V2N101.yaml`,
-> `E1M-V2M101.yaml`: `dram_mbit: 32768` = 4 GB) states the same 4 GB the
-> x103 tier above targets, yet their firmware still ships the family-default
-> 8 GB D16S32 config — a production blocker, not resolved by this doc or by
-> the x103 firmware-pack work. Firmware stays D16S32 for V2N101/V2M101 until
-> this resolves.
+> `E1M-V2N101` / `E1M-V2M101` and `E1M-V2N103` / `E1M-V2M103` populate the
+> same 4 GB LPDDR4 part and use the same BL2 DDR param
+> (`L4X.R2W32X16D8S32.ADEE`) plus a 4 GB U-Boot `CONFIG_SYS_SDRAM_SIZE` /
+> control-DT memory node; `E1M-V2N102` / `E1M-V2M102` (8 GB) keep the
+> family-default `L4X.R2W32X16D16S32.ADEE`. Selected automatically by
+> `MACHINE` in `meta-alp-sdk/recipes-bsp/{trusted-firmware-a,u-boot}/*_%.bbappend`.
+> This only matters if you rebuild the bootloader yourself
+> (`alp-sdk-internal` flow above); the on-module xSPI you receive already
+> carries the right one for your SoM. A V2x101 module flashed with an older
+> image trained its DDR as 8 GB and needs BL2 + FIP reflashed.
 
 ## 1. Prerequisites
 
@@ -38,9 +31,10 @@ the V2N-specific BSP, deploy, and on-board verification detail.
 - The usual Yocto host deps
   (`gawk wget git diffstat unzip build-essential chrpath cpio …`).
 - **The Renesas RZ/V2N AI SDK BSP** (license-gated) — **AI SDK
-  platform 7.1 on BSP v6.30 (`RTK0EF0189F06300SJ`, linux-renesas
-  6.1.141-cip43)**.  Fetch the **Source Code** package
-  (`RTK0EF0189F06300SJ_linux-src.zip`) from your Renesas account and
+  v8.00 (linux-renesas 6.1.141-cip43, the same kernel as v6.30)**.  Fetch
+  the **Source Code** package (not the main AI SDK package `RTK0EF0189F08000SJ.zip`, which carries
+  the toolchain, DRP-AI Translator i8 and EVK images; use the file name on
+  your Renesas download page) from your Renesas account and
   extract it; it carries `meta-renesas` + `meta-rz-features/*`.  alp-sdk
   does **not** redistribute it.
 
@@ -122,7 +116,7 @@ not the distro.
 
 > **Kernel version pin:** the VLP-v5 `local.conf` template defaults to
 > `PREFERRED_VERSION_linux-renesas = "6.12%"` — you **must** override this
-> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30.  Leaving it at
+> to `"6.1%"` (linux-renesas 6.1.141-cip43) for BSP v6.30 and AI SDK v8.00.  Leaving it at
 > the template default causes a recipe mismatch and build failure.
 
 > **Core ownership (kernel `do_configure`):** the linux-renesas bbappend needs
@@ -387,7 +381,7 @@ internal `devkit-feed` workflow uploads the result to the release.
 - Audio is currently **disabled** in the DT (no DA7212 on the carrier);
   it returns once the TAS2563 routing lands (see the integration doc,
   gap 3).
-- **Validation:** `core-image-minimal` baked clean on WSL (BSP v6.30,
+- **Validation (AI SDK v6.30 bake below; v8.00 `alp-image-edge` since baked from this tree and bench-run piecewise on E1M-V2M103 on 2026-12-18, rootfs not reflashed, clean-flash boot unverified, see [`bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)):** `core-image-minimal` baked clean on WSL (BSP v6.30,
   bitbake-layers) 2026-05-26 — DT patches apply, carrier dtb + `.wic.gz`
   produced.  A `drpai`-OFF `alp-image-edge` bake has since completed too
   — see [`docs/bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md)'s status

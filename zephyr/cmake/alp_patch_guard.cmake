@@ -23,11 +23,13 @@
 # stays in scripts/bootstrap.sh / verify_west_patches.py.
 #
 # Coverage (#2949): every patch in patches.yml whose absence the build does NOT
-# notice -- camera/ISP and the AEN MCUboot swap-trailer fixes.  The
+# notice -- camera/ISP, the AEN MCUboot swap-trailer fixes, and the Clang
+# fixes (hal_alif/0018 JPEG library choice, zephyr/0007 video pool section).  The
 # mcuboot/sim-only regression-test patches (mcuboot/0003, 0005), the ipm poll
 # patch (zephyr/0002), the se-service patches (hal_alif/0002, 0015), the ISP
-# wrapper include-path patch (hal_alif/0017) and the Kconfig-serialize patch
-# (zephyr/0003) fail at build/link time when absent, so they need no guard.
+# wrapper include-path patch (hal_alif/0017), the Kconfig-serialize patch
+# (zephyr/0003) and the llvm S19 patch (zephyr/0008) fail at build/link time
+# when absent, so they need no guard.
 #
 # Scope: an entry only fires when the Kconfig symbol(s) that make the build
 # depend on the patch are enabled, so a build that never touches the camera is
@@ -148,6 +150,24 @@ _alp_pg_check(hal_alif/0012 alif "${ZEPHYR_ALIF_MODULE_DIR}"
 _alp_pg_check(hal_alif/0013 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h IMX296_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
+# Under GCC an unsupported pixel format reaches the ISP library as 255; under
+# Clang the wrapper does not compile (alp-sdk#3200).
+_alp_pg_check(hal_alif/0019 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/isp_api_wrapper.c "pix_fmt = isp_pixelfmt_from_fourcc"
+  CONFIG_VIDEO_ISP_VSI)
+
+# Clang builds (alp-sdk#3200).  Both are silent without the patch: 0018 links
+# the GCC software-JPEG library into a zephyr/llvm build, and 0007 leaves the
+# video buffer pool in a section whose name still has its quotes, which lld
+# places as an orphan with only a warning when the pool fits somewhere.  A
+# GCC build is not affected by either, but the guard does not look at the
+# compiler: a workspace is expected to carry every patch.
+_alp_pg_check(hal_alif/0018 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/jpeg/CMakeLists.txt CMAKE_C_COMPILER_ID
+  CONFIG_USE_ALIF_JPEG_SW_LIB)
+_alp_pg_check(zephyr/0007 zephyr "${ZEPHYR_BASE}"
+  subsys/video/buffer.c "section(CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME)"
+  CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION)
 
 # AEN MCUboot (mcuboot module).  Without 0002/0004 an erased swap_size /
 # unscrambled trailer reads as "nothing to do" on the 0x00-erase MRAM.  (The

@@ -111,6 +111,12 @@ extras, and reports any missing host prerequisites -- native Windows gets
 Windows-specific guidance (7-Zip on PATH for `west sdk install`, the
 `arm-zephyr-eabi` toolchain stays a separate manual step everywhere).
 
+The Zephyr packages installed are the ones that building, signing, flashing
+and running `twister` need (Zephyr's `requirements-base.txt` plus a few
+extras). Zephyr's optional tools, such as `pyocd`, `gcovr` and `spsdk`, are
+not included; install one into the workspace venv when you need it, for
+example `pip install pyocd`.
+
 `scripts/bootstrap.sh` (and its PowerShell twin `scripts/bootstrap.ps1`
 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §4)
 does the same job without `tan`, which is what CI and a host that has
@@ -145,7 +151,7 @@ Cortex-A55 cluster — that is a separate flow with different
 constraints, worth knowing before you allocate an afternoon:
 
 - **The Renesas BSP is license-gated.**  The build consumes the
-  RZ/V2N AI SDK BSP Source Code package (`RTK0EF0189F06300SJ`),
+  RZ/V2N AI SDK BSP Source Code package (v8.00; take the file name from your Renesas download page),
   fetched from your own Renesas account.  alp-sdk does not (and
   cannot) redistribute it.
 - **Disk + host:** budget **~60 GB free** and a **Linux host or
@@ -179,9 +185,9 @@ instead -- see
 | Tool        | Version          | Notes                                                    |
 |-------------|------------------|----------------------------------------------------------|
 | Zephyr      | v4.5.0 (stable)  | Pinned by `west.yml`; see [`docs/zephyr-version-policy.md`](zephyr-version-policy.md). |
-| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.4.1's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
+| Python      | 3.10+ for SDK bootstrap tools; 3.12+ for current Tan source and Zephyr builds | 3.10 is `bootstrap.sh`/`.ps1`'s and `pyproject.toml`'s support **floor**. The Python Tan port and Zephyr v4.5.0's `cmake/modules/python.cmake` require 3.12, so use 3.12+ for the documented end-to-end path; see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §1.1. Dev/CI standardise on the repo-root `.python-version` **pin** (currently 3.12). |
 | Python deps | `pyyaml`, `jsonschema`, `imgtool` | All installed by `scripts/bootstrap.sh`; manual install: `pip install pyyaml jsonschema imgtool`. |
-| CMake       | 3.28+            | Floor set for Zephyr 4.5 (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`); v4.4.1 itself still configures with 3.20. Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
+| CMake       | 3.28+            | Zephyr v4.5.0 refuses to configure with an older CMake (`prerequisites.cmakeMinVersion` in `metadata/bootstrap.json`). Ubuntu 22.04's apt CMake is 3.22 -- use `pip install cmake` or the Kitware APT repo there. |
 | C compiler  | GCC 11+ / Clang 14+ | `native_sim` builds; cross-toolchain for real silicon. |
 | west        | 1.2+             | `pip install west` if your distro doesn't ship it.       |
 
@@ -310,14 +316,26 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
-modules, and the SDK in one go via `west`.
+modules, and the SDK in one go via `west`.  The steps use a virtual
+environment, because a system-wide `pip3 install` is refused on
+Ubuntu 24.04 and with Homebrew's Python (see §1):
 
 ```bash
 mkdir alp-workspace && cd alp-workspace
+python3 -m venv .venv         # Windows PowerShell: python -m venv .venv
+source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install west
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
+pip install -r zephyr/scripts/requirements-base.txt jsonschema imgtool
 west zephyr-export
 ```
+
+Keep that order: `west zephyr-export` imports `jsonschema` and fails
+without it.  Activate the environment again in each new shell.  The
+environment needs Python 3.12 or newer: check `python3 --version` first,
+and if it is older (macOS ships its own), create the environment with a
+versioned command such as `python3.12 -m venv .venv`.
 
 After this:
 
@@ -405,6 +423,13 @@ as its reference/parity producer:
    runs the produced binary (`build/native_sim/zephyr/zephyr.exe`)
    directly and streams its stdout; no separate `tan run` step is
    needed.
+
+The application image builds at `-O2` (`CONFIG_SPEED_OPTIMIZATIONS`), not
+Zephyr's `-Os`: alp-sdk makes speed the default for every image that enables
+the SDK (#3205). MCUboot keeps `-Os`. To build an app for size instead, add
+`CONFIG_SIZE_OPTIMIZATIONS=y` to its `prj.conf` (or `optimization: size` under
+the core's `build:` block in `board.yaml`; see
+[`board-config-features.md`](board-config-features.md#per-slice-build-choices-coresidbuild--cache--runtime)).
 
 This example targets real silicon, so `tan build` above only cross-compiles
 it (step 4's "runs the produced binary" applies to a `native_sim` target,
@@ -564,6 +589,159 @@ For SoMs without an EVK board file yet, write your own:
    board-specific pin remapping.
 
 `docs/porting-new-som.md` covers the full porting checklist.
+
+### Building with Clang/LLVM (AEN)
+
+Status: experimental, not the default yet (#3200).  GCC
+(`arm-zephyr-eabi`) stays the default and the reference build.  The
+measurements behind the switch are published in
+[bench/cpu-benchmarks.md](bench/cpu-benchmarks.md).
+
+The Zephyr SDK 1.0.1 ships Clang 19 next to GCC, as a separate
+`toolchain_llvm_<host>` archive that extracts to `<sdk>/llvm/`.  Its
+URL, size and sha256 are pinned in
+[`metadata/toolchains.json`](../metadata/toolchains.json) as the
+`llvm-toolchain` rows (ADR 0021, 2026-12-20 Amendment).  `tan
+bootstrap` does not install it yet, so add it to a Zephyr SDK 1.0.1
+install yourself before building with Clang:
+
+1. In `metadata/toolchains.json`, find the `llvm-toolchain` row for your
+   host (`linux-x86_64`, `windows-x86_64` or `macos-aarch64`) and
+   download `zephyrSdk.baseUrl` followed by that row's `filename`, for
+   example
+   `https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/toolchain_llvm_linux-x86_64.tar.xz`.
+2. Check the archive against the row's `sha256` before extracting it,
+   and stop if they differ:
+
+   ```bash
+   sha256sum toolchain_llvm_linux-x86_64.tar.xz            # Linux
+   shasum -a 256 toolchain_llvm_macos-aarch64.tar.xz       # macOS
+   ```
+   ```powershell
+   Get-FileHash -Algorithm SHA256 toolchain_llvm_windows-x86_64.7z   # Windows
+   ```
+3. Extract it in the SDK root so the result is `<sdk>/llvm/` next to
+   `<sdk>/gnu/`, for example
+   `tar -xJf toolchain_llvm_linux-x86_64.tar.xz -C "$ZEPHYR_SDK_INSTALL_DIR"`
+   (on Windows, `7z x toolchain_llvm_windows-x86_64.7z -o<sdk>`).
+
+Use a Zephyr SDK you installed yourself (for example with `west sdk
+install` as in section 1) and point `ZEPHYR_SDK_INSTALL_DIR` at it.  Do
+not add `llvm/` to tan's own store
+(`~/.alp/toolchains/zephyr-sdk-1.0.1-arm-zephyr-eabi/`): `tan bootstrap`
+deletes and recreates that directory whenever its install goes stale
+(with tan 0.9.0-rc2 or later, when a row it installs for this host
+changes; with an older tan, when any byte of
+`metadata/toolchains.json` changes), and a hand-added `llvm/` there is
+lost.
+
+Select Clang for the whole build through Zephyr's `<variant>/<compiler>`
+form of the toolchain variable:
+
+```bash
+ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm tan build --project alp-sdk/examples/peripheral-io/gpio-button-led
+```
+
+Zephyr also reads the same choice as the CMake definition
+`TOOLCHAIN_VARIANT_COMPILER=llvm` (with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`),
+which `tan build` passes through with its `-D` option.
+
+For a `board.yaml` project, select Clang in `board.yaml` instead, once for
+the whole project:
+
+```yaml
+build:
+  compiler: llvm        # gnu (default) | llvm
+```
+
+Every Zephyr core of the project then builds with Clang; Yocto and
+bare-metal cores ignore the field.  There is no per-core choice: cores
+that share structures over IPC must agree on their C ABI, and one compiler
+for the whole project guarantees it.  The build plan passes the variant to
+each core's application image only
+(`-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` under sysbuild), so
+MCUboot stays on GCC.  Every Zephyr core also gets
+`-DALP_REQUESTED_COMPILER=gnu` or `=llvm`, and the configure fails if the
+image ended up on the other compiler, for example a build directory that
+still holds Clang after you switched back to `gnu` (rebuild with
+`--pristine`).  A sysbuild image other than the application that ends up
+on Clang also fails; `-DALP_SKIP_COMPILER_CHECK=ON` skips that check.
+With `gnu` (or no request), native_sim's host compiler is not checked, and
+a compiler other than GCC or Clang (armclang, IAR) only gets a CMake
+warning that alp-sdk's check does not cover it.
+`toolchain: llvm` is refused: `toolchain` names the target
+(`arm-zephyr-eabi`), not the compiler.  A tan release that reads
+`build.compiler` follows (#3200 step 4); until then build the plan with
+`tan build --plan-from <plan.json> --execute`, where the plan comes from
+`python -m alp_orchestrate --emit build-plan`.
+
+Setting `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment moves
+every image to Clang, so a sysbuild build with MCUboot now fails its
+configure on the MCUboot image.  Use `build.compiler: llvm` there.  No
+AEN, V2N or V2M board target builds TF-M (Zephyr builds TF-M only for a
+non-secure `/ns` board target, and these boards have none).
+
+What to know before you use it:
+
+- **Enum size.**  GCC for Arm makes an enum only as large as its values
+  need; Clang makes every enum 4 bytes.  alp-sdk adds `-fshort-enums`
+  to every Clang Cortex-M build (from the alp-sdk Zephyr module's
+  `zephyr/cmake/` directory) so its objects match GCC-built prebuilt
+  libraries such as hal_alif's `libisp_gcc.a`.  The LLVM toolchain's own
+  C and C++ libraries are built with 4-byte enums; the comment in that
+  CMake file records what was checked.  After every link, GCC or Clang,
+  the build reads each linked object's enum size and fails, naming the
+  object and deleting the image files, when one is not packed: typically
+  a library you prebuilt with Clang without `-fshort-enums`.  Rebuild it
+  with `-fshort-enums`.  If you checked that none of its enums cross into
+  your code, allow its file name instead; the value is a CMake regex
+  matched against the file name, so anchor it with `^` and `$` or it
+  also allows `libfoo.a.bak` and `mylibfoo.a`.  The double quotes keep
+  `^` and `$` literal in bash, cmd and PowerShell alike:
+
+  ```sh
+  tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"
+  ```
+
+  `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check.  Both are
+  CMake cache variables, so `west build ... -- -DALP_SKIP_ENUM_SIZE_CHECK=ON`
+  works too.  With LTO (`build.lto: true`) a Clang build cannot check
+  prebuilt LLVM bitcode inputs, which carry no enum size, and prints a
+  warning saying so; prebuilt ELF objects and archives are still checked.
+- **Orphan sections.**  The link keeps Zephyr's
+  `--orphan-handling=warn`.  lld always reports `.symtab`, `.strtab`
+  and `.shstrtab` (and, in C++ images, `__lcxx_override`) as orphans,
+  which is harmless.  Any other `is being placed in` line in the link
+  output means a section no linker script rule names: check it, it may
+  be a DMA buffer outside the memory it needs.
+- **MCUboot** stays on GCC; the alp-sdk Zephyr module fails the
+  configure of an MCUboot image that ended up on Clang.
+- **Image size.**  A Clang image is larger than the same image built
+  with GCC.  Two causes were measured on `examples/aen/aen-evk-demo`
+  for the M55-HE: the picolibc that ships with the Zephyr SDK's LLVM
+  toolchain, and Clang's code generation.  An image linked into the
+  256 KB ITCM can therefore fit with GCC and overflow `FLASH` with
+  Clang.  `aen-evk-demo`, `aen-trace-runner` and
+  `aen-trace-runner/hp_vision` did, by 10216-30900 B, and so did
+  `ai-object-detection-realtime` on the RZ/V2N CM33, by 37509 B of
+  its RAM-resident image.  Each now
+  defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` (`-Oz`) when
+  Clang builds it, in the example's own `Kconfig`, and keeps its GCC
+  setting.  Do the same in your application if a Clang image does not
+  fit:
+
+  ```kconfig
+  choice COMPILER_OPTIMIZATIONS
+  	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && !DEBUG && !COVERAGE
+  endchoice
+
+  source "Kconfig.zephyr"
+  ```
+- **Twister marks an lld overflow as an error.**  Twister recognises
+  only the GNU ld overflow message, so it skips a GCC image that does
+  not fit.  The same image built with Clang, overflowing in lld, is
+  reported as an error.  Pass `--overflow-as-errors` to report both as
+  errors, as the Clang CI job does.
 
 ## 8. Vendor licences when integrating against real silicon
 

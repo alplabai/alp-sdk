@@ -2,8 +2,9 @@
 
 Structured `board.yaml` blocks that replace hand-edited
 `prj.conf` / `local.conf` / sysbuild.conf options: the hardware-info
-EEPROM location, per-slice memory + power tuning, per-module log
-levels, the MCUboot bootloader block, OTA (Mender / hawkBit /
+EEPROM location, per-slice memory + power tuning, per-slice build
+choices (optimisation, LTO, caches, C++, printf float, shell, assert),
+per-module log levels and log mode, the MCUboot bootloader block, OTA (Mender / hawkBit /
 MCUmgr), fixed storage partitions, and PSA Crypto + TF-M.  All
 optional; the SoM family / SDK baseline supplies defaults when
 omitted.
@@ -49,10 +50,12 @@ cores:
       stack_kib:     8       # CONFIG_MAIN_STACK_SIZE  = 8192
       heap_kib:      4       # CONFIG_HEAP_MEM_POOL_SIZE = 4096
       isr_stack_kib: 2       # CONFIG_ISR_STACK_SIZE  = 2048
+      workqueue_stack_kib: 2 # CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE = 2048
 ```
 
-Zephyr slice only; ignored on Yocto / baremetal.  Replaces
-hand-edited `CONFIG_MAIN_STACK_SIZE` etc. in `prj.conf`.
+Zephyr slice only; `stack_kib` / `heap_kib` / `isr_stack_kib` are
+ignored on Yocto / baremetal, and `workqueue_stack_kib` is refused there.
+Replaces hand-edited `CONFIG_MAIN_STACK_SIZE` etc. in `prj.conf`.
 
 ### Per-slice power (`cores.<id>.power:`)
 
@@ -73,6 +76,129 @@ capability via the DT `wakeup-source;` property + a runtime
 `pm_device_wakeup_enable()` call rather than a Kconfig symbol, so the
 customer wires them by hand (per-silicon DT-overlay plumbing
 pending).
+
+### Per-slice build choices (`cores.<id>.build:` / `cache:` / `runtime:`)
+
+```yaml
+cores:
+  m55_hp:
+    app: ./src
+    build:
+      optimization: size    # size | speed | debug | none (omitted: speed)
+      lto: true             # CONFIG_LTO=y + CONFIG_ISR_TABLES_LOCAL_DECLARATION=y
+    cache:
+      icache: true          # CONFIG_ICACHE=y
+      dcache: false         # CONFIG_DCACHE=n
+    runtime:
+      cpp: c++17            # off | c++17 | c++20
+      full_libcpp: true     # CONFIG_REQUIRES_FULL_LIBCPP=y (needs cpp)
+      printf_float: true    # CONFIG_CBPRINTF_FP_SUPPORT=y
+      shell: true           # CONFIG_SHELL=y
+      assert: true          # CONFIG_ASSERT=y
+```
+
+These replace symbols that apps used to set by hand in `prj.conf`
+(#3204). Every key is optional and emits only when set, so a
+`board.yaml` without them produces the same `alp.conf` as before and
+the defaults stay in force (-O2, no LTO, caches on where the core has
+them).
+
+**Optimisation defaults to speed (-O2).** alp-sdk's `zephyr/Kconfig`
+makes `CONFIG_SPEED_OPTIMIZATIONS` the default of Zephyr's
+`COMPILER_OPTIMIZATIONS` choice for every image that sets
+`CONFIG_ALP_SDK=y`, on every SoM and with GCC or Clang (Zephyr itself
+defaults to -Os, or -Oz on Clang). It yields to Zephyr's own defaults
+for a `CONFIG_DEBUG` (-Og) or `CONFIG_COVERAGE` (-O0) build. Measured
+on an E1M-AEN803 M55-HE (#3205): memcpy/memset 5 to 19 times faster,
+because -O2 links picolibc's speed build instead of its byte-loop size
+build, table CRC 36 % faster, q15 MAC 33 %, `k_sem` round trip 16 %.
+The cost on an SDK image is about +25 to +33 KB of text on an AEN
+M55-HE app and +84 to +87 KB on an Ethos-U inference app's M55-HP
+image. MCUboot and the other sysbuild images do not set
+`CONFIG_ALP_SDK` and keep Zephyr's -Os.
+
+An image linked into the 256 KB ITCM (an AEN bench overlay with
+`zephyr,flash = &itcm`, or a Flow C RAM-run) has the least room for
+that growth; if it no longer fits, opt it out. To build a core at -Os
+instead, add one line:
+
+```yaml
+    build:
+      optimization: size
+```
+
+or `CONFIG_SIZE_OPTIMIZATIONS=y` in the app's `prj.conf`. Until
+tan-cli#1633 lands, `tan build` ignores the `board.yaml` field (see
+below), so the `prj.conf` line is the opt-out that works with every
+build tool today. `CONFIG_ALP_SDK_FAST_MEMCPY` depends on
+`CONFIG_SIZE_OPTIMIZATIONS`, so an app that uses it must set the size
+line too.
+
+| Key | Emits |
+|---|---|
+| `build.optimization` | exactly one of `CONFIG_SIZE_OPTIMIZATIONS` / `SPEED_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` / `NO_OPTIMIZATIONS` `=y`; omitted: nothing, and the Kconfig default `SPEED_OPTIMIZATIONS` applies |
+| `build.lto` | `true`: `CONFIG_LTO=y` + `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`; `false`: `CONFIG_LTO=n` |
+| `cache.dcache` / `cache.icache` | `CONFIG_DCACHE` / `CONFIG_ICACHE` `=y` or `=n` |
+| `runtime.cpp` | `c++17` / `c++20`: `CONFIG_CPP=y` + `CONFIG_STD_CPP17=y` / `CONFIG_STD_CPP20=y`; `off`: nothing |
+| `runtime.full_libcpp` | `true`: `CONFIG_REQUIRES_FULL_LIBCPP=y` (also pulls in a full C library); `false`: nothing |
+| `runtime.printf_float` | `CONFIG_CBPRINTF_FP_SUPPORT=y` or `=n` |
+| `runtime.shell` | `true`: `CONFIG_SHELL=y`; `false`: `CONFIG_SHELL=n` + `CONFIG_ALP_SDK_CONSOLE=n` |
+| `runtime.assert` | `CONFIG_ASSERT=y` or `=n` |
+
+**`tan build` does not apply these fields yet.** tan-cli carries its own
+copy of the planner, which does not know them, so a `tan build` ignores
+them until tan-cli is updated (tan-cli#1633). Builds that read the SDK's
+`alp.conf` (twister, a bare `west build` with `generated/alp.conf`,
+`alp_project.py --emit zephyr-conf`) apply them.
+
+Rules the loader enforces:
+
+- **Zephyr slices only.** The three blocks (and
+  `memory.workqueue_stack_kib`) are refused on a `yocto` or `baremetal`
+  core, instead of being silently ignored. An `off` core is not built, so
+  they are ignored there.
+- **board.yaml must agree with the app's Kconfig.** `alp.conf` is merged
+  after `prj.conf`, so a board.yaml value would otherwise win silently.
+  Instead the loader reads the app's `prj.conf`, `prj_*.conf` and
+  `boards/*.conf` and refuses the build when a field contradicts an
+  explicit assignment there. That covers every field here plus
+  `memory.workqueue_stack_kib` and `diagnostics.log_mode`, and another
+  member of the same Kconfig choice counts as a contradiction (a
+  `prj.conf` `CONFIG_SPEED_OPTIMIZATIONS=y` against `optimization: size`).
+  An agreeing value is fine. The same check runs against the generated
+  fragment: the generator forces `CONFIG_DCACHE=n` on a core that shares a
+  non-cacheable `ipc:` carve-out or drives the Ethos-U NPU, and sets
+  `CONFIG_STD_CPP17=y` for TFLM inference, so `dcache: true` or
+  `cpp: c++20` there is refused.
+- **Values that could not take effect are refused** where the loader can
+  see why:
+  - `cache.<x>: true` on a core without that cache (the RZ/V2N Cortex-M33
+    has none); `false` is always accepted.
+  - `lto: true` with `CONFIG_USERSPACE`, `CONFIG_CODE_DATA_RELOCATION` or
+    `CONFIG_NATIVE_LIBRARY` in the app's conf, on a native_sim / POSIX
+    slice board, or on an Alif Ensemble slice with `CONFIG_NETWORKING`
+    (the Ethernet glue's `ETH_DWMAC_ALIF_NET_BUF_IN_DMA_REGION`, default
+    y, selects `CODE_DATA_RELOCATION`; set it to `n` in `prj.conf` to use
+    LTO there). `lto: true` also emits
+    `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, which LTO needs next to the
+    generated ISR tables on every Cortex-M slice.
+  - `printf_float: true` with `CONFIG_CBPRINTF_NANO=y`.
+  - `shell: false` with `CONFIG_ALP_SDK_CONSOLE=y` in the app's conf
+    (that console selects `SHELL`) or with `ota.provider: hawkbit`
+    (`CONFIG_HAWKBIT_SHELL` depends on `SHELL`).
+  - `full_libcpp: true` without `cpp: c++17` / `c++20` (schema error).
+
+  Not checked, because the build decides them later: toolchain support
+  for local ISR tables, a `--board native_sim` given at build time, and a
+  `select SHELL` from outside the SDK. Zephyr then keeps the value off and
+  prints a Kconfig warning.
+
+E1M-AEN caution: the Alif Ensemble E8 D-cache maintenance loop hangs on
+this silicon (`scripts/bench/aen/aen-bench-shared.conf`), which is why the
+AEN bench fragments and many AEN examples turn the D-cache off. Leave
+`cache.dcache` unset or `false` on E1M-AEN until that is understood. A
+`diagnostics.link: itcm` RAM-run layers its own `CONFIG_DCACHE=n` after
+this fragment.
 
 ### Per-module log levels (`diagnostics.modules:`)
 
@@ -105,6 +231,32 @@ That precision matters because the failure is silent, not loud: assigning a
 choice symbol Zephyr has not declared still leaves the configure at exit 0.
 It only warns `The choice symbol … was selected (set =y), but no symbol ended
 up as the choice selection`, and the log level is quietly discarded.
+
+### Log mode (`diagnostics.log_mode:`)
+
+```yaml
+diagnostics:
+  log_level: info
+  log_mode: minimal             # minimal | immediate | deferred
+```
+
+Emits one member of Zephyr's `LOG_MODE` choice into every Zephyr slice's
+`alp.conf`: `CONFIG_LOG_MODE_MINIMAL=y`, `CONFIG_LOG_MODE_IMMEDIATE=y` or
+`CONFIG_LOG_MODE_DEFERRED=y`. Omit it to keep the board's default:
+
+| Target | Default log mode |
+|---|---|
+| E1M-AEN boards (`zephyr/boards/alp/e1m_aen*`) | `minimal` (set in each board's `Kconfig.defconfig`) |
+| Other silicon boards (E1M-V2N / V2M M33) | `deferred` (Zephyr's default) |
+| native_sim | `immediate` |
+
+On E1M-AEN, `deferred` prints nothing at all when `main()` never yields: the
+log thread starves, `printk` goes through the same queue, and a healthy board
+shows an empty console (issue #1373). Choose `deferred` there only for an app
+that sleeps or yields.
+
+A `log_mode` that contradicts a `LOG_MODE_*` assignment in the app's conf is
+refused. Ignored on Yocto slices, like `log_level`.
 
 ### Link target (`diagnostics.link:` -- AEN Flow C)
 
@@ -485,40 +637,60 @@ The `system-manifest.yaml` carries every resolved partition's
 ```yaml
 security:
   psa:
-    persistent_slots:  16
-    its_storage:       mram_main          # SoM memory_map region OR storage[] name
-    ps_storage:        mram_main          # optional (PS)
-    tfm:               true               # enable TF-M secure partition
-    attestation_root:  optiga_trust_m     # optiga_trust_m | tfm_internal | none
+    persistent_slots:  32                 # -> CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT
+    tfm:               false              # true needs a /ns board target (see below)
+    # its_storage / ps_storage / attestation_root: refused until #3218
 ```
 
-Any `storage[].flash_device`, `security.psa.its_storage`, or
-`security.psa.ps_storage` that names an `on_module.ospi_memories:` key
-must resolve to a part the chosen SKU actually carries: a key marked
-`assembled: false` in that SKU's `metadata/e1m_modules/<SKU>.yaml`
-(e.g. E1M-AEN801's `ospi0`/`ospi1`, which are a designed-in PCB
-footprint the module doesn't populate) is refused with the reason at
-load time, not silently accepted. Point these fields at a `storage[]`
-partition, a SoM `memory_map:` region (like `mram_main` above), or an
-OSPI key that SKU assembles.
+Every field here either reaches the build or is refused at load time;
+none is silently ignored.
 
-Project-wide. When `tfm: true` the planner emits a sysbuild
-child-image overlay at `build/sysbuild/tfm/tfm.conf` containing
-`SB_CONFIG_TFM=y`, `SB_CONFIG_TFM_BUILD_TYPE=<Release|Debug|MinSizeRel>`
-(inherited from `boot.build_type` when set), the
-`CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT` value, and string-form
-`CONFIG_PSA_CRYPTO_{ITS,PS}_BACKING_STORE` references resolving to a
-`storage[].name` or a SoM `memory_map:` region.  When `tfm: false`
-PSA Crypto runs entirely non-secure (mbedTLS-only) and the overlay is
-not written.
+`persistent_slots` is the size of the key-slot table in Mbed TLS's PSA
+Crypto core; persistent and volatile keys share it. It becomes
+`CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` (Zephyr v4.5.0 default 16) in the
+`alp.conf` of every Zephyr core that builds PSA Crypto: `libraries:
+[mbedtls]`, or `CONFIG_PSA_CRYPTO=y` in the app's `prj.conf`. The value
+must be 1–65535. Every Zephyr slice also gets `-DALP_PSA_KEY_SLOTS=<n>`
+(empty when the field is unset, so a count cached by an earlier build
+is cleared; only the main sysbuild image reads it), so an image that pulls
+in PSA Crypto another way (a Kconfig `select`, a snippet, an extra conf
+file) fails its configure unless it ends up with the same count. A value
+other than 16 is refused when no core visibly builds PSA Crypto; set
+`CONFIG_PSA_CRYPTO=y` in the app's `prj.conf` to make it visible.
 
-`attestation_root: optiga_trust_m` only validates when the SoM preset
-physically ships OPTIGA Trust M with the part fitted (V2N family today;
-every E1M-AEN SKU shares one SoM PCB on which OPTIGA IC1 is DNP, so the
-loader refuses it there with `assembled: false`); the
-emitter additionally surfaces `CONFIG_ALP_SDK_PSA_ATTESTATION_OPTIGA=y`
-and a comment pointing at the `src/security/optiga_trust_m_bridge.c`
-PSA <-> OPTIGA bridge driver.
+`its_storage`, `ps_storage` and an `attestation_root` other than `none`
+have no clean Zephyr v4.5.0 mapping yet, so any value is refused, citing
+#3218. The loader still checks the reference first. A
+`storage[].flash_device`, `its_storage` or `ps_storage` that names an
+`on_module.ospi_memories:` key marked `assembled: false` in that SKU's
+`metadata/e1m_modules/<SKU>.yaml` (e.g. E1M-AEN801's `ospi0`/`ospi1`)
+is refused with that reason. A non-`none` `attestation_root` with
+`tfm: false` is refused as needing a secure side.
+
+Project-wide. `tfm: true` is refused today on every E1M-AEN, V2N and
+V2M SKU (#3217). Zephyr v4.5.0 builds TF-M only from inside the app
+image of a non-secure (`/ns`) board target that has a TF-M port
+(`TFM_BOARD`): `CONFIG_BUILD_WITH_TFM` depends on
+`TRUSTED_EXECUTION_NONSECURE` and `TFM_BOARD`. No `alp_e1m_*` board
+target has a `/ns` variant, so the loader refuses the flag and names
+the targets it found, rather than building firmware with no secure
+image. On a project with a `/ns` Zephyr core, the planner appends
+`CONFIG_BUILD_WITH_TFM=y` to that core's `alp.conf`. It also adds
+`CONFIG_TFM_CMAKE_BUILD_TYPE_<RELEASE|DEBUG|MINSIZEREL>=y` when
+`boot.build_type` is set (`--emit tfm-conf` prints the same lines).
+Both kinds of line go through the same `prj.conf` contradiction check
+as `build:`. When `tfm: false`, PSA Crypto runs entirely non-secure
+(mbedTLS-only).
+
+Kconfig drops a value whose dependencies are not met with only a
+warning, so `zephyr/cmake/alp_psa_guard.cmake` checks the result at
+configure time. The configure fails when the last
+`CONFIG_BUILD_WITH_TFM` assignment across the conf files is `y` and the
+image has none, for example a `/ns` target with no TF-M port. It also
+fails when the resolved `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs
+(compared as numbers, so `0x20` equals `32`) from the last requested
+one, or from `persistent_slots` on any image with
+`CONFIG_MBEDTLS_PSA_CRYPTO_C=y`.
 
 The TF-M secure partition runs on the same M55-HP core as the
 non-secure app via the Armv8-M security extension (TrustZone-M split,

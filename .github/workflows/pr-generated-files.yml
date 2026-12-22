@@ -52,8 +52,9 @@
 
 name: pr-generated-files
 
-# Required-context shape (alp-sdk#2972, same as pr-metadata-validate.yml):
-# `generated-files · all` (the `summary` job) is the context meant to be required on `dev` (merge queue) and `main`.
+# Required-context shape (alp-sdk#2972, same as cross-platform-zephyr.yml):
+# `generated-files · all` (the `summary` job) is the context required on `dev` and `main`.
+# The `dev merge queue` ruleset is disabled (#3184), so `merge_group` is inactive.
 #   - No `paths:` on the triggers: a path-filtered trigger leaves a required
 #     context "Expected" forever on a PR touching no watched path (#1474).
 #     The path list lives in the `detect` job's filter instead.
@@ -137,11 +138,26 @@ jobs:
             - 'meta-alp-sdk/recipes-kernel/linux/linux-renesas/e1m-v2n-ownership.dtsi'
             # The portability matrix re-runs the som.sku swap-test through
             # scripts/alp_project.py + the alp_orchestrate/ package, so any
-            # emit-pipeline change can move its generated block.
+            # emit-pipeline change can move its generated block. The entries
+            # after alp_orchestrate/ are what those two import, transitively;
+            # test_generated_files_filter_covers_every_generator_import
+            # (tests/scripts/test_ci_workflow_gate_coverage.py) recomputes it.
             - 'scripts/gen_portability_matrix.py'
             - 'scripts/alp_project.py'
             - 'scripts/alp_orchestrate/**'
+            - 'scripts/alp_project_loader.py'
+            - 'scripts/alp_project_emit/**'
+            - 'scripts/alp_cli/**'
+            - 'scripts/alp_registries.py'
+            - 'scripts/alp_template.py'
+            - 'scripts/board_designator.py'
+            - 'scripts/gen_example_alp_conf.py'
+            - 'scripts/gen_zephyr_board.py'
+            - 'scripts/sentinels.py'
+            - 'scripts/strict_loaders.py'
+            - 'scripts/whole_device_alias.py'
             - 'docs/portability-matrix.md'
+            - 'docs/peripheral-support-matrix.md'
             - 'scripts/check_*.py'
             - 'scripts/abi_snapshot.py'
             # docs/verification-status.md is projected verbatim from

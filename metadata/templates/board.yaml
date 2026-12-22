@@ -91,6 +91,10 @@ som:
 #                  backend set is silicon-determined by the SoM
 #                  preset's `capabilities:` block, not a knob)
 #   iot:         Connectivity feature toggles (per-slice)
+#   memory / power / build / cache / runtime:
+#                Per-slice Zephyr tuning (stack sizes, sleep,
+#                optimisation + LTO, caches, C++, printf float,
+#                shell, assert) -- see the commented block below
 #
 # Customers may declare a subset of cores; missing keys inherit
 # the SoM preset's `topology:` defaults.  Use `os: off` to skip a
@@ -106,6 +110,21 @@ cores:
                                              # (SoM preset's `capabilities:` block).
     # libraries: [...]
     # iot:       {...}
+    #
+    # Per-core build choices (Zephyr cores only; each key optional,
+    # omitted = SDK/Zephyr default).  See docs/board-config-features.md.
+    #
+    # memory:  { stack_kib: 8, heap_kib: 4, workqueue_stack_kib: 2 }
+    # build:   { optimization: size, lto: true }    # size | speed | debug | none
+    #                                               # (omitted: speed, -O2)
+    # cache:   { icache: true, dcache: false }      # E1M-AEN: keep the D-cache
+    #                                               # off (known maintenance hang)
+    # runtime:
+    #   cpp: c++17                # off | c++17 | c++20
+    #   full_libcpp: true         # full C++ std library (needs cpp)
+    #   printf_float: true        # %f in printf / LOG
+    #   shell: false
+    #   assert: true
     #
     # Open-set escape hatch for libraries the SDK doesn't curate.
     # Each entry MUST declare exactly one of `kconfig:` (inline
@@ -263,29 +282,30 @@ e1m_routes:
 # -------------------------------------------------------------------
 diagnostics:
   log_level: info       # error | warn | info | debug | trace
+  # log_mode: minimal   # minimal | immediate | deferred (Zephyr LOG_MODE_*);
+  #                     # E1M-AEN boards default to minimal (issue #1373)
   # last_error: true    # alp_last_error() thread-local slot
 
 # -------------------------------------------------------------------
 # PSA Crypto + TF-M (`security.psa:`) -- optional, project-wide
 # -------------------------------------------------------------------
-# When `tfm: true` the orchestrator emits a sysbuild child-image
-# overlay at `build/sysbuild/tfm/tfm.conf`.  The TF-M secure
-# partition runs on the same M55-HP core as the non-secure app via
-# the Armv8-M security extension (TrustZone-M split) -- see
-# docs/adr/0013-tfm-boundary-m55-hp-trustzone.md.
+# `tfm: true` builds TF-M from inside the app image, which Zephyr
+# v4.5.0 can only do on a non-secure (`/ns`) board target with a TF-M
+# port.  No E1M board target has one yet, so the loader refuses
+# `tfm: true` on every SKU today -- keep `tfm: false` (#3217).  The
+# TF-M boundary is the Armv8-M TrustZone-M split on the app core --
+# see docs/adr/0013-tfm-boundary-m55-hp-trustzone.md.
 #
-# `its_storage:` and `ps_storage:` reference either a SoM
-# `memory_map:` region name or a `storage[].name` from the storage
-# block above.  `attestation_root: optiga_trust_m` requires the SoM
-# to physically ship OPTIGA Trust M (AEN + V2N families do).
+# `persistent_slots:` sets CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT on every
+# core that builds PSA Crypto (`libraries: [mbedtls]`), and the configure
+# fails on any image whose PSA Crypto ends up with another count.  `its_storage:`,
+# `ps_storage:` and an `attestation_root:` other than `none` are not
+# wired to the build yet and are refused (#3218).
 #
 # security:
 #   psa:
-#     persistent_slots: 16
-#     its_storage:      mram_main          # or e.g. psa_its from storage[]
-#     ps_storage:       ospi0              # optional
-#     tfm:              true
-#     attestation_root: optiga_trust_m     # optiga_trust_m | tfm_internal | none
+#     persistent_slots: 16                 # needs mbedtls when not 16
+#     tfm:              false              # true needs a /ns board target
 
 # -------------------------------------------------------------------
 # Note on `preset:` (SDK-internal -- you don't need it)

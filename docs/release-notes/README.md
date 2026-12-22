@@ -81,30 +81,27 @@ main dev`.** Compute it as `git log v<PREV>..v<N>`, run on `main` once
 footer's `compare/v<PREV>...v<N>` link above, which is GitHub's
 three-dot merge-base comparison, a different computation. That range
 is always intact, because `dev` -> `main` promotion is a real `--no-ff`
-merge commit -- it never goes through `dev`'s merge queue. Do NOT add
+merge commit. Do NOT add
 `--first-parent`: on `main` the first-parent chain is only the
 promotion merges themselves (3 commits between v0.15.0 and v0.16.0);
 the release's real work hangs off their *second* parents, so
 `--first-parent` drops it (162 commits without it, for that same
 range).
 
-The opposite direction is broken by design and will silently re-list
-work a prior release already shipped: the mandatory post-tag back-merge
-(`main` -> `dev`, so `dev`'s `metadata/sdk_version.yaml` doesn't stay
-stale) targets `dev`, and **every** merge into `dev` goes through the
-repo's "dev merge queue" branch ruleset, whose `merge_method` is
-`SQUASH` unconditionally -- confirmed live via `gh api
-repos/alplabai/alp-sdk/rulesets`. A squash-merged back-merge is a single
-new commit on `dev`; neither `main`'s tip nor the tag that triggered it
-becomes an ancestor of `dev`. `git merge-base main dev` after any
-back-merge therefore resolves to whatever commit the two branches last
-shared *real* ancestry at -- a point that predates every release cut
-since -- so `git log <that merge-base>..dev` (or any diff that assumes
-`main` is reachable from `dev`) walks all the way back through releases
-that already shipped and reports their contents as new. This is not a
-bug to fix by trying to force a non-squash back-merge PR: the merge
-queue's `SQUASH` method is server-enforced ruleset config, not a PR-time
-choice, and applies to every PR merged into `dev`, back-merge included.
+The opposite direction can silently re-list work a prior release already
+shipped. It depends on how the mandatory post-tag back-merge (`main` ->
+`dev`, so `dev`'s `metadata/sdk_version.yaml` doesn't stay stale) landed.
+A squash-merged back-merge is a single new commit on `dev`; neither
+`main`'s tip nor the tag that triggered it becomes an ancestor of `dev`.
+`git merge-base main dev` then resolves to whatever commit the two
+branches last shared *real* ancestry at, so `git log <that
+merge-base>..dev` (or any diff that assumes `main` is reachable from
+`dev`) walks back through releases that already shipped and reports their
+contents as new. That happened to the back-merges that went through the
+`dev merge queue`, which forced `SQUASH` (#1462, #1651, #2830). The
+ruleset is now disabled (#3184) and the merge method is a PR-time choice:
+land the back-merge with a merge commit, as #3182 did. `main`'s tag-to-tag
+range is right either way, so keep using it.
 See `docs/release-policy.md`'s "Back-merge `main` -> `dev`" section and
 `docs/adr/0029-cross-repo-pins-are-typed-lock-entries-with-a-property-gate.md`
 (observation 9 / clause 4) for the fuller record of this behaviour.

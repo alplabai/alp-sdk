@@ -32,6 +32,7 @@ from sentinels import is_tbd
 from strict_loaders import DuplicateKeyError, strict_json_loads, strict_yaml_load
 
 from . import sdk_compat
+from .compiler import resolve_compiler
 from .models import (BoardProject, IpcEntry, OrchestratorError,
                      SdkRevisionNotBuildable, SdkRevisionUnknown,
                      SdkRevisionUnsupported, Slice, StorageEntry)
@@ -40,6 +41,7 @@ from .partition import _is_ospi_key_unassembled, _known_flash_devices
 from .paths import BOARD_SCHEMA, METADATA_ROOT, REPO
 from .topology import _default_os_from_core_type
 from .validate import (
+    _enforce_compiler_choice,
     _enforce_loader_rules,
     _enforce_os_matches_core_class,
     _validate_consistency,
@@ -584,6 +586,9 @@ def _slice_from_resolved(
         iot=dict(entry.get("iot") or {}),
         memory=dict(entry.get("memory") or {}),
         power=dict(entry.get("power") or {}),
+        build=dict(entry.get("build") or {}),
+        cache=dict(entry.get("cache") or {}),
+        runtime=dict(entry.get("runtime") or {}),
         # Absent -> True (the core has a HW console); only a SoM preset's
         # `topology.<id>.hw_console: false` marks a headless core.
         hw_console=bool(entry.get("hw_console", True)),
@@ -993,6 +998,9 @@ def _validate_topology_cores(
         )
         _enforce_flow_d_preflight_pair(slice_, variant_debug, sku)
         _enforce_loader_rules(slice_, metadata_root)
+        slice_.compiler = resolve_compiler(
+            slice_, (project.get("build") or {}).get("compiler"))
+        _enforce_compiler_choice(slice_)
         _enforce_os_matches_core_class(
             slice_, soc_core_type_by_id.get(core_id, ""))
         cores[core_id] = slice_
@@ -1266,9 +1274,9 @@ def _validate_cross_fields(
                     f"board.yaml `security.psa.attestation_root: "
                     f"optiga_trust_m` names on-module part "
                     f"'optiga_trust_m', which is not assembled on "
-                    f"{where} (assembled: false in {yaml_ref}); pick "
-                    f"`tfm_internal` or `none`, or switch to a SKU that "
-                    f"carries OPTIGA Trust M")
+                    f"{where} (assembled: false in {yaml_ref}); set "
+                    f"`attestation_root: none` (no attestation root is "
+                    f"wired to the build yet, #3218)")
             on_module = som_preset.get("on_module") or {}
             chip_set: set[str] = set()
             for key, val in on_module.items():
@@ -1287,9 +1295,9 @@ def _validate_cross_fields(
                     f"optiga_trust_m` requires the SoM preset to "
                     f"ship OPTIGA Trust M on-module, but SoM SKU "
                     f"{sku} does not list it under `on_module:` or "
-                    f"`capabilities:`.  Pick `tfm_internal` or "
-                    f"`none`, or switch to a SoM that carries OPTIGA "
-                    f"(AEN family).")
+                    f"`capabilities:`.  Set `attestation_root: none` "
+                    f"(no attestation root is wired to the build yet, "
+                    f"#3218).")
 
     return security_block
 

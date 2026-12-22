@@ -92,21 +92,16 @@ SRC_URI:append:rzv2n-family = " \
 ALP_PROD_BOOT ?= "0"
 SRC_URI:append:rzv2n-family = "${@' file://prod-boot.cfg' if bb.utils.to_boolean(d.getVar('ALP_PROD_BOOT')) else ''}"
 
-# 4 GB / 16 GB memory-tier (x103) SDRAM-size + control-DT memory-node patch.
-# rzv2n-dev.h/.dts are shared source compiled identically for every
-# rzv2n-family MACHINE (CONFIG_TARGET_RZV2N_DEV, above). e1m-v2n101-a55/
-# e1m-v2m101-a55 currently build the family-default (unpatched) rzv2n-dev.h/
-# .dts -- DECIDED (maintainer, 2026-09-24): they stay family-default, not
-# x103-sized. Whether that firmware choice or the catalogue's dram_mbit is
-# the one that's wrong is a separate, still-undecided PRODUCTION BLOCKER
-# (see the OPEN comment in e1m-v2n101-a55.conf / e1m-v2m101-a55.conf and
-# trusted-firmware-a_%.bbappend), not decided here.
+# 4 GB SDRAM-size + control-DT memory-node patch. rzv2n-dev.h/.dts are shared
+# source compiled identically for every rzv2n-family MACHINE
+# (CONFIG_TARGET_RZV2N_DEV, above); the 4 GB SKUs (x101, x103 and their N48
+# twins x104/x106) get 0003, the 8 GB x102/x105 stay family-default (#2991).
 #
 # Selected by a MACHINE equality check, not an OVERRIDES suffix, DELIBERATELY:
 # a `SRC_URI:append:e1m-v2n103-a55` form would face the same override-rank
 # hazard documented on ALP_TFA_DDR_SRC in trusted-firmware-a_%.bbappend
-# (e1m-v2n101-a55/e1m-v2m101-a55 sit to the right of the x103 names in the
-# x103 MACHINEs' own MACHINEOVERRIDES chain); `d.getVar('MACHINE') in (...)`
+# (e1m-v2n101-a55/e1m-v2m101-a55 also sit in the x102/x103 MACHINEs' own
+# MACHINEOVERRIDES chains, so an override cannot tell x101 from x102); `d.getVar('MACHINE') in (...)`
 # has no such hazard -- it's a plain string compare, immune to OVERRIDES rank.
 #
 # It is a THIRD SRC_URI:append:rzv2n-family statement (same override as
@@ -117,7 +112,7 @@ SRC_URI:append:rzv2n-family = "${@' file://prod-boot.cfg' if bb.utils.to_boolean
 # patches (their OWN, separate u-boot bbappends) still land after this one in
 # the full do_patch sequence -- see the patch-fuzz demotion comment below for
 # why those vendor hunks fuzz against ALP's context.
-SRC_URI:append:rzv2n-family = "${@' file://0003-rzv2n-dev-ALP-E1M-4gb-memory-tier.patch' if d.getVar('MACHINE') in ('e1m-v2n103-a55', 'e1m-v2m103-a55', 'e1m-v2n106-a55', 'e1m-v2m106-a55') else ''}"
+SRC_URI:append:rzv2n-family = "${@' file://0003-rzv2n-dev-ALP-E1M-4gb-memory-tier.patch' if d.getVar('MACHINE') in ('e1m-v2n101-a55', 'e1m-v2m101-a55', 'e1m-v2n104-a55', 'e1m-v2m104-a55', 'e1m-v2n103-a55', 'e1m-v2m103-a55', 'e1m-v2n106-a55', 'e1m-v2m106-a55') else ''}"
 
 # 0004 (DEEPX rail bring-up): board_late_init() first drives M1_RESET (PA6)
 # low, then sequences the on-module

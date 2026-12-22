@@ -30,7 +30,7 @@
 
 name: pr-abi-snapshot
 
-# Required-context shape (alp-sdk#2972, same as pr-metadata-validate.yml):
+# Required-context shape (alp-sdk#2972, same as cross-platform-zephyr.yml):
 # `abi-snapshot · all` (the `summary` job) is the context meant to be required on `main` (direct PRs; `dev` has no PR-level ABI gate).
 #   - No `paths:` on the triggers: a path-filtered trigger leaves a required
 #     context "Expected" forever on a PR touching no watched path (#1474).

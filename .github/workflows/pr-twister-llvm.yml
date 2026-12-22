@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Clang build of every example twister scenario that targets the seven real
+# Cortex-M targets below (alp-sdk#3200, the step before `build.compiler`
+# defaults to `llvm`).
+#
+# What it builds: twister over the whole examples/ tree with the seven
+# Cortex-M board targets below, so every testcase.yaml scenario whose
+# platform_allow names one of them is compiled and linked: AEN801 and AEN803
+# M55-HE + M55-HP, AEN401 M55-HP, and the V2N101 / V2M101 Cortex-M33.  An
+# example app with no such scenario is not built; docs/ci/README.md lists
+# the uncovered AEN and V2N apps.  The
+# compiler is the Zephyr SDK's own Clang, the `llvm-toolchain` row of
+# metadata/toolchains.json, installed and sha256-checked below beside the
+# GNU toolchain.  The three -x arguments are what a board.yaml
+# `build.compiler: llvm` slice passes (scripts/alp_orchestrate/compiler.py):
+#   ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm       the application image on Clang;
+#   mcuboot_ZEPHYR_TOOLCHAIN_VARIANT=zephyr    MCUboot stays on GCC (sysbuild
+#                                              examples), as #3200 decided;
+#   ALP_REQUESTED_COMPILER=llvm                zephyr/cmake/alp_compiler_guard
+#                                              .cmake fails the configure if the
+#                                              application image did not get
+#                                              Clang, so a green leg cannot be
+#                                              a GCC build in disguise.
+# --overflow-as-errors: without it twister marks a GNU ld region overflow
+# (MCUboot, which stays on GCC) and an imgtool "Image size ... exceeds
+# requested size" as skipped, and the shard stays green.  With it, and with
+# lld's overflow message, which twister never treats as a skip, a green run
+# means every built image fits its ROM/RAM regions.  twister.json (uploaded
+# per shard) carries each configuration's used_rom / used_ram.
+#
+# Known failures: scripts/ci/twister-llvm-quarantine.yaml, passed as
+# --quarantine-list, skips the builds that also fail with GCC, each naming
+# its open issue; docs/ci/README.md lists them too.  Any other failure fails
+# the shard.  A shard that built nothing also fails, so a broken scenario
+# filter cannot pass as green.
+#
+# ADVISORY, not a required context.  The GCC gates (pr-twister.yml,
+# pr-twister-aen.yml) stay the merge bar; this leg is the evidence the default
+# switch to `llvm` needs, and becomes a required check with that switch.
+# Promote it once it has run clean on dev for a while.
+#
+# When it runs: nightly on dev, on dispatch, and on a pull request that
+# touches the Clang-specific build glue, the patches, the toolchain pin or
+# this file.  A pull request that only changes examples or drivers does not
+# run it (that would add ~300 Clang builds to every such PR); the nightly run
+# catches those the same day.
+#
+# Shards: twister `--subset i/16` over a fixed `--shuffle-tests-seed`, the
+# pr-twister-aen.yml #2885 recipe, so the heavy TFLM / CMSIS-DSP builds spread
+# across shards.  About 280 configurations, so ~18 per shard.  No ccache: the
+# GCC jobs' caches cannot serve a Clang compile, and the repo's 10 GB Actions
+# cache budget is already used by the required gates' caches, which a 16-way
+# Clang set would evict.  Every run therefore builds cold.
+
+name: pr-twister-llvm
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'west.yml'
+      - 'zephyr/CMakeLists.txt'
+      - 'zephyr/cmake/alp_clang.cmake'
+      - 'zephyr/cmake/alp_compiler_guard.cmake'
+      - 'zephyr/cmake/alp_enum_size_guard.cmake'
+      - 'zephyr/cmake/alp_enum_size_check.cmake'
+      - 'zephyr/cmake/alp_patch_guard.cmake'
+      - 'zephyr/patches.yml'
+      - 'zephyr/patches/**'
+      - 'metadata/toolchains.json'
+      # The examples whose Kconfig picks -Oz under Clang, and the micro-ROS
+      # Clang patches.
+      - 'examples/aen/aen-evk-demo/Kconfig'
+      - 'examples/aen/aen-trace-runner/Kconfig'
+      - 'examples/aen/aen-trace-runner/hp_vision/Kconfig'
+      - 'examples/camera-vision/ai-object-detection-realtime/Kconfig'
+      - 'examples/multicore/microros-ros2-v2n/m33_sm/patches/**'
+      - 'scripts/ci/twister-llvm-quarantine.yaml'
+      - '.github/workflows/pr-twister-llvm.yml'
+  workflow_dispatch:
+  # Offset from pr-twister.yml (02:17) and pr-twister-aen.yml (02:47) so the
+  # three nightly runs do not contend for the same runner slots.
+  schedule:
+    - cron: '17 4 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  twister-llvm:
+    strategy:
+      fail-fast: false
+      matrix:
+        subset: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    name: twister · zephyr/llvm · ${{ matrix.subset }}/16
+    runs-on: ubuntu-latest
+    # The twister step's 60 min cap plus ~10 min of setup and the report
+    # upload behind it.
+    timeout-minutes: 75
+
+    env:
+      ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+
+    steps:
+      - name: Checkout alp-sdk
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          path: alp-sdk
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version-file: alp-sdk/.python-version
+
+      - name: Install host build tools
+        # Catches a hung mirror, not a slow one (#1549).
+        timeout-minutes: 20
+        run: |
+          "$GITHUB_WORKSPACE"/alp-sdk/scripts/ci/apt-bounded.sh update
+          "$GITHUB_WORKSPACE"/alp-sdk/scripts/ci/apt-bounded.sh install -y --no-install-recommends \
+              ninja-build gperf ccache dfu-util device-tree-compiler \
+              python3-dev python3-pip python3-setuptools python3-wheel \
+              libffi-dev libssl-dev xz-utils file make gcc \
+              ca-certificates curl gnupg
+
+      - name: Install west + Python deps
+        timeout-minutes: 20
+        run: pip3 install west jsonschema pyyaml
+
+      # alp-sdk's own manifest, so hal_alif and hal_renesas land as modules
+      # (same as pr-twister-aen.yml).  bootstrap.sh also runs
+      # `west patch apply`; the next step proves the patches are in.
+      - name: Bootstrap Zephyr workspace
+        working-directory: ${{ github.workspace }}/alp-sdk
+        run: bash scripts/bootstrap.sh
+
+      - name: verify zephyr/patches.yml actually applied
+        working-directory: ${{ github.workspace }}/alp-sdk
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_west_patches.py
+
+      - name: pip install Zephyr requirements
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          pip3 install -r "${GITHUB_WORKSPACE}/zephyr/scripts/requirements.txt"
+
+      # The Ethos-U examples Vela-compile their model at CMake time.
+      - name: pip install ethos-u-vela (pyproject.toml pin)
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          pin=$(grep -o '"ethos-u-vela==[0-9.]*"' "${GITHUB_WORKSPACE}/alp-sdk/pyproject.toml" | tr -d '"')
+          test -n "$pin"
+          pip3 install "$pin"
+          vela --version
+
+      # examples/multicore/microros-ros2-v2n cross-builds micro-ROS with colcon
+      # at configure time (micro_ros_zephyr_module's documented host
+      # prerequisites).  empy 4 changed the API rosidl's templates use, so it
+      # stays on 3.x.
+      - name: pip install micro-ROS build prerequisites (colcon)
+        timeout-minutes: 20
+        run: pip3 install colcon-common-extensions catkin_pkg lark 'empy<4'
+
+      # metadata/toolchains.json is the single source for the Zephyr SDK pin;
+      # scripts/check_toolchain_lock.py keeps workflows from copying it.  Read
+      # the minimal SDK, arm-zephyr-eabi and LLVM toolchain rows for
+      # linux-x86_64.
+      - name: Read Zephyr SDK + toolchain pins (metadata/toolchains.json)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json
+          d = json.load(open("alp-sdk/metadata/toolchains.json"))
+          sdk = d["zephyrSdk"]
+          def row(component):
+              return next(a for a in sdk["artifacts"]
+                          if a["host"] == "linux-x86_64" and a["component"] == component)
+          base = sdk["baseUrl"]
+          sdk_row = row("minimal-sdk")
+          gnu_row = row("arm-zephyr-eabi-toolchain")
+          llvm_row = row("llvm-toolchain")
+          print("ZEPHYR_SDK_VERSION=" + sdk["version"])
+          print("ZEPHYR_SDK_URL=" + base + sdk_row["filename"])
+          print("ZEPHYR_SDK_SHA256=" + sdk_row["sha256"])
+          print("ZEPHYR_SDK_GNU_URL=" + base + gnu_row["filename"])
+          print("ZEPHYR_SDK_GNU_SHA256=" + gnu_row["sha256"])
+          print("ZEPHYR_SDK_LLVM_URL=" + base + llvm_row["filename"])
+          print("ZEPHYR_SDK_LLVM_SHA256=" + llvm_row["sha256"])
+          ' >> "$GITHUB_ENV"
+
+      # GNU arm-zephyr-eabi for MCUboot and the toolchain's binutils, extracted
+      # into <sdk>/gnu, where the SDK's `setup.sh -t` would put it (setup.sh
+      # then skips its own unverified download and only registers the CMake
+      # package), plus the LLVM toolchain extracted into <sdk>/llvm, where
+      # `setup.sh -l` puts it and Zephyr's zephyr/llvm variant looks for it.
+      # All three archives are sha256-checked against the pin.
+      - name: Install Zephyr SDK (arm-zephyr-eabi + LLVM)
+        timeout-minutes: 20
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/zephyr-sdk.tar.xz "${ZEPHYR_SDK_URL}"
+          ACTUAL_SHA256="$(sha256sum /tmp/zephyr-sdk.tar.xz | awk '{print $1}')"
+          if [ "${ACTUAL_SHA256}" != "${ZEPHYR_SDK_SHA256}" ]; then
+            echo "::error::sha256 mismatch for zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz: expected ${ZEPHYR_SDK_SHA256}, got ${ACTUAL_SHA256}"
+            exit 1
+          fi
+          mkdir -p "$HOME/zephyr-sdk"
+          tar -xJf /tmp/zephyr-sdk.tar.xz -C "$HOME/zephyr-sdk" --strip-components=1
+          rm -f /tmp/zephyr-sdk.tar.xz
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/zephyr-sdk-gnu.tar.xz "${ZEPHYR_SDK_GNU_URL}"
+          ACTUAL_SHA256="$(sha256sum /tmp/zephyr-sdk-gnu.tar.xz | awk '{print $1}')"
+          if [ "${ACTUAL_SHA256}" != "${ZEPHYR_SDK_GNU_SHA256}" ]; then
+            echo "::error::sha256 mismatch for the Zephyr SDK ${ZEPHYR_SDK_VERSION} arm-zephyr-eabi toolchain: expected ${ZEPHYR_SDK_GNU_SHA256}, got ${ACTUAL_SHA256}"
+            exit 1
+          fi
+          mkdir -p "$HOME/zephyr-sdk/gnu"
+          tar -xJf /tmp/zephyr-sdk-gnu.tar.xz -C "$HOME/zephyr-sdk/gnu"
+          rm -f /tmp/zephyr-sdk-gnu.tar.xz
+          test -x "$HOME/zephyr-sdk/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc"
+          "$HOME/zephyr-sdk/setup.sh" -t arm-zephyr-eabi -c
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/zephyr-sdk-llvm.tar.xz "${ZEPHYR_SDK_LLVM_URL}"
+          ACTUAL_SHA256="$(sha256sum /tmp/zephyr-sdk-llvm.tar.xz | awk '{print $1}')"
+          if [ "${ACTUAL_SHA256}" != "${ZEPHYR_SDK_LLVM_SHA256}" ]; then
+            echo "::error::sha256 mismatch for the Zephyr SDK ${ZEPHYR_SDK_VERSION} LLVM toolchain: expected ${ZEPHYR_SDK_LLVM_SHA256}, got ${ACTUAL_SHA256}"
+            exit 1
+          fi
+          tar -xJf /tmp/zephyr-sdk-llvm.tar.xz -C "$HOME/zephyr-sdk"
+          rm -f /tmp/zephyr-sdk-llvm.tar.xz
+          test -x "$HOME/zephyr-sdk/llvm/bin/clang"
+          "$HOME/zephyr-sdk/llvm/bin/clang" --version
+          echo "ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk" >> "$GITHUB_ENV"
+
+      - name: twister · zephyr/llvm · ${{ matrix.subset }}/16 over examples/
+        id: twister
+        working-directory: ${{ github.workspace }}
+        env:
+          ZEPHYR_BASE: ${{ github.workspace }}/zephyr
+          EXTRA_ZEPHYR_MODULES: ${{ github.workspace }}/alp-sdk
+        timeout-minutes: 60
+        run: |
+          # Each example's testcase.yaml points EXTRA_CONF_FILE at its
+          # generated/alp.conf (#866).
+          python3 "$GITHUB_WORKSPACE/alp-sdk/scripts/gen_example_alp_conf.py"
+          python3 zephyr/scripts/twister \
+            -p alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+            -p alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp \
+            -p alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+            -p alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
+            -p alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp \
+            -p alp_e1m_v2n101_m33_sm/r9a09g056n48gbg/cm33 \
+            -p alp_e1m_v2m101_m33_sm/r9a09g056n48gbg/cm33 \
+            -T alp-sdk/examples \
+            --build-only \
+            --subset ${{ matrix.subset }}/16 \
+            --shuffle-tests --shuffle-tests-seed 3200 \
+            -x=ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm \
+            -x=mcuboot_ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
+            -x=ALP_REQUESTED_COMPILER=llvm \
+            --overflow-as-errors \
+            --quarantine-list alp-sdk/scripts/ci/twister-llvm-quarantine.yaml \
+            --inline-logs \
+            --no-detailed-test-id
+
+      # Twister exits 0 when its subset selects nothing or every
+      # configuration is filtered or skipped, so a shard that built nothing
+      # would pass.  Fail it instead.
+      - name: Fail a shard that built nothing
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json, sys
+          suites = json.load(open("twister-out/twister.json"))["testsuites"]
+          built = [s for s in suites if s.get("status") in ("passed", "not run")]
+          print(f"{len(built)} configuration(s) built in this shard")
+          sys.exit(0 if built else 1)
+          '
+
+      - name: Upload twister reports artefact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        timeout-minutes: 1
+        with:
+          name: twister-out-llvm-${{ matrix.subset }}
+          path: |
+            twister-out/*.json
+            twister-out/*.xml
+            twister-out/*.log
+          retention-days: 14
+          if-no-files-found: ignore

@@ -183,6 +183,36 @@ def test_non_sysbuild_slice_extra_conf_file_still_stripped():
     assert not _fails(oracle, mutated)
 
 
+def _with_extra_arg(arg: str) -> tuple[dict, dict]:
+    oracle = _load("multicore_rpmsg-aen")
+    mutated = copy.deepcopy(oracle)
+    sl = mutated["slices"][1]
+    sl["command"]["args"] = list(sl["command"]["args"]) + [arg]
+    return oracle, mutated
+
+
+def test_requested_compiler_gnu_arg_stripped():
+    """#3200: every Zephyr slice gains `-DALP_REQUESTED_COMPILER=gnu`."""
+    assert not _fails(*_with_extra_arg("-DALP_REQUESTED_COMPILER=gnu"))
+
+
+def test_requested_compiler_llvm_arg_still_fails():
+    """Every oracle board is a default-compiler project: `=llvm` is a real
+    change, not the intended delta."""
+    assert _fails(*_with_extra_arg("-DALP_REQUESTED_COMPILER=llvm"))
+
+
+def test_psa_key_slots_unset_arg_stripped():
+    """#3217: every Zephyr slice gains `-DALP_PSA_KEY_SLOTS=` (empty when
+    board.yaml sets no persistent_slots)."""
+    assert not _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS="))
+
+
+def test_psa_key_slots_count_still_fails():
+    """No oracle board sets persistent_slots: a count is a real change."""
+    assert _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS=32"))
+
+
 # ---------------------------------------------------------------------
 # #1344 / alplabai/tan-cli#550 -- the two keys the 97ad481b oracle
 # predates entirely, allowed through ONLY at their inert default.

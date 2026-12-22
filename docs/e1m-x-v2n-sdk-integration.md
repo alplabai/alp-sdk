@@ -1,7 +1,8 @@
 # E1M-X-EVK + V2N-M1 — making alp-sdk the single source of truth
 
-Status of landing the bench-validated RZ/V2N (r9a09g056n48; AI SDK
-platform 7.1 / BSP v6.30, linux-renesas 6.1.141-cip43) carrier bring-up
+Status of landing the bench-validated RZ/V2N (r9a09g056n48; validated on AI SDK
+platform 7.1 / BSP v6.30, linux-renesas 6.1.141-cip43; the layer now
+targets AI SDK v8.00 on the same kernel) carrier bring-up
 into alp-sdk so a clean checkout reproduces a working board.
 
 ## Provisioning model (decided)
@@ -18,7 +19,7 @@ into alp-sdk so a clean checkout reproduces a working board.
   BL2/FIP is secret; this is purely redistribution-rights alignment.
 - **Yocto orchestration = bitbake-layers** per
   [`meta-alp-sdk/README.md`](../meta-alp-sdk/README.md) (kas retired):
-  the carrier image bakes from the BSP v6.30 Source Code package + the
+  the carrier image bakes from the AI SDK v8.00 Source Code package + the
   meta-alp-sdk overlay.
 
 ## Gap status

@@ -49,6 +49,7 @@ from alp_project import (
 from alp_registries import peripheral_kconfig
 from sentinels import is_tbd
 
+from . import build_choices as _build_choices
 from . import cameras as _cameras
 from . import libraries as _library_layer
 from . import sdk_compat as _sdk_compat
@@ -57,6 +58,8 @@ from .models import BoardProject, OrchestratorError, Slice
 from .ownership import project_m33_overlay
 from .paths import REPO
 from .partition import resolve_storage_partitions
+from .secure import (emit_psa_key_slot_conf, emit_tfm_conf, psa_crypto_cores,
+                     tfm_host_cores)
 from .slugs import (
     _BLOCK_SLUGS,
     _board_define_slug,
@@ -567,6 +570,11 @@ def _emit_baseline(slice_: Slice, diagnostics: dict[str, Any]) -> list[str]:
         }
         if log_level in log_level_kc:
             lines.append(f"CONFIG_LOG_DEFAULT_LEVEL={log_level_kc[log_level]}")
+    # One member of Zephyr's LOG_MODE choice (#3204); absent keeps the
+    # default.  Conflicts with the app's conf are checked in build_choices.
+    log_mode = _build_choices.LOG_MODE_KCONFIG.get(diagnostics.get("log_mode"))
+    if log_mode is not None:
+        lines.append(f"CONFIG_{log_mode}=y")
     lines.append("")
     return lines
 
@@ -1605,6 +1613,9 @@ def _emit_memory(slice_: Slice) -> list[str]:
         mem_lines.append(f"CONFIG_ISR_STACK_SIZE={int(mem['isr_stack_kib']) * 1024}")
     if mem.get("heap_kib") is not None:
         mem_lines.append(f"CONFIG_HEAP_MEM_POOL_SIZE={int(mem['heap_kib']) * 1024}")
+    if mem.get("workqueue_stack_kib"):
+        mem_lines.append("CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE="
+                         f"{int(mem['workqueue_stack_kib']) * 1024}")
     if mem_lines:
         lines.append("# Per-slice memory tuning (board.yaml cores.<id>.memory:)")
         lines.extend(mem_lines)
@@ -2120,7 +2131,7 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     This is a thin composer: each section below is delegated to a
     dedicated ``_emit_*`` helper (console / SoM capability / chip driver
     / subsystem / library / inference / cross-core shmem cache / memory /
-    power / storage / OTA / diagnostics), called in the exact fixed order
+    power / build choices / storage / OTA / diagnostics), called in the exact fixed order
     the fragment has always used. Split out mechanically as the #673
     Phase-1 kconfig split -- behavior-preserving for every section that
     predates this one; ``check_emit_snapshots.py``'s fixtures (none of
@@ -2191,6 +2202,24 @@ def _slice_alp_conf(project: BoardProject, slice_: Slice) -> str:
     lines.extend(_emit_memory(slice_))
     lines.extend(_emit_rpmsg_link(project, slice_))
     lines.extend(_emit_power(slice_))
+    # board.yaml build:/cache:/runtime: (#3204); conflict checks need the
+    # fragment so far and the app's own conf files.
+    lines.extend(_build_choices.emit_build_choices(project, slice_, lines))
+    # security.psa (#3217): TF-M is built from inside a `/ns` app image, and
+    # persistent_slots sizes Mbed TLS's PSA key-slot table.  Same app-conf
+    # contradiction checks as build:/cache:/runtime:.
+    for psa_key, psa_lines in (
+            ("security.psa.tfm",
+             emit_tfm_conf(project).splitlines()
+             if slice_.core_id in tfm_host_cores(project) else []),
+            ("security.psa.persistent_slots",
+             emit_psa_key_slot_conf(project)
+             if slice_.core_id in psa_crypto_cores(project) else [])):
+        if psa_lines:
+            _build_choices.check_against_app_conf(
+                project, slice_, psa_lines, psa_key, lines)
+            lines.extend(psa_lines)
+            lines.append("")
     lines.extend(_emit_storage(project))
     lines.extend(_emit_ota(project))
     # Passed the fragment built so far: a per-module log-level override is

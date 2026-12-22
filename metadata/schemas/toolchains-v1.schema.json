@@ -66,7 +66,13 @@
           "properties": {
             "wholeSdk": { "type": "integer", "minimum": 0, "description": "Total on-disk bytes for the measured install (du -sb of the whole SDK root)." },
             "hosttools": { "type": "integer", "minimum": 0, "description": "On-disk bytes under hosttools/ alone -- the optional host-tool bundle (carries dtc) `west sdk install` installs by default." },
-            "gnuArmZephyrEabi": { "type": "integer", "minimum": 0, "description": "On-disk bytes under gnu/arm-zephyr-eabi/ alone -- the cross-compiler itself." }
+            "gnuArmZephyrEabi": { "type": "integer", "minimum": 0, "description": "On-disk bytes under gnu/arm-zephyr-eabi/ alone -- the cross-compiler itself." },
+            "llvmToolchain": {
+              "type": "object",
+              "propertyNames": { "enum": ["linux-x86_64", "windows-x86_64", "macos-aarch64", "linux-aarch64"] },
+              "additionalProperties": { "type": "integer", "minimum": 1 },
+              "description": "Measured extracted size of the llvm-toolchain artifact, keyed by the same host ids as zephyrSdk.artifacts[].host: `du -sb` (apparent size) of the single top-level llvm/ directory the archive unpacks to -- i.e. what installing LLVM into an existing Zephyr SDK store adds on disk, for a disk-space preflight to check before it downloads. Optional in this schema; scripts/check_toolchain_lock.py requires a positive figure for every host that has an llvm-toolchain artifact row. See measuredFootprint.notes for method, date and file counts."
+            }
           }
         }
       }
@@ -83,8 +89,8 @@
           "description": "The host triple this artifact runs ON (not the target it cross-compiles for, which is always the embedded Cortex-M side). linux-aarch64 is a permitted value with no row required -- see this file's top-level `_comment`."
         },
         "component": {
-          "enum": ["minimal-sdk", "arm-zephyr-eabi-toolchain"],
-          "description": "'minimal-sdk' is the base zephyr-sdk-<version>_<host>_minimal archive (setup.sh + host tools, no cross-compilers); 'arm-zephyr-eabi-toolchain' is the individual arm-zephyr-eabi cross-toolchain archive setup.sh installs into it."
+          "enum": ["minimal-sdk", "arm-zephyr-eabi-toolchain", "llvm-toolchain"],
+          "description": "'minimal-sdk' is the base zephyr-sdk-<version>_<host>_minimal archive (setup.sh + host tools, no cross-compilers); 'arm-zephyr-eabi-toolchain' is the individual arm-zephyr-eabi cross-toolchain archive setup.sh installs into it; 'llvm-toolchain' is the toolchain_llvm_<host> archive (one top-level llvm/ directory holding Clang, lld and the bare-metal runtimes, selected with ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm). GNU stays the default compiler and stays installed -- see docs/adr/0021-toolchain-provisioning.md's 2026-12-20 Amendment and issue #3200."
         },
         "filename": {
           "type": "string",
@@ -104,11 +110,11 @@
         "tier": {
           "type": "string",
           "enum": ["A", "B", "C"],
-          "description": "ADR 0021 SS3's consent-screen tier (issue #1603, follow-on to #1574's metadata/bootstrap.json `artifactProvenance.*.tier`, same enum). A -- hermetic or signed-package-manager delivered, no elevation: install after one consent click. B -- needs elevation (drivers, udev rules, WSL2 enablement): prompt once, stay skippable. C -- licence-gated third party: never silently fetched, show the licence, then verify. Every row in this file is 'A' today -- the ADR 0021 SS3 table places the Zephyr SDK and arm-zephyr-eabi there explicitly -- because both components ship as sha256-verified hermetic archives fetched with no elevation; the enum stays open so a future artifact in this file (there is none today) is not forced into the wrong tier."
+          "description": "ADR 0021 SS3's consent-screen tier (issue #1603, follow-on to #1574's metadata/bootstrap.json `artifactProvenance.*.tier`, same enum). A -- hermetic or signed-package-manager delivered, no elevation: install after one consent click. B -- needs elevation (drivers, udev rules, WSL2 enablement): prompt once, stay skippable. C -- licence-gated third party: never silently fetched, show the licence, then verify. Every row in this file is 'A' today -- the ADR 0021 SS3 table places the Zephyr SDK and arm-zephyr-eabi there explicitly, and its 2026-12-20 Amendment adds the LLVM toolchain -- because every component ships as a sha256-verified hermetic archive fetched with no elevation; the enum stays open so a future artifact in this file (there is none today) is not forced into the wrong tier."
         },
         "licence": {
           "type": ["string", "null"],
-          "description": "SPDX licence identifier for the artifact's primary licence, or null. null means the upstream project is genuinely multi-component (more than one licence covers different files/submodules of the same distributed archive) and cannot be honestly reduced to a single SPDX id without a file-level audit this repo has not performed -- an absent value, not a guessed one, per issue #1574's precedent (its own `xz`/`7zip` entries) and issue #1603's explicit instruction that a fabricated licence string on a consent screen is worse than an absent one. Both components in this file are null today: sdk-ng's own repository licence (Apache-2.0) covers its build scripts, not what the archives themselves contain -- `minimal-sdk` bundles openocd/qemu/bossa/gperf/dtc and `arm-zephyr-eabi-toolchain` bundles binutils-gdb/gcc/picolibc as separate upstream projects under their own licences (verified against sdk-ng's `.gitmodules` at the pinned v1.0.1 tag; see metadata/toolchains.json's `measuredFootprint.notes` for the full citation). A non-null value would be a real, verifiable fact about the named upstream project."
+          "description": "SPDX licence identifier for the artifact's primary licence, or null. null means the upstream project is genuinely multi-component (more than one licence covers different files/submodules of the same distributed archive) and cannot be honestly reduced to a single SPDX id without a file-level audit this repo has not performed -- an absent value, not a guessed one, per issue #1574's precedent (its own `xz`/`7zip` entries) and issue #1603's explicit instruction that a fabricated licence string on a consent screen is worse than an absent one. Every component in this file is null today: sdk-ng's own repository licence (Apache-2.0) covers its build scripts, not what the archives themselves contain -- `minimal-sdk` bundles openocd/qemu/bossa/gperf/dtc, `arm-zephyr-eabi-toolchain` bundles binutils-gdb/gcc/picolibc, and `llvm-toolchain` bundles llvm/picolibc as separate upstream projects under their own licences (verified against sdk-ng's `.gitmodules` at the pinned v1.0.1 tag; see metadata/toolchains.json's `measuredFootprint.notes` for the full citation). A non-null value would be a real, verifiable fact about the named upstream project."
         }
       }
     }

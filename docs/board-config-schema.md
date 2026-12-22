@@ -26,9 +26,10 @@ Top-level fields:
 | `pins`           | no       | Optional array naming the E1M pads the project actively uses.  Validated against the resolved board's `e1m_routes:`. |
 | `cores`          | yes      | Per-core app + library/peripheral knobs.  Each core's `os:` is optional; the SoM topology supplies the natural runtime per core class (Cortex-M → Zephyr, Cortex-A → Yocto). |
 | `ipc`            | no       | Cross-core IPC carve-outs (rpmsg / raw_shmem / mailbox_only). |
+| `build`          | no       | Project-wide build settings.  Today only `compiler: gnu \| llvm` (#3200, default `gnu`): `llvm` builds every Zephyr core's application image with the Zephyr SDK's Clang; Yocto and bare-metal cores ignore it.  One compiler per project, so cores that share structures over IPC agree on their C ABI; there is no per-core or SoM-level compiler.  Under sysbuild only the application image switches (`-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`); MCUboot stays on GCC.  The build needs the `llvm-toolchain` component of `metadata/toolchains.json` installed in the Zephyr SDK (`<sdk>/llvm/`); the build plan lists it in `slices[].toolchain.components`.  The configure fails when an image did not end up on the requested compiler (stale `CMakeCache.txt`, `ZEPHYR_TOOLCHAIN_VARIANT` in the environment) or when MCUboot ended up on Clang.  Per-core `optimization` / `lto` stay under `cores.<id>.build:`.  Measured Clang vs GCC cycle counts: [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md). |
 | `chips`          | no       | Project-level chip drivers beyond what the board ships.     |
 | `libraries`      | no       | Curated third-party libraries (ADR 0018).  One top-level list, each entry a `{name, cores?}` object (or a bare name as shorthand for a project-wide `{name}`), e.g. `[{name: lvgl}, {name: cmsis-dsp, cores: [m33_sm]}]`.  `name` resolves to a manifest under `metadata/libraries/<name>.yaml`; omit `cores:` for a project-wide selection or list core ids to scope it.  The planner emits the per-OS wiring and rejects an incompatible selection at emit time.  See [`libraries` (ADR 0018)](#libraries-project-wide-adr-0018) below. |
-| `diagnostics`    | no       | `alp_last_error()` + log level.                               |
+| `diagnostics`    | no       | `alp_last_error()`, log level, log mode, console, per-module log levels. |
 
 *Either `preset:` (preset mode) or inline `name:` + `populated:` +
 `e1m_routes:` (customer path).  Both omitted is also fine -- a
@@ -44,11 +45,16 @@ the SoM preset's `topology.<id>` when omitted):
 | `app`          | App source dir.  Required for `os: zephyr` / `os: baremetal`.  For `os: yocto` an app-only slice, pair with `recipe:` -- `app:` is a source path, never a bitbake target. |
 | `image`        | Yocto image recipe name (e.g. `alp-image-edge`).  Takes priority over `app:`/`recipe:` when both are set. |
 | `recipe`       | Yocto bitbake recipe packaging this slice's `app:` (e.g. `alp-lvgl-dashboard`).  Required for an app-only `os: yocto` slice -- otherwise the plan blocks the slice (`yocto-recipe-missing`) instead of emitting an invalid `bitbake <path>`. |
-| `toolchain`    | Override this slice's toolchain identifier (e.g. `llvm`), replacing the SoM preset's derived default (`arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto).  Optional -- omitted keeps today's default.  Passed through verbatim into `--emit build-plan`'s `slices[].toolchain.id`/`system-manifest.yaml`'s `slices[].toolchain`. |
+| `toolchain`    | Override this slice's target identity, replacing the SoM preset's derived default (`arm-zephyr-eabi` for Zephyr, `poky-glibc` for Yocto).  Optional -- omitted keeps today's default.  Passed through verbatim into `--emit build-plan`'s `slices[].toolchain.id`/`system-manifest.yaml`'s `slices[].toolchain`.  Not a compiler choice: `toolchain: llvm` (or `clang`) is refused, use the top-level `build.compiler: llvm`. |
 | `os`           | NOT an OS picker — the runtime is class-derived (M→Zephyr, A→Yocto). Only `off` (skip slice) or `baremetal` (rare) are settable; a cross-class OS is rejected. |
 | `peripherals`  | Zephyr subsystem / Yocto package list for this slice.                                  |
 | `inference`    | App-level inference tuning (`default_arena_kib` only — backend set is silicon-driven). |
 | `iot`          | Wi-Fi / MQTT / BLE / TLS toggles; emitted per OS and wireless provider.                |
+| `memory`       | Zephyr stack / heap / ISR stack / system workqueue stack sizes in KiB.  See [`board-config-features.md`](board-config-features.md#per-slice-memory-coresidmemory). |
+| `power`        | Sleep mode + wake sources.                                                             |
+| `build`        | `optimization` (size / speed / debug / none; omitted = speed, -O2, #3205) and `lto`.  Zephyr only.  `optimization: size` opts the core out of -O2. |
+| `cache`        | `dcache` / `icache` on or off; omitted keeps the SoC default.  Zephyr only.            |
+| `runtime`      | `cpp` (off / c++17 / c++20), `full_libcpp`, `printf_float`, `shell`, `assert`.  Zephyr only.  See [`board-config-features.md`](board-config-features.md#per-slice-build-choices-coresidbuild--cache--runtime). |
 
 `cores.<id>.iot` is an emitted build surface, not a comment-only
 declaration.  On Zephyr, `wifi` / `ble` first resolve
@@ -391,7 +397,7 @@ cameras:
   `populated:` and `e1m_routes:`).  Per connector: `refdes`, `csi` (E1M CSI
   receiver), `lanes`, `i2c` (an `e1m_routes.buses` macro), and optionally
   `select` (mux GPIO levels), `enable`, `reset` (`e1m_routes.gpio` macros),
-  `supply` (what feeds the module, e.g. `fixed-3v3`), `lane_polarity`,
+  `supply` (what feeds the module, e.g. `fixed-3v3`),
   `zephyr_shields` (Zephyr carrier shields) and `linux` (true if a Linux core can
   drive it) and `notes`.  Signals reference macros already declared in `e1m_routes:`;
   pads are never restated.
@@ -426,8 +432,10 @@ cameras:
   priority below 45 would still probe before the supply is on (the in-tree
   drivers use `CONFIG_VIDEO_INIT_PRIORITY`, 60).  `enable_delay_ms` without
   `enable` is a validation error.
-- `lane_polarity` holds one 0/1 inversion flag per lane, clock first:
-  `lanes + 1` entries.
+- Lane P/N polarity is not a connector field: it is the camera module's
+  `lane_polarity` in `metadata/camera_modules/<module>.yaml` (one 0/1
+  inversion flag per lane, clock first, `lanes + 1` entries; omitted = no
+  swap), see [v2n-camera-csi.md](v2n-camera-csi.md).
 
 - **`cameras:` selects the camera in the build.**  One resolver
   (`scripts/alp_orchestrate/cameras.py`) turns each entry into the per-OS
@@ -475,8 +483,7 @@ cameras:
 
 `tan validate` rejects an unknown connector, an unknown module, a
 duplicated connector, a missing, ambiguous or non-candidate camera owner core, the Zephyr
-owner problems above, and (inline boards) an unresolvable macro or a wrong
-`lane_polarity` length, all as [ALP-B003](diagnostics/ALP-B003.md).
+owner problems above, and (inline boards) an unresolvable macro, all as [ALP-B003](diagnostics/ALP-B003.md).
 
 #### Pin direction (NOT in `board.yaml`)
 

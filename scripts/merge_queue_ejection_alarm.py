@@ -8,10 +8,11 @@ Background: GitHub's merge queue drops an entry whose checks have not
 failed. The ejected PR keeps reading OPEN / MERGEABLE / CLEAN with every one
 of its own checks green, so nothing in the PR view says it was dropped; the
 only visible symptom is that `dev` stops moving while the queue looks
-healthy. This script makes that silent state visible. It is run on a
-schedule by .github/workflows/merge-queue-ejection-alarm.yml -- it is an
-alarm, not a gate: it never fails the workflow on a detection, only when the
-GitHub API itself errors.
+healthy. This script makes that silent state visible. No workflow runs it:
+the `dev merge queue` ruleset is disabled and the scheduled workflow was
+removed (issue #3184), so it is a manual tool (`--dry-run` previews without
+posting). It is an alarm, not a gate: a detection never makes it exit
+non-zero, only a GitHub API error does.
 
 Detection (matches issue #1952's own description of the observable state):
 

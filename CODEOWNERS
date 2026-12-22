@@ -3,15 +3,12 @@
 # CODEOWNERS for the Alp SDK.
 #
 # GitHub auto-requests reviews from owners listed here whenever a PR
-# touches matching paths.  Maintainers listed below MUST review +
-# approve a PR before merge when their area is touched.
+# touches matching paths.  Project policy is that the matching owner
+# reviews and approves before merge, from a different account than the
+# PR author.
 #
-# **Approval is mandatory, not optional.**  Branch protection on
-# `main` and `release/*` has "Require review from Code Owners"
-# turned ON -- a PR cannot merge without the matching owner's
-# approval regardless of how many non-owner approvals it has.
-# Self-approval is forbidden even for owners; the approving
-# review must come from a different account than the PR author.
+# The server does NOT enforce this: "Require review from Code Owners" is
+# off on `main` and `dev`, and both require 0 approvals (read 2026-12-18).
 #
 # Full PR / merge / push rules + branch-protection settings:
 #   docs/branching-and-merge-policy.md

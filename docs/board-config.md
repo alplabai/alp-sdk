@@ -28,7 +28,8 @@ field-by-field detail lives in four focused reference pages:
   chip populations.
 - [`board-config-features.md`](board-config-features.md) -- the
   build-system integration knobs: `hw_info.eeprom`, per-slice
-  memory/power, log levels, `boot:`, `ota:`, `storage:`, and
+  memory/power, per-slice build choices (`build:` / `cache:` /
+  `runtime:`), log levels and log mode, `boot:`, `ota:`, `storage:`, and
   `security.psa:`.
 
 ## Quick start: minimum-viable `board.yaml`
@@ -200,6 +201,7 @@ A violation raises `OrchestratorError`; warnings print to
 | 3  | `cores.<id>.iot.tls: true` requires `mbedtls` or `bearssl` in `libraries:` or `extra_libraries:`.       | ERROR    |
 | 4  | `cores.<id>.inference.default_arena_kib` > `cores.<id>.memory.heap_kib` -- inference may OOM.           | WARN     |
 | 5  | `cores.<id>.power.sleep_mode != disabled` with no `wakeup_sources:` declared -- device cannot wake.     | WARN     |
+| 6  | `cores.<id>.build:` / `cache:` / `runtime:` / `memory.workqueue_stack_kib` only on a Zephyr core; `cache.<x>: true` only on a core that has that cache. | ERROR    |
 
 Rule 2 family-specific allow-list (built from the SoM preset's
 `family:` field):
@@ -220,8 +222,7 @@ decision once enough field data confirms the heuristic.
 `tan validate` after the schema pass: a `cameras:` entry must name a connector
 the resolved board exposes and a module that exists under
 `metadata/camera_modules/`, a connector may be used once, and an inline
-board's connector macros must resolve in its own `e1m_routes:` with a
-`lane_polarity` of `lanes + 1` entries; the camera's owner core (`cameras[].core`, or the one core whose OS the connector supports)
+board's connector macros must resolve in its own `e1m_routes:`; the camera's owner core (`cameras[].core`, or the one core whose OS the connector supports)
 must exist and, if Zephyr, have a module `zephyr_shield:`, a connector
 `zephyr_shields:` and a shield overlay for its board.  Violations are
 [ALP-B003](diagnostics/ALP-B003.md) errors.  Field reference:

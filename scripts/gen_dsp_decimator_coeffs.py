@@ -37,6 +37,12 @@ adjustment cannot break the FIR's even symmetry) by the residual so
 each shipped table sums to exactly 32768 -- unity DC gain in Q15, not
 just in the float design.
 
+Each emitted table is `[1u + ALP_DSP_DECIMATOR_TAPS]`: one leading zero
+pad tap, then the 135 design taps.  The portable path skips the pad; the
+CMSIS-DSP path runs all 136 so arm_fir_decimate_q15 never reaches its
+leftover-tap code (see src/dsp_decimator.c).  `--check` fails if the pad
+is missing or non-zero.
+
 This is a leaf design tool (the coefficients do not derive from any other
 committed source-of-truth file), so it is intentionally NOT wired into
 test-all.sh's `stage_generated_files` regenerate-and-diff loop the way
@@ -129,8 +135,15 @@ def _build_tables():
     return out
 
 
+PAD_LINE = "\t0, /* pad tap: see _alp_dsp_decim_lookup() */"
+
+
 def _format_table(ratio, q):
-    lines = [f"static const int16_t _alp_dsp_decim_coeffs_r{ratio}[ALP_DSP_DECIMATOR_TAPS] = {{"]
+    # Each table carries ONE leading zero tap: the CMSIS-DSP path runs a
+    # 136-tap filter (136 % 8 == 0) so arm_fir_decimate_q15 never takes its
+    # leftover-tap loop; the zero multiplies the sample before the window.
+    lines = [f"static const int16_t _alp_dsp_decim_coeffs_r{ratio}[1u + ALP_DSP_DECIMATOR_TAPS] = {{",
+             PAD_LINE]
     for i in range(0, N, 8):
         row = ", ".join(str(int(v)) for v in q[i:i + 8])
         lines.append(f"\t{row},")
@@ -154,22 +167,26 @@ def main():
 
 def _parse_dispatch_c_tables(text):
     """Extract {ratio: [int, ...]} from the `_alp_dsp_decim_coeffs_r<N>`
-    arrays embedded in src/dsp_decimator.c."""
+    arrays embedded in src/dsp_decimator.c, exactly as written: the
+    leading pad tap included.  check() requires that pad to be present
+    and zero, because a table that lost it still compiles (C zero-fills
+    the trailing element) but shifts every tap the portable path reads."""
     found = {}
     pattern = re.compile(
-        r"_alp_dsp_decim_coeffs_r(\d+)\[ALP_DSP_DECIMATOR_TAPS\]\s*=\s*\{(.*?)\};", re.DOTALL)
+        r"_alp_dsp_decim_coeffs_r(\d+)\[1u \+ ALP_DSP_DECIMATOR_TAPS\]\s*=\s*\{(.*?)\};",
+        re.DOTALL)
     for m in pattern.finditer(text):
         ratio = int(m.group(1))
-        vals = [int(v) for v in re.findall(r"-?\d+", m.group(2))]
-        found[ratio] = vals
+        body = re.sub(r"/\*.*?\*/", "", m.group(2), flags=re.DOTALL)
+        found[ratio] = [int(v) for v in re.findall(r"-?\d+", body)]
     return found
 
 
 def check():
     """Re-derive the tables from the design parameters above and compare,
     tap-for-tap, against what is actually embedded in src/dsp_decimator.c.
-    Exits 1 on any mismatch (missing ratio, wrong length, or a differing
-    tap)."""
+    Exits 1 on any mismatch (missing ratio, a missing or non-zero leading
+    pad tap, wrong length, or a differing tap)."""
     if not DECIMATOR_C.exists():
         print(f"gen_dsp_decimator_coeffs --check: {DECIMATOR_C} not found", file=sys.stderr)
         return 1
@@ -183,9 +200,15 @@ def check():
             print(f"MISMATCH ratio={ratio}: no table found in {DECIMATOR_C}", file=sys.stderr)
             ok = False
             continue
-        if got != want:
-            print(f"MISMATCH ratio={ratio}: embedded table differs from the design "
-                  f"(N={len(got)} vs {len(want)} expected)", file=sys.stderr)
+        if len(got) != N + 1 or got[0] != 0:
+            print(f"MISMATCH ratio={ratio}: embedded table needs a zero pad tap then "
+                  f"{N} design taps ({len(got)} values, first {got[0] if got else None})",
+                  file=sys.stderr)
+            ok = False
+            continue
+        if got[1:] != want:
+            print(f"MISMATCH ratio={ratio}: embedded table differs from the design",
+                  file=sys.stderr)
             ok = False
     if ok:
         print("gen_dsp_decimator_coeffs --check: OK -- "
