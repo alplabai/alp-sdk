@@ -55,7 +55,7 @@ them to twister through
 [`scripts/ci/twister-llvm-quarantine.yaml`](../../scripts/ci/twister-llvm-quarantine.yaml),
 which skips them with the issue below as the reason, so any other failure
 turns a shard red.  Change the list and this table together, and remove an
-entry once its issue is fixed.  The GCC job (`pr-twister.yml`) does not
+entry once its issue is fixed.  The GCC job (`pr-twister-aen.yml`) does not
 show the three `RAM` overflows, because twister without
 `--overflow-as-errors` marks a GNU ld region overflow as skipped.
 
@@ -69,24 +69,25 @@ show the three `RAM` overflows, because twister without
 ### Examples the Clang job does not build
 
 69 of the 180 example apps have no twister scenario for the job's seven
-targets, so the job never builds them with Clang.  Most are portable
-examples whose scenarios target only `native_sim` or other boards.  The AEN
-and V2N apps below are the gap to close, with a scenario per app, before
-Clang becomes the default compiler:
+targets, so the job never builds them with Clang.  #3256 lists all of them
+and tracks closing the gap before Clang becomes the default compiler.  Most
+are portable examples whose scenarios target only `native_sim` or other
+boards, although their `board.yaml` names an AEN or V2N module.  The apps
+written for one AEN or V2N board come first:
 
 - No `testcase.yaml`: `aen/aen-inference-energy`,
   `aen/aen-inference-latency`, `aen/aen-npu-inference`,
   `aen/aen-npu-inference-alif`, `aen/aen-npu-inference-alp`,
   `aen/aen-npu-inference-person-mram`, `aen/aen-trace-runner/probe/camera`,
   `aen/aen-trace-runner/probe/fillrate`, `aen/aen-trace-runner/probe/npu`,
-  `aen/aen-trace-runner/sound`.
+  `aen/aen-trace-runner/sound`, `peripheral-io/usb-host-storage`.
 - A `testcase.yaml` with no scenario for these targets:
   `aen/aen-analog-validate`, `aen/aen-cc3501e-ble-gatt`,
   `aen/aen-cc3501e-bringup`, `aen/aen-cc3501e-companion-tour`,
   `aen/aen-cc3501e-gatt-register`, `aen/aen-cc3501e-gpio`,
   `aen/aen-eeprom-manifest`, `aen/aen-eeprom-provision`,
   `aen/aen-secure-element-sign`, `aen/edgeai-vision-aen`,
-  `multicore/rpmsg-aen/m55_hp`, `v2n/v2n-board-id-readout`,
+  `connectivity/iot-connected-camera`, `multicore/rpmsg-aen/m55_hp`, `v2n/v2n-board-id-readout`,
   `v2n/v2n-eeprom-manifest-dump`, `v2n/v2n-gd32-bridge-functional`,
   `v2n/v2n-gd32-bridge-hil-soak`, `v2n/v2n-gd32-bridge-loopback`,
   `v2n/v2n-gd32-bridge-ping`, `v2n/v2n-gd32-swd-flash`,
