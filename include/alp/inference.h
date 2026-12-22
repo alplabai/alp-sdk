@@ -329,7 +329,8 @@ size_t alp_inference_num_outputs(alp_inference_t *inf);
  * @param[out] out    Filled with the tensor descriptor.
  *                    Must be non-NULL.
  * @return ALP_OK / ALP_ERR_INVAL / ALP_ERR_OUT_OF_RANGE /
- *         ALP_ERR_NOT_READY / ALP_ERR_NOSUPPORT (the model's real rank for
+ *         ALP_ERR_NOT_READY / ALP_ERR_IO (the vendor runtime failed to
+ *         describe the input) / ALP_ERR_NOSUPPORT (the model's real rank for
  *         this tensor exceeds the fixed `shape[4]` -- the ORT, DEEPX, and
  *         TFLM backends all refuse rather than silently truncate, issue
  *         #1729).
@@ -379,7 +380,8 @@ alp_inference_get_output(alp_inference_t *inf, size_t index, alp_inference_tenso
  * `examples/v2n/v2n-two-models/`.
  *
  * Do not cancel a thread (`pthread_cancel()`) while it is inside an
- * inference call: the call may hold a lock that the other handles need.
+ * inference call: the call may hold a lock that the other handles need, and
+ * the cancellation can also end the whole process.
  *
  * @par DRP-AI3 is one process per board
  * DRP-AI3-only; see ext/renesas/inference.h.  The DX-M1 has no such limit.
@@ -565,6 +567,13 @@ alp_status_t alp_inference_last_invoke_latency_us(alp_inference_t *inf, uint64_t
 
 /**
  * @brief Release the model + tensor buffers.  NULL-safe.
+ *
+ * This call can block.  It waits for calls that other threads still have in
+ * progress on @p inf.  On DRP-AI3 it also waits for a model load or an
+ * inference on another handle.  If a DRP-AI3 job may still be running after a
+ * failed @ref alp_inference_invoke, on this handle or on one closed before, it
+ * then waits up to 100 ms for that job to end, plus up to about 3 s if the
+ * driver does not answer.
  *
  * @param[in] inf  Handle from @ref alp_inference_open, or NULL.
  */
