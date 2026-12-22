@@ -18,8 +18,9 @@ preset: e1m-evk
 cores:
   m55_hp:
     app: ./src
-    peripherals:
-      - usb
+    # No `peripherals: [usb]`: that also turns on Zephyr's old USB *device*
+    # stack, which has no driver for this SoC, and the image does not link.
+    # prj.conf turns on the host stack this app uses.
 
 diagnostics:
   log_level: info
