@@ -24,7 +24,8 @@ Catch2 ships an official "amalgamated" distribution
 (`extras/catch_amalgamated.{hpp,cpp}`) specifically for consumers who
 don't want the generator/multi-TU build -- a single header +
 single translation unit carrying the whole framework (v3, C++14).
-That's what's vendored here, unmodified:
+That's what's vendored here, with the changes listed under
+"Local changes":
 
 - `include/catch_amalgamated.hpp` -- declarations (`#include
   <catch_amalgamated.hpp>`, flat, matching upstream's own convention
@@ -34,6 +35,16 @@ That's what's vendored here, unmodified:
   "catch_amalgamated.hpp"` relative, so both files must share a
   directory or the include path must cover both -- see
   `zephyr/CMakeLists.txt`'s wiring).
+
+## Local changes
+
+The libc++ in the Zephyr SDK's Clang toolchain has no wide characters, monotonic
+clock, `std::random_device` or file streams (alp-sdk#3270).  Each changed place
+is marked `Alp SDK change` and tests libc++'s own `_LIBCPP_HAS_NO_*` macros, so other C++ libraries build the
+upstream code.  With that libc++: no `std::wstring` support, timing and random
+seeds come from `system_clock`, and `--out <file>`, `--input-file` and Bazel
+shard files report an error or are ignored.  The benchmark code takes its seed
+from Catch2's `generateRandomSeed()` with every library.
 
 ## Compile-time configuration
 
@@ -50,6 +61,8 @@ compatible with the SDK's Apache-2.0 terms. Public/redistributable per
 `classifying-public-vs-internal`.
 
 ## Updating
+
+Carry the `Alp SDK change` places over to the new version.
 
 Bump the `revision:` in `west.yml`'s `extras-tier1` group entry, then
 re-copy both `extras/catch_amalgamated.{hpp,cpp}` from the matching

@@ -526,8 +526,8 @@ namespace Catch {
                 auto stddev_estimate = stddev_future.get();
 #else
                 auto Estimate = [=](double(*f)(double const* , double const*)) {
-                    std::random_device rd;
-                    auto seed = rd();
+                    // Alp SDK change: was std::random_device, which not every library has.
+                    auto seed = generateRandomSeed( GenerateFrom::Default );
                     SimplePcg32 rng( seed );
                     auto resampled = resample(rng, n_resamples, first, last, f);
                     return bootstrap(confidence_level, first, last, resampled, f);
@@ -941,6 +941,8 @@ namespace Catch {
         }
 
         const auto bazelShardOptions = readBazelShardingOptions();
+// Alp SDK change: a libc++ without a file system has no file streams, so no shard file.
+#if !defined( _LIBCPP_HAS_NO_FILESYSTEM )
         if ( bazelShardOptions ) {
             std::ofstream f( bazelShardOptions->shardFilePath,
                              std::ios_base::out | std::ios_base::trunc );
@@ -950,6 +952,9 @@ namespace Catch {
                 m_data.shardCount = bazelShardOptions->shardCount;
             }
         }
+#else
+        (void)bazelShardOptions;
+#endif
     }
 
 } // end namespace Catch
@@ -1909,7 +1914,7 @@ namespace Catch {
 
     namespace {
         static auto getCurrentNanosecondsSinceEpoch() -> uint64_t {
-            return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(Benchmark::default_clock::now().time_since_epoch()).count();
         }
     } // end unnamed namespace
 
@@ -3095,6 +3100,10 @@ namespace Catch {
                 "Unrecognised warning option: '" + warning + '\'' );
         };
         auto const loadTestNamesFromFile = [&]( std::string const& filename ) {
+// Alp SDK change: no file streams without a file system.
+#if defined( _LIBCPP_HAS_NO_FILESYSTEM )
+                return ParserResult::runtimeError( "Unable to load input file: '" + filename + '\'' );
+#else
                 std::ifstream f( filename.c_str() );
                 if( !f.is_open() )
                     return ParserResult::runtimeError( "Unable to load input file: '" + filename + '\'' );
@@ -3114,6 +3123,7 @@ namespace Catch {
                     config.testsOrTags.erase( config.testsOrTags.end()-1 );
 
                 return ParserResult::ok( ParseResultType::Matched );
+#endif
             };
         auto const setTestOrder = [&]( std::string const& order ) {
                 if( startsWith( "declared", order ) )
@@ -4378,6 +4388,8 @@ namespace Detail {
 
         ///////////////////////////////////////////////////////////////////////////
 
+// Alp SDK change: no file streams without a file system.
+#if !defined( _LIBCPP_HAS_NO_FILESYSTEM )
         class FileStream final : public IStream {
             std::ofstream m_ofs;
         public:
@@ -4391,6 +4403,7 @@ namespace Detail {
                 return m_ofs;
             }
         };
+#endif
 
         ///////////////////////////////////////////////////////////////////////////
 
@@ -4454,7 +4467,11 @@ namespace Detail {
                 CATCH_ERROR( "Unrecognised stream: '" << filename << '\'' );
             }
         }
+#if defined( _LIBCPP_HAS_NO_FILESYSTEM )
+        CATCH_ERROR( "Unable to open file: '" << filename << '\'' );
+#else
         return Detail::make_unique<Detail::FileStream>( filename );
+#endif
     }
 
 }
@@ -5291,8 +5308,14 @@ namespace Catch {
 
         case GenerateFrom::Default:
         case GenerateFrom::RandomDevice: {
+// Alp SDK change: a libc++ without std::random_device takes the seed from the clock.
+#if defined( _LIBCPP_HAS_NO_RANDOM_DEVICE )
+            return static_cast<std::uint32_t>(
+                Benchmark::default_clock::now().time_since_epoch().count() );
+#else
             std::random_device rd;
             return Detail::fillBitsFrom<std::uint32_t>( rd );
+#endif
         }
 
         default:

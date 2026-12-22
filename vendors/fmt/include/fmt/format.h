@@ -1250,19 +1250,24 @@ inline auto thousands_sep(locale_ref loc) -> thousands_sep_result<Char> {
   auto result = thousands_sep_impl<char>(loc);
   return {result.grouping, Char(result.thousands_sep)};
 }
+// Alp SDK change: no std::numpunct<wchar_t> without wide characters either.
+#ifndef _LIBCPP_HAS_NO_WIDE_CHARACTERS
 template <>
 inline auto thousands_sep(locale_ref loc) -> thousands_sep_result<wchar_t> {
   return thousands_sep_impl<wchar_t>(loc);
 }
+#endif
 
 template <typename Char>
 FMT_API auto decimal_point_impl(locale_ref loc) -> Char;
 template <typename Char> inline auto decimal_point(locale_ref loc) -> Char {
   return Char(decimal_point_impl<char>(loc));
 }
+#ifndef _LIBCPP_HAS_NO_WIDE_CHARACTERS
 template <> inline auto decimal_point(locale_ref loc) -> wchar_t {
   return decimal_point_impl<wchar_t>(loc);
 }
+#endif
 
 // Compares two characters for equality.
 template <typename Char> auto equal2(const Char* lhs, const char* rhs) -> bool {
@@ -1361,7 +1366,10 @@ class utf8_to_utf16 {
   operator basic_string_view<wchar_t>() const { return {&buffer_[0], size()}; }
   auto size() const -> size_t { return buffer_.size() - 1; }
   auto c_str() const -> const wchar_t* { return &buffer_[0]; }
+// Alp SDK change: a libc++ built without wide characters has no std::wstring.
+#ifndef _LIBCPP_HAS_NO_WIDE_CHARACTERS
   auto str() const -> std::wstring { return {&buffer_[0], size()}; }
+#endif
 };
 
 enum class to_utf8_error_policy { abort, replace };
