@@ -178,33 +178,32 @@ so its cycle count differs from the 20549 there. Only the M55-HE was timed.
 
 ## Table 4: the SDK's `memset` (`CONFIG_ALP_SDK_FAST_MEMSET`)
 
-**Setup.** `aen-core-microbench` at commit `a8d5f34b` on an E1M-AEN803 M55-HE,
+**Setup.** `aen-core-microbench` at commit `24f678c8` on an E1M-AEN803 M55-HE,
 Zephyr v4.5.0, `-O2`, `CONFIG_ALP_SDK=y`, `CONFIG_FPU=y`, hard-float ABI, code
 in ITCM, data in DTCM, instruction and data caches on (read back from the
 core's `CCR`). GCC 14.3.0 and Clang 19.1.7. DWT cycles, minimum of 20 runs,
-identical in repeated captures. "picolibc" is the same image with the option
-set to `n`.
+identical in three separate captures. "picolibc" is the same image with the
+option set to `n`. "Misaligned" is 3 bytes past a 32-byte boundary.
 
 | Fill | GCC, picolibc | GCC, SDK | Clang, picolibc | Clang, SDK |
 |---|---|---|---|---|
-| 64 B aligned | 89 | 71 (1) | 93 | 74 |
-| 64 B misaligned | 111 | 83 (1) | 115 | 85 |
-| 1 KiB aligned | 509 | 221 (1) | 513 | 212 |
-| 1 KiB misaligned | 531 | 247 (1) | 535 | 237 |
-| 64 KiB aligned | 28733 | 10301, new measurement pending (1) | 28737 | 9284 |
-| 64 KiB misaligned | 28755 | 10327, new measurement pending (1) | 28759 | 9309 |
+| 64 B aligned | 89 | 65 | 93 | 74 |
+| 64 B misaligned | 111 | 83 | 115 | 85 |
+| 1 KiB aligned | 509 | 201 | 513 | 212 |
+| 1 KiB misaligned | 531 | 233 | 535 | 237 |
+| 64 KiB aligned | 28733 | 9273 | 28737 | 9284 |
+| 64 KiB misaligned | 28755 | 9305 | 28759 | 9309 |
 
-(1) GCC's code for fills of 64 B and more changed after that commit: one
-instruction less per 64-byte block, and a call for the remainder. These
-columns are the older code. Clang's code and GCC's code for shorter fills are
-unchanged.
+Short fills are timed as 100 calls in a loop, and their cycles per call
+include the loop and call cost. The app measures 12 sizes from 1 to 256 bytes,
+each at offsets 0, 1 and 3 from a 32-byte boundary. Up to 48 bytes the SDK's
+`memset` is 2 to 33 cycles per call faster with either compiler, and at 64, 128
+and 256 bytes 19 to 80 cycles. The one exception is 8 bytes at offset 3, a tie:
+55 cycles for both versions with GCC and 54 with Clang.
 
-Short fills, per call in a loop of 100 calls whose own cost of about 12 cycles
-is included: from 1 to 48 bytes, at a 32-byte boundary and 3 bytes past one,
-the SDK's `memset` is 2 to 25 cycles faster with either compiler. The one
-exception is 8 bytes at offset 3, a tie (55.20 cycles with GCC and 54.28 with
-Clang, for both versions). GCC with the softfp ABI gave the same numbers as
-with hard-float. Clang with softfp was not timed.
+GCC with the softfp ABI gave the same `memset` numbers as with hard-float.
+Clang with softfp was not timed. The option adds 220 B of text to this image
+with GCC and 160 B with Clang.
 
 ## What this means for your build
 
