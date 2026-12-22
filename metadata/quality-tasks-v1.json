@@ -350,7 +350,7 @@
     },
     {
       "id": "delay-us-literal",
-      "description": "No chips/**.c passes a fixed literal >= 1000 to the non-yielding alp_delay_us() -- use alp_delay_ms() so the calling thread yields (#1621).",
+      "description": "No alp_delay_us() call under chips/ passes a literal or named constant >= 1000 -- use alp_delay_ms() so the calling thread yields (#1621). An argument the script cannot evaluate needs an entry in its REVIEWED list (#3252).",
       "runner": "check-script",
       "script": "scripts/check_delay_us_literal.py",
       "gate": true,
@@ -573,6 +573,20 @@
       "description": "Byte-for-byte `--emit` snapshot regression gate.",
       "runner": "check-script",
       "script": "scripts/check_emit_snapshots.py",
+      "gate": true,
+      "profiles": [
+        "pr",
+        "full",
+        "release"
+      ],
+      "output": "none",
+      "ci": "pr-metadata-validate.yml:validate"
+    },
+    {
+      "id": "example-board-coverage",
+      "description": "Every example application has a testcase.yaml scenario for a real board the twister CI jobs build (LEGS in scripts/select_aen_twister.py), or an EXEMPT entry with a reason; a stale exemption is an error (issue #3256).",
+      "runner": "check-script",
+      "script": "scripts/check_example_board_coverage.py",
       "gate": true,
       "profiles": [
         "pr",

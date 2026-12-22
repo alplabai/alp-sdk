@@ -11,3 +11,19 @@ tests:
       - jpeg
       - backend
       - unit
+
+  # Same suite with a two-handle pool (issue #3255).
+  alp.unit.jpeg_registry.two_handles:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ALP_SDK_MAX_JPEG_HANDLES=2
+    tags:
+      - alp
+      - jpeg
+      - backend
+      - unit

@@ -11,9 +11,14 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <new>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <cstdint>
 #include <vector>
+
+#include <sys/stat.h>
 
 namespace drpai_test
 {
@@ -48,6 +53,56 @@ inline std::atomic<bool> g_run_block{ false };
  * flight -- the SDK must never allow either. */
 inline std::atomic<int> g_overlap_events{ 0 };
 
+/* When true, LoadModel() returns false.  Its signature allows that; the real
+ * runtime was measured to throw instead (g_throw_at below). */
+inline bool g_load_fails = false;
+
+/* The call into the fake runtime that throws, and what: std::bad_alloc when
+ * g_throw_bad_alloc is set, else a std::runtime_error carrying g_throw_text
+ * (the real tvm::runtime::InternalError is a std::runtime_error too). */
+enum class Site {
+	None,
+	Constructor,
+	LoadModel,
+	LastAddress,
+	InputInfo,
+	OutputInfo,
+	SetInput,
+	Run,
+	GetOutput,
+	Destructor
+};
+inline Site        g_throw_at        = Site::None;
+inline bool        g_throw_bad_alloc = false;
+inline const char *g_throw_text      = "fake runtime error";
+
+inline void maybe_throw(Site site)
+{
+	if (g_throw_at != site) {
+		return;
+	}
+	if (g_throw_bad_alloc) {
+		throw std::bad_alloc();
+	}
+	throw std::runtime_error(g_throw_text);
+}
+
+/* When true, LoadModel() throws, like the real runtime, unless the model dir
+ * holds a complete deploy.json and a deploy.so. */
+inline bool g_check_bundle = false;
+
+/* When true, the model has one FLOAT32 input and one FLOAT32 output. */
+inline bool g_with_tensors = false;
+
+/* Fake runtimes alive: 0 after every handle is gone, else the SDK leaked one. */
+inline std::atomic<int> g_runtimes{ 0 };
+
+/* The dir the last LoadModel() was given, as it looked at that moment, and
+ * the same for its parent. */
+inline std::string g_model_dir;
+inline struct stat g_model_dir_stat  = {};
+inline struct stat g_parent_dir_stat = {};
+
 /* When true, LoadModel() reports an end address of 0 (a CPU-only model). */
 inline bool g_cpu_only = false;
 
@@ -59,6 +114,17 @@ inline int      g_status_ioctl_errno = 0; /* nonzero: ioctl fails with it */
 inline int      g_status_open_errno  = 0; /* nonzero: open fails with it */
 /* Whether the runtime holds /dev/drpai0 open; if false, no status query. */
 inline bool g_runtime_fd_held = true;
-inline int  g_status_opens    = 0; /* opens made by the status query */
+/* A runtime that keeps its fd until the process exits: the last close() then
+ * does not reset the device.  By default the fd goes with the last runtime. */
+inline bool g_fd_outlives_runtime = false;
+inline bool runtime_fd_held()
+{
+	return g_runtime_fd_held && (g_runtimes.load() > 0 || g_fd_outlives_runtime);
+}
+/* This many status queries report a job in RUN before g_status_state counts. */
+inline int g_run_queries  = 0;
+inline int g_status_opens = 0; /* opens made by the status query */
+/* How long each status query takes, like a wait on the driver semaphore. */
+inline int g_status_delay_ms = 0;
 
 } /* namespace drpai_test */

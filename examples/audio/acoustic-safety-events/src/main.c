@@ -284,8 +284,10 @@ int main(void)
 	 *       not a parseable TFLite flatbuffer.  classify() handles NULL inf.
 	 *
 	 *   .arena / .arena_bytes omitted (zero)
-	 *       The backend uses its built-in default arena (board.yaml specifies
-	 *       64 KiB via inference.default_arena_kib).
+	 *       The TFLM backend uses its built-in 128 KiB arena
+	 *       (CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE).  Once a real
+	 *       model is in place, size the arena from what that model needs.  An
+	 *       Ethos-U model needs an explicit arena the NPU can reach.
 	 */
 	alp_inference_t *inf = alp_inference_open(&(alp_inference_config_t){
 	    .backend    = ALP_INFERENCE_BACKEND_AUTO,

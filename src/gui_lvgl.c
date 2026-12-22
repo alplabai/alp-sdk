@@ -2,7 +2,8 @@
  * Copyright 2026 Alp Lab AB
  * SPDX-License-Identifier: Apache-2.0
  *
- * <alp/gui.h> -- alp_gui_lvgl_attach() LVGL bridge (issue #23).
+ * <alp/gui.h> -- alp_gui_lvgl_attach() / alp_gui_lvgl_detach() LVGL
+ * bridge (issues #23, #3251).
  *
  * Two bodies compiled from the same TU, split on ALP_HAS_LVGL (set by
  * the build whenever the app links upstream LVGL -- see <alp/gui.h>):
@@ -92,17 +93,32 @@ static bool _map_pixfmt(alp_pixfmt_t fmt, lv_color_format_t *lv_fmt, size_t *byt
  * a dropped frame.  flush_ready() is always called so the render loop
  * never wedges on a failed rect.
  */
-/* What LVGL's user-data points at: the display AND the slot generation it had
- * when alp_gui_lvgl_attach() ran.  A bare `alp_display_t *` is not a stable
- * identity -- the handle pool is static, so after alp_display_close() followed
- * by another alp_display_open() the same address is a DIFFERENT display
- * (issue #1698).  Persistent for the process lifetime, same as the render
- * buffer below and for the same reason: attach has no matching detach in the
- * [ABI-STABLE] contract, so there is no hand-off point to free it at. */
+/* One attachment: everything alp_gui_lvgl_attach() allocated, plus the display
+ * it draws on AND the slot generation that display had at attach time.  A bare
+ * `alp_display_t *` is not a stable identity -- the handle pool is static, so
+ * after alp_display_close() followed by another alp_display_open() the same
+ * address is a DIFFERENT display (issue #1698; the general rule is in
+ * src/common/alp_slot_claim.h).
+ *
+ * LVGL's user-data points at this struct, and it stays on the _bindings list
+ * until alp_gui_lvgl_detach() frees it. */
 struct lvgl_binding {
-	alp_display_t *display;
-	uint32_t       epoch;
+	struct lvgl_binding *next;
+	alp_display_t       *display;
+	uint32_t             epoch;
+	/* NULL once LVGL has deleted the display itself (lv_deinit(), or an
+	 * application calling lv_display_delete()). */
+	lv_display_t *disp;
+	void         *buf;
+	/* true from LV_EVENT_REFR_START to LV_EVENT_REFR_READY, the window in
+	 * which LVGL renders into `buf` and calls _flush_cb(). */
+	bool refreshing;
 };
+
+/* Every live attachment, newest first.  No lock of its own: attach and detach
+ * follow LVGL's threading rule, so the caller already excludes the LVGL timer
+ * handler and any other attach/detach (see <alp/gui.h>). */
+static struct lvgl_binding *_bindings;
 
 static void _flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
@@ -130,6 +146,50 @@ static void _flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map
 	}
 
 	lv_display_flush_ready(disp);
+}
+
+/* Track what LVGL is doing with the display, for alp_gui_lvgl_detach(). */
+static void _display_event_cb(lv_event_t *e)
+{
+	struct lvgl_binding *bind = (struct lvgl_binding *)lv_event_get_user_data(e);
+
+	switch (lv_event_get_code(e)) {
+	case LV_EVENT_REFR_START:
+		bind->refreshing = true;
+		break;
+	case LV_EVENT_REFR_READY:
+		bind->refreshing = false;
+		break;
+	case LV_EVENT_DELETE:
+		bind->disp       = NULL;
+		bind->refreshing = false;
+		break;
+	default:
+		break;
+	}
+}
+
+/* Find the link that points at @p display's attachment, or NULL.  The one made
+ * for the slot's current generation wins.  An older one is the leftover of a
+ * handle that was closed before it was detached and whose slot was then reused;
+ * it is returned only when the current generation has no attachment. */
+static struct lvgl_binding **_find_binding(alp_display_t *display)
+{
+	uint32_t              epoch = alp_display_slot_epoch(display);
+	struct lvgl_binding **stale = NULL;
+
+	for (struct lvgl_binding **link = &_bindings; *link != NULL; link = &(*link)->next) {
+		if ((*link)->display != display) {
+			continue;
+		}
+		if ((*link)->epoch == epoch) {
+			return link;
+		}
+		if (stale == NULL) {
+			stale = link;
+		}
+	}
+	return stale;
 }
 
 alp_status_t alp_gui_lvgl_attach(alp_display_t *display)
@@ -169,10 +229,8 @@ alp_status_t alp_gui_lvgl_attach(alp_display_t *display)
 		return ALP_ERR_NOMEM;
 	}
 
-	/* Persistent for the process lifetime -- alp_gui_lvgl_attach() has
-	 * no matching detach in the [ABI-STABLE] contract, so there is no
-	 * hand-off point to free this at (mirrors the display handle's own
-	 * lifetime: one attach per boot). */
+	/* LVGL keeps this pointer for as long as the lv_display_t exists.
+	 * alp_gui_lvgl_detach() frees it, after deleting the display. */
 	lv_display_set_buffers(disp, buf, NULL, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
 
 	/* Bind the display together with its CURRENT slot generation, so
@@ -180,18 +238,65 @@ alp_status_t alp_gui_lvgl_attach(alp_display_t *display)
 	 * display" (issue #1698). */
 	struct lvgl_binding *bind = (struct lvgl_binding *)malloc(sizeof(*bind));
 	if (bind == NULL) {
-		/* free(buf) as well: the display is being deleted, so the
-		 * "persistent for the process lifetime" rationale above does not
-		 * apply to a bind-up that never completed -- leaking it here
-		 * would turn a recoverable NOMEM into a permanent one. */
 		lv_display_delete(disp);
 		free(buf);
 		return ALP_ERR_NOMEM;
 	}
-	bind->display = display;
-	bind->epoch   = alp_display_slot_epoch(display);
+	bind->display    = display;
+	bind->epoch      = alp_display_slot_epoch(display);
+	bind->disp       = disp;
+	bind->buf        = buf;
+	bind->refreshing = false;
+
+	/* Without this callback detach could not tell a running refresh or an
+	 * already deleted display, so an attachment that failed to register it
+	 * must not exist.  Compare the count: lv_display_add_event_cb() returns
+	 * void up to LVGL v9.5. */
+	uint32_t events = lv_display_get_event_count(disp);
+	lv_display_add_event_cb(disp, _display_event_cb, LV_EVENT_ALL, bind);
+	if (lv_display_get_event_count(disp) == events) {
+		lv_display_delete(disp);
+		free(buf);
+		free(bind);
+		return ALP_ERR_NOMEM;
+	}
+
 	lv_display_set_user_data(disp, bind);
 	lv_display_set_flush_cb(disp, _flush_cb);
+
+	bind->next = _bindings;
+	_bindings  = bind;
+
+	return ALP_OK;
+}
+
+alp_status_t alp_gui_lvgl_detach(alp_display_t *display)
+{
+	if (display == NULL) return ALP_ERR_INVAL;
+
+	struct lvgl_binding **link = _find_binding(display);
+	if (link == NULL) {
+		return ALP_ERR_NOT_READY;
+	}
+
+	struct lvgl_binding *bind = *link;
+	if (bind->refreshing) {
+		/* Called from inside LVGL's refresh of this display, for example
+		 * from a draw event or from the display backend's blit.  LVGL
+		 * still uses the display and `buf` when this call returns. */
+		return ALP_ERR_BUSY;
+	}
+
+	/* Unlink first: deleting the display runs the application's
+	 * LV_EVENT_DELETE handlers, and one of them may call attach or detach. */
+	*link = bind->next;
+
+	/* Then the display, which still refers to the other two, then those. */
+	if (bind->disp != NULL) {
+		lv_display_delete(bind->disp);
+	}
+	free(bind->buf);
+	free(bind);
 
 	return ALP_OK;
 }
@@ -205,6 +310,14 @@ alp_status_t alp_gui_lvgl_attach(alp_display_t *display)
 	/* No build wires the real LVGL hand-off in -- ALP_HAS_LVGL is unset
      * (see <alp/gui.h>). Degrade to NOSUPPORT rather than claim a
      * binding that doesn't exist. */
+	return ALP_ERR_NOSUPPORT;
+}
+
+alp_status_t alp_gui_lvgl_detach(alp_display_t *display)
+{
+	if (display == NULL) return ALP_ERR_INVAL;
+
+	/* Same degrade as attach: without LVGL nothing was ever attached. */
 	return ALP_ERR_NOSUPPORT;
 }
 

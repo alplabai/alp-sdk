@@ -18,6 +18,7 @@ target_include_directories(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/fake_se_service_include # stand-in <se_service.h>
     ${ALP_SDK_ROOT}/include                              # <alp/...>
     ${ALP_SDK_ROOT}/src/backends/power                   # power_ops.h, som_power.h
+    ${ALP_SDK_ROOT}/src/common                           # alif_se_rc.h
 )
 
 if(ALP_TEST_ALLOW_DEBUGGER)

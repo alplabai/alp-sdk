@@ -89,18 +89,17 @@ br_open(const alp_pwm_config_t *cfg, alp_pwm_backend_state_t *st, alp_capabiliti
      * yocto_drv.c, this backend has no partial-population case to tell
      * apart from a malformed index, so a single ALP_ERR_INVAL is the
      * complete (not collapsed) answer here (#1635).  The two-tier
-     * contract still holds for THIS backend overall: the real hardware
-     * floor -- a period the GD32 timer can't represent at its 1 us
-     * prescaled tick (period_us == 0, i.e. under 1 us; under 2 us
-     * center-aligned -- firmware/gd32-bridge/hal/gd32/pwm.c:142,164) --
-     * surfaces as ALP_ERR_OUT_OF_RANGE from br_set_duty()/br_set_period()
-     * via the firmware's own STATUS_OUT_OF_RANGE (wire 0x08, see
-     * gd32g553.c:status_from_wire()), not from this channel_id check.
-     * The other end of the range (a period past the 16-bit ARR --
-     * > 65.536 ms edge-aligned, > 131.070 ms center-aligned, since
-     * the center-aligned path halves the commanded period before
-     * the same ARR clamp -- firmware/gd32-bridge/hal/gd32/pwm.c:157,165)
-     * is currently silently clamped instead of rejected -- #1730. */
+     * contract still holds for THIS backend overall: a period the GD32
+     * timer can't represent surfaces as ALP_ERR_OUT_OF_RANGE from
+     * br_open()/br_set_duty()/br_set_period() via the firmware's own
+     * STATUS_OUT_OF_RANGE (wire 0x08, see gd32g553.c:status_from_wire()),
+     * not from this channel_id check.  With the 1 us prescaled tick and
+     * the 16-bit ARR the limits are:
+     *   - edge-aligned:   1 us to 65.536 ms
+     *   - center-aligned: 2 us to 131.070 ms (the counter runs up and
+     *     down, so the period is twice the ARR)
+     * Firmware v0.3.0 and later refuses a longer period; older firmware
+     * shortens it to the limit and reports success (#1730). */
 	if (cfg->channel_id >= ALP_E1M_X_PWM_COUNT) {
 		return ALP_ERR_INVAL;
 	}

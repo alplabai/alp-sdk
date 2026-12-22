@@ -40,3 +40,7 @@ Programming
    west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he <app> -- -DSHIELD=e1m_evk_microsd
 
 See ``examples/aen/aen-sdcard-file`` for the complete sequence.
+
+Do not drive ``SD_RST`` (``P14_2``): it reaches the reset of the M.2 E-key
+connector, not the card. ``docs/boards/e1m-evk.md`` ("Troubleshooting:
+microSD") explains this and how to read a ``-134`` from ``disk_access_init()``.

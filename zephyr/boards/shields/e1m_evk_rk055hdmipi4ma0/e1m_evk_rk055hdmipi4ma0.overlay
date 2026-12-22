@@ -57,7 +57,7 @@
  * init-stall rate than the 40 MHz RGB888-link config (5/10 cold boots versus
  * 1/10, 10 boots each) and added read stalls on the first DCS read after
  * display_write (4/10 versus 0/10).  Not shipped as the default for that
- * reason; see changelog.d/2199-aen-panel-init-intermittent.md.
+ * reason; the measurements are in src/zephyr/panel_init_retry.c.
  *
  * The SoC glue derives the CDC divider from clock-frequency and the DSI host
  * times its lanes from it, so those two cannot drift.  The APP's fill format

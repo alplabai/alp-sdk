@@ -110,15 +110,16 @@ struct mqtt_sub {
  * the bytes ahead of it, so the atomic claim is never transiently
  * undone by the reset. */
 struct mqtt_be {
-	struct mosquitto *mosq;
-	char              host[ALP_SDK_YOCTO_MQTT_HOST_MAX];
-	int               port;
-	uint16_t          keepalive_s;
-	bool              use_tls;
-	bool              connected;
-	struct mqtt_sub   subs[ALP_SDK_YOCTO_MAX_MQTT_SUBS];
-	size_t            nsubs;
-	bool              in_use;
+	struct mosquitto         *mosq;
+	alp_mqtt_backend_state_t *state; /* the dispatcher's state; on_message() sets msg_size */
+	char                      host[ALP_SDK_YOCTO_MQTT_HOST_MAX];
+	int                       port;
+	uint16_t                  keepalive_s;
+	bool                      use_tls;
+	bool                      connected;
+	struct mqtt_sub           subs[ALP_SDK_YOCTO_MAX_MQTT_SUBS];
+	size_t                    nsubs;
+	bool                      in_use;
 };
 
 static struct mqtt_be g_mqtt_be_pool[ALP_SDK_YOCTO_MAX_MQTT_HANDLES];
@@ -287,6 +288,9 @@ static void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto
 	if (be == NULL || msg == NULL || msg->topic == NULL) {
 		return;
 	}
+	/* libmosquitto hands over the whole message, so the full size always
+	 * equals the delivered length here (issue #3253). */
+	be->state->msg_size = (size_t)msg->payloadlen;
 	for (size_t i = 0; i < be->nsubs; ++i) {
 		bool match = false;
 		int  rc    = mosquitto_topic_matches_sub(be->subs[i].filter, msg->topic, &match);
@@ -300,6 +304,7 @@ static void on_message(struct mosquitto *mosq, void *obj, const struct mosquitto
 			               be->subs[i].user);
 		}
 	}
+	be->state->msg_size = 0;
 }
 
 static void on_connect(struct mosquitto *mosq, void *obj, int rc)
@@ -342,6 +347,7 @@ y_open(const alp_mqtt_config_t *cfg, alp_mqtt_backend_state_t *state, alp_capabi
 	if (be == NULL) {
 		return ALP_ERR_NOMEM;
 	}
+	be->state = state;
 
 	alp_status_t rc = parse_broker_uri(be, cfg->broker_uri);
 	if (rc != ALP_OK) {

@@ -15,6 +15,29 @@
  * portable to the yocto/baremetal trees, which have no k_mutex.  The
  * SDK already requires GCC/Clang (the backend registry rides on
  * __attribute__((section))), so the builtins are always available.
+ *
+ * Handle lifetime rule
+ * --------------------
+ * Slots are reused: after a close, the next open can return the same
+ * address for a different object.  A handle pointer alone therefore does
+ * not identify the object behind it.  Any object that keeps a pointer to
+ * another handle must do one of these two things:
+ *
+ *   1. Keep the handle's generation next to the pointer, and compare it
+ *      before every use.  The generation is a counter in the handle that
+ *      the dispatcher raises on every claim.  It must sit after `in_use`,
+ *      because a claim zeroes everything before `in_use`.
+ *   2. Be told when the handle closes, and drop the pointer then.
+ *
+ * The lifecycle check in alp_handle_op_enter() does not replace this.  It
+ * refuses a closed handle, but a reused slot is open again, so the call
+ * would succeed on somebody else's object.
+ *
+ * Example of (1): src/gui_lvgl.c.  LVGL keeps a display pointer for as
+ * long as the attachment lives, so `struct lvgl_binding` stores it together
+ * with alp_display_slot_epoch(), and _flush_cb() drops the frame when the
+ * two no longer match.  The counter is `epoch` in
+ * src/backends/display/display_ops.h, raised in src/display_dispatch.c.
  */
 
 #ifndef ALP_COMMON_SLOT_CLAIM_H

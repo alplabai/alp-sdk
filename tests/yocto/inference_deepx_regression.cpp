@@ -52,6 +52,8 @@ extern "C" {
 alp_status_t alp_inference_deepx_open(struct alp_inference *h, const alp_inference_config_t *cfg);
 alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h, uint32_t mask);
 alp_status_t
+alp_inference_deepx_get_input(struct alp_inference *h, size_t index, alp_inference_tensor_t *out);
+alp_status_t
 alp_inference_deepx_get_output(struct alp_inference *h, size_t index, alp_inference_tensor_t *out);
 alp_status_t alp_inference_deepx_invoke(struct alp_inference *h);
 void         alp_inference_deepx_close(struct alp_inference *h);
@@ -79,7 +81,8 @@ void reset_fakes()
 	dxrt_test::g_declared_inputs.clear();
 	dxrt_test::g_declared_outputs.clear();
 	dxrt_test::g_run_outputs.clear();
-	dxrt_test::g_run_should_throw = false;
+	dxrt_test::g_run_should_throw     = false;
+	dxrt_test::g_outputs_should_throw = false;
 	dxrt_test::g_ctor_bounds.clear();
 	dxrt_test::g_device_rc = DXRT_OK;
 }
@@ -318,6 +321,62 @@ void test_bind_cores_moves_the_slot()
 	alp_inference_deepx_close(&h[2]);
 }
 
+/* Test 7b: GetOutputs() of the new engine throws during bind_cores().  The
+ * exception stays inside, the new engine and its slot are given back, and the
+ * old engine keeps serving. */
+void test_bind_cores_contains_get_outputs_throw()
+{
+	reset_fakes();
+	dxrt_test::g_declared_inputs.push_back(make_tensor({ 1, 4 }));
+	dxrt_test::g_declared_outputs.push_back(make_tensor({ 1, 1 }));
+
+	struct alp_inference   m   = {};
+	alp_inference_config_t cfg = base_cfg();
+	ALP_ASSERT_EQ_INT(open_mask(&m, cfg, 0x1u), ALP_OK);
+	dxrt_test::g_outputs_should_throw = true;
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_bind_cores(&m, 0x3u), ALP_ERR_IO);
+	dxrt_test::g_outputs_should_throw = false;
+	ALP_ASSERT_EQ_INT(dxrt_test::g_live_by_bound[1], 1); /* old engine still there */
+	ALP_ASSERT_EQ_INT(dxrt_test::g_live_by_bound[4], 0);
+
+	alp_inference_tensor_t out = {};
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_output(&m, 0, &out), ALP_OK);
+	/* The slot was released too: two more distinct sets still fit. */
+	struct alp_inference h[2] = {};
+	ALP_ASSERT_EQ_INT(open_mask(&h[0], cfg, 0x6u), ALP_OK);
+	ALP_ASSERT_EQ_INT(open_mask(&h[1], cfg, 0x5u), ALP_OK);
+	alp_inference_deepx_close(&h[0]);
+	alp_inference_deepx_close(&h[1]);
+	alp_inference_deepx_close(&m);
+}
+
+/* Test 7c: a tensor accessor that throws fails get_input()/get_output() with
+ * ALP_ERR_IO, for the declared and the live output, and the handle stays
+ * usable. */
+void test_tensor_accessor_throw_is_contained()
+{
+	reset_fakes();
+	dxrt_test::g_declared_inputs.push_back(make_tensor({ 1, 4 }));
+	dxrt_test::g_declared_outputs.push_back(make_tensor({ 1, 1 }));
+	dxrt::Tensor           live = make_tensor({ 1, 1 });
+	struct alp_inference   m    = {};
+	alp_inference_config_t cfg  = base_cfg();
+	alp_inference_tensor_t out  = {};
+	ALP_ASSERT_EQ_INT(open_mask(&m, cfg, 0x1u), ALP_OK);
+
+	dxrt_test::g_tensor_should_throw = true;
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_input(&m, 0, &out), ALP_ERR_IO);
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_output(&m, 0, &out), ALP_ERR_IO);
+	dxrt_test::g_run_outputs.push_back(&live);
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_invoke(&m), ALP_OK);
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_output(&m, 0, &out), ALP_ERR_IO);
+	dxrt_test::g_tensor_should_throw = false;
+
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_input(&m, 0, &out), ALP_OK);
+	ALP_ASSERT_EQ_INT(alp_inference_deepx_get_output(&m, 0, &out), ALP_OK);
+	alp_inference_deepx_close(&m);
+}
+
 /* Test 8: accel_unit_mask -> libdxrt BOUND_OPTION.  Mask 0 (default) and 0x7
  * are both "all cores" (one shared set); a bit past core 2 is NOSUPPORT and
  * builds no engine. */
@@ -420,6 +479,8 @@ int main(void)
 	test_fourth_distinct_core_set_is_busy();
 	test_failed_open_releases_core_slot();
 	test_bind_cores_moves_the_slot();
+	test_bind_cores_contains_get_outputs_throw();
+	test_tensor_accessor_throw_is_contained();
 	test_mask_maps_to_bound_option();
 	test_default_and_all_cores_share_a_set();
 	test_get_status_maps_device_error_to_io();
