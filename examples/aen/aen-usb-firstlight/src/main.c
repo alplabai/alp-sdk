@@ -60,9 +60,8 @@ volatile struct {
 USBH_CONTROLLER_DEFINE(usb_host, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
 static K_SEM_DEFINE(device_found, 0, 1);
 
-static int fl_probe(struct usbh_class_data *const c_data,
-                    struct usb_device *const      udev,
-                    const uint8_t                 iface)
+static int
+fl_probe(struct usbh_class_data *const c_data, struct usb_device *const udev, const uint8_t iface)
 {
 	ARG_UNUSED(c_data);
 
