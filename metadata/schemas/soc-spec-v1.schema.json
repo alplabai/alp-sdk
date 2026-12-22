@@ -164,6 +164,11 @@
       }
     },
 
+    "linux_phys_addr_bits": {
+      "type": "integer",
+      "enum": [32, 64],
+      "description": "Address width of the Linux kernel that runs on this SoC's Cortex-A cluster, as its base device tree expresses it: 32 when the root node uses `#address-cells = <1>` and `#size-cells = <1>`, 64 when it uses two cells for each. The generated `reserved-memory` fragment (`--emit dts-reservations`) uses the same cell counts, because Linux ignores a `/reserved-memory` node whose counts differ from the root node's. Declare it on every SoC with a Cortex-A cluster; omit it on a SoC without one. The emitter uses two cells when it is absent."
+    },
     "soc_ram_kb":  {
       "type": "integer",
       "description": "Maximum on-die SRAM in KB across all variants. Per-variant overrides go into variants[].sram_kb."
