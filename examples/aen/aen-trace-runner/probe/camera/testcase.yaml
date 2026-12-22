@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: trace-runner-camera-probe
+  description: |
+    Bench probe for aen-trace-runner: capture from the InnoMaker OV9281
+    camera on the M55-HE.
+
+tests:
+  alp_sdk.examples.aen.trace_runner_probe.camera:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - camera
+      - game
+    build_only: true

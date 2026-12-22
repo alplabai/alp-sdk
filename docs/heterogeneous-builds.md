@@ -176,7 +176,11 @@ Typically only on the A-cluster on V2N — the M33-SM doesn't carry
 networking here.
 
 **`inference`** — per-core inference tuning.  Carries only
-`default_arena_kib:` (per-model memory budget).  The dispatcher
+`default_arena_kib:` (per-model memory budget).  It sizes no buffer:
+the arena is the one the app passes to `alp_inference_open()`, or, for
+the TFLM CPU backend with none passed, a built-in one of
+`CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE` bytes (128 KiB; set
+it to `0` in an app that always passes its own).  The dispatcher
 set (which NPUs compile in) is silicon-determined by the SoM
 preset's `capabilities:` block — the SDK compiles in **every**
 NPU the SoM has, plus the TFLM CPU fallback.  Apps pick which one

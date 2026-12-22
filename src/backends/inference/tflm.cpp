@@ -126,8 +126,15 @@ struct TflmState {
 	bool     own_arena  = false;
 };
 
-constexpr size_t kDefaultArenaBytes = 128 * 1024;
+/* The arena for a handle opened with cfg.arena == NULL.  It costs its full
+ * size in .bss whether or not anything opens that way, so an app that brings
+ * its own arena sets the size to 0 and the buffer is not built (#3229). */
+constexpr size_t kDefaultArenaBytes = CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE;
+#if CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE > 0
 alignas(16) uint8_t g_default_arena[kDefaultArenaBytes];
+#else
+constexpr uint8_t *g_default_arena = nullptr;
+#endif
 bool g_default_arena_in_use = false;
 
 /* Map a TFL data type onto the alp_inference dtype enum.  Only types
@@ -440,6 +447,11 @@ static alp_status_t tflm_open(const alp_inference_config_t  *cfg,
 		        "the NPU DMA cannot reach.  See examples/aen/aen-npu-inference-alp.");
 		delete st;
 		return ALP_ERR_INVAL;
+	} else if (kDefaultArenaBytes == 0) {
+		LOG_ERR("arena=NULL, but this build has no default arena "
+		        "(CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE=0)");
+		delete st;
+		return ALP_ERR_NOMEM;
 	} else {
 		/* Atomic claim of the single shared default arena
 		 * (src/common/alp_slot_claim.h, issue #1115).  The plain

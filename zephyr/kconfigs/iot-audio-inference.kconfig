@@ -212,6 +212,22 @@ config ALP_SDK_INFERENCE_BACKEND_TFLM
 	  (no module) degrades TENSORFLOW_LITE_MICRO to n and falls back
 	  to sw_fallback.
 
+config ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE
+	int "Bytes of the built-in TFLM tensor arena (0 = none)"
+	default 131072
+	range 0 16777216
+	depends on ALP_SDK_INFERENCE_BACKEND_TFLM
+	help
+	  Static buffer behind alp_inference_open() with `arena = NULL`.
+	  There is one, shared by all handles, so a second handle without
+	  its own arena gets ALP_ERR_NOMEM.  The linker reserves the whole
+	  buffer in the image's main RAM even if the app never uses it.
+
+	  Set 0 when every handle passes its own `arena`: the buffer is
+	  left out, and `arena = NULL` fails with ALP_ERR_NOMEM.  An
+	  Ethos-U model never uses this buffer (it needs an arena the NPU
+	  can reach).
+
 config ALP_SDK_INFERENCE_AUTO_ORDER
 	string "SoM accelerator order for ALP_INFERENCE_BACKEND_AUTO"
 	default ""

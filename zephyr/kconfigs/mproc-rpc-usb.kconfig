@@ -417,7 +417,8 @@ config ALP_SDK_MAX_INFERENCE_HANDLES
 	int "Maximum concurrent alp_inference_t handles"
 	default 2
 	help
-	  Each handle reserves one tensor arena (default 128 KiB
-	  static; caller-supplied via cfg.arena overrides) so the
-	  default 2 is intentionally low.  Raise only if the app
-	  genuinely runs multiple models at once.
+	  Each open handle needs its own tensor arena: cfg.arena, or the
+	  one built-in arena that the TFLM backend has for all handles
+	  (ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE).  So the default 2
+	  is intentionally low.  Raise only if the app genuinely runs
+	  multiple models at once.

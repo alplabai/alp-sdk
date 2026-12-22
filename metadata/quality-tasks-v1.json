@@ -583,6 +583,20 @@
       "ci": "pr-metadata-validate.yml:validate"
     },
     {
+      "id": "example-board-coverage",
+      "description": "Every example application has a testcase.yaml scenario for a real board the twister CI jobs build (LEGS in scripts/select_aen_twister.py), or an EXEMPT entry with a reason; a stale exemption is an error (issue #3256).",
+      "runner": "check-script",
+      "script": "scripts/check_example_board_coverage.py",
+      "gate": true,
+      "profiles": [
+        "pr",
+        "full",
+        "release"
+      ],
+      "output": "none",
+      "ci": "pr-metadata-validate.yml:validate"
+    },
+    {
       "id": "example-board-overlay-content-parity",
       "description": "Same-PCB SKU board overlays in an example (e.g. alp_e1m_aen801_* vs alp_e1m_aen803_*) carry identical devicetree/Kconfig content, comments and each file's own SKU name excluded, bar an explicit BOM-population allowlist; an alp_e1m_<sku>_ file with no resolvable SoM preset, or an app CMakeLists.txt naming one SKU's paired file outside an if() on that SKU, is an error (issue #2198).",
       "runner": "check-script",

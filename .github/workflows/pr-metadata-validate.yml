@@ -588,6 +588,12 @@ jobs:
         run: |
           python3 scripts/check_example_portability.py
 
+      # Issue #3256: 69 of 180 example apps had no scenario for a real board,
+      # so no CI job ever cross-compiled them.
+      - name: Every example has a real-board CI build
+        run: |
+          python3 scripts/check_example_board_coverage.py
+
       # Issue #1390: drone-autopilot reached scripts/alp_project.py through an
       # unconditional ${CMAKE_CURRENT_SOURCE_DIR}/../../../ hop, which is the
       # SDK root only in tree. Scaffolded out of tree (`tan init
