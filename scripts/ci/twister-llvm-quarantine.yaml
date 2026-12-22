@@ -5,7 +5,8 @@
 # gives the comment as the reason, so any other failure turns a shard red.
 # Each one builds with GCC.  docs/ci/README.md ("Known failures in the Clang
 # job") lists the same builds; change both together, and remove an entry once
-# its issue is fixed.
+# its issue is fixed.  #3256 stays open for the entries below; before closing
+# it, move them to an open issue of their own.
 
 - scenarios:
     - alp_sdk.example.catch2_selftest.aen

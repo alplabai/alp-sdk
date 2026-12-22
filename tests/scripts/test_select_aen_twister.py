@@ -229,15 +229,31 @@ def test_workflow_builds_the_whole_examples_tree():
         board = platform.split("/")[0].removeprefix("alp_")
         assert (REPO / "zephyr/boards/alp" / board).is_dir(), board
         assert wf.count(f"- 'zephyr/boards/alp/{board}/**'") == 2, board
-    assert "}" in wf
+    call = _twister_call("pr-twister-aen.yml")
+    assert "${{ matrix.roots }}" in call
+    assert "${{ matrix.platform_flags }}" in call
+    assert "--testsuite-root" not in call, "the roots come from select_aen_twister.py, not the workflow"
+
+
+def _twister_call(name):
+    """The arguments of the workflow's first twister call, the examples build."""
+    wf = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    call = wf[wf.index("python3 zephyr/scripts/twister"):]
+    return call[: call.index("--no-detailed-test-id")]
+
+
+def test_workflow_runs_for_kconfig_and_library_profile_changes():
+    """Both set what the examples build: arena sizes (#3229), library options."""
+    wf = (REPO / ".github" / "workflows" / "pr-twister-aen.yml").read_text(encoding="utf-8")
+    for path in ("zephyr/kconfigs", "metadata/library-profiles"):
+        assert (REPO / path).is_dir(), path
+        assert wf.count(f"- '{path}/**'") == 2, path
 
 
 def test_ram_or_flash_overflow_fails_the_job():
     """#3229: without the flag twister reports an overflow as skipped."""
     for name in ("pr-twister-aen.yml", "pr-twister-llvm.yml"):
-        wf = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
-        call = wf[wf.index("python3 zephyr/scripts/twister"):]
-        assert "--overflow-as-errors" in call[: call.index("--no-detailed-test-id")], name
+        assert "--overflow-as-errors" in _twister_call(name), name
 
 
 def test_gcc_and_clang_jobs_build_the_same_boards():
