@@ -18,6 +18,8 @@ issues: [**github.com/alplabai/alp-sdk/issues**](https://github.com/alplabai/alp
 ## Quickstart
 
 ```bash
+# An empty folder for the checkout: `tan bootstrap` builds the west workspace here.
+mkdir alp-workspace && cd alp-workspace
 git clone https://github.com/alplabai/alp-sdk && cd alp-sdk
 
 # Install tan, the build CLI (Windows PowerShell: see docs/getting-started.md).

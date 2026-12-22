@@ -287,6 +287,25 @@ def test_retryable_west_fetches_are_retried(wf):
 
 
 @pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
+def test_west_sdk_install_is_authenticated(wf):
+    """`west sdk install` must pass a token to its GitHub API lookup.
+
+    Hosted runners share the anonymous per-IP limit with other people's jobs,
+    and that limit resets far more slowly than the retry loop waits (#3191).
+    """
+    offenders = [
+        f"{wf.name}: job {job} step {name!r}"
+        for job, name, run in ((j, n, _shell_commands(r)) for j, n, r in _run_steps(wf))
+        if "west sdk install --" in run and "--personal-access-token" not in run
+    ]
+    assert not offenders, (
+        "unauthenticated `west sdk install` -- add `GH_TOKEN: ${{ github.token }}` "
+        'to the step\'s env and `--personal-access-token "$GH_TOKEN"` to the '
+        "command (#3191):\n  " + "\n  ".join(offenders)
+    )
+
+
+@pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
 def test_west_init_is_never_inside_the_retry_loop(wf):
     """`west init` must stay OUTSIDE any retry loop.
 
