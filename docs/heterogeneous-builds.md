@@ -497,10 +497,11 @@ build root, and `tan build --build-root` then refuses the plan with
 
 A plan with `${BUILD_ROOT}` needs tan 0.9.0-rc4 or later.  An older tan stops
 before it writes or builds anything: with `build.plan-token-unresolved`, or in
-tan 0.8.0 with `build.project-root-mismatch` when `--build-root` is outside the
-project.  A plan with only Yocto cores does not use the token and still builds
-with those versions.  `tan build` without `--plan-from` is not affected: tan
-plans in process since 0.5.0.
+tan 0.8.0 and older with `build.project-root-mismatch` when `--build-root` is
+not the project directory.  A plan with only Yocto cores does not use the token
+and still builds with those versions, as long as you do not set `--build-root`.
+`tan build` without `--plan-from` is not affected: tan plans in process since
+0.5.0.
 
 **Deferred placeholders (`deferredPlaceholders`, #2696).**  A board.yaml
 value written as `${NAME}` (e.g. `ota.server.tenant: "${MENDER_TENANT_TOKEN}"`)
