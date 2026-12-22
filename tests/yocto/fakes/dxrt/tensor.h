@@ -9,9 +9,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include "dxrt/datatype.h"
+
+namespace dxrt_test
+{
+/* When true, Tensor::size_in_bytes() throws (see inference_engine.h). */
+inline bool g_tensor_should_throw = false;
+} /* namespace dxrt_test */
 
 namespace dxrt
 {
@@ -25,6 +32,9 @@ class Tensor
 	}
 	std::size_t size_in_bytes() const
 	{
+		if (dxrt_test::g_tensor_should_throw) {
+			throw std::runtime_error("fake dxrt tensor failure");
+		}
 		return size_bytes_;
 	}
 	DataType type() const
