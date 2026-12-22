@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18",
+  "generated": "2026-12-22",
   "headers": {
     "alp/adc.h": {
       "functions": {
@@ -11565,6 +11565,10 @@
         "alp_gui_lvgl_attach": {
           "hash": "d550030e741987b6",
           "signature": "alp_status_t alp_gui_lvgl_attach(alp_display_t *display);"
+        },
+        "alp_gui_lvgl_detach": {
+          "hash": "1015e1e9e8e4d47f",
+          "signature": "alp_status_t alp_gui_lvgl_detach(alp_display_t *display);"
         }
       },
       "macros": {},
