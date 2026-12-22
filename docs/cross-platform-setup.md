@@ -182,16 +182,22 @@ inside it.  Ubuntu 24.04 refuses a `pip3 install` into the system Python
 ```bash
 mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
 python3 -m venv .venv
-source .venv/bin/activate     # repeat in each new shell
+source .venv/bin/activate
 pip install west pyyaml jsonschema imgtool pytest
 ```
+
+Repeat the `source` line in each new shell.
 
 ### 2.3 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
 
 The Zephyr-on-M real-silicon path (`west build` + `west flash` against an
 E1M / E1M-X EVK) does **not** need this toolchain -- it cross-compiles
-with the Zephyr SDK's `arm-zephyr-eabi` (installed by `tan bootstrap`;
-`ZEPHYR_TOOLCHAIN_VARIANT=zephyr`).  For a manual sdk-ng install instead
+with the Zephyr SDK's `arm-zephyr-eabi` (`ZEPHYR_TOOLCHAIN_VARIANT=zephyr`).
+`tan bootstrap` installs that one and `tan build` finds it.  To run
+`west build` yourself, set `ZEPHYR_SDK_INSTALL_DIR` first, as
+[`docs/getting-started.md`](getting-started.md) shows after its quickstart.
+On arm64 Linux, `tan bootstrap` skips the toolchain; install it by hand with
+section 1 of that document.  For a manual sdk-ng install instead
 of `west sdk install`, see [`docs/local-ci.md`](local-ci.md) Path A
 step 4.
 Ubuntu's own apt `gcc-arm-none-eabi` predates Cortex-M55/Helium support,
@@ -223,9 +229,10 @@ them the Zephyr-on-M default:
   toolchain; wiring the cross-compile yourself is on you until a recipe
   ships.
 
+Download the 13.x release from arm.com (no apt package tracks the version
+policy in [`docs/zephyr-version-policy.md`](zephyr-version-policy.md)):
+
 ```bash
-# Download the 13.x release from arm.com (no apt package tracks
-# the version policy in docs/zephyr-version-policy.md).
 ARM_GNU_VER="13.3.rel1"
 curl -L "https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GNU_VER}/binrel/arm-gnu-toolchain-${ARM_GNU_VER}-x86_64-arm-none-eabi.tar.xz" \
     -o arm-gnu.tar.xz
@@ -242,16 +249,17 @@ You only need these if you're targeting the Yocto-on-A half of an
 E1M-X SoM.  See [`docs/heterogeneous-builds.md`](heterogeneous-builds.md)
 for the full bitbake walkthrough.
 
+These are the host build dependencies from the Yocto Reference Manual:
+
 ```bash
-# Yocto host build deps per the Yocto Reference Manual.
 sudo apt install -y \
     gawk wget diffstat unzip texinfo chrpath socat cpio \
     python3-distutils python3-jinja2 \
     iputils-ping libegl1-mesa libsdl1.2-dev xterm zstd liblz4-tool
-
-# Yocto build uses meta-alp-sdk's bitbake-layers flow
-# (see meta-alp-sdk/README.md) -- no kas/front-end needed.
 ```
+
+The Yocto build uses meta-alp-sdk's bitbake-layers flow (see
+`meta-alp-sdk/README.md`); no kas or other front-end is needed.
 
 ### 2.5 west workspace
 
@@ -313,9 +321,11 @@ Create it with `python3.12`; inside it, `python3` is that version:
 ```bash
 mkdir -p ~/dev/alp-workspace && cd ~/dev/alp-workspace
 python3.12 -m venv .venv
-source .venv/bin/activate     # repeat in each new shell
+source .venv/bin/activate
 pip install west pyyaml jsonschema imgtool pytest
 ```
+
+Repeat the `source` line in each new shell.
 
 ### 3.4 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
 
@@ -345,7 +355,6 @@ the Zephyr-on-M default:
 
 ```bash
 brew install --cask gcc-arm-embedded
-# Confirm:
 arm-none-eabi-gcc --version
 ```
 
@@ -369,7 +378,6 @@ macOS Catalina (10.15) and later default to **zsh**, not bash.
 Put environment lines in `~/.zshrc`, not `~/.bashrc`:
 
 ```zsh
-# ~/.zshrc
 export PATH="/opt/arm-gnu/bin:$PATH"
 export ZEPHYR_BASE="$HOME/dev/alp-workspace/zephyr"
 ```
@@ -397,10 +405,9 @@ cleanest path is UTM (free) running Ubuntu 22.04:
 
 ```bash
 brew install --cask utm
-# Then download an Ubuntu 22.04 server ISO and follow the UTM
-# walkthrough.
 ```
 
+Then download an Ubuntu 22.04 server ISO and follow the UTM walkthrough.
 Inside the VM, follow §2 above.  Map the alp-sdk repo as a
 shared folder so you can edit on macOS and bitbake on Linux
 against the same source.
@@ -416,12 +423,13 @@ The examples in this section use **PowerShell 7+** syntax.  Open
 PowerShell as Administrator for the first-time install steps; the
 day-to-day workflow runs as a normal user.
 
-> **Shortcut:** `pwsh scripts\bootstrap.ps1` automates §4.2 + §4.5
-> (venv + Python deps + west workspace; `tan` itself is a standalone
-> binary set up via `tan bootstrap`) once the
-> §4.1 base toolchain is present — it prints the matching `winget`
-> one-liner for anything missing and is idempotent.  The Arm GNU
-> Toolchain (§4.3) and Zephyr SDK stay manual (GUI installers).  The
+> **Shortcut:** `tan bootstrap` does §4.2 + §4.5 (venv + Python deps +
+> west workspace) and installs the Zephyr SDK, once the §4.1 base
+> toolchain is present.  Without `tan`, `pwsh scripts\bootstrap.ps1` does
+> §4.2 + §4.5 only — it prints the matching `winget` one-liner for
+> anything missing and is idempotent — and you add the Zephyr SDK by hand
+> ([`docs/getting-started.md`](getting-started.md) section 1).  The Arm GNU
+> Toolchain (§4.3) stays manual either way.  The
 > sections below remain the manual walkthrough the script automates.
 > Both this script and its Linux/macOS twin `scripts/bootstrap.sh` read
 > their facts (the pinned Zephyr version, venv layout, `west`/`pip`
@@ -438,13 +446,15 @@ winget install -e --id Git.Git
 winget install -e --id Python.Python.3.12
 winget install -e --id Kitware.CMake
 winget install -e --id Ninja-build.Ninja
+winget install -e --id 7zip.7zip
 ```
 
 Close and reopen PowerShell after the installs so the updated
-`PATH` is picked up.
+`PATH` is picked up.  7-Zip unpacks the Zephyr SDK; if `7z` is not found in
+the new window, add `C:\Program Files\7-Zip` to `PATH`.
 
 Two more tools, listed separately because they are build-time and
-optional rather than part of the four required above:
+optional rather than part of the tools above:
 
 ```powershell
 winget install -e --id oss-winget.dtc
@@ -643,10 +653,10 @@ usbipd bind --busid <BUSID>
 usbipd attach --wsl --busid <BUSID>
 ```
 
-Inside WSL:
+Inside WSL, the device is now visible:
 
 ```bash
-lsusb   # device now visible
+lsusb
 ```
 
 For the common case of "just flash the dev board from
@@ -678,8 +688,9 @@ every host to confirm the SDK is wired up.
 
 ### 6.1 Metadata validation (no Zephyr needed)
 
+Linux / macOS / WSL (bash or zsh):
+
 ```bash
-# Linux / macOS / WSL (bash or zsh):
 cd alp-sdk
 python3 scripts/validate_metadata.py
 ```
@@ -737,12 +748,13 @@ set the workspace up by hand instead of with `tan bootstrap` or the
 bootstrap script, first install what twister imports:
 `pip install colorama ply natsort junitparser pytest`.
 
+On Linux, macOS or WSL2 (`native_sim` has no native-Windows target, so on
+Windows run this inside WSL2).  The `gen_example_alp_conf.py` step writes the
+per-core Kconfig fragment the examples load (#866):
+
 ```bash
-# Linux / macOS / WSL2 (native_sim is Linux/macOS only; on Windows
-# run this inside WSL2 — there is no native-Windows native_sim target):
 cd ../alp-workspace
 export ZEPHYR_BASE="$PWD/zephyr"
-# Examples load a pre-generated per-core Kconfig fragment (#866):
 python3 alp-sdk/scripts/gen_example_alp_conf.py
 python3 "$ZEPHYR_BASE/scripts/twister" \
     -T alp-sdk/examples/peripheral-io/gpio-button-led \
@@ -757,8 +769,9 @@ fully functional on your host.
 
 ### 6.4 Run the test suite
 
+Linux / macOS / WSL:
+
 ```bash
-# Linux / macOS / WSL:
 python3 -m pytest tests/scripts/ -q
 ```
 
@@ -831,10 +844,9 @@ your contributions.
 ### 7.4 macOS Gatekeeper on the Arm GNU Toolchain
 
 The first time you run `arm-none-eabi-gcc` from the arm.com
-tarball, Gatekeeper flags the binary.  Either:
+tarball, Gatekeeper flags the binary.  Either clear the flag once:
 
 ```bash
-# Per-file, on first invocation:
 xattr -dr com.apple.quarantine /opt/arm-gnu
 ```
 

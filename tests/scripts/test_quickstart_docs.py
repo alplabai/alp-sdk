@@ -10,7 +10,8 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 QUICKSTART_DOCS = ("README.md", "docs/getting-started.md")
-ONRAMP = ".github/workflows/onramp-clean-container.yml"
+SETUP_DOCS = (*QUICKSTART_DOCS, "docs/cross-platform-setup.md", "docs/firmware-quickstart.md")
+ONRAMP =".github/workflows/onramp-clean-container.yml"
 
 # Indented too: a fence can sit inside a list item.
 _SHELL_FENCE_RE = re.compile(
@@ -37,7 +38,7 @@ def test_a_comment_is_detected(line):
     assert _commented_lines(f"```bash\n{line}\n```\n") == [line.strip()]
 
 
-@pytest.mark.parametrize("rel", QUICKSTART_DOCS)
+@pytest.mark.parametrize("rel", SETUP_DOCS)
 def test_shell_blocks_have_no_comments(rel):
     """Interactive zsh, the macOS default, does not treat `#` as a comment.
 
@@ -64,16 +65,19 @@ def test_no_block_installs_the_toolchain_after_tan_bootstrap(rel):
 
 def test_readme_never_calls_west_itself():
     blocks = _shell_blocks((REPO / "README.md").read_text(encoding="utf-8"))
-    assert not [b for b in blocks if re.search(r"\bwest\b", b)]
+    found = [b for b in blocks if re.search(r"\bwest\b", b)]
+    assert not found, f"`west` needs the workspace venv; use `tan` in the README: {found}"
 
 
 def test_clean_container_job_adds_nothing_the_quickstart_does_not():
-    job = yaml.safe_load((REPO / ONRAMP).read_text(encoding="utf-8"))["jobs"][
-        "full-quickstart-build"
-    ]
-    builds = [s for s in job["steps"] if (s.get("run") or "").startswith("tan build ")]
-    assert len(builds) == 2
-    for step in job["steps"]:
-        run = step.get("run") or ""
-        assert "west sdk install" not in run and "activate" not in run, step["name"]
-        assert not [k for k in step.get("env") or {} if k.startswith("ZEPHYR_")], step["name"]
+    """A customer has no venv on PATH and no ZEPHYR_* variable when `tan build` runs."""
+    workflow = yaml.safe_load((REPO / ONRAMP).read_text(encoding="utf-8"))
+    job = workflow["jobs"]["full-quickstart-build"]
+    runs = [step.get("run") or "" for step in job["steps"]]
+    assert any("tan build --project" in run for run in runs), "the job builds nothing"
+    for run in runs:
+        for extra in ("west sdk install", "activate", "alp-workspace/.venv", "ZEPHYR_"):
+            assert extra not in run, f"{extra!r} is not in the documented quickstart:\n{run}"
+    for scope in (workflow, job, *job["steps"]):
+        extra_env = [k for k in scope.get("env") or {} if k.startswith("ZEPHYR_")]
+        assert not extra_env, f"{extra_env} is not in the documented quickstart"

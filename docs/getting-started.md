@@ -112,8 +112,9 @@ creates the Zephyr workspace one level up from `alp-sdk/` (or under
 `west update --narrow`, installs the Zephyr Python dependencies and SDK
 extras, and reports any missing host prerequisites. It also installs the
 pinned Zephyr SDK with the `arm-zephyr-eabi` toolchain into
-`~/.alp/toolchains/`, where `tan build` finds it without any environment
-variable. On native Windows that step needs 7-Zip on PATH.
+`~/.alp/toolchains/` (a download of a few hundred MB), where `tan build`
+finds it without any environment variable. On native Windows that step needs
+7-Zip on PATH.
 
 The Zephyr packages installed are the ones that building, signing, flashing
 and running `twister` need (Zephyr's `requirements-base.txt` plus a few
@@ -132,8 +133,23 @@ that sets up everything a build needs.
 
 Note the venv is **not** something you activate by hand for a build:
 the build plan carries the per-slice `PATH` additions, so `tan build`
-resolves `west` itself.  Activate it (`source ../.venv/bin/activate`)
-only if you intend to drive `west` directly.
+resolves `west` itself.
+
+To run `west build` yourself, activate the venv first, and then tell Zephyr
+where `tan bootstrap` put the toolchain. Zephyr does not search
+`~/.alp/toolchains/`; only `tan build` does. From the `alp-sdk` checkout:
+
+```bash
+source ../.venv/bin/activate
+export ZEPHYR_SDK_INSTALL_DIR="$HOME/.alp/toolchains/zephyr-sdk-1.0.1-arm-zephyr-eabi"
+```
+
+In Windows PowerShell:
+
+```powershell
+..\.venv\Scripts\Activate.ps1
+$env:ZEPHYR_SDK_INSTALL_DIR = "$HOME\.alp\toolchains\zephyr-sdk-1.0.1-arm-zephyr-eabi"
+```
 
 `tan build` validates the example's `board.yaml` with Tan's relocated planner,
 generates the build-time config from it, and
@@ -227,6 +243,9 @@ winget install -e --id 7zip.7zip
 pip install west
 ```
 
+If `7z` is not found in a new PowerShell window afterwards, add
+`C:\Program Files\7-Zip` to PATH.
+
 Windows, with WSL2 (then use the Linux instructions inside Ubuntu):
 
 ```powershell
@@ -275,9 +294,11 @@ single source (see `docs/zephyr-version-policy.md`).
 
 **`tan bootstrap` installs the toolchain. If you ran it, skip this step.**
 Install it by hand only if you used `scripts/bootstrap.sh` /
-`scripts/bootstrap.ps1` instead, or if `tan bootstrap` said it skipped the
-toolchain for your host (arm64 Linux, for example).  `west` lives in the
-workspace venv, so activate that first.  From the west workspace's
+`scripts/bootstrap.ps1` instead, or on arm64 Linux, where `tan bootstrap`
+skips it.  An Intel Mac or an arm64 Windows PC has no Zephyr SDK build at
+this version, so build on another host (see
+[`docs/cross-platform-setup.md`](cross-platform-setup.md)).  `west` lives in
+the workspace venv, so activate that first.  From the west workspace's
 top-level directory (the alp-sdk checkout's parent):
 
 ```bash
@@ -287,7 +308,13 @@ west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
 export ZEPHYR_SDK_INSTALL_DIR="$PWD/zephyr-sdk"
 ```
 
-In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`.
+In Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools --install-dir "$PWD\zephyr-sdk"
+$env:ZEPHYR_SDK_INSTALL_DIR = "$PWD\zephyr-sdk"
+```
 
 Select the alp-sdk checkout with `--sdk-root` when you build:
 
@@ -337,7 +364,8 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 **`tan bootstrap` does everything in this section. If you ran it, go to
-section 4.**  The steps below are for driving `west` yourself.
+section 4.**  The steps below set the workspace up by hand; section 1 shows
+how to add the toolchain.
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
 modules, and the SDK in one go via `west`.  The steps use a virtual

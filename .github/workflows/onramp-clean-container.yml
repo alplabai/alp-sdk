@@ -80,8 +80,12 @@
 #     pr-twister.yml's own measurement): walks the REST of the
 #     documented quickstart -- installs `tan`, runs `tan bootstrap`
 #     (which also installs the cross toolchain, #3261), runs
-#     `tan build --sdk-root ... --project ...` against the curated gpio-button-led example, and
-#     asserts a real `zephyr.elf` came out the other end.  This is the
+#     `tan build --sdk-root ... --project ...` against the curated
+#     gpio-button-led example, and asserts a real `zephyr.elf` came out the
+#     other end.  It no longer runs `west sdk install`, so the manual
+#     toolchain step for scripts/bootstrap.sh users, and the `xz`/`wget`
+#     failures above, are not covered here; pr-twister.yml runs that
+#     command, but on a hosted runner.  This is the
 #     expensive half (defects 3, 4) and does NOT run on every PR by
 #     default -- a doc-only PR that breaks this path normally waits for
 #     the weekly run, which is the cost/frequency trade the addendum
@@ -241,7 +245,7 @@ jobs:
             esac
           done
 
-      # Install EXACTLY docs/getting-started.md:194's Debian/Ubuntu one-liner
+      # Install EXACTLY docs/getting-started.md section 1's Debian/Ubuntu one-liner
       # -- byte-for-byte, git/curl included even though the earlier step
       # already installed them (apt no-ops on an already-installed package)
       # -- so this step stays a mirror of the doc and any future divergence
@@ -249,7 +253,7 @@ jobs:
       # superset the doc never told a customer to install (this job used to
       # install "plus the newly-declared xz/wget prerequisites" beyond the
       # doc's own list, which is exactly how the doc fell behind in the
-      # first place -- see docs/getting-started.md:194 for the source of
+      # first place -- see docs/getting-started.md section 1 for the source of
       # truth this must keep matching).
       - name: Install prerequisites (docs/getting-started.md section 1's Debian/Ubuntu one-liner, verbatim)
         # 20min: generous for a slow package mirror, finite so a
@@ -569,7 +573,7 @@ jobs:
           path: tan-cli
           fetch-depth: 1
 
-      # Install EXACTLY docs/getting-started.md:194's Debian/Ubuntu one-liner
+      # Install EXACTLY docs/getting-started.md section 1's Debian/Ubuntu one-liner
       # -- byte-for-byte (git/curl already present from the step above, kept
       # here anyway so this stays a mirror of the doc and any future
       # divergence between the two reddens this job).
