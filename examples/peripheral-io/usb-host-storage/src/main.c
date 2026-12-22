@@ -11,12 +11,9 @@
  *       examples/peripheral-io/usb-host-storage -d /tmp/usb_host
  *
  * Bring-up status:
- *   The xHCI uhc driver (uhc_xhci_alif) is a SKELETON: the usbh
- *   stack registers the controller and calls the op table, but the actual
- *   bus-reset / channel-programming / transfer-completion sequences are
- *   bench-gated (TODO(aen401-bench) markers inside the driver).  This
- *   example compiles + links the full host path end-to-end; live USB
- *   enumeration requires bench bring-up.
+ *   The xHCI driver (uhc_xhci) is tested on native_sim with Zephyr's host
+ *   stack and a model of the controller, not yet on silicon.  Zephyr has no
+ *   mass-storage host class, so this example ends at the enumerated device.
  */
 #include <stdio.h>
 
@@ -42,12 +39,11 @@ int main(void)
 	}
 
 	printf("USB host enabled -- attach a mass-storage device\n");
-	printf("(enumeration is bench-gated; xHCI bring-up required)\n");
+	printf("(not yet verified on silicon)\n");
 
 	/*
-	 * TODO(aen401-bench): on real silicon, wait here for a connect event
-	 * from the usbh subsystem, then mount the MSC LUN via Zephyr's
-	 * usb_host MSC class driver and list the root directory.
+	 * The host stack enumerates in its own threads.  With a mass-storage
+	 * class driver, this is where an application mounts the disk.
 	 */
 	k_sleep(K_SECONDS(2));
 

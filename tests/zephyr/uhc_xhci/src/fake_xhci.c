@@ -93,6 +93,7 @@ static struct {
 	struct k_sem           work, reply;
 	struct uvb_packet     *pkt;
 	bool                   ignore_command;
+	bool                   hung; /* since the last ignored command */
 	fake_xhci_responder_t  responder;
 	struct fake_xhci_stats stats;
 	uint32_t               errors;
@@ -143,6 +144,7 @@ void fake_xhci_set_responder(fake_xhci_responder_t responder)
 void fake_xhci_ignore_next_command(void)
 {
 	hc.ignore_command = true;
+	hc.hung           = true;
 }
 
 /* --- Memory and events --------------------------------------------------- */
@@ -834,7 +836,7 @@ static void usbcmd_write(uint32_t val)
 	if (val & USBCMD_RS) {
 		hc.usbsts &= ~USBSTS_HCH;
 	} else {
-		if (fake_xhci_first_slot() != 0) VIOLATION("stopped with a slot enabled");
+		if (!hc.hung && fake_xhci_first_slot() != 0) VIOLATION("stopped with a slot enabled");
 		hc.usbsts |= USBSTS_HCH;
 		hc.cmd_running = false;
 	}
@@ -1033,15 +1035,28 @@ K_THREAD_DEFINE(fake_xhci_tid, 4096, fake_xhci_thread, NULL, NULL, NULL, 5, 0, 0
 
 /* --- Glue, in the place of uhc_xhci_alif.c -------------------------------- */
 
-static int fake_power(const struct device *dev)
+static int fake_init(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	/* A core reset forgets everything but the state of the port */
+	memset(hc.slot, 0, sizeof(hc.slot));
+	hc.erdp           = 0;
+	hc.usbsts         = USBSTS_HCH;
+	hc.cmd_running    = false;
+	hc.ignore_command = false;
+	hc.hung           = false;
+	return 0;
+}
+
+static int fake_shutdown(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 	return 0;
 }
 
 static const struct uhc_xhci_quirks fake_quirks = {
-	.init     = fake_power,
-	.shutdown = fake_power,
+	.init     = fake_init,
+	.shutdown = fake_shutdown,
 	.dma_addr = to_bus,
 };
 

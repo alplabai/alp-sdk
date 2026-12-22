@@ -138,6 +138,8 @@ struct uhc_xhci_data {
 	uint8_t ctx_size;
 	bool connected;
 	bool suspended;
+	/* It did not answer or reported a bus error, see controller_died() */
+	bool dead;
 };
 
 extern const struct uhc_driver_api uhc_xhci_api;

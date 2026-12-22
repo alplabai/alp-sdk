@@ -72,7 +72,7 @@ rsource "kconfigs/testing.kconfig"
 rsource "Kconfig.alp-libraries"
 
 # ---------------------------------------------------------------------------
-# Alif Ensemble xHCI USB host (UHC) driver skeleton -- ADR 0017 Tier-1.5.
+# xHCI USB host (UHC) driver, with glue for Alif Ensemble -- ADR 0017 Tier-1.5.
 # Sourced inside if ALP_SDK because it is an alp-sdk module driver (wired
 # from zephyr/CMakeLists.txt) and depends on UHC_DRIVER being enabled by
 # the application.
@@ -82,7 +82,7 @@ rsource "drivers/usb/uhc/Kconfig"
 # ---------------------------------------------------------------------------
 # Ilitek ILI251x capacitive touch controller (ADR-0017-ADJACENT, board-unique
 # -- ILI2511 on the Riverdi RVT121HVDFWCA0-B panel). Sourced inside if
-# ALP_SDK for the same reason as the UHC skeleton above: it is an alp-sdk
+# ALP_SDK for the same reason as the UHC driver above: it is an alp-sdk
 # module driver (wired from zephyr/CMakeLists.txt), not an upstream Zephyr
 # driver. See zephyr/drivers/input/input_ili251x.c for the STATUS block.
 # ---------------------------------------------------------------------------

@@ -8,16 +8,19 @@
  * connector (CON_USB2 = J13).  U47's select `USB2_SELECT` = E1M IO11 = CC3501E
  * GPIO pad 2 (a coprocessor GPIO).  So before the E8 xHCI can see a device on
  * J13, the CC3501E must drive that GPIO to route the mux.  We bring up the
- * CC3501E bridge, drive GPIO pad 2 over the SPI GPIO-proxy, then run the host:
- * uhc_init (DWC3 + xHCI first light) + uhc_enable (run + rings + Enable Slot +
- * port reset + Address Device + EP0 GET_DESCRIPTOR).  Device descriptor lands in
- * the driver's g_..._data_0.fl snapshot.  USB_ID = 0 (P2 jumper) sets host role.
+ * CC3501E bridge, drive GPIO pad 2 over the SPI GPIO-proxy, then start Zephyr's
+ * USB host stack.  The stack enumerates whatever is on J13 and offers every
+ * interface of it to the class drivers.  The one below only reports it: the
+ * result is on the console and, for a bench without a UART, in g_usbdev.
+ * USB_ID = 0 (P2 jumper) sets host role.
  */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/usb/uhc.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/usb/usb_ch9.h>
+#include <zephyr/usb/usbh.h>
 
 #include <alp/chips/cc3501e.h>
 #include "cc3501e_bridge.h"
@@ -42,16 +45,52 @@ volatile struct {
 	int32_t  level;
 } g_usbmux __attribute__((used)) = { .magic = 0x55534d58u, .level = USB2_SEL_LVL };
 
-/* uhc_init() requires an event callback but this example polls the
- * synchronous return codes of uhc_init/uhc_enable and the driver's own data
- * snapshot below instead of reacting to async UHC events, so the callback
- * is intentionally a no-op stub. */
-static int fl_cb(const struct device *dev, const struct uhc_event *const event)
+/* The same for the USB side (magic "USDV"): result of usbh_init() and
+ * usbh_enable(), then what the device said about itself. */
+volatile struct {
+	uint32_t magic;
+	int32_t  init;
+	int32_t  enable;
+	uint32_t interfaces; /* offered to the class driver so far */
+	uint32_t speed;      /* enum usb_device_speed */
+	uint16_t vid;
+	uint16_t pid;
+} g_usbdev __attribute__((used)) = { .magic = 0x55534456u, .init = -1, .enable = -1 };
+
+USBH_CONTROLLER_DEFINE(usb_host, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
+static K_SEM_DEFINE(device_found, 0, 1);
+
+static int fl_probe(struct usbh_class_data *const c_data,
+                    struct usb_device *const      udev,
+                    const uint8_t                 iface)
 {
-	ARG_UNUSED(dev);
-	ARG_UNUSED(event);
+	ARG_UNUSED(c_data);
+
+	g_usbdev.vid   = udev->dev_desc.idVendor;
+	g_usbdev.pid   = udev->dev_desc.idProduct;
+	g_usbdev.speed = udev->speed;
+	g_usbdev.interfaces++;
+	printk("USB device %04x:%04x, class 0x%02x, speed %d, interface %u\n",
+	       udev->dev_desc.idVendor,
+	       udev->dev_desc.idProduct,
+	       udev->dev_desc.bDeviceClass,
+	       (int)udev->speed,
+	       iface);
+	k_sem_give(&device_found);
+
+	return -ENOTSUP; /* only look: leave the interface to a real class driver */
+}
+
+/* The host stack ignores a class without init() */
+static int fl_init(struct usbh_class_data *const c_data)
+{
+	ARG_UNUSED(c_data);
 	return 0;
 }
+
+static struct usbh_class_api fl_api = { .init = fl_init, .probe = fl_probe };
+
+USBH_DEFINE_CLASS(first_light, &fl_api, NULL, NULL); /* no filter: every device */
 
 int main(void)
 {
@@ -80,30 +119,26 @@ int main(void)
 		printk("WARN: CC3501E link down (%d) -> mux not set\n", (int)bs);
 	}
 
-	/* 2. USB host first-light + enumeration. */
-	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0));
-
-	/* device_is_ready() reflects the driver's own init hook (registered at
-	 * PRE_KERNEL/POST_KERNEL from the zephyr_uhc0 node in the board overlay);
-	 * a false here means the DWC3/xHCI controller failed to attach at boot
-	 * (devicetree status/pinctrl issue), not a runtime USB fault. */
-	if (!device_is_ready(dev)) {
-		printk("RESULT FAIL: uhc device not ready\n");
+	/* 2. usbh_init(): DWC3 core reset, PHY bring-up and the xHCI registers.  A
+	 * failure here is a clock, power or PHY problem; no device is needed yet. */
+	g_usbdev.init = usbh_init(&usb_host);
+	if (g_usbdev.init != 0) {
+		printk("RESULT FAIL: usbh_init rc=%d\n", (int)g_usbdev.init);
 		return 0;
 	}
-	/* uhc_init(): DWC3 core reset + PHY bring-up + xHCI event/command/transfer
-	 * ring setup -- the controller exists and is addressable, but is not yet
-	 * running (no VBUS/port state machine active). */
-	if (uhc_init(dev, fl_cb, NULL) != 0) {
-		printk("RESULT FAIL: uhc_init/first-light\n");
+
+	/* 3. usbh_enable(): starts the controller.  Enumeration runs in the threads
+	 * of the host stack from now on, also for a device plugged in later. */
+	g_usbdev.enable = usbh_enable(&usb_host);
+	if (g_usbdev.enable != 0) {
+		printk("RESULT FAIL: usbh_enable rc=%d\n", (int)g_usbdev.enable);
 		return 0;
 	}
-	/* uhc_enable(): starts the controller (R/S) and drives the full port
-	 * enumeration sequence -- port reset, xHCI Enable Slot, Address Device,
-	 * then an EP0 GET_DESCRIPTOR -- so a 0 return here means a device was
-	 * actually found and answered on J13, not just that USB was armed. */
-	int en = uhc_enable(dev);
 
-	printk("RESULT: uhc_enable rc=%d -- enum_stage/descriptor in g_..._data_0.fl\n", en);
+	if (k_sem_take(&device_found, K_SECONDS(10)) == 0) {
+		printk("RESULT PASS: device enumerated on J13\n");
+	} else {
+		printk("RESULT FAIL: no device enumerated on J13 in 10 s\n");
+	}
 	return 0;
 }

@@ -354,7 +354,7 @@ genuinely new surface landed:
 
 | Feature | Module / file | Status | What "verified" means | Evidence | Gates |
 |---|---|---|---|---|---|
-| USB host xHCI skeleton (AEN401 / E4) | `zephyr/drivers/usb/uhc/uhc_xhci_alif.c` + `src/backends/usb/zephyr_drv.c` (host section) | 🟡 code-complete, bench-gated | `alp_usb_host_open/enable/disable/close` drives a real xHCI/DWC3 host controller through mass-storage enumeration on real E1M-AEN401 (E4) silicon | Ring/context/init-sequence logic unit-tested on native_sim (`tests/unit/xhci_core`, 3/3 PASS); the AEN401 `usb-host-storage` example build links clean, but every MMIO-touching path (soft-reset, CAPLENGTH, HCRST/CNR poll, event ISR, transfer scheduling, enumeration) is marked `TODO(aen401-bench)` in-tree -- no bench evidence in-tree (`CHANGELOG.md` [v0.11.0]) | v0.11 |
+| USB host xHCI driver (AEN / E4, E8) | `zephyr/drivers/usb/uhc/uhc_xhci.c`, `uhc_xhci_alif.c` + `src/backends/usb/zephyr_drv.c` (host section) | 🟡 code-complete, bench-gated | `alp_usb_host_open/enable/disable/close` drives a real xHCI/DWC3 host controller through mass-storage enumeration on real E1M-AEN401 (E4) silicon | Tested on native_sim below Zephyr's USB host stack, against a model of the controller and a real USB device stack (`tests/zephyr/uhc_xhci`: enumeration, all transfer types, stall, cancel, suspend, unplug), and `tests/unit/xhci_core` for the ring logic. The SoC part (`uhc_xhci_alif.c`: clock, PHY, core reset, DMA addresses) runs only on silicon, and no USB device has been enumerated there yet (#388) | v0.11 |
 
 ## v0.12.0 — tan build-plan surface (ADR-0020), no new silicon claim (2026-07-22)
 

@@ -3,7 +3,7 @@
 #
 # Alif Ensemble USB controller (DWC3-family xHCI USB-2.0) in host mode.
 #
-# NOTE: no "uhc.yaml" base exists in Zephyr 4.4.  The usb-controller.yaml
+# NOTE: Zephyr has no "uhc.yaml" base.  The usb-controller.yaml
 # base provides maximum-speed, vbus-gpios, and bus: usb (used by NXP UHC
 # bindings as the closest existing ancestor).
 # The Alif Ensemble USB IP is an xHCI USB-2.0 dual-role controller (DWC3-

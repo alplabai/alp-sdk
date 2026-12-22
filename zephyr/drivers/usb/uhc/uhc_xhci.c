@@ -140,6 +140,7 @@ LOG_MODULE_REGISTER(uhc_xhci, CONFIG_UHC_DRIVER_LOG_LEVEL);
 #define EVT_SUSPEND			BIT(4)
 #define EVT_RESUME			BIT(5)
 #define EVT_TEARDOWN			BIT(6)
+#define EVT_DEAD			BIT(7)
 
 static uint64_t dma_addr(const struct device *dev, const void *ptr)
 {
@@ -171,8 +172,25 @@ static void portsc_write(const struct uhc_xhci_data *priv, uint32_t clear, uint3
 	op_write(priv, XHCI_PORTSC, (portsc & ~clear) | set);
 }
 
+static int wait_halted(const struct uhc_xhci_data *priv, bool halted)
+{
+	for (int i = 0; i < HALT_TIMEOUT_MS; i++) {
+		if (((op_read(priv, XHCI_USBSTS) & XHCI_USBSTS_HCH) != 0) == halted) {
+			return 0;
+		}
+
+		k_msleep(1);
+	}
+
+	return -ETIMEDOUT;
+}
+
 static void ring_doorbell(const struct uhc_xhci_data *priv, uint8_t slot_id, uint8_t dci)
 {
+	if (priv->dead) {
+		return;
+	}
+
 	/* The TRBs have to be in memory before the controller looks for them */
 	barrier_dmem_fence_full();
 	sys_write32(dci, priv->db + slot_id * 4U);
@@ -219,7 +237,23 @@ static void cmd_ring_start(const struct device *dev)
 	write64(priv->op + XHCI_CRCR, dma_addr(dev, priv->cmd_trb) | XHCI_CRCR_RCS);
 }
 
-static void cmd_abort(const struct device *dev)
+/* The controller cannot be trusted any more. Stop it, so that it does not write to
+ * buffers that go back to their owners. Only uhc_shutdown() and uhc_init() revive it.
+ */
+static void controller_died(const struct device *dev)
+{
+	struct uhc_xhci_data *priv = uhc_get_private(dev);
+
+	priv->dead = true;
+	op_write(priv, XHCI_USBCMD, 0);
+	if (wait_halted(priv, true) != 0) {
+		LOG_ERR("Controller does not halt");
+	}
+
+	k_event_post(&priv->events, EVT_DEAD);
+}
+
+static int cmd_abort(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	k_timepoint_t end = sys_timepoint_calc(CMD_TIMEOUT);
@@ -227,15 +261,16 @@ static void cmd_abort(const struct device *dev)
 	write64(priv->op + XHCI_CRCR, XHCI_CRCR_CA);
 	while (op_read(priv, XHCI_CRCR) & XHCI_CRCR_CRR) {
 		if (sys_timepoint_expired(end)) {
-			LOG_ERR("Command ring does not stop, controller is dead");
-			uhc_submit_event(dev, UHC_EVT_ERROR, -EIO);
-			return;
+			LOG_ERR("Command ring does not stop");
+			return -EIO;
 		}
 
 		k_msleep(1);
 	}
 
 	cmd_ring_start(dev);
+
+	return 0;
 }
 
 /* Run a command: param is its first two words, control its type and flags */
@@ -247,7 +282,12 @@ static int cmd_run(const struct device *dev, uint64_t param, uint32_t control)
 		.param_hi = (uint32_t)(param >> 32),
 		.control = control,
 	};
+	uint8_t type = XHCI_TRB_GET_TYPE(control);
 	k_spinlock_key_t key;
+
+	if (priv->dead) {
+		return -ENODEV;
+	}
 
 	key = k_spin_lock(&priv->lock);
 	k_sem_reset(&priv->cmd_done);
@@ -258,14 +298,18 @@ static int cmd_run(const struct device *dev, uint64_t param, uint32_t control)
 	k_spin_unlock(&priv->lock, key);
 
 	if (k_sem_take(&priv->cmd_done, CMD_TIMEOUT) != 0) {
-		LOG_ERR("Command %u timed out", XHCI_TRB_GET_TYPE(control));
-		cmd_abort(dev);
+		LOG_ERR("Command %u timed out", type);
+		/* After the last two, the caller gives buffers back */
+		if (cmd_abort(dev) != 0 || type == XHCI_TRB_TYPE_STOP_ENDPOINT ||
+		    type == XHCI_TRB_TYPE_DISABLE_SLOT) {
+			controller_died(dev);
+		}
+
 		return -ETIMEDOUT;
 	}
 
 	if (priv->cmd_cc != XHCI_CC_SUCCESS) {
-		LOG_DBG("Command %u failed, completion code %u", XHCI_TRB_GET_TYPE(control),
-			priv->cmd_cc);
+		LOG_DBG("Command %u failed, completion code %u", type, priv->cmd_cc);
 	}
 
 	return cc_to_errno(priv->cmd_cc);
@@ -309,6 +353,12 @@ static uint32_t ep_free_trbs(const struct uhc_xhci_ep *ep)
 	return usable - 1 - used;
 }
 
+/* A cancelled transfer stays cancelled, even if it finished in the meantime */
+static void xfer_return(const struct device *dev, struct uhc_transfer *const xfer, int err)
+{
+	uhc_xfer_return(dev, xfer, xfer->err == -ECONNRESET ? -ECONNRESET : err);
+}
+
 /* Return a transfer and release its TRBs. Transfers in front of it that never
  * completed were skipped by the controller, which happens to isochronous ones.
  */
@@ -330,7 +380,7 @@ static void ep_return(const struct device *dev, struct uhc_xhci_ep *ep,
 			found = true;
 		} else if (owner != NULL && owner != skipped) {
 			skipped = owner;
-			uhc_xfer_return(dev, owner, -EIO);
+			xfer_return(dev, owner, -EIO);
 		}
 
 		ep->owner[ep->deq] = NULL;
@@ -339,7 +389,7 @@ static void ep_return(const struct device *dev, struct uhc_xhci_ep *ep,
 
 	ep->is_short = false;
 	ep->full = false;
-	uhc_xfer_return(dev, xfer, err);
+	xfer_return(dev, xfer, err);
 }
 
 static void ep_return_all(const struct device *dev, struct uhc_xhci_ep *ep, int err)
@@ -503,7 +553,7 @@ void uhc_xhci_isr(const void *arg)
 
 	if (usbsts & XHCI_USBSTS_HSE) {
 		LOG_ERR("Host system error, the controller stopped");
-		uhc_submit_event(dev, UHC_EVT_ERROR, -EIO);
+		k_event_post(&priv->events, EVT_DEAD);
 	}
 
 	key = k_spin_lock(&priv->lock);
@@ -1368,7 +1418,7 @@ static void submit_waiting(const struct device *dev)
 		if (err != 0 || done) {
 			k_spinlock_key_t key = k_spin_lock(&priv->lock);
 
-			uhc_xfer_return(dev, xfer, err);
+			xfer_return(dev, xfer, err);
 			k_spin_unlock(&priv->lock, key);
 		}
 	}
@@ -1454,9 +1504,9 @@ static void ep_cancel(const struct device *dev, struct uhc_xhci_dev *xdev, struc
 			continue;
 		}
 
-		/* Return it after its last TRB, uhc_xfer_return() may let go of it */
+		/* Return it after its last TRB, xfer_return() may let go of it */
 		if (ep->owner[xhci_ring_next_index(&ep->ring, i)] != owner) {
-			uhc_xfer_return(dev, owner, -ECONNRESET);
+			xfer_return(dev, owner, -ECONNRESET);
 			last = NULL;
 		}
 	}
@@ -1493,7 +1543,7 @@ static void handle_cancel(const struct device *dev)
 	key = k_spin_lock(&priv->lock);
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
 		if (xfer->err == -ECONNRESET) {
-			uhc_xfer_return(dev, xfer, -ECONNRESET);
+			xfer_return(dev, xfer, -ECONNRESET);
 		}
 	}
 	k_spin_unlock(&priv->lock, key);
@@ -1572,8 +1622,11 @@ static void teardown(const struct device *dev)
 	struct uhc_transfer *xfer, *tmp;
 	k_spinlock_key_t key;
 
+	/* From here on enqueue() refuses transfers, so none outlives its device */
+	key = k_spin_lock(&priv->lock);
 	priv->connected = false;
 	priv->suspended = false;
+	k_spin_unlock(&priv->lock, key);
 
 	ARRAY_FOR_EACH_PTR(priv->devs, xdev) {
 		if (xdev->udev != NULL) {
@@ -1583,7 +1636,7 @@ static void teardown(const struct device *dev)
 
 	key = k_spin_lock(&priv->lock);
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
-		uhc_xfer_return(dev, xfer, -ENODEV);
+		xfer_return(dev, xfer, -ENODEV);
 	}
 	k_spin_unlock(&priv->lock, key);
 }
@@ -1630,10 +1683,40 @@ static void port_connect(const struct device *dev)
 	uhc_submit_event(dev, type, 0);
 }
 
+static void handle_dead(const struct device *dev)
+{
+	struct uhc_xhci_data *priv = uhc_get_private(dev);
+	bool was_connected = priv->connected;
+
+	priv->dead = true;
+	teardown(dev);
+	uhc_submit_event(dev, UHC_EVT_ERROR, -EIO);
+	if (was_connected) {
+		uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
+	}
+}
+
+/* For disable(). In this thread, so that nothing in it uses a register afterwards */
+static void stop_controller(const struct device *dev)
+{
+	const struct uhc_xhci_config *config = dev->config;
+	struct uhc_xhci_data *priv = uhc_get_private(dev);
+
+	teardown(dev);
+	op_write(priv, XHCI_USBCMD, 0);
+	(void)wait_halted(priv, true);
+	config->irq_disable_func(dev);
+	k_event_clear(&priv->events, UINT32_MAX);
+}
+
 static void handle_port(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	uint32_t portsc = op_read(priv, XHCI_PORTSC);
+
+	if (priv->dead) {
+		return;
+	}
 
 	portsc_write(priv, 0, portsc & XHCI_PORTSC_CHANGES);
 
@@ -1763,9 +1846,13 @@ static void uhc_xhci_thread(void *arg0, void *arg1, void *arg2)
 		uint32_t events = k_event_wait_safe(&priv->events, UINT32_MAX, false, K_FOREVER);
 
 		if (events & EVT_TEARDOWN) {
-			teardown(dev);
+			stop_controller(dev);
 			k_sem_give(&priv->teardown_done);
 			continue;
+		}
+
+		if (events & EVT_DEAD) {
+			handle_dead(dev);
 		}
 
 		if (events & EVT_PORT) {
@@ -1806,19 +1893,6 @@ static int uhc_xhci_unlock(const struct device *dev)
 	return uhc_unlock_internal(dev);
 }
 
-static int wait_halted(const struct uhc_xhci_data *priv, bool halted)
-{
-	for (int i = 0; i < HALT_TIMEOUT_MS; i++) {
-		if (((op_read(priv, XHCI_USBSTS) & XHCI_USBSTS_HCH) != 0) == halted) {
-			return 0;
-		}
-
-		k_msleep(1);
-	}
-
-	return -ETIMEDOUT;
-}
-
 static int uhc_xhci_init(const struct device *dev)
 {
 	const struct uhc_xhci_config *config = dev->config;
@@ -1832,6 +1906,8 @@ static int uhc_xhci_init(const struct device *dev)
 		LOG_ERR("Failed to start the controller: %d", err);
 		return err;
 	}
+
+	priv->dead = false;
 
 	caps = sys_read32(config->base + XHCI_CAPLENGTH);
 	priv->op = config->base + (caps & 0xFF);
@@ -1859,6 +1935,10 @@ static int uhc_xhci_enable(const struct device *dev)
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	uint32_t maxslots;
 	int err;
+
+	if (priv->dead) {
+		return -EIO;
+	}
 
 	memset(priv->devs, 0, sizeof(priv->devs));
 	memset(priv->eps, 0, sizeof(priv->eps));
@@ -1914,19 +1994,12 @@ static int uhc_xhci_enable(const struct device *dev)
 
 static int uhc_xhci_disable(const struct device *dev)
 {
-	const struct uhc_xhci_config *config = dev->config;
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
-	int err;
 
-	/* Releasing the slots takes the thread and a running controller */
 	k_event_post(&priv->events, EVT_TEARDOWN);
 	k_sem_take(&priv->teardown_done, K_FOREVER);
 
-	op_write(priv, XHCI_USBCMD, 0);
-	err = wait_halted(priv, true);
-	config->irq_disable_func(dev);
-
-	return err;
+	return wait_halted(priv, true);
 }
 
 static int uhc_xhci_shutdown(const struct device *dev)
@@ -1999,6 +2072,11 @@ static int uhc_xhci_enqueue(const struct device *dev, struct uhc_transfer *const
 	}
 
 	key = k_spin_lock(&priv->lock);
+	if (!priv->connected) {
+		k_spin_unlock(&priv->lock, key);
+		return -ENODEV;
+	}
+
 	xfer->err = 0;
 	(void)uhc_xfer_append(dev, xfer);
 	k_spin_unlock(&priv->lock, key);

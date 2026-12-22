@@ -14,8 +14,8 @@
  * Host side: wired to Zephyr's usbh_* host stack behind
  * CONFIG_USB_HOST_STACK + an alif,xhci-uhc node (label zephyr_uhc0).
  * When either is absent the ops return NOSUPPORT so device-only
- * and native_sim builds are unaffected.  Live bring-up paths inside
- * the uhc_xhci_alif driver are bench-gated (TODO(aen401-bench)).
+ * and native_sim builds are unaffected.  The xHCI
+ * driver below it is not yet verified on silicon.
  *
  * Gated on CONFIG_ALP_SDK_USB -- when OFF the I/O ops return
  * NOSUPPORT but the registry entry still links so the dispatcher
@@ -267,8 +267,7 @@ static alp_status_t z_host_open(alp_usb_host_state_t *st, alp_capabilities_t *ca
 	(void)caps_out;
 	(void)st;
 	/* USB host ops require CONFIG_USB_HOST_STACK and an alif,xhci-uhc
-	 * node (label zephyr_uhc0) in the board DTS.  See the AEN401
-	 * bring-up plan for the bench-gated activation path. */
+	 * node (label zephyr_uhc0) in the board DTS. */
 	return ALP_ERR_NOSUPPORT;
 }
 

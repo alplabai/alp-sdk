@@ -453,6 +453,49 @@ ZTEST(uhc_xhci, test_controller_that_ignores_a_command)
 	check_loopback(7);
 }
 
+ZTEST(uhc_xhci, test_controller_that_does_not_stop_an_endpoint)
+{
+	uint8_t              in = find_ep(USB_EP_TYPE_BULK, true);
+	struct uhc_transfer *xfer[2];
+
+	respond_on(in, 0);
+	for (int i = 0; i < 2; i++) {
+		xfer[i] = submit(in, 64, i);
+	}
+	k_msleep(2);
+
+	/* The cancelled transfer finishes while the driver waits for Stop Endpoint */
+	fake_xhci_ignore_next_command();
+	zassert_ok(usbh_xfer_dequeue(udev, xfer[0]));
+	bus_limit = 64;
+	wait_completion();
+	zassert_equal(xfer[0]->err, -ECONNRESET, "got %d", xfer[0]->err);
+
+	/* The other one comes back only after the controller was halted */
+	wait_completion();
+	zassert_equal(xfer[1]->err, -ENODEV, "got %d", xfer[1]->err);
+	bus_limit = 128;
+	k_msleep(20);
+	zassert_equal(bus_bytes, 64, "the controller still uses the buffer");
+	zassert_is_null(usbh_device_get_any(&host));
+	for (int i = 0; i < 2; i++) {
+		release(xfer[i]);
+	}
+
+	/* A new initialization revives it */
+	fake_xhci_set_responder(NULL);
+	zassert_ok(usbh_disable(&host));
+	zassert_equal(usbh_enable(&host), -EIO);
+	zassert_ok(usbh_shutdown(&host));
+	zassert_ok(usbh_init(&host));
+	zassert_ok(usbh_enable(&host));
+	k_sleep(ENUMERATION);
+	udev = usbh_device_get_any(&host);
+	zassert_not_null(udev, "not enumerated again");
+	zassert_ok(usbh_device_interface_set(udev, 0, 1, false));
+	check_loopback(9);
+}
+
 ZTEST(uhc_xhci, test_unplug_and_plug_in_again)
 {
 	uint8_t              in     = find_ep(USB_EP_TYPE_BULK, true);
@@ -466,6 +509,7 @@ ZTEST(uhc_xhci, test_unplug_and_plug_in_again)
 		zassert_ok(usbd_disable(device));
 		wait_completion();
 		zassert_equal(xfer->err, -ENODEV);
+		zassert_equal(uhc_ep_enqueue(host.dev, xfer), -ENODEV, "accepted without a device");
 		release(xfer);
 		k_msleep(20);
 		zassert_is_null(usbh_device_get_any(&host));

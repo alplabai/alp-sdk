@@ -1,17 +1,22 @@
 # usb-host-storage
 
-Opens the USB host role via `<alp/usb.h>` and enumerates an attached USB
-mass-storage device on the E1M-AEN401 Cortex-M55-HP.
+Opens the USB host role via `<alp/usb.h>`, so that Zephyr's host stack
+enumerates an attached USB device on the E1M-AEN401 Cortex-M55-HP.
 
 ## Status
 
-**Compile-only skeleton; enumeration bench-gated.**
+**Not yet verified on silicon.**
 
-The `uhc_xhci_alif` driver is a compile-only skeleton: the `uhc_api` op table
-is complete and every function is reachable, but the ring processing, transfer
-scheduling, IRQ wiring, and root-hub enumeration are marked `TODO(aen401-bench)`
-pending hardware access to the AEN401 SoC.  The USB host controller is grounded
-at `0x48200000` / IRQ 101 from the Alif DFP `soc.h` (AE402FA0E5597).
+The xHCI driver (`zephyr/drivers/usb/uhc/uhc_xhci.c`, Alif glue in
+`uhc_xhci_alif.c`) runs under Zephyr's USB host stack.  `tests/zephyr/uhc_xhci`
+tests enumeration, control, bulk, interrupt and isochronous transfers on
+native_sim against a model of the controller.  Clocks, PHY and VBUS are not part
+of that test.  The controller is at `0x48200000` / IRQ 101, from the Alif DFP
+`soc.h` (AE402FA0E5597).
+
+Zephyr has no mass-storage host class, so this example ends at the enumerated
+device: it does not read the disk.  The driver has one root port and no hub
+support.
 
 ## Build
 
@@ -46,20 +51,13 @@ west flash -d /tmp/usb_host
    controller context (`alp_usbh`, bound to the `zephyr_uhc0` DT node at
    `0x48200000`).
 2. Calls `alp_usb_host_enable()` which drives `usbh_enable()`.
-3. Waits 2 seconds (placeholder for the enumeration wait).
+3. Waits 2 seconds while the host stack enumerates the device.
 4. Calls `alp_usb_host_disable()` then `alp_usb_host_close()`.
 
-## Bench bring-up checklist (TODO(aen401-bench))
+## Still to do on hardware
 
-- Wire `IRQ_CONNECT` in `uhc_xhci_alif_irq_config_0()` (IRQ 101).
-- Implement DWC3 soft-reset + host-mode init in `uhc_xhci_alif_init()`:
-  DCTL.CoreSoftReset (0xC704 bit 30), GCTL.PrtCapDir (0xC110 bits 13:12 = 01),
-  GUSB2PHYCFG0 (0xC200) HS-PHY parameters, GTXFIFOSIZ0/GRXFIFOSIZ0 FIFO sizing.
-- Implement xHCI cap-register read + DCBAA/command-ring/event-ring allocation
-  in `uhc_xhci_alif_enable()`.
-- Implement port-reset sequence in `uhc_xhci_alif_bus_reset()`.
-- Implement per-slot transfer TRB scheduling in `uhc_xhci_alif_ep_enqueue()`.
-- Implement the event-ring ISR and complete-transfer path.
+- Enumerate a full-speed and a high-speed device.
+- Unplug and plug in again, with a transfer in progress.
 
 ## Sibling example
 
