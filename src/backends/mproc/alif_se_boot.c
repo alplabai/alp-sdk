@@ -74,7 +74,6 @@
  * boot-model change than this backend's scope.
  */
 
-#include <errno.h>
 #include <stdint.h>
 
 #include <zephyr/sys/util.h> /* IS_ENABLED() */
@@ -83,6 +82,7 @@
 #include <alp/mproc.h>
 #include <alp/peripheral.h>
 
+#include "alif_se_rc.h"
 #include "mproc_ops.h"
 
 #if defined(CONFIG_ALP_SDK_MPROC_BOOT_ALIF_SE)
@@ -90,22 +90,6 @@
 /* hal_alif SE service client (Apache-2.0).  Provides
  * se_service_boot_cpu() + the EXTSYS_* cpu_id enum. */
 #include <se_service.h>
-
-static alp_status_t se_rc_to_alp(int rc)
-{
-	if (rc == 0) {
-		return ALP_OK;
-	}
-	switch (rc) {
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		return ALP_ERR_IO;
-	}
-}
 
 /*
  * PRECONDITION: se_service_boot_cpu() (SE service 501) asks the SE to

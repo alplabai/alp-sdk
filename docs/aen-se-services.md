@@ -53,6 +53,12 @@ Every `se_service_*` call bounds its wait internally (returns `0` / `-EAGAIN`
 (timeout, retry) / `-EBUSY` (SE busy) / a positive SE error code), so a call
 never hangs — if the SE is unreachable you get a bounded error, not a lockup.
 
+The portable `<alp/*.h>` backends that use the SE turn these results into an
+`alp_status_t` with one shared function, `se_rc_to_alp()` in
+`src/common/alif_se_rc.h`: `0` is `ALP_OK`, `-EINVAL` is `ALP_ERR_INVAL`,
+`-EAGAIN` and `-EBUSY` are `ALP_ERR_NOT_READY`, and anything else, including
+every positive SE error code, is `ALP_ERR_IO`.
+
 ### 0.1 Version pairing — the SERAM image and the services library must match
 
 The SE firmware image is called **SERAM**. It is the thing

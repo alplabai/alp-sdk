@@ -39,7 +39,6 @@
  * se_service.c, so nothing here hangs.
  */
 
-#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -47,6 +46,7 @@
 #include <alp/peripheral.h>
 #include <alp/power.h>
 
+#include "alif_se_rc.h"
 #include "power_ops.h"
 
 #if defined(CONFIG_ALP_SDK_POWER_PROFILE_ALIF_SE)
@@ -54,22 +54,6 @@
 /* hal_alif SE service client (Apache-2.0).  Transitively provides
  * run_profile_t / off_profile_t and the aiPM enums (aipm.h). */
 #include <se_service.h>
-
-static alp_status_t se_rc_to_alp(int rc)
-{
-	if (rc == 0) {
-		return ALP_OK;
-	}
-	switch (rc) {
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		return ALP_ERR_IO;
-	}
-}
 
 /* clock_frequency_t ordinal -> Hz.  The ordinals are non-monotonic
  * (aipm.h); every arm is the vendor enum token, so a hal_alif bump
