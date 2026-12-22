@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SYS_CLOCK_TICKS_PER_SEC
+	default 1000000
+
+config TEST_FAKE_XHCI
+	bool
+	default y
+	select UHC_XHCI
+
+config TEST_XHCI_CTX_64
+	bool "The controller model uses 64-byte contexts"
+
+config TEST_FULL_SPEED
+	bool "The device is a full-speed one, see full_speed.overlay"
+
+config TEST_ZEPHYR_HOST_SUITE
+	bool "Run Zephyr's own USB host tests instead of ours"
+
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+
+source "Kconfig.zephyr"

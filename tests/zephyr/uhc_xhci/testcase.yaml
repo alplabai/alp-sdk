@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp-sdk
+    - usb
+
+tests:
+  alp_sdk.uhc_xhci.high_speed: {}
+  alp_sdk.uhc_xhci.full_speed:
+    extra_args: EXTRA_DTC_OVERLAY_FILE="full_speed.overlay"
+    extra_configs:
+      - CONFIG_TEST_FULL_SPEED=y
+      - CONFIG_TEST_XHCI_CTX_64=y
+  # Zephyr's own host tests, unchanged, on top of this driver.  Not the ztest
+  # harness: that one expects the suite names it finds in src/.
+  alp_sdk.uhc_xhci.zephyr_host_suite:
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - PROJECT EXECUTION SUCCESSFUL
+    extra_configs:
+      - CONFIG_TEST_ZEPHYR_HOST_SUITE=y

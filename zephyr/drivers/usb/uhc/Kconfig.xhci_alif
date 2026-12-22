@@ -1,24 +1,66 @@
 # Copyright 2026 Alp Lab AB
 # SPDX-License-Identifier: Apache-2.0
 
+config UHC_XHCI
+	bool
+	select EVENTS
+	help
+	  SoC-independent part of the xHCI USB host controller driver. A SoC's
+	  driver selects it.
+
+if UHC_XHCI
+
+config UHC_XHCI_EP_COUNT
+	int "Number of endpoints in use at the same time"
+	range 2 124
+	default 12
+	help
+	  Endpoints of all connected devices together, including one control
+	  endpoint per device. Each takes a transfer ring.
+
+config UHC_XHCI_EP_RING_SIZE
+	int "Entries in a transfer ring"
+	range 16 256
+	default 32
+	help
+	  Has to be a power of two. An entry takes 16 bytes and covers up to
+	  64 KiB of a transfer. A control transfer takes two or three entries,
+	  other transfers one or more. Transfers that do not fit wait in the
+	  driver.
+
+config UHC_XHCI_IRQ_INTERVAL
+	int "Minimum time between interrupts, in units of 250 ns"
+	range 0 65535
+	default 0
+	help
+	  Interrupt moderation. 0 reports every event at once.
+
+config UHC_XHCI_DEBOUNCE_DELAY_MS
+	int "Debounce delay in ms"
+	range 100 250
+	default 100
+	help
+	  Time a connection at the root port has to be stable before the port is
+	  reset, see USB 2.0 chapter 7.1.7.3.
+
+config UHC_XHCI_STACK_SIZE
+	int "Driver thread stack size"
+	default 1536
+
+config UHC_XHCI_THREAD_PRIORITY
+	int "Driver thread priority (cooperative)"
+	default 8
+
+endif # UHC_XHCI
+
 config UHC_XHCI_ALIF
 	bool "Alif Ensemble xHCI USB host controller driver"
 	default y
 	depends on DT_HAS_ALIF_XHCI_UHC_ENABLED
-	depends on UHC_DRIVER
+	depends on USB_HOST_STACK
+	select UHC_XHCI
 	help
-	  xHCI USB-2.0 host driver for the Alif Ensemble USB (DWC3-family,
-	  controller base 0x48200000, IRQ 101).
+	  USB 2.0 host driver for the DWC3-family controller of the Alif Ensemble.
 
-	  The uhc_api op table, DT binding, xHCI capability register map
-	  (from the xHCI spec §5.3), and DWC3 G*-register init comments
-	  (GCTL @ 0xC110 from the Alif DFP) are real.  Every host bring-up
-	  path (DWC3 soft-reset, port-power, event-ring ISR, slot/endpoint
-	  context management, transfer TRB rings) carries a TODO(aen401-bench)
-	  marker with the intended register sequence as a code comment.
-
-	  Do NOT enable this driver in production until the bench-gated paths
-	  are filled in and validated on real AEN401 silicon.
-
-	  Driver: zephyr/drivers/usb/uhc/uhc_xhci_alif.c
-	  Binding: zephyr/dts/bindings/usb/alif,xhci-uhc.yaml
+	  Tested on native_sim with a model of the controller. Not tested with a
+	  USB device on Ensemble hardware yet.

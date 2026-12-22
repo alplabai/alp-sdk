@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: Model of an xHCI controller, only for this test
+
+compatible: "alp,fake-xhci"
+
+include: [base.yaml, usb-controller.yaml]
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: true
