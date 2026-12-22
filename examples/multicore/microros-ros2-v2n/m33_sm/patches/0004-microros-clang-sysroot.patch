@@ -15,6 +15,10 @@ directory next to it, which is where Clang looks when no --sysroot is
 given.  CMAKE_SYSROOT still applies to the find_* root paths.  GCC builds
 are unchanged.  Applies after 0001 to 0003.
 
+Drop it once the pinned module stops putting its own directory in
+CMAKE_SYSROOT for the compile.  A Clang build of m33_sm that still finds
+string.h without it shows when.
+
 ---
 --- a/modules/libmicroros/zephyr_toolchain.cmake.in
 +++ b/modules/libmicroros/zephyr_toolchain.cmake.in

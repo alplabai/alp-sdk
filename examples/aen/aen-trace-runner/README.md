@@ -333,11 +333,12 @@ runs the renderer tests under A32 NEON and compile-checks the M55 sources.
 
 ## Building with Clang
 
-With GCC the HE and HP images are built for speed (`-O2`), except `hp_vision`, which uses `-Os`.
-With Clang (`ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`) they are built with `-Oz`, set in
-`Kconfig` and `hp_vision/Kconfig`, because at `-O2` the M55-HE image no longer fits the
-256 KB ITCM. Frame timing of a Clang build has not been measured on hardware yet. Measure it
-before Clang becomes the default compiler.
+With GCC the M55-HE image (this directory) is built for speed (`-O2`) and `hp_vision` for
+size (`-Os`). With Clang (`ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm`) both are built with
+`-Oz`, set in `Kconfig` and `hp_vision/Kconfig`, because at their GCC levels they no longer
+fit the 256 KB ITCM. `sound/` and the `probe/` apps keep the same level with either compiler
+(`sound/` stays at `-O2`). Frame timing of a Clang build has not been
+measured on hardware yet. Measure it before Clang becomes the default compiler.
 
 ## Known SDK gaps
 

@@ -14,6 +14,9 @@ compiled for the host and failed on the first Arm option:
 Prepend --target=${CMAKE_C_COMPILER_TARGET} when the compiler is Clang.  GCC
 builds are unchanged.  Applies after 0001 and 0002.
 
+Drop it once the pinned module passes --target to the colcon build itself.
+A Clang build of m33_sm that still configures without it shows when.
+
 ---
 --- a/modules/libmicroros/CMakeLists.txt
 +++ b/modules/libmicroros/CMakeLists.txt

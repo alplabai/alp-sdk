@@ -13,13 +13,19 @@ config TR_CLKCTL_PATCHED
 # Optimisation level, against the SDK's -O2 default (#3205).  This image is
 # linked into the 256 KB ITCM.
 #
-# GCC: -Os.  At -O2 it overflows `FLASH' by 3796 bytes (191640 B, 73 %, at -Os).
+# GCC: -Os, in every build, as the CONFIG_SIZE_OPTIMIZATIONS=y this replaces in
+# prj.conf.  At -O2 it overflows `FLASH' by 3796 bytes (191640 B, 73 %, at
+# -Os).
 #
 # Clang (#3200): -Oz.  At -Os the sound scenarios are 26356 bytes too large for
-# the ITCM.
+# the ITCM.  A Clang CONFIG_DEBUG or CONFIG_COVERAGE build keeps Zephyr's level
+# for those builds instead.
+#
+# These are defaults: CONFIG_*_OPTIMIZATIONS in a conf file, or
+# `build.optimization` in board.yaml, overrides them.
 choice COMPILER_OPTIMIZATIONS
-	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
-	default SIZE_OPTIMIZATIONS
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && !DEBUG && !COVERAGE
+	default SIZE_OPTIMIZATIONS if "$(TOOLCHAIN_VARIANT_COMPILER)" != "llvm"
 endchoice
 
 source "Kconfig.zephyr"

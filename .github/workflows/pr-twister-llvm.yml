@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Clang build of every example core for the real Cortex-M targets
-# (alp-sdk#3200, the step before `build.compiler` defaults to `llvm`).
+# Clang build of every example twister scenario that targets the seven real
+# Cortex-M targets below (alp-sdk#3200, the step before `build.compiler`
+# defaults to `llvm`).
 #
 # What it builds: twister over the whole examples/ tree with the seven
 # Cortex-M board targets below, so every testcase.yaml scenario whose
 # platform_allow names one of them is compiled and linked: AEN801 and AEN803
-# M55-HE + M55-HP, AEN401 M55-HP, and the V2N101 / V2M101 Cortex-M33.  The
+# M55-HE + M55-HP, AEN401 M55-HP, and the V2N101 / V2M101 Cortex-M33.  An
+# example app with no such scenario is not built; docs/ci/README.md lists
+# the uncovered AEN and V2N apps.  The
 # compiler is the Zephyr SDK's own Clang, the `llvm-toolchain` row of
 # metadata/toolchains.json, installed and sha256-checked below beside the
 # GNU toolchain.  The three -x arguments are what a board.yaml
@@ -19,9 +22,18 @@
 #                                              application image did not get
 #                                              Clang, so a green leg cannot be
 #                                              a GCC build in disguise.
-# A size overflow fails the link, so a green run also means every image fits
-# its ROM/RAM regions under Clang.  twister.json (uploaded per shard) carries
-# each configuration's used_rom / used_ram.
+# --overflow-as-errors: without it twister marks a GNU ld region overflow
+# (MCUboot, which stays on GCC) and an imgtool "Image size ... exceeds
+# requested size" as skipped, and the shard stays green.  With it, and with
+# lld's overflow message, which twister never treats as a skip, a green run
+# means every built image fits its ROM/RAM regions.  twister.json (uploaded
+# per shard) carries each configuration's used_rom / used_ram.
+#
+# Known failures: scripts/ci/twister-llvm-quarantine.yaml, passed as
+# --quarantine-list, skips the builds that also fail with GCC, each naming
+# its open issue; docs/ci/README.md lists them too.  Any other failure fails
+# the shard.  A shard that built nothing also fails, so a broken scenario
+# filter cannot pass as green.
 #
 # ADVISORY, not a required context.  The GCC gates (pr-twister.yml,
 # pr-twister-aen.yml) stay the merge bar; this leg is the evidence the default
@@ -47,6 +59,8 @@ on:
   pull_request:
     branches: [main, dev]
     paths:
+      - 'west.yml'
+      - 'zephyr/CMakeLists.txt'
       - 'zephyr/cmake/alp_clang.cmake'
       - 'zephyr/cmake/alp_compiler_guard.cmake'
       - 'zephyr/cmake/alp_enum_size_guard.cmake'
@@ -55,12 +69,23 @@ on:
       - 'zephyr/patches.yml'
       - 'zephyr/patches/**'
       - 'metadata/toolchains.json'
+      # The examples whose Kconfig picks -Oz under Clang, and the micro-ROS
+      # Clang patches.
+      - 'examples/aen/aen-evk-demo/Kconfig'
+      - 'examples/aen/aen-trace-runner/Kconfig'
+      - 'examples/aen/aen-trace-runner/hp_vision/Kconfig'
+      - 'examples/camera-vision/ai-object-detection-realtime/Kconfig'
+      - 'examples/multicore/microros-ros2-v2n/m33_sm/patches/**'
+      - 'scripts/ci/twister-llvm-quarantine.yaml'
       - '.github/workflows/pr-twister-llvm.yml'
   workflow_dispatch:
   # Offset from pr-twister.yml (02:17) and pr-twister-aen.yml (02:47) so the
   # three nightly runs do not contend for the same runner slots.
   schedule:
     - cron: '17 4 * * *'
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -150,8 +175,9 @@ jobs:
 
       # metadata/toolchains.json is the single source for the Zephyr SDK pin;
       # scripts/check_toolchain_lock.py keeps workflows from copying it.  Read
-      # the minimal SDK and the LLVM toolchain rows for linux-x86_64.
-      - name: Read Zephyr SDK + LLVM toolchain pin (metadata/toolchains.json)
+      # the minimal SDK, arm-zephyr-eabi and LLVM toolchain rows for
+      # linux-x86_64.
+      - name: Read Zephyr SDK + toolchain pins (metadata/toolchains.json)
         working-directory: ${{ github.workspace }}
         run: |
           set -euo pipefail
@@ -163,17 +189,24 @@ jobs:
               return next(a for a in sdk["artifacts"]
                           if a["host"] == "linux-x86_64" and a["component"] == component)
           base = sdk["baseUrl"]
-          sdk_row, llvm_row = row("minimal-sdk"), row("llvm-toolchain")
+          sdk_row = row("minimal-sdk")
+          gnu_row = row("arm-zephyr-eabi-toolchain")
+          llvm_row = row("llvm-toolchain")
           print("ZEPHYR_SDK_VERSION=" + sdk["version"])
           print("ZEPHYR_SDK_URL=" + base + sdk_row["filename"])
           print("ZEPHYR_SDK_SHA256=" + sdk_row["sha256"])
+          print("ZEPHYR_SDK_GNU_URL=" + base + gnu_row["filename"])
+          print("ZEPHYR_SDK_GNU_SHA256=" + gnu_row["sha256"])
           print("ZEPHYR_SDK_LLVM_URL=" + base + llvm_row["filename"])
           print("ZEPHYR_SDK_LLVM_SHA256=" + llvm_row["sha256"])
           ' >> "$GITHUB_ENV"
 
-      # GNU arm-zephyr-eabi for MCUboot and the toolchain's binutils, plus the
-      # LLVM toolchain extracted into <sdk>/llvm, where the SDK's own
+      # GNU arm-zephyr-eabi for MCUboot and the toolchain's binutils, extracted
+      # into <sdk>/gnu, where the SDK's `setup.sh -t` would put it (setup.sh
+      # then skips its own unverified download and only registers the CMake
+      # package), plus the LLVM toolchain extracted into <sdk>/llvm, where
       # `setup.sh -l` puts it and Zephyr's zephyr/llvm variant looks for it.
+      # All three archives are sha256-checked against the pin.
       - name: Install Zephyr SDK (arm-zephyr-eabi + LLVM)
         timeout-minutes: 20
         working-directory: ${{ github.workspace }}
@@ -188,6 +221,16 @@ jobs:
           mkdir -p "$HOME/zephyr-sdk"
           tar -xJf /tmp/zephyr-sdk.tar.xz -C "$HOME/zephyr-sdk" --strip-components=1
           rm -f /tmp/zephyr-sdk.tar.xz
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/zephyr-sdk-gnu.tar.xz "${ZEPHYR_SDK_GNU_URL}"
+          ACTUAL_SHA256="$(sha256sum /tmp/zephyr-sdk-gnu.tar.xz | awk '{print $1}')"
+          if [ "${ACTUAL_SHA256}" != "${ZEPHYR_SDK_GNU_SHA256}" ]; then
+            echo "::error::sha256 mismatch for the Zephyr SDK ${ZEPHYR_SDK_VERSION} arm-zephyr-eabi toolchain: expected ${ZEPHYR_SDK_GNU_SHA256}, got ${ACTUAL_SHA256}"
+            exit 1
+          fi
+          mkdir -p "$HOME/zephyr-sdk/gnu"
+          tar -xJf /tmp/zephyr-sdk-gnu.tar.xz -C "$HOME/zephyr-sdk/gnu"
+          rm -f /tmp/zephyr-sdk-gnu.tar.xz
+          test -x "$HOME/zephyr-sdk/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc"
           "$HOME/zephyr-sdk/setup.sh" -t arm-zephyr-eabi -c
           curl -fsSL --retry 3 --retry-delay 5 -o /tmp/zephyr-sdk-llvm.tar.xz "${ZEPHYR_SDK_LLVM_URL}"
           ACTUAL_SHA256="$(sha256sum /tmp/zephyr-sdk-llvm.tar.xz | awk '{print $1}')"
@@ -227,8 +270,25 @@ jobs:
             -x=ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm \
             -x=mcuboot_ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
             -x=ALP_REQUESTED_COMPILER=llvm \
+            --overflow-as-errors \
+            --quarantine-list alp-sdk/scripts/ci/twister-llvm-quarantine.yaml \
             --inline-logs \
             --no-detailed-test-id
+
+      # Twister exits 0 when its subset selects nothing or every
+      # configuration is filtered or skipped, so a shard that built nothing
+      # would pass.  Fail it instead.
+      - name: Fail a shard that built nothing
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json, sys
+          suites = json.load(open("twister-out/twister.json"))["testsuites"]
+          built = [s for s in suites if s.get("status") in ("passed", "not run")]
+          print(f"{len(built)} configuration(s) built in this shard")
+          sys.exit(0 if built else 1)
+          '
 
       - name: Upload twister reports artefact
         if: always()

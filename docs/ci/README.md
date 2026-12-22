@@ -34,7 +34,7 @@ then.
 |--------------------------------------------------------------------------------|------------------|------------|------------------------------------------------------------------------------------------------|
 | [`pr-twister.yml`](../../.github/workflows/pr-twister.yml)                        | PR + push to `main` + nightly + manual | active     | On a PR into `dev` or `main`, `scripts/select_checks.py` decides from the changed files: the full suite in 8 shards, or, when it proves no native_sim build input changed, only shard 1's Zephyr-oracle checks. The aggregator `twister · native_sim/native/64` fails unless `select` and the shards both succeeded. Runs on `ubuntu-latest` (no docker container) with `ZEPHYR_TOOLCHAIN_VARIANT=host` so native_sim uses the runner's stock gcc.  west init + west update (cached), twister against `tests/zephyr/**` + `examples/**` on `native_sim/native/64`.  PR fails if any ztest fails. |
 | [`nightly-cloud-sdks.yml`](../../.github/workflows/nightly-cloud-sdks.yml)        | nightly + manual | active     | Not a PR gate and not a required context.  Clones the two `extras-cloud` pins from `west.yml` (AWS IoT Device SDK for Embedded C, Azure SDK for C) and runs `tests/zephyr/cloud_sdks` on `native_sim/native/64`, building the `CONFIG_ALP_AWS_IOT` / `CONFIG_ALP_AZURE_IOT` glue; fails if the test is skipped.  `pr-twister` never fetches the group, so the test skips there. |
-| [`pr-twister-llvm.yml`](../../.github/workflows/pr-twister-llvm.yml)              | nightly + manual + PR (paths) | active (advisory) | Not a required context.  Builds every `examples/**` twister scenario for the AEN801/AEN803 M55-HE and M55-HP, AEN401 M55-HP and V2N101/V2M101 Cortex-M33 targets with the Zephyr SDK's Clang (the `llvm-toolchain` row of `metadata/toolchains.json`), in 16 shards, with the arguments a `build.compiler: llvm` slice passes; MCUboot stays on GCC.  A PR runs it only when it touches the Clang build glue in `zephyr/cmake/`, `zephyr/patches*`, `metadata/toolchains.json` or the workflow (#3200).  Builds expected to fail are listed in [Known failures in the Clang job](#known-failures-in-the-clang-job). |
+| [`pr-twister-llvm.yml`](../../.github/workflows/pr-twister-llvm.yml)              | nightly + manual + PR (paths) | active (advisory) | Not a required context.  Builds every `examples/**` twister scenario that targets the AEN801/AEN803 M55-HE and M55-HP, AEN401 M55-HP or V2N101/V2M101 Cortex-M33 with the Zephyr SDK's Clang (the `llvm-toolchain` row of `metadata/toolchains.json`), in 16 shards, with the arguments a `build.compiler: llvm` slice passes; MCUboot stays on GCC.  An example with no scenario for these targets is not built: see [Examples the Clang job does not build](#examples-the-clang-job-does-not-build).  Runs twister with `--overflow-as-errors`, so a GNU ld or imgtool size overflow fails the shard instead of being skipped, and with `--quarantine-list scripts/ci/twister-llvm-quarantine.yaml` for the [known failures](#known-failures-in-the-clang-job); a shard that built nothing fails.  A PR runs it only when it touches `west.yml`, `zephyr/CMakeLists.txt`, the Clang build glue in `zephyr/cmake/`, `zephyr/patches*`, `metadata/toolchains.json`, the example Kconfig files that pick `-Oz` under Clang, the micro-ROS patches, the quarantine list or the workflow (#3200). |
 | [`pr-plain-cmake.yml`](../../.github/workflows/pr-plain-cmake.yml)                | PR + push | active | Plain-CMake builds for `ALP_OS=baremetal`, `ALP_OS=baremetal -DALP_SOM={aen,v2n}`, and `ALP_OS=yocto` with `ALP_BUILD_TESTS=ON`.  Installs `libmosquitto-dev` + `libasound2-dev` + `libssl-dev` + `pkg-config` so the Yocto-side wrappers (MQTT, ALSA audio, OpenSSL security) compile + their ctest binaries run. Also the `abidiff` job (`scripts/check_abidiff.py`): **advisory** (not in the `plain-cmake · all` verdict, so it never blocks a merge; skipped on `merge_group` to save the full-history checkout + two builds).  Before the first tag of a new minor it compares against the previous minor in report-only mode and says so in a GitHub Actions warning annotation; with no release tag at all it fails.  Reviewed, time-boxed exceptions live in [`docs/abi/abidiff-waivers.yaml`](../abi/abidiff-waivers.yaml) (`symbol`, `kind`, `reason`, `issue`, `until`; the format is in the file header): a covered change is dropped and printed as `waived:`, anything else still fails, and a malformed or expired waiver fails the gate. The trigger is unfiltered (a `detect` job holds the path list) and the static-named summary `plain-cmake · all` (#2972) is required on `main` only (cost: ~10 build jobs per run); on `merge_group` the build jobs run when `detect` finds a watched path, with the `add_subdirectory()` consumer capped to its `none` leg. |
 | [`pr-static-analysis.yml`](../../.github/workflows/pr-static-analysis.yml)        | PR + push        | active     | `clang-format-diff` on changed lines + `shellcheck` over every shipped `*.sh` (repo-wide `git ls-files` sweep over `*.sh`, issue #1550; `-x -S warning` for `scripts/bench/**` and `scripts/test-all.sh`, `-S error` elsewhere), both in the `clang-format-diff` job so a shellcheck defect hard-blocks too (`clang-format · diff-only` is one of `dev`'s required contexts; a separate job's context is not) + `cppcheck` informational pass over `src/` + `chips/` in its own non-required job. |
 | [`pr-generated-files.yml`](../../.github/workflows/pr-generated-files.yml)        | PR + push | active | Catches drift in `<alp/soc_caps.h>` (re-runs `scripts/gen_soc_caps.py`) and `docs/abi/*.json` (re-runs `scripts/abi_snapshot.py`). Unfiltered trigger + `detect` job; summary `generated-files · all` (#2972) is required on `dev` and `main`. |
@@ -50,17 +50,47 @@ then.
 
 ### Known failures in the Clang job
 
-`pr-twister-llvm.yml` is expected to report these builds as failed.  They
-fail with GCC too.  Twister marks a GNU ld region overflow as skipped, so a
-GCC run does not show the three `RAM` overflows, but it reports an lld
-overflow as an error.  Any other failure in the job is new.
+These builds fail with Clang and with GCC.  `pr-twister-llvm.yml` passes
+them to twister through
+[`scripts/ci/twister-llvm-quarantine.yaml`](../../scripts/ci/twister-llvm-quarantine.yaml),
+which skips them with the issue below as the reason, so any other failure
+turns a shard red.  Change the list and this table together, and remove an
+entry once its issue is fixed.  The GCC job (`pr-twister.yml`) does not
+show the three `RAM` overflows, because twister without
+`--overflow-as-errors` marks a GNU ld region overflow as skipped.
 
-| Scenario | Target | Failure |
-|---|---|---|
-| `alp_sdk.example.acoustic_anomaly_wind_turbine.aen_build` | AEN801 M55-HE | `RAM` region overflow |
-| `alp_sdk.example.acoustic_safety_events.aen_build` | AEN801 M55-HE | `RAM` region overflow |
-| `alp_sdk.examples.audio_wake_word.aen` | AEN801 M55-HE | `RAM` region overflow |
-| `alp_sdk.examples.microros_ros2_v2n.m33_sm` | V2N101 CM33 | The application's warnings-as-errors reach micro-ROS's `rcutils`.  GCC stops on `-Werror=unused-parameter` in `error_handling_helpers.h`; Clang stops on `-Werror,-Wstrict-prototypes` in `src/allocator.c:101` |
+| Scenario | Target | Failure | Issue |
+|---|---|---|---|
+| `alp_sdk.example.acoustic_anomaly_wind_turbine.aen_build` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.example.acoustic_safety_events.aen_build` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.examples.audio_wake_word.aen` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.examples.microros_ros2_v2n.m33_sm` | V2N101 CM33 | The application's warnings-as-errors reach micro-ROS's `rcutils`.  GCC stops on `-Werror=unused-parameter` in `error_handling_helpers.h`; Clang stops on `-Werror,-Wstrict-prototypes` in `src/allocator.c:101` | #3230 |
+
+### Examples the Clang job does not build
+
+69 of the 180 example apps have no twister scenario for the job's seven
+targets, so the job never builds them with Clang.  Most are portable
+examples whose scenarios target only `native_sim` or other boards.  The AEN
+and V2N apps below are the gap to close, with a scenario per app, before
+Clang becomes the default compiler:
+
+- No `testcase.yaml`: `aen/aen-inference-energy`,
+  `aen/aen-inference-latency`, `aen/aen-npu-inference`,
+  `aen/aen-npu-inference-alif`, `aen/aen-npu-inference-alp`,
+  `aen/aen-npu-inference-person-mram`, `aen/aen-trace-runner/probe/camera`,
+  `aen/aen-trace-runner/probe/fillrate`, `aen/aen-trace-runner/probe/npu`,
+  `aen/aen-trace-runner/sound`.
+- A `testcase.yaml` with no scenario for these targets:
+  `aen/aen-analog-validate`, `aen/aen-cc3501e-ble-gatt`,
+  `aen/aen-cc3501e-bringup`, `aen/aen-cc3501e-companion-tour`,
+  `aen/aen-cc3501e-gatt-register`, `aen/aen-cc3501e-gpio`,
+  `aen/aen-eeprom-manifest`, `aen/aen-eeprom-provision`,
+  `aen/aen-secure-element-sign`, `aen/edgeai-vision-aen`,
+  `multicore/rpmsg-aen/m55_hp`, `v2n/v2n-board-id-readout`,
+  `v2n/v2n-eeprom-manifest-dump`, `v2n/v2n-gd32-bridge-functional`,
+  `v2n/v2n-gd32-bridge-hil-soak`, `v2n/v2n-gd32-bridge-loopback`,
+  `v2n/v2n-gd32-bridge-ping`, `v2n/v2n-gd32-swd-flash`,
+  `v2n/v2n-pwm-fan-control`.
 
 ## Workflows planned
 

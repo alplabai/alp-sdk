@@ -732,7 +732,7 @@ What to know before you use it:
 
   ```kconfig
   choice COMPILER_OPTIMIZATIONS
-  	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm"
+  	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && !DEBUG && !COVERAGE
   endchoice
 
   source "Kconfig.zephyr"
@@ -740,7 +740,8 @@ What to know before you use it:
 - **Twister marks an lld overflow as an error.**  Twister recognises
   only the GNU ld overflow message, so it skips a GCC image that does
   not fit.  The same image built with Clang, overflowing in lld, is
-  reported as an error.
+  reported as an error.  Pass `--overflow-as-errors` to report both as
+  errors, as the Clang CI job does.
 
 ## 8. Vendor licences when integrating against real silicon
 

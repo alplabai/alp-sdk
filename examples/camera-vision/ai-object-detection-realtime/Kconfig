@@ -8,9 +8,13 @@
 # GCC: the SDK's -O2 default (#3205), 1000964 B (97 %).
 #
 # Clang: -Oz.  At -O2 the image is 37509 bytes too large for the region; at
-# -Oz it uses 963524 B (93 %).  Other targets keep -O2.
+# -Oz it uses 963524 B (93 %).  Other targets, and CONFIG_DEBUG or
+# CONFIG_COVERAGE builds, keep the SDK's and Zephyr's levels.
+#
+# This is a default: CONFIG_*_OPTIMIZATIONS in a conf file, or
+# `build.optimization` in board.yaml, overrides it.
 choice COMPILER_OPTIMIZATIONS
-	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && SOC_SERIES_RZV2N
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && SOC_SERIES_RZV2N && !DEBUG && !COVERAGE
 endchoice
 
 source "Kconfig.zephyr"
