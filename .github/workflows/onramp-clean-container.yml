@@ -546,12 +546,18 @@ jobs:
           apt-get update -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3  # apt-bounded:allow (pre-checkout -- scripts/ci/apt-bounded.sh isn't on disk yet, #1575)
           apt-get install -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3 -y --no-install-recommends git curl ca-certificates  # apt-bounded:allow (pre-checkout -- scripts/ci/apt-bounded.sh isn't on disk yet, #1575)
 
+      # #3189: `alp-workspace/` holds this checkout and nothing else, as the
+      # quickstart tells customers to do. `tan bootstrap` builds the west
+      # workspace in the checkout's PARENT, and when that parent holds any
+      # other entry (here: `tan-cli/`) it moves the checkout into a new
+      # `<parent>/alp-workspace/`, so every later step ran in a directory
+      # that no longer existed.
       - name: Checkout alp-sdk
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         timeout-minutes: 5
         with:
           persist-credentials: false
-          path: alp-sdk
+          path: alp-workspace/alp-sdk
           fetch-depth: 1
 
       - name: Checkout tan-cli Python port
@@ -574,7 +580,7 @@ jobs:
         timeout-minutes: 20
         # #1477: worst observed successful run 14s across 30 sampled runs.
         run: |
-          "$GITHUB_WORKSPACE"/alp-sdk/scripts/ci/apt-bounded.sh install -y --no-install-recommends \
+          "$GITHUB_WORKSPACE"/alp-workspace/alp-sdk/scripts/ci/apt-bounded.sh install -y --no-install-recommends \
               cmake ninja-build python3 python3-pip python3-venv git curl xz-utils wget
 
       - name: Install tan-cli/dev (docs quickstart step 2)
@@ -597,7 +603,7 @@ jobs:
       # this proves its argument parsing and bootstrap implementation, not
       # only the SDK shell script's parallel path.
       - name: tan bootstrap (docs quickstart step 3 -- via the tan binary, not bash directly)
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         run: tan bootstrap --sdk-root "${PWD}"
 
       # metadata/toolchains.json (issue #949 item 3) is the single
@@ -605,7 +611,7 @@ jobs:
       # pr-getting-started-aen801.yml and pr-twister.yml already do,
       # so the cache key tracks the real pin.
       - name: Read Zephyr SDK toolchain pin (metadata/toolchains.json)
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         shell: bash
         run: |
           set -euo pipefail
@@ -632,7 +638,7 @@ jobs:
         id: zephyr-sdk-cache
         timeout-minutes: 15
         with:
-          path: zephyr-sdk
+          path: alp-workspace/zephyr-sdk
           key: onramp-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-zephyr-eabi-${{ runner.os }}
 
       # The documented command itself (docs/getting-started.md quickstart
@@ -646,11 +652,10 @@ jobs:
       # a hit anyway, so the download happened on every run either way.
       - name: west sdk install (docs quickstart -- the real toolchain install command)
         if: steps.zephyr-sdk-cache.outputs.cache-hit != 'true'
-        # No working-directory override: this runs at GITHUB_WORKSPACE
-        # itself (alp-sdk's PARENT, i.e. bootstrap.sh's own WORKSPACE_DIR),
-        # where bootstrap.sh (run with `working-directory: alp-sdk` above)
-        # already left `.venv/` and `zephyr/` as siblings of `alp-sdk/`.
-        #
+        # The west workspace: alp-sdk's PARENT, where `tan bootstrap` left
+        # `.venv/` and `zephyr/` as siblings of `alp-sdk/`.
+        working-directory: alp-workspace
+
         # shell: bash is load-bearing, not decoration -- `source` is a bash
         # builtin and this container's /bin/sh is dash, which has `.` instead
         # and answers `source: not found` with exit 127 before west is reached.
@@ -665,10 +670,15 @@ jobs:
           # http.lowSpeed* guard does NOT apply to it: this one fetches
           # with python-requests, not git, so a stall is bounded by this
           # step's timeout-minutes, and the retry covers 5xx/reset.
+          #
+          # --personal-access-token is the one addition to the documented
+          # command (#3191): a customer has their own IP address, a hosted
+          # runner shares the anonymous GitHub API limit with strangers.
           for attempt in 1 2 3; do
-            [ "$attempt" = 1 ] || rm -rf "${GITHUB_WORKSPACE:?}/zephyr-sdk"
+            [ "$attempt" = 1 ] || rm -rf "${GITHUB_WORKSPACE:?}/alp-workspace/zephyr-sdk"
             west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
-                --install-dir "${GITHUB_WORKSPACE}/zephyr-sdk" && break
+                --personal-access-token "$GH_TOKEN" \
+                --install-dir "${GITHUB_WORKSPACE}/alp-workspace/zephyr-sdk" && break
             rc=$?
             if [ "$attempt" = 3 ]; then
               echo "::error::west sdk install failed after 3 attempts (exit $rc)"
@@ -678,13 +688,14 @@ jobs:
             sleep 15
           done
         env:
-          ZEPHYR_BASE: ${{ github.workspace }}/zephyr
+          GH_TOKEN: ${{ github.token }}
+          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
 
       - name: tan build (docs quickstart -- explicit SDK checkout)
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         env:
-          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/zephyr-sdk
-          ZEPHYR_BASE: ${{ github.workspace }}/zephyr
+          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/alp-workspace/zephyr-sdk
+          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
         shell: bash
         run: |
           set -euo pipefail
@@ -698,7 +709,7 @@ jobs:
           tan build --project examples/peripheral-io/gpio-button-led --sdk-root "${PWD}"
 
       - name: Assert a real ELF came out the other end
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         shell: bash
         run: |
           set -euo pipefail
@@ -720,16 +731,16 @@ jobs:
       # shows `[+] sdk` from that alone, no separate persistent selection
       # call needed for a freshly-init'd project.
       - name: tan init (docs onboarding path -- scaffold a fresh project)
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         run: |
           tan init --sdk-root "${PWD}" --destination "${RUNNER_TEMP}" \
               --name tan-init-smoke --template zephyr-app --som E1M-AEN801
 
       - name: tan build the tan-init-scaffolded project
-        working-directory: alp-sdk
+        working-directory: alp-workspace/alp-sdk
         env:
-          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/zephyr-sdk
-          ZEPHYR_BASE: ${{ github.workspace }}/zephyr
+          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/alp-workspace/zephyr-sdk
+          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
         shell: bash
         run: |
           set -euo pipefail

@@ -599,6 +599,10 @@ jobs:
         working-directory: ${{ github.workspace }}/zephyrproject
         timeout-minutes: 15
         env:
+          # #3191: `west sdk install` looks the release up through the GitHub
+          # API. Anonymous requests share a per-IP limit with every other
+          # job on the runner's address, and it outlasts the retries below.
+          GH_TOKEN: ${{ github.token }}
           # No explicit --version below -- `west sdk install` auto-detects
           # the right SDK release from $ZEPHYR_BASE/SDK_VERSION.
           ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
@@ -629,6 +633,7 @@ jobs:
           for attempt in 1 2 3; do
             [ "$attempt" = 1 ] || rm -rf "${GITHUB_WORKSPACE:?}/zephyr-sdk"
             west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
+              --personal-access-token "$GH_TOKEN" \
               --install-dir "$GITHUB_WORKSPACE/zephyr-sdk" && break
             rc=$?
             if [ "$attempt" = 3 ]; then
