@@ -92,7 +92,7 @@ class ConsoleTarget:
         # The board image has no base64 binary: collect the text, decode with python3.
         # Each chunk goes to its own numbered file and is md5-checked on arrival, so a
         # byte corrupted on the way is re-sent alone; the parts are assembled at the end.
-        self._run_unannounced(f"rm -f {q}.p* {q}.b64")
+        self._run_unannounced(f"rm -f {q}.p* {q}.b64", repeatable=True)
         for idx, i in enumerate(range(0, len(data), RAW_CHUNK)):
             b64 = base64.b64encode(data[i:i + RAW_CHUNK]).decode("ascii")
             part, want = f"{q}.p{idx:05d}", hashlib.md5(b64.encode()).hexdigest()
@@ -110,19 +110,24 @@ class ConsoleTarget:
                  f"python3 -c {shlex.quote(_DECODE)} {q}.b64 {q} && rm {q}.b64")
         self._check_md5(q, data, f"push {local}")
 
-    def _run_unannounced(self, cmd: str) -> CmdResult:
+    def _run_unannounced(self, cmd: str, repeatable: bool = False) -> CmdResult:
         """run() for put()'s housekeeping: re-sent on rc=127 only when the command did not run.
         That is (a) no begin marker (a garbled echo word, the `&&` guard skipped the command) or
         (b) the shell says `<word>: not found` for a word that is not in the command we sent (RX
         garbled the command word itself). A tool of ours that is missing on the board is named in
-        the command: that is the command running and failing, and is never re-run."""
+        the command: that is the command running and failing, and is never re-run.
+
+        ``repeatable``: running the command twice does no harm, so any failure re-sends it (#3264)."""
         for attempt in range(RUN_ATTEMPTS):
             try:
                 return self.run(cmd)
             except BenchError as e:
-                if (not str(e).startswith("rc=127") or not self._never_ran(cmd)
-                        or attempt == RUN_ATTEMPTS - 1):
+                never_ran = str(e).startswith("rc=127") and self._never_ran(cmd)
+                if attempt == RUN_ATTEMPTS - 1 or not (repeatable or never_ran):
                     raise
+                if repeatable:                      # a garbled quote or marker can leave the line open
+                    self.console.write(b"\x03")
+                    self.console.drain(0.5, 5.0)
         raise AssertionError("unreachable")
 
     def _never_ran(self, cmd: str) -> bool:
