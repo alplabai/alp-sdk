@@ -3924,7 +3924,8 @@
     },
     {
       "functions": [
-        "alp_gui_lvgl_attach"
+        "alp_gui_lvgl_attach",
+        "alp_gui_lvgl_detach"
       ],
       "header": "include/alp/gui.h"
     },
