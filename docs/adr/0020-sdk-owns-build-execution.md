@@ -267,7 +267,7 @@ blocked until the remediation is met. Tracked in #855.
    comparator takes the project directory from the board.yaml path it emitted
    for. `schemaVersion` stays 1: an older `tan` refuses the unknown token
    (`build.plan-token-unresolved`) before it writes or runs anything. Consumer:
-   tan 0.9.0-rc3 (tan-cli #1669).
+   tan-cli #1669, first published in tan 0.9.0-rc4.
 
 6. **(2026-07-27) Point 2 above is itself now stale, on two counts — corrected
    here rather than edited in place, so the record shows what changed.**

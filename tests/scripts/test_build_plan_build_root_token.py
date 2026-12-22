@@ -22,7 +22,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
-from alp_orchestrate import emit_build_plan, load_board_yaml  # noqa: E402
+from alp_orchestrate import OrchestratorError, emit_build_plan, load_board_yaml  # noqa: E402
 from alp_orchestrate.orchestrator import project_build_root  # noqa: E402
 
 SYSBUILD = "examples/connectivity/iot-fleet-ota/board.yaml"
@@ -49,6 +49,13 @@ cores:
     app: ./src
   m55_he:
     os: 'off'
+"""
+SIGNED = SDK_APP + """
+boot:
+  method: mcuboot
+  signing:
+    algorithm: ecdsa_p256
+    key_file: build/keys/k.pem
 """
 
 
@@ -181,6 +188,40 @@ def test_build_root_outside_the_project_uses_no_token() -> None:
     assert not any("${BUILD_ROOT}" in s for _, s in _strings(plan))
     args = [a for s in plan["slices"] if s["command"] for a in s["command"]["args"]]
     assert "-DEXTRA_CONF_FILE=${SDK_ROOT}/build/m55_hp-zephyr/alp.conf" in args
+
+
+@pytest.mark.parametrize("given", ["../out", "build/../../out"])
+def test_relative_build_root_outside_project_and_sdk_is_refused(
+        tmp_path: Path, given: str) -> None:
+    """It used to emit `command: null` for every slice and exit 0."""
+    project = tmp_path / "project"
+    project.mkdir()
+    board = _write(project, SDK_APP)
+    with pytest.raises(OrchestratorError, match="outside both"):
+        _emit(board, Path(given))
+
+
+def test_relative_build_root_under_the_sdk_is_still_accepted() -> None:
+    plan = _emit(REPO / MULTICORE, Path("../../../build"))
+    args = [a for s in plan["slices"] if s["command"] for a in s["command"]["args"]]
+
+    assert "-DEXTRA_CONF_FILE=${SDK_ROOT}/build/m55_hp-zephyr/alp.conf" in args
+    assert not any("${BUILD_ROOT}" in s for _, s in _strings(plan))
+
+
+def test_signing_key_under_the_build_root_stays_a_project_path(tmp_path: Path) -> None:
+    """The user's key is a source: it does not move with the build root, so
+    `${BUILD_ROOT}` would name a file that is not there. tan refuses this plan
+    when it builds elsewhere (`build.plan-mixed-build-root`)."""
+    board = _write(tmp_path, SIGNED)
+    key = tmp_path / "build" / "keys" / "k.pem"
+    key.parent.mkdir(parents=True)
+    key.write_text("pem", encoding="utf-8")
+    plan = _emit(board)
+
+    untokened = [s for _, s in _untokened_build_paths(plan, tmp_path)]
+    assert untokened == ['-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE='
+                         '"${PROJECT_ROOT}/build/keys/k.pem"']
 
 
 def test_board_yaml_does_not_depend_on_the_emitters_cwd(

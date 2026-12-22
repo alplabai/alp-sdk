@@ -487,10 +487,20 @@ outside the project, for example
 `tan build --plan-from plan.json --execute --build-root /tmp/out`: the sources
 stay in the project and the generated files are read from `/tmp/out/build`.
 `boardYaml` is always `${PROJECT_ROOT}/<file name>`, whatever directory the
-plan was emitted from.  A plan with `${BUILD_ROOT}` needs tan 0.9.0-rc3 or
-later: an older tan stops with `build.plan-token-unresolved` before it writes
-or builds anything.  `tan build` without `--plan-from` plans in process and is
-not affected.
+plan was emitted from.
+
+Keep sources and signing keys out of the build root when you build elsewhere.
+A `boot.signing.key_file: build/keys/k.pem` or an `app:` under `build/` stays a
+`${PROJECT_ROOT}/build/...` path, because your file does not move with the
+build root, and `tan build --build-root` then refuses the plan with
+`build.plan-mixed-build-root`.
+
+A plan with `${BUILD_ROOT}` needs tan 0.9.0-rc4 or later.  An older tan stops
+before it writes or builds anything: with `build.plan-token-unresolved`, or in
+tan 0.8.0 with `build.project-root-mismatch` when `--build-root` is outside the
+project.  A plan with only Yocto cores does not use the token and still builds
+with those versions.  `tan build` without `--plan-from` is not affected: tan
+plans in process since 0.5.0.
 
 **Deferred placeholders (`deferredPlaceholders`, #2696).**  A board.yaml
 value written as `${NAME}` (e.g. `ota.server.tenant: "${MENDER_TENANT_TOKEN}"`)

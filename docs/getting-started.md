@@ -671,7 +671,7 @@ a compiler other than GCC or Clang (armclang, IAR) only gets a CMake
 warning that alp-sdk's check does not cover it.
 `toolchain: llvm` is refused: `toolchain` names the target
 (`arm-zephyr-eabi`), not the compiler.  `build.compiler` needs tan
-0.9.0-rc3 or later: an older `tan build` ignores it and builds with GCC,
+0.9.0-rc4 or later: an older `tan build` ignores it and builds with GCC,
 and refuses a plan from `python -m alp_orchestrate --emit build-plan`
 passed with `--plan-from` (`build.plan-token-unresolved`, #3223).
 

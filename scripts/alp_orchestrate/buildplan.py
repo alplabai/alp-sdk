@@ -802,23 +802,24 @@ def emit_build_plan(
     # byte-identical no matter where `--emit build-plan` is invoked from
     # (issue #596).
     base_dir = Path(board_yaml).resolve().parent
-    # An absolute build root under neither the project nor the SDK cannot
-    # be tokenised, so every slice command would null and a consumer
-    # honouring `nullCommand: skip` would report a green build that built
-    # nothing (issue #2953).  Refuse it up front.
-    # `.root`, not is_absolute(): on Windows a drive-less '\build' has a
-    # root but no drive, so is_absolute() is False although it is not
-    # relative to the project either.
-    if build_root.root and not any(
-            build_root.is_relative_to(r) for r in (base_dir, REPO)):
-        raise OrchestratorError(
-            f"--build-root '{build_root}' is outside both the project "
-            f"({base_dir}) and the SDK checkout ({REPO}); use a path "
-            f"under one of them (or a relative path)")
     # A build root inside the project is written relative to it, however it
     # was given: `${BUILD_ROOT}` is the plan's `buildRoot` under the
     # consumer's own base directory, so an absolute one has no value (#3223).
-    build_root = project_build_root(build_root, base_dir) or build_root
+    # The resolved form is tried too: the given one can reach the project
+    # through a symlink.
+    anchored = (base_dir / build_root).resolve()
+    in_project = (project_build_root(build_root, base_dir)
+                  or project_build_root(anchored, base_dir))
+    # A build root under neither the project nor the SDK, absolute or
+    # relative (`../out`), cannot be tokenised, so every slice command would
+    # null and a consumer honouring `nullCommand: skip` would report a green
+    # build that built nothing (issue #2953).  Refuse it up front.
+    if in_project is None and not anchored.is_relative_to(REPO):
+        raise OrchestratorError(
+            f"--build-root '{build_root}' is outside both the project "
+            f"({base_dir}) and the SDK checkout ({REPO}); use a path "
+            f"under one of them (a relative path starts at the project)")
+    build_root = in_project or build_root
     slices_out: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
 
