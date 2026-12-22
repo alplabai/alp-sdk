@@ -24,21 +24,21 @@
  *  the inter-poll delay, 20 back-to-back I2C transactions complete in well under
  *  one write cycle and poll_for_ack returned ALP_ERR_TIMEOUT on every page write
  *  (the chip was still busy), so eeprom_24c128_write failed even though the data
- *  had been accepted -- validated on the E8 (I2C2). */
+ *  had been accepted -- validated on the E8 (I2C2).  The step sleeps
+ *  (alp_delay_ms), so it can take longer than 1 ms on a coarse system tick;
+ *  the budget is a minimum. */
 #define EEPROM_WRITE_POLL_MAX     20
-#define EEPROM_WRITE_POLL_STEP_US 1000u
+#define EEPROM_WRITE_POLL_STEP_MS 1u
 
 /** One-shot post-lock wait budget for @ref eeprom_24c128_secure_page_lock, in
  *  milliseconds -- see that function's use of this constant for why it can't
- *  poll instead. Deliberately its OWN named constant, not
- *  `(EEPROM_WRITE_POLL_STEP_US / 1000u) * EEPROM_WRITE_POLL_MAX` computed
- *  inline: that expression is integer division of two independently-tunable
- *  constants, and any EEPROM_WRITE_POLL_STEP_US below 1000 makes the whole
- *  term round to 0 -- silently deleting the wait, so the confirming Lock
- *  Status read below hits a device still mid-write-cycle and this function
- *  reports an error for a lock that actually succeeded, on a call the header
- *  says must not be retried. Value: 20 ms, same as today's
- *  EEPROM_WRITE_POLL_STEP_US * EEPROM_WRITE_POLL_MAX. */
+ *  poll instead. Deliberately its OWN named constant, not derived from the
+ *  two poll constants above: tuning the ACK poll must never shorten this
+ *  wait. If it is too short, the confirming Lock Status read below hits a
+ *  device still mid-write-cycle and this function reports an error for a lock
+ *  that actually succeeded, on a call the header says must not be retried.
+ *  Value: 20 ms, same as today's
+ *  EEPROM_WRITE_POLL_STEP_MS * EEPROM_WRITE_POLL_MAX. */
 #define EEPROM_LOCK_WAIT_MS 20u
 
 /* @p addr is the 7-bit address to poll -- ctx->addr (0x50 range) after a
@@ -58,7 +58,7 @@ static alp_status_t poll_for_ack_at(eeprom_24c128_t *ctx, uint8_t addr)
 		uint8_t      addr_buf[2] = { 0, 0 };
 		alp_status_t s           = alp_i2c_write(ctx->bus, addr, addr_buf, 2);
 		if (s == ALP_OK) return ALP_OK;
-		alp_delay_us(EEPROM_WRITE_POLL_STEP_US);
+		alp_delay_ms(EEPROM_WRITE_POLL_STEP_MS);
 	}
 	return ALP_ERR_TIMEOUT;
 }
