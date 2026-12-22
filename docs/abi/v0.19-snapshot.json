@@ -12046,6 +12046,10 @@
           "hash": "c1b2a52fb8ced50e",
           "signature": "alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t timeout_ms);"
         },
+        "alp_mqtt_message_size": {
+          "hash": "127febc8dce9733c",
+          "signature": "size_t alp_mqtt_message_size(const alp_mqtt_t *m);"
+        },
         "alp_mqtt_open": {
           "hash": "9a4054a30c37321a",
           "signature": "alp_mqtt_t * alp_mqtt_open(const alp_mqtt_config_t *cfg);"

@@ -3991,6 +3991,7 @@
         "alp_mqtt_close",
         "alp_mqtt_connect",
         "alp_mqtt_loop",
+        "alp_mqtt_message_size",
         "alp_mqtt_open",
         "alp_mqtt_publish",
         "alp_mqtt_subscribe",
