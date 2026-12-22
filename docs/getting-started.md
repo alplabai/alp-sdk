@@ -296,8 +296,7 @@ single source (see `docs/zephyr-version-policy.md`).
 Install it by hand only if you used `scripts/bootstrap.sh` /
 `scripts/bootstrap.ps1` instead, or on arm64 Linux, where `tan bootstrap`
 skips it.  An Intel Mac or an arm64 Windows PC has no Zephyr SDK build at
-this version, so build on another host (see
-[`docs/cross-platform-setup.md`](cross-platform-setup.md)).  `west` lives in
+this version, so build on an x86_64 Linux host.  `west` lives in
 the workspace venv, so activate that first.  From the west workspace's
 top-level directory (the alp-sdk checkout's parent):
 
@@ -364,8 +363,8 @@ keeps working alongside the studio-generated code.  See
 ## 3. Set up a Zephyr workspace
 
 **`tan bootstrap` does everything in this section. If you ran it, go to
-section 4.**  The steps below set the workspace up by hand; section 1 shows
-how to add the toolchain.
+section 4.**  The steps below set the workspace up by hand; the last one
+adds the toolchain.
 
 The SDK is a Zephyr **module** — your build pulls Zephyr,
 modules, and the SDK in one go via `west`.  The steps use a virtual
@@ -403,7 +402,7 @@ saves ~30 GB of unrelated git history.
 The steps above get you Zephyr itself, not a cross toolchain — every
 example below targets a real SoM, so install the Zephyr SDK's
 `arm-zephyr-eabi` too (one-time, still from `alp-workspace` with the
-virtual environment active):
+virtual environment active; section 1 has the PowerShell form):
 
 ```bash
 west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \

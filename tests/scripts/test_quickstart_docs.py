@@ -11,7 +11,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 QUICKSTART_DOCS = ("README.md", "docs/getting-started.md")
 SETUP_DOCS = (*QUICKSTART_DOCS, "docs/cross-platform-setup.md", "docs/firmware-quickstart.md")
-ONRAMP =".github/workflows/onramp-clean-container.yml"
+ONRAMP = ".github/workflows/onramp-clean-container.yml"
 
 # Indented too: a fence can sit inside a list item.
 _SHELL_FENCE_RE = re.compile(
@@ -74,10 +74,14 @@ def test_clean_container_job_adds_nothing_the_quickstart_does_not():
     workflow = yaml.safe_load((REPO / ONRAMP).read_text(encoding="utf-8"))
     job = workflow["jobs"]["full-quickstart-build"]
     runs = [step.get("run") or "" for step in job["steps"]]
-    assert any("tan build --project" in run for run in runs), "the job builds nothing"
+    assert any("tan bootstrap" in run for run in runs), "the job never runs `tan bootstrap`"
+    builds = [run for run in runs if run.startswith("tan build --project ")]
+    assert len(builds) == 2, "expected the example build and the `tan init` project build"
     for run in runs:
-        for extra in ("west sdk install", "activate", "alp-workspace/.venv", "ZEPHYR_"):
-            assert extra not in run, f"{extra!r} is not in the documented quickstart:\n{run}"
+        # tan's own venv is how this job installs `tan`; the workspace venv is not.
+        checked = run.replace("tan-cli/.venv", "")
+        for extra in ("west sdk install", "activate", "/.venv/", "ZEPHYR_"):
+            assert extra not in checked, f"{extra!r} is not in the documented quickstart:\n{run}"
     for scope in (workflow, job, *job["steps"]):
         extra_env = [k for k in scope.get("env") or {} if k.startswith("ZEPHYR_")]
         assert not extra_env, f"{extra_env} is not in the documented quickstart"
