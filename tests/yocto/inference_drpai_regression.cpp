@@ -26,9 +26,14 @@
  * Coverage of the prerequisite path (issue #3179): with the default fake,
  * /dev/drpai0 is absent (ENOENT), so open() returns ALP_ERR_NOSUPPORT
  * before it constructs a MeraDrpRuntimeWrapper.  The same status covers a
- * node or lock file the user may not open and a missing memory-manager
- * node behind a failed LoadModel(); ALP_ERR_IO stays for a broken model.
+ * node or lock file the user may not open and a missing /dev/rgnmm behind a
+ * failed LoadModel(); ALP_ERR_IO stays for a broken model.
  * Each case also checks that stderr names the failing path.
+ *
+ * The real runtime reports errors by throwing (measured on an E1M-V2M103),
+ * so the fake can throw from every call (drpai_test::g_throw_at).  Those
+ * tests check the status, that nothing is left behind (runtime, arena range,
+ * file lock, staging folder in /tmp) and that the next open works.
  *
  * Build with:
  *   cmake -B build -DALP_OS=yocto -DALP_BUILD_TESTS=ON
@@ -42,12 +47,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <fcntl.h>
+#include <glob.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 extern "C" {
@@ -213,11 +221,16 @@ void fake_device(uint64_t model_bytes)
 	drpai_test::g_model_bytes    = model_bytes;
 	drpai_test::g_cpu_only       = false;
 	drpai_test::g_load_starts.clear();
-	drpai_test::g_max_in_flight  = 0;
-	drpai_test::g_in_flight      = 0;
-	drpai_test::g_runs           = 0;
-	drpai_test::g_run_block      = false;
-	drpai_test::g_overlap_events = 0;
+	drpai_test::g_max_in_flight   = 0;
+	drpai_test::g_in_flight       = 0;
+	drpai_test::g_runs            = 0;
+	drpai_test::g_run_block       = false;
+	drpai_test::g_overlap_events  = 0;
+	drpai_test::g_throw_at        = drpai_test::Site::None;
+	drpai_test::g_throw_bad_alloc = false;
+	drpai_test::g_throw_text      = "fake runtime error";
+	drpai_test::g_check_bundle    = false;
+	drpai_test::g_with_tensors    = false;
 }
 
 constexpr uint64_t kMiB = 1ull << 20;
@@ -636,43 +649,427 @@ void test_driver_open_errno_maps_to_status()
 	drpai_test::g_device_present    = false;
 }
 
-/* Test 2l (issue #3179): LoadModel() returns a bare false.  With a
- * memory-manager node missing that is ALP_ERR_NOSUPPORT naming the node; with
- * every node usable it is a model problem, ALP_ERR_IO.  A missing node alone
- * does not refuse a model that loads. */
+constexpr const char *kNoNode = "/nonexistent-alp-rgnmm";
+
+/* Memory-manager nodes for one test: "/dev/null" stands for a usable node. */
+struct MmngrNodes {
+	MmngrNodes(const char *node, const char *buf_node)
+	    : saved_node(alp_drpai::g_mmngr_node), saved_buf_node(alp_drpai::g_mmngr_buf_node)
+	{
+		alp_drpai::g_mmngr_node     = node;
+		alp_drpai::g_mmngr_buf_node = buf_node;
+	}
+	~MmngrNodes()
+	{
+		alp_drpai::g_mmngr_node     = saved_node;
+		alp_drpai::g_mmngr_buf_node = saved_buf_node;
+	}
+	const char *saved_node;
+	const char *saved_buf_node;
+};
+
+/* Staging folders in /tmp (mkdtemp: six characters after the prefix). */
+std::vector<std::string> staging_folders()
+{
+	glob_t                   g = {};
+	std::vector<std::string> out;
+	if (::glob("/tmp/alp-drpai-??????", 0, nullptr, &g) == 0) {
+		out.assign(g.gl_pathv, g.gl_pathv + g.gl_pathc);
+	}
+	::globfree(&g);
+	return out;
+}
+
+/* A failed open() or a close() left nothing behind: no runtime, no arena
+ * range, no file lock, no staging folder beyond those in @p before. */
+void assert_nothing_leaked(const std::vector<std::string> &before)
+{
+	ALP_ASSERT_EQ_INT(drpai_test::g_runtimes.load(), 0);
+	ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 0);
+	ALP_ASSERT_TRUE(!lock_is_held_by_others());
+	ALP_ASSERT_TRUE(staging_folders() == before);
+}
+
+/* open() fails with @p want and leaves nothing behind.  Returns the log. */
+std::string assert_open_fails(const alp_inference_config_t &cfg, alp_status_t want)
+{
+	const std::vector<std::string> before = staging_folders();
+	struct alp_inference           h      = {};
+	alp_status_t                   rc     = ALP_OK;
+	const std::string              log    = open_capturing_stderr(&h, &cfg, &rc);
+	ALP_ASSERT_EQ_INT(rc, want);
+	ALP_ASSERT_NULL(h.be_state);
+	assert_nothing_leaked(before);
+	return log;
+}
+
+/* open() + invoke() + close() work: an earlier failure did no lasting harm. */
+void assert_healthy_cycle(const alp_inference_config_t &cfg)
+{
+	const std::vector<std::string> before = staging_folders();
+	struct alp_inference           h      = {};
+	drpai_test::g_load_starts.clear();
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
+	ALP_ASSERT_EQ_INT(drpai_test::g_load_starts.size(), 1);
+	ALP_ASSERT_TRUE(!drpai_test::g_load_starts.empty() &&
+	                drpai_test::g_load_starts[0] == drpai_test::g_area_base);
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(&h), ALP_OK);
+	alp_inference_drpai_close(&h);
+	assert_nothing_leaked(before);
+}
+
+int count(const std::string &text, const std::string &what)
+{
+	int n = 0;
+	for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) {
+		++n;
+	}
+	return n;
+}
+
+/* Append one ustar member to @p tar; a @p name ending in '/' is a folder. */
+void tar_add(std::vector<uint8_t> &tar,
+             const std::string    &name,
+             unsigned              mode,
+             unsigned              uid,
+             const std::string    &body = "")
+{
+	char hdr[512] = {};
+	std::snprintf(hdr, 100, "%s", name.c_str());
+	std::snprintf(hdr + 100, 8, "%07o", mode);
+	std::snprintf(hdr + 108, 8, "%07o", uid);
+	std::snprintf(hdr + 116, 8, "%07o", uid);
+	std::snprintf(hdr + 124, 12, "%011o", static_cast<unsigned>(body.size()));
+	std::snprintf(hdr + 136, 12, "%011o", 0u);
+	hdr[156] = name.back() == '/' ? '5' : '0';
+	std::memcpy(hdr + 257, "ustar\00000", 8);
+	std::memset(hdr + 148, ' ', 8);
+	unsigned sum = 0;
+	for (char c : hdr) {
+		sum += static_cast<unsigned char>(c);
+	}
+	std::snprintf(hdr + 148, 8, "%06o", sum);
+	tar.insert(tar.end(), hdr, hdr + sizeof hdr);
+	tar.insert(tar.end(), body.begin(), body.end());
+	tar.resize((tar.size() + 511u) / 512u * 512u, 0);
+}
+
+/* End the archive and point a config at it.  @p tar must outlive the config. */
+alp_inference_config_t tar_finish(std::vector<uint8_t> &tar)
+{
+	tar.resize(tar.size() + 1024u, 0);
+	alp_inference_config_t cfg = base_cfg();
+	cfg.model_data             = tar.data();
+	cfg.model_size             = tar.size();
+	return cfg;
+}
+
+/* Test 2l (issue #3179): LoadModel() returns a bare false.  Without
+ * /dev/rgnmm that is ALP_ERR_NOSUPPORT naming the node; with it, it is a model
+ * problem, ALP_ERR_IO.  A missing node alone does not refuse a model that
+ * loads. */
 void test_load_failure_names_missing_mmngr_node()
 {
 	fake_device(16 * kMiB);
-	alp_inference_config_t cfg      = tar_cfg();
-	struct alp_inference   h        = {};
-	alp_status_t           rc       = ALP_OK;
-	const char            *saved[2] = { alp_drpai::g_mmngr_nodes[0], alp_drpai::g_mmngr_nodes[1] };
+	const alp_inference_config_t cfg = tar_cfg();
+	{
+		MmngrNodes nodes(kNoNode, "/dev/null");
+		drpai_test::g_load_fails = true;
+		const std::string log    = assert_open_fails(cfg, ALP_ERR_NOSUPPORT);
+		ALP_ASSERT_TRUE(contains(log, std::string("missing DRP-AI prerequisite ") + kNoNode));
+		ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
 
-	alp_drpai::g_mmngr_nodes[0] = "/dev/null";
-	alp_drpai::g_mmngr_nodes[1] = "/nonexistent-alp-rgnmmbuf";
-	drpai_test::g_load_fails    = true;
-	std::string log             = open_capturing_stderr(&h, &cfg, &rc);
-	ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
-	ALP_ASSERT_NULL(h.be_state);
-	ALP_ASSERT_TRUE(contains(log, "missing DRP-AI prerequisite /nonexistent-alp-rgnmmbuf"));
-	ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
-
-	drpai_test::g_load_fails = false;
-	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
-	alp_inference_drpai_close(&h);
-
-	alp_drpai::g_mmngr_nodes[1] = "/dev/null";
-	drpai_test::g_load_fails    = true;
-	log                         = open_capturing_stderr(&h, &cfg, &rc);
-	ALP_ASSERT_EQ_INT(rc, ALP_ERR_IO);
-	ALP_ASSERT_NULL(h.be_state);
+		drpai_test::g_load_fails = false;
+		assert_healthy_cycle(cfg);
+	}
+	MmngrNodes nodes("/dev/null", "/dev/null");
+	drpai_test::g_load_fails = true;
+	const std::string log    = assert_open_fails(cfg, ALP_ERR_IO);
 	ALP_ASSERT_TRUE(contains(log, "LoadModel failed"));
 	ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
+	ALP_ASSERT_TRUE(!contains(log, "note:"));
 
-	ALP_ASSERT_TRUE(!lock_is_held_by_others()); /* the failed opens let go */
 	drpai_test::g_load_fails     = false;
-	alp_drpai::g_mmngr_nodes[0]  = saved[0];
-	alp_drpai::g_mmngr_nodes[1]  = saved[1];
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2m: the runtime can load a model without /dev/rgnmmbuf, so a missing
+ * one must not turn another load failure into a missing prerequisite.  It is
+ * only noted in the log. */
+void test_missing_rgnmmbuf_does_not_explain_a_load_failure()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg = tar_cfg();
+	MmngrNodes                   nodes("/dev/null", "/nonexistent-alp-rgnmmbuf");
+
+	drpai_test::g_load_fails = true;
+	const std::string log    = assert_open_fails(cfg, ALP_ERR_IO);
+	ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
+	ALP_ASSERT_TRUE(contains(log, "note: /nonexistent-alp-rgnmmbuf is not accessible"));
+
+	drpai_test::g_load_fails = false;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2n: without /dev/rgnmm the real runtime throws from LoadModel().  Same
+ * status and log line as for `return false`, the exception's text once, and
+ * the next open works. */
+void test_load_throw_names_missing_mmngr_node()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg = tar_cfg();
+	MmngrNodes                   nodes(kNoNode, "/dev/null");
+
+	drpai_test::g_throw_at   = drpai_test::Site::LoadModel;
+	drpai_test::g_throw_text = "MMNGR allocated failed";
+	const std::string log    = assert_open_fails(cfg, ALP_ERR_NOSUPPORT);
+	ALP_ASSERT_TRUE(contains(log, std::string("missing DRP-AI prerequisite ") + kNoNode));
+	ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
+	ALP_ASSERT_EQ_INT(count(log, "MMNGR allocated failed"), 1);
+
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2o: a broken bundle makes the real runtime throw.  An archive without a
+ * model, with a cut-off deploy.json or without deploy.so is ALP_ERR_IO, like
+ * bytes that are no archive at all; a complete one then opens. */
+void test_broken_bundle_is_io_error()
+{
+	fake_device(16 * kMiB);
+	drpai_test::g_check_bundle = true;
+	MmngrNodes        nodes("/dev/null", "/dev/null");
+	const std::string json = "{\"nodes\": []}";
+
+	std::vector<uint8_t> no_model, cut_json, no_so, good;
+	tar_add(no_model, "readme.txt", 0644, 0, "no model here");
+	tar_add(cut_json, "deploy.json", 0644, 0, json.substr(0, json.size() / 2));
+	tar_add(cut_json, "deploy.so", 0755, 0, "x");
+	tar_add(no_so, "deploy.json", 0644, 0, json);
+	tar_add(good, "deploy.json", 0644, 0, json);
+	tar_add(good, "deploy.so", 0755, 0, "x");
+
+	for (std::vector<uint8_t> *tar : { &no_model, &cut_json, &no_so }) {
+		const std::string log = assert_open_fails(tar_finish(*tar), ALP_ERR_IO);
+		ALP_ASSERT_EQ_INT(count(log, "fake runtime: broken model bundle"), 1);
+		ALP_ASSERT_TRUE(contains(log, "check the model bundle"));
+		ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
+	}
+	(void)assert_open_fails(base_cfg(), ALP_ERR_IO); /* four bytes, no archive */
+
+	assert_healthy_cycle(tar_finish(good));
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2p: an exception from the runtime's constructor takes the same
+ * prerequisite check, and does not blame the model. */
+void test_constructor_throw_fails_open()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg = tar_cfg();
+	drpai_test::g_throw_at           = drpai_test::Site::Constructor;
+	{
+		MmngrNodes        nodes(kNoNode, "/dev/null");
+		const std::string log = assert_open_fails(cfg, ALP_ERR_NOSUPPORT);
+		ALP_ASSERT_TRUE(contains(log, std::string("missing DRP-AI prerequisite ") + kNoNode));
+	}
+	MmngrNodes        nodes("/dev/null", "/dev/null");
+	const std::string log = assert_open_fails(cfg, ALP_ERR_IO);
+	ALP_ASSERT_TRUE(!contains(log, "model bundle"));
+
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2q: std::bad_alloc is ALP_ERR_NOMEM wherever open() meets it, also with
+ * /dev/rgnmm missing. */
+void test_bad_alloc_in_open_is_nomem()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg = tar_cfg();
+	MmngrNodes                   nodes(kNoNode, "/dev/null");
+	drpai_test::g_throw_bad_alloc = true;
+	for (drpai_test::Site site : { drpai_test::Site::Constructor,
+	                               drpai_test::Site::LoadModel,
+	                               drpai_test::Site::LastAddress,
+	                               drpai_test::Site::InputInfo }) {
+		drpai_test::g_throw_at = site;
+		const std::string log  = assert_open_fails(cfg, ALP_ERR_NOMEM);
+		ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
+	}
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2r: a query that throws after the model is loaded fails the open and
+ * gives the model's arena range back. */
+void test_query_throw_after_load_fails_open()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg = tar_cfg();
+	for (drpai_test::Site site : { drpai_test::Site::LastAddress,
+	                               drpai_test::Site::InputInfo,
+	                               drpai_test::Site::OutputInfo }) {
+		drpai_test::g_throw_at = site;
+		(void)assert_open_fails(cfg, ALP_ERR_IO);
+	}
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2s: after an exception from SetInput() or Run() the handle is out of
+ * use -- ALP_ERR_NOT_READY without touching the runtime -- while another
+ * handle keeps working, and closing and reopening recovers. */
+void test_invoke_throw_retires_the_handle()
+{
+	const struct {
+		drpai_test::Site site;
+		bool             bad_alloc;
+		alp_status_t     want;
+	} cases[] = {
+		{ drpai_test::Site::SetInput, false, ALP_ERR_IO },
+		{ drpai_test::Site::Run, false, ALP_ERR_IO },
+		{ drpai_test::Site::Run, true, ALP_ERR_NOMEM },
+	};
+	fake_device(16 * kMiB);
+	drpai_test::g_with_tensors              = true;
+	const alp_inference_config_t   cfg      = tar_cfg();
+	const std::vector<std::string> before   = staging_folders();
+	alp_inference_tensor_t         out      = {};
+	struct alp_inference           survivor = {};
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&survivor, &cfg), ALP_OK);
+
+	for (const auto &c : cases) {
+		struct alp_inference h = {};
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
+		drpai_test::g_throw_at        = c.site;
+		drpai_test::g_throw_bad_alloc = c.bad_alloc;
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(&h), c.want);
+		drpai_test::g_throw_at = drpai_test::Site::None;
+
+		const int runs = drpai_test::g_runs.load();
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(&h), ALP_ERR_NOT_READY);
+		ALP_ASSERT_EQ_INT(drpai_test::g_runs.load(), runs);
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_get_output(&h, 0, &out), ALP_ERR_NOT_READY);
+
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(&survivor), ALP_OK);
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_get_output(&survivor, 0, &out), ALP_OK);
+		alp_inference_drpai_close(&h);
+	}
+	alp_inference_drpai_close(&survivor);
+	assert_nothing_leaked(before);
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2t: GetOutput() only reads, so an exception there fails that call and
+ * leaves the handle usable. */
+void test_get_output_throw_is_reported()
+{
+	fake_device(16 * kMiB);
+	drpai_test::g_with_tensors       = true;
+	const alp_inference_config_t cfg = tar_cfg();
+	struct alp_inference         h   = {};
+	alp_inference_tensor_t       out = {};
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
+
+	drpai_test::g_throw_at = drpai_test::Site::GetOutput;
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_get_output(&h, 0, &out), ALP_ERR_IO);
+	drpai_test::g_throw_bad_alloc = true;
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_get_output(&h, 0, &out), ALP_ERR_NOMEM);
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(&h), ALP_OK);
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_get_output(&h, 0, &out), ALP_OK);
+
+	alp_inference_drpai_close(&h);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2u: a throwing teardown does not leave close(), nor a failed open(),
+ * and everything the SDK holds is still released.  (This needs a destructor
+ * that may throw, as the fake's does; see its comment.) */
+void test_teardown_throw_is_contained()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t   cfg    = tar_cfg();
+	const std::vector<std::string> before = staging_folders();
+	struct alp_inference           h      = {};
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
+	drpai_test::g_throw_at = drpai_test::Site::Destructor;
+	alp_inference_drpai_close(&h);
+	ALP_ASSERT_NULL(h.be_state);
+	assert_nothing_leaked(before);
+
+	drpai_test::g_load_fails = true;
+	{
+		MmngrNodes nodes("/dev/null", "/dev/null");
+		(void)assert_open_fails(cfg, ALP_ERR_IO);
+	}
+	drpai_test::g_load_fails = false;
+
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	assert_healthy_cycle(cfg);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2v: the staging folder stays private (0700, owned by this process) when
+ * the archive has a `./` entry with another mode and owner, and it is removed
+ * even when the archive holds a read-only folder. */
+void test_staging_folder_stays_private()
+{
+	fake_device(16 * kMiB);
+	std::vector<uint8_t> tar;
+	tar_add(tar, "./", 0777, 12345);
+	tar_add(tar, "./deploy.json", 0666, 12345, "{}");
+	tar_add(tar, "./preprocess/", 0555, 12345);
+	tar_add(tar, "./preprocess/a.bin", 0444, 12345, "a");
+	const alp_inference_config_t cfg = tar_finish(tar);
+
+	drpai_test::g_model_dir_stat  = {};
+	drpai_test::g_parent_dir_stat = {};
+	assert_healthy_cycle(cfg);
+	for (const struct stat &sb : { drpai_test::g_model_dir_stat, drpai_test::g_parent_dir_stat }) {
+		ALP_ASSERT_EQ_INT(sb.st_mode & 0777, 0700);
+		ALP_ASSERT_EQ_INT(sb.st_uid, ::geteuid());
+	}
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2w: a staging folder that is not private after the extraction is
+ * refused before the runtime sees it.  A stand-in `tar` opens up the folder. */
+void test_open_staging_folder_is_refused()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg    = tar_cfg();
+	const std::string            bin    = std::string(g_tmp_lock_dir) + "/bin";
+	const std::string            script = bin + "/tar";
+	ALP_ASSERT_EQ_INT(::mkdir(bin.c_str(), 0700), 0);
+	FILE *f = std::fopen(script.c_str(), "w");
+	ALP_ASSERT_TRUE(f != nullptr);
+	std::fputs("#!/bin/sh\n"
+	           "cat >/dev/null\n"
+	           "for d; do :; done\n" /* d = last argument, the target folder */
+	           "case \"$d\" in */model) chmod 0755 \"${d%/model}\" ;; esac\n",
+	           f);
+	std::fclose(f);
+	ALP_ASSERT_EQ_INT(::chmod(script.c_str(), 0700), 0);
+
+	const std::string path = std::getenv("PATH");
+	::setenv("PATH", (bin + ":" + path).c_str(), 1);
+	drpai_test::g_load_starts.clear();
+	const std::string log = assert_open_fails(cfg, ALP_ERR_IO);
+	::setenv("PATH", path.c_str(), 1);
+	ALP_ASSERT_TRUE(contains(log, "is not private"));
+	ALP_ASSERT_TRUE(drpai_test::g_load_starts.empty());
+
+	::unlink(script.c_str());
+	::rmdir(bin.c_str());
+	assert_healthy_cycle(cfg);
 	drpai_test::g_device_present = false;
 }
 
@@ -696,6 +1093,17 @@ int main(void)
 	test_unopenable_lock_fails_open();
 	test_driver_open_errno_maps_to_status();
 	test_load_failure_names_missing_mmngr_node();
+	test_missing_rgnmmbuf_does_not_explain_a_load_failure();
+	test_load_throw_names_missing_mmngr_node();
+	test_broken_bundle_is_io_error();
+	test_constructor_throw_fails_open();
+	test_bad_alloc_in_open_is_nomem();
+	test_query_throw_after_load_fails_open();
+	test_invoke_throw_retires_the_handle();
+	test_get_output_throw_is_reported();
+	test_teardown_throw_is_contained();
+	test_staging_folder_stays_private();
+	test_open_staging_folder_is_refused();
 	test_num_inputs_outputs_zero_when_not_open();
 	test_get_input_output_not_ready_when_not_open();
 	test_invoke_not_ready_when_not_open();

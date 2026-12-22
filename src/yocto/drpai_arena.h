@@ -78,9 +78,13 @@ inline const char *g_lock_dir = "/run/alp";
 
 /** Renesas memory-manager nodes the DRP-AI runtime allocates its buffers
  *  through (see meta-alp-sdk's 99-alp-drpai.rules).  The SDK never opens
- *  them; it only checks them to explain a failed LoadModel().  Like
- *  g_lock_dir, only host tests change these. */
-inline const char *g_mmngr_nodes[2] = { "/dev/rgnmm", "/dev/rgnmmbuf" };
+ *  them; it only checks them to explain a failed LoadModel().  Bench,
+ *  E1M-V2M103: without g_mmngr_node the load fails ("MMNGR allocated
+ *  failed"); without g_mmngr_buf_node the tested model still loads, so that
+ *  one never decides the status.  Like g_lock_dir, only host tests change
+ *  these. */
+inline const char *g_mmngr_node     = "/dev/rgnmm";
+inline const char *g_mmngr_buf_node = "/dev/rgnmmbuf";
 
 /** A model's [start, end) in the arena.  start == end means "uses none"
  *  (CPU-only model); releasing it is a no-op. */

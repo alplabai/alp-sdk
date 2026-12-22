@@ -11,9 +11,14 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <new>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <cstdint>
 #include <vector>
+
+#include <sys/stat.h>
 
 namespace drpai_test
 {
@@ -48,9 +53,55 @@ inline std::atomic<bool> g_run_block{ false };
  * flight -- the SDK must never allow either. */
 inline std::atomic<int> g_overlap_events{ 0 };
 
-/* When true, LoadModel() returns false (what the real wrapper does both for a
- * broken model and for a device node it cannot open). */
+/* When true, LoadModel() returns false.  Its signature allows that; the real
+ * runtime was measured to throw instead (g_throw_at below). */
 inline bool g_load_fails = false;
+
+/* The call into the fake runtime that throws, and what: std::bad_alloc when
+ * g_throw_bad_alloc is set, else a std::runtime_error carrying g_throw_text
+ * (the real tvm::runtime::InternalError is a std::runtime_error too). */
+enum class Site {
+	None,
+	Constructor,
+	LoadModel,
+	LastAddress,
+	InputInfo,
+	OutputInfo,
+	SetInput,
+	Run,
+	GetOutput,
+	Destructor
+};
+inline Site        g_throw_at        = Site::None;
+inline bool        g_throw_bad_alloc = false;
+inline const char *g_throw_text      = "fake runtime error";
+
+inline void maybe_throw(Site site)
+{
+	if (g_throw_at != site) {
+		return;
+	}
+	if (g_throw_bad_alloc) {
+		throw std::bad_alloc();
+	}
+	throw std::runtime_error(g_throw_text);
+}
+
+/* When true, LoadModel() throws, like the real runtime, unless the model dir
+ * holds a complete deploy.json and a deploy.so. */
+inline bool g_check_bundle = false;
+
+/* When true, the model has one FLOAT32 input and one FLOAT32 output. */
+inline bool g_with_tensors = false;
+
+/* Fake runtimes alive: 0 after every handle is gone, else the SDK leaked one. */
+inline std::atomic<int> g_runtimes{ 0 };
+
+/* The dir the last LoadModel() was given, as it looked at that moment, and
+ * the same for its parent. */
+inline std::string g_model_dir;
+inline struct stat g_model_dir_stat  = {};
+inline struct stat g_parent_dir_stat = {};
 
 /* When true, LoadModel() reports an end address of 0 (a CPU-only model). */
 inline bool g_cpu_only = false;
