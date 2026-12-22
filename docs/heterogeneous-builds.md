@@ -51,8 +51,9 @@ RPMsg protocol details (OpenAMP docs).
    on a host without `tan`; both read the same
    `metadata/bootstrap.json`).  See
    [`docs/getting-started.md`](getting-started.md) §1–3.
-2. Zephyr SDK installed (1.0.1, `ZEPHYR_SDK_INSTALL_DIR` exported) for
-   the Zephyr slice's real-silicon target.  Not required for
+2. Zephyr SDK 1.0.1 for the Zephyr slice's real-silicon target.  `tan
+   bootstrap` installs it; after `scripts/bootstrap.sh`, install it by hand
+   and export `ZEPHYR_SDK_INSTALL_DIR`.  Not required for
    `native_sim/native/64` smoke builds — those use host gcc with
    `ZEPHYR_TOOLCHAIN_VARIANT=host`.
 3. Yocto build host set up (50+ GB free, Poky host packages).  See

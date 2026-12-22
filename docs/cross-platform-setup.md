@@ -190,7 +190,7 @@ pip install west pyyaml jsonschema imgtool pytest
 
 The Zephyr-on-M real-silicon path (`west build` + `west flash` against an
 E1M / E1M-X EVK) does **not** need this toolchain -- it cross-compiles
-with the Zephyr SDK's `arm-zephyr-eabi` (`west sdk install`;
+with the Zephyr SDK's `arm-zephyr-eabi` (installed by `tan bootstrap`;
 `ZEPHYR_TOOLCHAIN_VARIANT=zephyr`).  For a manual sdk-ng install instead
 of `west sdk install`, see [`docs/local-ci.md`](local-ci.md) Path A
 step 4.
@@ -320,7 +320,7 @@ pip install west pyyaml jsonschema imgtool pytest
 ### 3.4 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
 
 Same scoping as §2.3: the Zephyr-on-M real-silicon path uses the Zephyr
-SDK's `arm-zephyr-eabi` (`west sdk install`), not this toolchain.  The
+SDK's `arm-zephyr-eabi` (installed by `tan bootstrap`), not this toolchain.  The
 Arm GNU Toolchain below is needed by three opt-in paths, none of them
 the Zephyr-on-M default:
 
@@ -471,7 +471,7 @@ If `pip` is not on PATH after the Python install, run
 ### 4.3 Arm GNU Toolchain (three opt-in paths, not the Zephyr-on-M default)
 
 Same scoping as §2.3: the Zephyr-on-M real-silicon path uses the Zephyr
-SDK's `arm-zephyr-eabi` (`west sdk install`), not this toolchain.  For a
+SDK's `arm-zephyr-eabi` (installed by `tan bootstrap`), not this toolchain.  For a
 manual sdk-ng install instead of `west sdk install`, see
 [`docs/local-ci.md`](local-ci.md) Path B step 5 (the Windows Zephyr-SDK
 walkthrough).  The Arm GNU Toolchain below is needed by three opt-in

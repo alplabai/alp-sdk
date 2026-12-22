@@ -17,25 +17,27 @@ issues: [**github.com/alplabai/alp-sdk/issues**](https://github.com/alplabai/alp
 
 ## Quickstart
 
+Clone into an empty folder, because `tan bootstrap` builds the west workspace
+around the checkout. Then install `tan`, the build CLI (Windows PowerShell: see
+[`docs/getting-started.md`](docs/getting-started.md)):
+
 ```bash
-# An empty folder for the checkout; bootstrap builds the west workspace in it.
 mkdir alp-workspace && cd alp-workspace
 git clone https://github.com/alplabai/alp-sdk && cd alp-sdk
-
-# Install tan, the build CLI (Windows PowerShell: see docs/getting-started.md).
 curl -fsSL https://raw.githubusercontent.com/alplabai/tan-cli/main/install.sh | sh
+```
 
-# One-time: west + Zephyr workspace + Python deps.
+Set the host up once. `tan bootstrap` installs west, the Zephyr workspace, the
+Python packages and the cross toolchain. `tan doctor` checks the result:
+
+```bash
 tan bootstrap --sdk-root "$PWD"
-# Check the host.
 tan doctor
+```
 
-# One-time: the cross toolchain real-SoM builds need (bootstrap does not install it).
-( cd .. && west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
-    --install-dir "$PWD/zephyr-sdk" )
-export ZEPHYR_SDK_INSTALL_DIR="$PWD/../zephyr-sdk"
+Build an example for its SoM (E1M-AEN801):
 
-# Build an example for its SoM (E1M-AEN801).
+```bash
 tan build --project examples/peripheral-io/gpio-button-led --sdk-root "$PWD"
 ```
 

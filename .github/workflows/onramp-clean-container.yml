@@ -76,12 +76,11 @@
 #     a red run here is visible on the PR but does not block merge.
 #
 #   full-quickstart-build (weekly + workflow_dispatch + a labelled PR,
-#     ~10-15 min -- a real `west sdk install --gnu-toolchains
-#     arm-zephyr-eabi --no-hosttools` download, a few hundred MB per
+#     ~5 min, with a real toolchain download of a few hundred MB per
 #     pr-twister.yml's own measurement): walks the REST of the
-#     documented quickstart -- installs `tan`, runs `tan bootstrap`,
-#     installs the toolchain, runs `tan build --sdk-root ... --project ...`
-#     against the curated gpio-button-led example, and
+#     documented quickstart -- installs `tan`, runs `tan bootstrap`
+#     (which also installs the cross toolchain, #3261), runs
+#     `tan build --sdk-root ... --project ...` against the curated gpio-button-led example, and
 #     asserts a real `zephyr.elf` came out the other end.  This is the
 #     expensive half (defects 3, 4) and does NOT run on every PR by
 #     default -- a doc-only PR that breaks this path normally waits for
@@ -606,107 +605,13 @@ jobs:
         working-directory: alp-workspace/alp-sdk
         run: tan bootstrap --sdk-root "${PWD}"
 
-      # metadata/toolchains.json (issue #949 item 3) is the single
-      # source for the pinned SDK version -- read the same way
-      # pr-getting-started-aen801.yml and pr-twister.yml already do,
-      # so the cache key tracks the real pin.
-      - name: Read Zephyr SDK toolchain pin (metadata/toolchains.json)
-        working-directory: alp-workspace/alp-sdk
-        shell: bash
-        run: |
-          set -euo pipefail
-          source ../.venv/bin/activate
-          # Heredoc, not `python3 -c '...'`: the script needs BOTH quote
-          # characters (double for the f-string, single for the dict keys), and
-          # a single-quoted -c argument cannot carry a nested `'` -- the shell
-          # ends the quote there and passes the key through unquoted, which
-          # Python then reads as a bare name (`NameError: name 'zephyrSdk' is
-          # not defined`).  Escaping them instead (`\"`) fails the other way:
-          # the backslash survives into the f-string expression and Python
-          # reads it as a line continuation (`SyntaxError: unexpected character
-          # after line continuation character`).  A quoted heredoc delimiter
-          # ('PY') disables shell expansion entirely, so the body is passed
-          # through byte-for-byte and both quote characters are safe.
-          python3 >> "$GITHUB_ENV" <<'PY'
-          import json
-          d = json.load(open("metadata/toolchains.json"))
-          print(f"ZEPHYR_SDK_VERSION={d['zephyrSdk']['version']}")
-          PY
-
-      - name: Cache Zephyr SDK (arm-zephyr-eabi only)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        id: zephyr-sdk-cache
-        timeout-minutes: 15
-        with:
-          path: alp-workspace/zephyr-sdk
-          key: onramp-sdk-${{ env.ZEPHYR_SDK_VERSION }}-arm-zephyr-eabi-${{ runner.os }}
-
-      # The documented command itself (docs/getting-started.md quickstart
-      # + section 1) -- not pr-getting-started-aen801.yml's hand-rolled
-      # wget+sha256 shortcut, so a `west sdk install` regression (the
-      # patoolib/xz failure #949 reported) is exactly what this catches.
-      # Guarded on the cache step's own `cache-hit` (matches
-      # pr-twister.yml:215-221's pattern) -- without this the cache restore
-      # above bought nothing: a hit was unconditionally overwritten by a
-      # full re-download here, and `actions/cache@v5` skips its own save on
-      # a hit anyway, so the download happened on every run either way.
-      - name: west sdk install (docs quickstart -- the real toolchain install command)
-        if: steps.zephyr-sdk-cache.outputs.cache-hit != 'true'
-        # The west workspace: alp-sdk's PARENT, where `tan bootstrap` left
-        # `.venv/` and `zephyr/` as siblings of `alp-sdk/`.
-        working-directory: alp-workspace
-
-        # shell: bash is load-bearing, not decoration -- `source` is a bash
-        # builtin and this container's /bin/sh is dash, which has `.` instead
-        # and answers `source: not found` with exit 127 before west is reached.
-        shell: bash
-        timeout-minutes: 5
-        run: |
-          source .venv/bin/activate
-          # #1549: same retry as pr-twister.yml's `west sdk install` step
-          # -- see there for why the command is safely re-runnable
-          # (tempdir download, sha256, shutil.move last; "already
-          # installed ... Using it." on a re-run) and why the git
-          # http.lowSpeed* guard does NOT apply to it: this one fetches
-          # with python-requests, not git, so a stall is bounded by this
-          # step's timeout-minutes, and the retry covers 5xx/reset.
-          #
-          # --personal-access-token is the one addition to the documented
-          # command (#3191): a customer has their own IP address, a hosted
-          # runner shares the anonymous GitHub API limit with strangers.
-          for attempt in 1 2 3; do
-            [ "$attempt" = 1 ] || rm -rf "${GITHUB_WORKSPACE:?}/alp-workspace/zephyr-sdk"
-            west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
-                --personal-access-token "$GH_TOKEN" \
-                --install-dir "${GITHUB_WORKSPACE}/alp-workspace/zephyr-sdk" && break
-            rc=$?
-            if [ "$attempt" = 3 ]; then
-              echo "::error::west sdk install failed after 3 attempts (exit $rc)"
-              exit "$rc"
-            fi
-            echo "west sdk install failed (exit $rc); retry $attempt/3 in 15s" >&2
-            sleep 15
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
-
+      # #3261: run as documented. `tan bootstrap` above installed the cross
+      # toolchain, and `tan build` finds that and the workspace venv itself.
+      # Do not add a `west sdk install`, a venv activation or a ZEPHYR_*
+      # variable here: a customer has none of them, so it would hide a break.
       - name: tan build (docs quickstart -- explicit SDK checkout)
         working-directory: alp-workspace/alp-sdk
-        env:
-          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/alp-workspace/zephyr-sdk
-          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Each GHA step is a fresh shell -- the earlier `bootstrap.sh` step's
-          # own `source .venv/bin/activate` does not carry here, and
-          # bootstrap.sh writes nothing to GITHUB_PATH/GITHUB_ENV. Without
-          # this, `west` is off PATH and alp_orchestrate.py has no
-          # PyYAML/jsonschema, so `tan build` fails -- matches
-          # pr-getting-started-aen801.yml's own venv activation.
-          source ../.venv/bin/activate
-          tan build --project examples/peripheral-io/gpio-button-led --sdk-root "${PWD}"
+        run: tan build --project examples/peripheral-io/gpio-button-led --sdk-root "${PWD}"
 
       - name: Assert a real ELF came out the other end
         working-directory: alp-workspace/alp-sdk
@@ -738,17 +643,7 @@ jobs:
 
       - name: tan build the tan-init-scaffolded project
         working-directory: alp-workspace/alp-sdk
-        env:
-          ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/alp-workspace/zephyr-sdk
-          ZEPHYR_BASE: ${{ github.workspace }}/alp-workspace/zephyr
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Same reason as the curated-example build step above:
-          # each GHA step is a fresh shell, so `west` needs the venv
-          # re-activated here too.
-          source ../.venv/bin/activate
-          tan build --project "${RUNNER_TEMP}/tan-init-smoke"
+        run: tan build --project "${RUNNER_TEMP}/tan-init-smoke"
 
       - name: Assert the tan-init-scaffolded project produced a real ELF too
         shell: bash
