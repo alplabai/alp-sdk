@@ -23,21 +23,12 @@
  * MeraDrpRuntimeWrapper; they need a `tar` that accepts an empty
  * archive (open() extracts the blob with `tar -xf -`).
  *
- * Coverage of the device-absent path: inference_drpai.cpp's open() resolves the DRP-AI
- * reserved-memory arena via a REAL `::open("/dev/drpai0", O_RDWR)` +
- * `::ioctl(..., DRPAI_GET_DRPAI_AREA, ...)` (see its own
- * "_drpai_mem_start" doc comment) -- a genuine host syscall, not
- * something a header fake can intercept. No CI runner (and no dev
- * host) has /dev/drpai0, so that call always fails with ENOENT and
- * open() always returns ALP_ERR_IO before ever constructing a
- * MeraDrpRuntimeWrapper, regardless of what the fake class does. That
- * is not a gap in this test: "the device is absent" -> ALP_ERR_IO,
- * not a crash or a guess, IS the documented contract
- * (_drpai_errno_to_status's own comment: "ENOENT ... is what lets a
- * caller tell 'no DRP-AI on this board' from 'busy, retry'"), and it is
- * exactly what these tests exercise for real, with no mocking needed.
- * What these tests do NOT reach: LoadModel()/GetInputInfo()/Run() and
- * the tar-staging path, all of which sit behind that same device probe.
+ * Coverage of the prerequisite path (issue #3179): with the default fake,
+ * /dev/drpai0 is absent (ENOENT), so open() returns ALP_ERR_NOSUPPORT
+ * before it constructs a MeraDrpRuntimeWrapper.  The same status covers a
+ * node or lock file the user may not open and a missing memory-manager
+ * node behind a failed LoadModel(); ALP_ERR_IO stays for a broken model.
+ * Each case also checks that stderr names the failing path.
  *
  * Build with:
  *   cmake -B build -DALP_OS=yocto -DALP_BUILD_TESTS=ON
@@ -49,6 +40,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -126,38 +118,81 @@ void test_open_rejects_zero_model_size()
 	ALP_ASSERT_NULL(h.be_state);
 }
 
-/* Test 2: with a well-formed cfg, open() still fails cleanly -- no
- * /dev/drpai0 exists on this host, so _drpai_mem_start() hits ENOENT and
- * open() returns ALP_ERR_IO without allocating be_state.  This is the
- * "no DRP-AI on this board" contract from _drpai_errno_to_status's own
- * doc comment, exercised for real (no fake needed for this path). */
+/* Run alp_inference_drpai_open() and return what it wrote to stderr. */
+std::string
+open_capturing_stderr(struct alp_inference *h, const alp_inference_config_t *cfg, alp_status_t *rc)
+{
+	FILE *tmp = std::tmpfile();
+	ALP_ASSERT_TRUE(tmp != nullptr);
+	std::fflush(stderr);
+	const int saved = ::dup(STDERR_FILENO);
+	::dup2(::fileno(tmp), STDERR_FILENO);
+
+	*rc = alp_inference_drpai_open(h, cfg);
+
+	std::fflush(stderr);
+	::dup2(saved, STDERR_FILENO);
+	::close(saved);
+	std::rewind(tmp);
+	std::string text;
+	char        buf[256];
+	size_t      n;
+	while ((n = std::fread(buf, 1, sizeof buf, tmp)) > 0) {
+		text.append(buf, n);
+	}
+	std::fclose(tmp);
+	return text;
+}
+
+bool contains(const std::string &text, const std::string &what)
+{
+	return text.find(what) != std::string::npos;
+}
+
+std::string errno_text(int err)
+{
+	return "(errno " + std::to_string(err) + ")";
+}
+
+/* Test 2: with a well-formed cfg, open() still fails cleanly when
+ * /dev/drpai0 is absent (ENOENT): ALP_ERR_NOSUPPORT, no be_state, and the
+ * node and errno on stderr (issue #3179). */
 void test_open_fails_cleanly_when_device_absent()
 {
 	struct alp_inference   h   = {};
 	alp_inference_config_t cfg = base_cfg();
+	alp_status_t           rc  = ALP_OK;
 
-	alp_status_t rc = alp_inference_drpai_open(&h, &cfg);
+	const std::string log = open_capturing_stderr(&h, &cfg, &rc);
 
-	ALP_ASSERT_EQ_INT(rc, ALP_ERR_IO);
+	ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
 	ALP_ASSERT_NULL(h.be_state);
+	ALP_ASSERT_TRUE(contains(log, "missing DRP-AI prerequisite /dev/drpai0"));
+	ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
 }
 
 /* Test 2b: DRP-AI3 is one unit -- accel_unit_mask 0 (default) and 0x1 pass the
- * mask gate (and then hit the absent device -> IO); anything else is
- * NOSUPPORT before the device is touched. */
+ * mask gate (and then log the absent device); anything else is refused before
+ * the device is touched, so nothing is logged about it. */
 void test_open_accel_unit_mask_is_zero_or_one()
 {
 	struct alp_inference   h   = {};
 	alp_inference_config_t cfg = base_cfg();
 
 	for (uint32_t mask : { 0x2u, 0x3u, 0x80000000u }) {
-		cfg.accel_unit_mask = mask;
-		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_ERR_NOSUPPORT);
+		cfg.accel_unit_mask   = mask;
+		alp_status_t      rc  = ALP_OK;
+		const std::string log = open_capturing_stderr(&h, &cfg, &rc);
+		ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
 		ALP_ASSERT_NULL(h.be_state);
+		ALP_ASSERT_TRUE(!contains(log, "/dev/drpai0"));
 	}
 	for (uint32_t mask : { 0x0u, 0x1u }) {
-		cfg.accel_unit_mask = mask;
-		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_ERR_IO);
+		cfg.accel_unit_mask   = mask;
+		alp_status_t      rc  = ALP_OK;
+		const std::string log = open_capturing_stderr(&h, &cfg, &rc);
+		ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
+		ALP_ASSERT_TRUE(contains(log, "/dev/drpai0"));
 	}
 }
 
@@ -538,23 +573,106 @@ void test_close_on_null_state_is_noop()
 
 } /* namespace */
 
-/* Test 2j: an unopenable lock file fails the open (ALP_ERR_IO) instead of
- * falling back to another path, where a second process could lock a
- * different file and break the one-process-per-board rule. */
+/* Test 2j: an unopenable lock file fails the open (ALP_ERR_NOSUPPORT, with
+ * the path on stderr) instead of falling back to another path, where a second
+ * process could lock a different file and break the one-process-per-board
+ * rule.  An errno that is not "missing or not permitted" stays ALP_ERR_IO. */
 void test_unopenable_lock_fails_open()
 {
 	fake_device(16 * kMiB);
 	alp_inference_config_t cfg   = tar_cfg();
 	struct alp_inference   inf   = {};
 	const char            *saved = alp_drpai::g_lock_dir;
+	alp_status_t           rc    = ALP_OK;
 
 	alp_drpai::g_lock_dir = "/nonexistent-alp-lock-dir";
-	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&inf, &cfg), ALP_ERR_IO);
+	std::string log       = open_capturing_stderr(&inf, &cfg, &rc);
+	ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
 	ALP_ASSERT_NULL(inf.be_state);
+	ALP_ASSERT_TRUE(
+	    contains(log, "missing DRP-AI prerequisite /nonexistent-alp-lock-dir/drpai.lock"));
+	ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
+
+	alp_drpai::g_lock_dir = "/dev/null"; /* not a directory: ENOTDIR */
+	log                   = open_capturing_stderr(&inf, &cfg, &rc);
+	ALP_ASSERT_EQ_INT(rc, ALP_ERR_IO);
+	ALP_ASSERT_TRUE(contains(log, "cannot use /dev/null/drpai.lock"));
+	ALP_ASSERT_TRUE(contains(log, errno_text(ENOTDIR)));
 	alp_drpai::g_lock_dir = saved;
 
 	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&inf, &cfg), ALP_OK); /* nothing leaked */
 	alp_inference_drpai_close(&inf);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2k (issue #3179): errno of the /dev/drpai0 open -> status.  A driver
+ * or permission problem is a missing prerequisite, a contended driver keeps
+ * its retryable status and is not logged, anything else is ALP_ERR_IO. */
+void test_driver_open_errno_maps_to_status()
+{
+	const struct {
+		int          err;
+		alp_status_t want;
+		bool         logged;
+	} cases[] = {
+		{ EACCES, ALP_ERR_NOSUPPORT, true }, /* user not in the drpai group */
+		{ EPERM, ALP_ERR_NOSUPPORT, true },    { ENODEV, ALP_ERR_NOSUPPORT, true },
+		{ ENXIO, ALP_ERR_NOSUPPORT, true },    { EIO, ALP_ERR_IO, true },
+		{ ETIMEDOUT, ALP_ERR_TIMEOUT, false }, { EINPROGRESS, ALP_ERR_BUSY, false },
+	};
+	fake_device(16 * kMiB);
+	alp_inference_config_t cfg = tar_cfg();
+	for (const auto &c : cases) {
+		struct alp_inference h          = {};
+		alp_status_t         rc         = ALP_OK;
+		drpai_test::g_status_open_errno = c.err;
+		const std::string log           = open_capturing_stderr(&h, &cfg, &rc);
+		ALP_ASSERT_EQ_INT(rc, c.want);
+		ALP_ASSERT_NULL(h.be_state);
+		ALP_ASSERT_TRUE(contains(log, "/dev/drpai0") == c.logged);
+		ALP_ASSERT_TRUE(contains(log, errno_text(c.err)) == c.logged);
+	}
+	drpai_test::g_status_open_errno = 0;
+	drpai_test::g_device_present    = false;
+}
+
+/* Test 2l (issue #3179): LoadModel() returns a bare false.  With a
+ * memory-manager node missing that is ALP_ERR_NOSUPPORT naming the node; with
+ * every node usable it is a model problem, ALP_ERR_IO.  A missing node alone
+ * does not refuse a model that loads. */
+void test_load_failure_names_missing_mmngr_node()
+{
+	fake_device(16 * kMiB);
+	alp_inference_config_t cfg      = tar_cfg();
+	struct alp_inference   h        = {};
+	alp_status_t           rc       = ALP_OK;
+	const char            *saved[2] = { alp_drpai::g_mmngr_nodes[0], alp_drpai::g_mmngr_nodes[1] };
+
+	alp_drpai::g_mmngr_nodes[0] = "/dev/null";
+	alp_drpai::g_mmngr_nodes[1] = "/nonexistent-alp-rgnmmbuf";
+	drpai_test::g_load_fails    = true;
+	std::string log             = open_capturing_stderr(&h, &cfg, &rc);
+	ALP_ASSERT_EQ_INT(rc, ALP_ERR_NOSUPPORT);
+	ALP_ASSERT_NULL(h.be_state);
+	ALP_ASSERT_TRUE(contains(log, "missing DRP-AI prerequisite /nonexistent-alp-rgnmmbuf"));
+	ALP_ASSERT_TRUE(contains(log, errno_text(ENOENT)));
+
+	drpai_test::g_load_fails = false;
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&h, &cfg), ALP_OK);
+	alp_inference_drpai_close(&h);
+
+	alp_drpai::g_mmngr_nodes[1] = "/dev/null";
+	drpai_test::g_load_fails    = true;
+	log                         = open_capturing_stderr(&h, &cfg, &rc);
+	ALP_ASSERT_EQ_INT(rc, ALP_ERR_IO);
+	ALP_ASSERT_NULL(h.be_state);
+	ALP_ASSERT_TRUE(contains(log, "LoadModel failed"));
+	ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
+
+	ALP_ASSERT_TRUE(!lock_is_held_by_others()); /* the failed opens let go */
+	drpai_test::g_load_fails     = false;
+	alp_drpai::g_mmngr_nodes[0]  = saved[0];
+	alp_drpai::g_mmngr_nodes[1]  = saved[1];
 	drpai_test::g_device_present = false;
 }
 
@@ -576,6 +694,8 @@ int main(void)
 	test_invoke_reports_driver_job_status();
 	test_one_drpai_process_per_board();
 	test_unopenable_lock_fails_open();
+	test_driver_open_errno_maps_to_status();
+	test_load_failure_names_missing_mmngr_node();
 	test_num_inputs_outputs_zero_when_not_open();
 	test_get_input_output_not_ready_when_not_open();
 	test_invoke_not_ready_when_not_open();

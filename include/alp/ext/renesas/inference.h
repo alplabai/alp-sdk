@@ -33,7 +33,18 @@
  *      handles inside one process are fine.  The directory is created at
  *      boot by the image (group-writable, the group of the image's DRP-AI
  *      access rule); there is no fallback path, so if the lock file cannot be
- *      opened the open fails with @ref ALP_ERR_IO.
+ *      opened the open fails (see the next paragraph).
+ *
+ * @par Missing DRP-AI3 prerequisite
+ *      @ref alp_inference_open on a DRP-AI3 model returns NULL with
+ *      @ref ALP_ERR_NOSUPPORT when `/dev/drpai0` or the lock file is missing
+ *      or not accessible to the calling user, or when the model load fails
+ *      while `/dev/rgnmm` or `/dev/rgnmmbuf` is.  The image or the user's
+ *      groups must change, not the model.  The path and `errno` are printed
+ *      on stderr, which also tells this apart from a build without the DRP-AI
+ *      backend and from an `accel_unit_mask` with any bit other than bit 0
+ *      set (same status, nothing printed).  @ref ALP_ERR_IO means the model
+ *      itself did not load, or another device or file error.
  *
  * @par ABI status: [ABI-EXPERIMENTAL]
  *      Header lands ahead of the vendor pack body; every function

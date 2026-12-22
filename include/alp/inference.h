@@ -252,10 +252,14 @@ typedef struct {
  *         a model that doesn't fit is refused rather than opened with
  *         a silently-truncated shape; on the ONNX Runtime / TFLM
  *         backends, a tensor dim too large for the @c shape slots'
- *         @c uint16_t type; or, on the DEEPX DX-M1 backend, a model
- *         with more input tensors than the backend can stage),
+ *         @c uint16_t type; on the DEEPX DX-M1 backend, a model
+ *         with more input tensors than the backend can stage; or, on the
+ *         Renesas DRP-AI3 backend, a device node or lock file that is
+ *         missing or not accessible to this user -- its path and errno
+ *         are printed on stderr),
  *         ALP_ERR_NOMEM (handle-pool or arena allocation failure), or
- *         ALP_ERR_IO (backend's tensor-arena allocation failed).
+ *         ALP_ERR_IO (backend's tensor-arena allocation failed, or the
+ *         DRP-AI3 runtime could not load the model).
  */
 alp_inference_t *alp_inference_open(const alp_inference_config_t *cfg);
 
