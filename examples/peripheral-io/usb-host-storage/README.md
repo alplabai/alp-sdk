@@ -15,8 +15,13 @@ of that test.  The controller is at `0x48200000` / IRQ 101, from the Alif DFP
 `soc.h` (AE402FA0E5597).
 
 Zephyr has no mass-storage host class, so this example ends at the enumerated
-device: it does not read the disk.  The driver has one root port and no hub
-support.
+device: it does not read the disk.  Devices behind a hub need `CONFIG_USBH_HUB_CLASS=y`;
+the driver supports them, but no test covers that yet.
+
+The controller does not reach the DTCM of the core, so `boards/*.overlay` moves the
+RAM of the image to SRAM0.  The EVK does not report a plugged-in device to the
+controller either: the driver looks for one when the host is enabled, and does not
+notice when it is removed.
 
 ## Build
 

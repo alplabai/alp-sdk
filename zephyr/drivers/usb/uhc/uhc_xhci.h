@@ -39,6 +39,8 @@ struct uhc_xhci_quirks {
 	int (*init)(const struct device *dev);
 	/** Undo init() */
 	int (*shutdown)(const struct device *dev);
+	/** The PHY may not see VBUS, so PORTSC.CCS can stay 0 with a device plugged in */
+	bool no_connect_detect;
 	/** Translate a CPU address to the address the controller's DMA has to use */
 	uint64_t (*dma_addr)(const void *ptr);
 };
@@ -138,6 +140,12 @@ struct uhc_xhci_data {
 	uint8_t ctx_size;
 	bool connected;
 	bool suspended;
+	/* Try to reach a device once although the port does not report one */
+	bool assume_device;
+	/* The connected device was assumed, so its removal is not reported either */
+	bool assumed;
+	/* The last port reset failed, wait for another device */
+	bool port_failed;
 	/* It did not answer or reported a bus error, see controller_died() */
 	bool dead;
 };

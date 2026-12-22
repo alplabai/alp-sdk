@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The USB controller reads its rings and the transfer buffers by DMA, which does
+ * not reach the DTCM that this board uses as RAM.  Run from SRAM0 instead.
+ */
+/ {
+	chosen {
+		zephyr,sram = &sram0;
+	};
+};

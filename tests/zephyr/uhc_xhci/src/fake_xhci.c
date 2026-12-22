@@ -94,6 +94,9 @@ static struct {
 	struct uvb_packet     *pkt;
 	bool                   ignore_command;
 	bool                   hung; /* since the last ignored command */
+	bool                   ignore_halt;
+	bool                   hide_connection;
+	bool                   fail_port_resets;
 	fake_xhci_responder_t  responder;
 	struct fake_xhci_stats stats;
 	uint32_t               errors;
@@ -145,6 +148,21 @@ void fake_xhci_ignore_next_command(void)
 {
 	hc.ignore_command = true;
 	hc.hung           = true;
+}
+
+void fake_xhci_ignore_halt(void)
+{
+	hc.ignore_halt = true;
+}
+
+void fake_xhci_hide_connection(bool hide)
+{
+	hc.hide_connection = hide;
+}
+
+void fake_xhci_fail_port_resets(bool fail)
+{
+	hc.fail_port_resets = fail;
 }
 
 /* --- Memory and events --------------------------------------------------- */
@@ -620,7 +638,6 @@ static bool bus_set_address(uint8_t slot_id, uint8_t addr)
 		len = 0;
 		switch (transact(slot_id, UVB_REQUEST_DATA, USB_CONTROL_EP_IN, NULL, &len)) {
 		case UVB_REPLY_ACK:
-			k_msleep(2); /* the device may take this long to switch */
 			return true;
 		case UVB_REPLY_NACK:
 			k_sleep(TICK);
@@ -694,6 +711,7 @@ static uint32_t cmd_ep(uint8_t slot_id, uint8_t dci, uint32_t type, uint64_t par
 		if (ep->state != EP_HALTED) return CC_CONTEXT_STATE;
 		break;
 	default: /* Set TR Dequeue Pointer */
+		if (ep->state == EP_RUNNING) VIOLATION("endpoint %u moved while it runs", dci);
 		if (ep->state != EP_STOPPED && ep->state != EP_ERROR) return CC_CONTEXT_STATE;
 		ep->deq  = (struct ring_pos){ .addr = param & ~0xFull, .dcs = param & 1 };
 		ep->done = 0;
@@ -731,6 +749,10 @@ static uint32_t run_command(const struct xhci_trb *trb, uint8_t *slot_id)
 
 	switch (type) {
 	case XHCI_TRB_TYPE_DISABLE_SLOT:
+		for (dci = 1; dci < 32; dci++) {
+			if (ep_is_busy(&hc.slot[*slot_id].ep[dci]))
+				VIOLATION("slot disabled with endpoint %u busy", dci);
+		}
 		memset(&hc.slot[*slot_id], 0, sizeof(hc.slot[0]));
 		return XHCI_CC_SUCCESS;
 	case XHCI_TRB_TYPE_ADDRESS_DEVICE:
@@ -835,6 +857,8 @@ static void usbcmd_write(uint32_t val)
 {
 	if (val & USBCMD_RS) {
 		hc.usbsts &= ~USBSTS_HCH;
+	} else if (hc.ignore_halt) {
+		return;
 	} else {
 		if (!hc.hung && fake_xhci_first_slot() != 0) VIOLATION("stopped with a slot enabled");
 		hc.usbsts |= USBSTS_HCH;
@@ -976,6 +1000,9 @@ uint32_t fake_xhci_read32(uintptr_t addr)
 	case CAPLENGTH + 0x18:
 		return hc.cmd_running ? BIT(3) : 0;
 	case CAPLENGTH + 0x400:
+		if (hc.hide_connection) {
+			return hc.portsc & ~(PORTSC_CCS | PORTSC_CSC | PORTSC_PED | GENMASK(13, 10));
+		}
 		return hc.portsc;
 	default:
 		VIOLATION("read of register 0x%x", offset);
@@ -989,7 +1016,7 @@ static void run_port(void)
 {
 	if ((hc.portsc & PORTSC_PR) && k_uptime_get() >= hc.reset_done) {
 		hc.portsc &= ~(PORTSC_PR | PORTSC_PLS_MASK | GENMASK(13, 10));
-		hc.portsc |= PORTSC_PED | PORTSC_PRC | PORTSC_SPEED(hc.speed);
+		hc.portsc |= (hc.fail_port_resets ? 0 : PORTSC_PED) | PORTSC_PRC | PORTSC_SPEED(hc.speed);
 		post_port_event();
 	}
 }
@@ -1041,7 +1068,9 @@ static int fake_init(const struct device *dev)
 	/* A core reset forgets everything but the state of the port */
 	memset(hc.slot, 0, sizeof(hc.slot));
 	hc.erdp           = 0;
+	hc.usbcmd         = 0;
 	hc.usbsts         = USBSTS_HCH;
+	hc.ignore_halt    = false;
 	hc.cmd_running    = false;
 	hc.ignore_command = false;
 	hc.hung           = false;
@@ -1055,9 +1084,10 @@ static int fake_shutdown(const struct device *dev)
 }
 
 static const struct uhc_xhci_quirks fake_quirks = {
-	.init     = fake_init,
-	.shutdown = fake_shutdown,
-	.dma_addr = to_bus,
+	.no_connect_detect = true,
+	.init              = fake_init,
+	.shutdown          = fake_shutdown,
+	.dma_addr          = to_bus,
 };
 
 static int fake_reset(void)

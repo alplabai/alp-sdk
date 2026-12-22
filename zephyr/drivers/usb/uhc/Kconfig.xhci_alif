@@ -10,6 +10,11 @@ config UHC_XHCI
 
 if UHC_XHCI
 
+# Every transfer of the pool can complete at once, for example on unplugging. The
+# host stack loses the completions that do not fit into its queue.
+configdefault USBH_MAX_UHC_MSG
+	default 32
+
 config UHC_XHCI_EP_COUNT
 	int "Number of endpoints in use at the same time"
 	range 2 124
@@ -62,5 +67,9 @@ config UHC_XHCI_ALIF
 	help
 	  USB 2.0 host driver for the DWC3-family controller of the Alif Ensemble.
 
-	  Tested on native_sim with a model of the controller. Not tested with a
-	  USB device on Ensemble hardware yet.
+	  Tested on native_sim with a model of the controller. Do NOT enable this
+	  driver in production until a USB device has been enumerated on Ensemble
+	  hardware.
+
+	  The driver's memory has to be in SRAM0, the controller does not reach DTCM.
+	  Set zephyr,sram = &sram0 in a devicetree overlay.

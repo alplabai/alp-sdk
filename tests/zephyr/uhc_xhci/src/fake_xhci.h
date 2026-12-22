@@ -51,5 +51,11 @@ struct fake_xhci_slot_info fake_xhci_slot(uint8_t slot_id);
 void                       fake_xhci_set_responder(fake_xhci_responder_t responder);
 /* Swallow the next command, as a hung controller would. */
 void fake_xhci_ignore_next_command(void);
+/* Keep running when the driver stops the controller, until a core reset. */
+void fake_xhci_ignore_halt(void);
+/* Do not report the device in PORTSC, as a PHY that does not see VBUS. */
+void fake_xhci_hide_connection(bool hide);
+/* End port resets without an enabled port. */
+void fake_xhci_fail_port_resets(bool fail);
 
 #endif /* FAKE_XHCI_H */

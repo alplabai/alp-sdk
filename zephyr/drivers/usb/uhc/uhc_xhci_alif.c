@@ -136,11 +136,21 @@ static int uhc_xhci_alif_init(const struct device *dev)
 	uint32_t caps;
 	int err;
 
+	/* The rings are in dev->data. The controller's DMA did not reach DTCM (measured on
+	 * Ensemble E8), and every command would time out.
+	 */
+	if (IN_RANGE((uintptr_t)uhc_get_private(dev), tcm_map.dtcm_base,
+		     tcm_map.dtcm_base + tcm_map.dtcm_size - 1)) {
+		LOG_ERR("USB needs its memory in SRAM0: set zephyr,sram = &sram0 in an overlay");
+		return -ENOTSUP;
+	}
+
 	/* An access to the controller without its clock is a bus fault */
 	update_reg(CLKCTL_PERIPH_CLK_ENA, 0, CLKCTL_PERIPH_CLK_ENA_USB);
 
-	/* The E1M EVK does not connect VBUS of the USB connector to the PHY, so the
-	 * port would never report a connection. Declare the device as attached.
+	/* The E1M EVK does not connect VBUS of the USB connector to the PHY. This bit
+	 * declares the device as attached, but the port has not reported a connection
+	 * with it either (measured on E1M-AEN803), see no_connect_detect below.
 	 */
 	update_reg(CLKCTL_USB_CTRL1, 0, CLKCTL_USB_CTRL1_PERM_ATTACH);
 
@@ -199,6 +209,7 @@ static int uhc_xhci_alif_shutdown(const struct device *dev)
 static const struct uhc_xhci_quirks uhc_xhci_alif_quirks = {
 	.init = uhc_xhci_alif_init,
 	.shutdown = uhc_xhci_alif_shutdown,
+	.no_connect_detect = true,
 	.dma_addr = uhc_xhci_alif_dma_addr,
 };
 

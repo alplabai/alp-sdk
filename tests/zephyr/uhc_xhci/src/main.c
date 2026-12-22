@@ -171,6 +171,23 @@ static void respond_on(uint8_t ep, uint32_t limit)
 	fake_xhci_set_responder(responder);
 }
 
+/* Disable the host, bring it back and find the device again. */
+static void restart_host(bool shutdown)
+{
+	zassert_ok(usbh_disable(&host));
+	k_msleep(5);
+	zassert_is_null(usbh_device_get_any(&host), "the host stack kept the device");
+	if (shutdown) {
+		zassert_ok(usbh_shutdown(&host));
+		zassert_ok(usbh_init(&host));
+	}
+	zassert_ok(usbh_enable(&host));
+	k_sleep(ENUMERATION);
+	udev = usbh_device_get_any(&host);
+	zassert_not_null(udev, "not enumerated again");
+	zassert_ok(usbh_device_interface_set(udev, 0, 1, false));
+}
+
 /* --- Fixture ------------------------------------------------------------- */
 
 static void *setup(void)
@@ -453,7 +470,7 @@ ZTEST(uhc_xhci, test_controller_that_ignores_a_command)
 	check_loopback(7);
 }
 
-ZTEST(uhc_xhci, test_controller_that_does_not_stop_an_endpoint)
+static void check_hung_controller(bool ignore_halt)
 {
 	uint8_t              in = find_ep(USB_EP_TYPE_BULK, true);
 	struct uhc_transfer *xfer[2];
@@ -466,6 +483,7 @@ ZTEST(uhc_xhci, test_controller_that_does_not_stop_an_endpoint)
 
 	/* The cancelled transfer finishes while the driver waits for Stop Endpoint */
 	fake_xhci_ignore_next_command();
+	if (ignore_halt) fake_xhci_ignore_halt();
 	zassert_ok(usbh_xfer_dequeue(udev, xfer[0]));
 	bus_limit = 64;
 	wait_completion();
@@ -494,6 +512,87 @@ ZTEST(uhc_xhci, test_controller_that_does_not_stop_an_endpoint)
 	zassert_not_null(udev, "not enumerated again");
 	zassert_ok(usbh_device_interface_set(udev, 0, 1, false));
 	check_loopback(9);
+}
+
+ZTEST(uhc_xhci, test_controller_that_does_not_stop_an_endpoint)
+{
+	check_hung_controller(false);
+}
+
+ZTEST(uhc_xhci, test_controller_that_does_not_halt)
+{
+	check_hung_controller(true);
+}
+
+ZTEST(uhc_xhci, test_cancel_right_after_a_cancel)
+{
+	uint8_t              in = find_ep(USB_EP_TYPE_BULK, true);
+	struct uhc_transfer *xfer[3];
+
+	respond_on(in, 0);
+	for (int i = 0; i < 3; i++) {
+		xfer[i] = submit(in, 64, i);
+	}
+	k_msleep(2);
+	/* The endpoint may not run again yet when the second one arrives */
+	for (int i = 0; i < 2; i++) {
+		zassert_ok(usbh_xfer_dequeue(udev, xfer[i]));
+		wait_completion();
+		zassert_equal(xfer[i]->err, -ECONNRESET);
+	}
+	bus_limit = 64;
+	wait_completion();
+	zassert_ok(xfer[2]->err);
+	zassert_equal(xfer[2]->buf->len, 64);
+	for (int i = 0; i < 3; i++) {
+		release(xfer[i]);
+	}
+}
+
+ZTEST(uhc_xhci, test_disable_with_a_device)
+{
+	uint8_t              in   = find_ep(USB_EP_TYPE_BULK, true);
+	struct uhc_transfer *xfer = submit(in, 64, 0);
+
+	/* Finish the answers that the device has ready, then leave one waiting */
+	wait_completion();
+	release(xfer);
+	for (int i = 0; i <= CONFIG_USBH_USB_DEVICE_MAX; i++) {
+		respond_on(in, 0);
+		xfer = submit(in, 64, 0);
+		k_msleep(2);
+		restart_host(i % 2 != 0);
+		wait_completion();
+		zassert_equal(xfer->err, -ENODEV);
+		release(xfer);
+	}
+	fake_xhci_set_responder(NULL);
+	check_loopback(10);
+}
+
+ZTEST(uhc_xhci, test_port_that_reports_no_device)
+{
+	/* Without a speed from the port, the driver can only assume full speed */
+	Z_TEST_SKIP_IFNDEF(CONFIG_TEST_FULL_SPEED);
+	fake_xhci_hide_connection(true);
+	restart_host(false);
+	check_loopback(11);
+	fake_xhci_hide_connection(false);
+	restart_host(false);
+}
+
+ZTEST(uhc_xhci, test_port_reset_that_fails)
+{
+	uint32_t resets;
+
+	zassert_ok(usbh_disable(&host));
+	resets = fake_xhci_stats()->port_resets;
+	fake_xhci_fail_port_resets(true);
+	zassert_ok(usbh_enable(&host));
+	k_sleep(K_SECONDS(2));
+	fake_xhci_fail_port_resets(false);
+	zassert_equal(fake_xhci_stats()->port_resets, resets + 1, "the driver keeps trying");
+	restart_host(false);
 }
 
 ZTEST(uhc_xhci, test_unplug_and_plug_in_again)

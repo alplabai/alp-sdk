@@ -25,8 +25,9 @@
 #include <alp/chips/cc3501e.h>
 #include "cc3501e_bridge.h"
 
+/* EVK_USB2_CONNECTOR.  1 routes to the M.2 slot (EVK_USB2_M2E_KEY). */
 #ifndef USB2_SEL_LVL
-#define USB2_SEL_LVL 1
+#define USB2_SEL_LVL 0
 #endif
 #define CC3501E_USB2_SELECT_PAD 2u
 
@@ -55,6 +56,7 @@ volatile struct {
 	uint32_t speed;      /* enum usb_device_speed */
 	uint16_t vid;
 	uint16_t pid;
+	uint32_t portsc; /* root port at the end: bit 0 device, bit 1 enabled, 13:10 speed */
 } g_usbdev __attribute__((used)) = { .magic = 0x55534456u, .init = -1, .enable = -1 };
 
 USBH_CONTROLLER_DEFINE(usb_host, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
@@ -134,7 +136,14 @@ int main(void)
 		return 0;
 	}
 
-	if (k_sem_take(&device_found, K_SECONDS(10)) == 0) {
+	int found = k_sem_take(&device_found, K_SECONDS(10));
+
+	/* The operational registers start behind the capability registers */
+	const uintptr_t base = DT_REG_ADDR(DT_NODELABEL(zephyr_uhc0));
+
+	g_usbdev.portsc = sys_read32(base + (sys_read32(base) & 0xFFu) + 0x400u);
+	printk("PORTSC 0x%08x\n", g_usbdev.portsc);
+	if (found == 0) {
 		printk("RESULT PASS: device enumerated on J13\n");
 	} else {
 		printk("RESULT FAIL: no device enumerated on J13 in 10 s\n");

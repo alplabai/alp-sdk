@@ -133,6 +133,16 @@ LOG_MODULE_REGISTER(uhc_xhci, CONFIG_UHC_DRIVER_LOG_LEVEL);
 #define PORT_RESUME_MS			30	/* USB 2.0, 7.1.7.7: at least 20 ms */
 #define PORT_LINK_TIMEOUT_MS		20
 
+#define SET_ADDRESS_RECOVERY_MS		2	/* USB 2.0, 9.2.6.3 */
+#define STOP_RETRIES			3
+#define EP_STATE_MASK			0x7
+#define EP_STATE_RUNNING		1
+#define EP_STATE_STOPPED		3
+
+/* All transfers can be returned at once, and the host stack drops what does not fit */
+BUILD_ASSERT(CONFIG_USBH_MAX_UHC_MSG > CONFIG_UHC_XFER_COUNT,
+	     "CONFIG_USBH_MAX_UHC_MSG has to be larger than CONFIG_UHC_XFER_COUNT");
+
 #define EVT_PORT			BIT(0)
 #define EVT_XFER			BIT(1)
 #define EVT_CANCEL			BIT(2)
@@ -220,6 +230,8 @@ static int cc_to_errno(uint8_t cc)
 		return -ENOMEM;
 	case XHCI_CC_BANDWIDTH:
 		return -ENOSPC;
+	case XHCI_CC_CONTEXT_STATE:
+		return -EALREADY;
 	default:
 		return -EIO;
 	}
@@ -242,12 +254,16 @@ static void cmd_ring_start(const struct device *dev)
  */
 static void controller_died(const struct device *dev)
 {
+	const struct uhc_xhci_config *config = dev->config;
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 
 	priv->dead = true;
 	op_write(priv, XHCI_USBCMD, 0);
 	if (wait_halted(priv, true) != 0) {
-		LOG_ERR("Controller does not halt");
+		LOG_ERR("Controller does not halt, resetting it");
+		if (config->quirks->init(dev) != 0) {
+			LOG_ERR("Failed to reset the controller");
+		}
 	}
 
 	k_event_post(&priv->events, EVT_DEAD);
@@ -619,6 +635,39 @@ static uint8_t *output_ctx(struct uhc_xhci_data *priv, const struct uhc_xhci_dev
 	return priv->dev_ctx[ARRAY_INDEX(priv->devs, xdev)];
 }
 
+/* Make the controller let go of an endpoint's buffers. Events of transfers that
+ * finished before are handled when this returns.
+ */
+static void ep_stop(const struct device *dev, const struct uhc_xhci_dev *xdev,
+		    const struct uhc_xhci_ep *ep)
+{
+	struct uhc_xhci_data *priv = uhc_get_private(dev);
+	uint32_t *ctx = (uint32_t *)&output_ctx(priv, xdev)[ep->dci * priv->ctx_size];
+	uint32_t state = EP_STATE_STOPPED;
+
+	/* The command is refused if the endpoint does not run. That includes an endpoint
+	 * whose doorbell was just rung and which starts a moment later, so ask again.
+	 */
+	for (int i = 0; i < STOP_RETRIES && ep->deq != ep->ring.enqueue; i++) {
+		if (cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT) != -EALREADY) {
+			return;
+		}
+
+		sys_cache_data_invd_range(ctx, priv->ctx_size);
+		state = *(volatile uint32_t *)ctx & EP_STATE_MASK;
+		if (state != EP_STATE_RUNNING && state != EP_STATE_STOPPED) {
+			return;
+		}
+
+		k_msleep(1);
+	}
+
+	if (state == EP_STATE_RUNNING) {
+		LOG_ERR("Slot %u endpoint %u does not stop", xdev->slot_id, ep->dci);
+		controller_died(dev);
+	}
+}
+
 static uint8_t to_xhci_speed(uint8_t speed)
 {
 	switch (speed) {
@@ -809,10 +858,7 @@ static int ep_drop(const struct device *dev, struct uhc_xhci_dev *xdev, uint32_t
 		}
 
 		drop |= BIT(dci);
-		if (ep->deq != ep->ring.enqueue && !ep->halted) {
-			/* Fails if the last transfer just finished, that is as good */
-			(void)cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT);
-		}
+		ep_stop(dev, xdev, ep);
 	}
 
 	if (drop == 0) {
@@ -871,7 +917,13 @@ static void dev_release(const struct device *dev, struct uhc_xhci_dev *xdev, int
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	k_spinlock_key_t key;
 
-	/* After this the controller does not use the slot's rings and buffers */
+	for (uint8_t dci = XHCI_DCI_EP0; dci < UHC_XHCI_DCI_MAX; dci++) {
+		if (xdev->ep[dci] != NULL) {
+			ep_stop(dev, xdev, xdev->ep[dci]);
+		}
+	}
+
+	/* After this the controller does not use the slot's rings and contexts */
 	(void)cmd_run(dev, 0, XHCI_TRB_TYPE(XHCI_TRB_TYPE_DISABLE_SLOT) |
 		      XHCI_SLOT_ID(xdev->slot_id));
 	priv->dcbaa[xdev->slot_id] = 0;
@@ -1210,10 +1262,13 @@ static int xfer_start(const struct device *dev, const struct uhc_xhci_dev *xdev,
 	sys_dlist_remove(&xfer->node);
 	sys_dlist_append(&priv->active, &xfer->node);
 
-	/* Hand over the whole transfer at once */
+	/* Hand over the whole transfer at once: the first TRB becomes valid after the
+	 * others are in memory.
+	 */
+	sys_cache_data_flush_range(ep->trb, sizeof(ep->trb));
 	barrier_dmem_fence_full();
 	xhci_ring_commit(&ep->ring, td.first);
-	sys_cache_data_flush_range(ep->trb, sizeof(ep->trb));
+	sys_cache_data_flush_range(&ep->trb[td.first], sizeof(ep->trb[0]));
 
 	if (!ep->halted && !priv->suspended) {
 		ring_doorbell(priv, xdev->slot_id, ep->dci);
@@ -1277,6 +1332,7 @@ static bool ctrl_intercept(const struct device *dev, struct uhc_xhci_dev *xdev,
 		*err = dev_address(dev, xdev, mps0, 0);
 		if (*err == 0) {
 			xdev->addr = wValue;
+			k_msleep(SET_ADDRESS_RECOVERY_MS);
 		}
 		return true;
 	case USB_SREQ_SET_CONFIGURATION:
@@ -1460,6 +1516,9 @@ static void ep_restart(struct uhc_xhci_data *priv, const struct uhc_xhci_dev *xd
 /* Turn a TRB of a cancelled transfer into one the controller passes over */
 static void ep_trb_to_noop(struct uhc_xhci_ep *ep, uint32_t idx)
 {
+	ep->trb[idx].param_lo = 0;
+	ep->trb[idx].param_hi = 0;
+	ep->trb[idx].status = 0;
 	ep->trb[idx].control = XHCI_TRB_TYPE(XHCI_TRB_TYPE_NOOP) |
 			       (ep->trb[idx].control & XHCI_TRB_CYCLE);
 	ep->owner[idx] = NULL;
@@ -1478,10 +1537,7 @@ static void ep_cancel(const struct device *dev, struct uhc_xhci_dev *xdev, struc
 	bool at_head = true;
 	k_spinlock_key_t key;
 
-	/* This fails when the endpoint is not running, and then there is nothing to stop.
-	 * Events of transfers that finished before the stop are handled by now.
-	 */
-	(void)cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT);
+	ep_stop(dev, xdev, ep);
 
 	key = k_spin_lock(&priv->lock);
 
@@ -1561,12 +1617,18 @@ static void ep_recover(const struct device *dev, struct uhc_xhci_dev *xdev, stru
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 
-	/* Fails if the error did not halt the endpoint, and then it is not needed. The
-	 * state in the output context can be older than the event, so do not ask it.
-	 */
-	(void)cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_RESET_ENDPOINT);
+	/* The state in the output context can be older than the event, so do not ask it */
+	if (cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_RESET_ENDPOINT) == -EALREADY) {
+		/* The error did not halt the endpoint */
+		ep_stop(dev, xdev, ep);
+	}
+
 	if (cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_SET_TR_DEQUEUE) != 0) {
-		LOG_ERR("Slot %u endpoint %u stays halted", xdev->slot_id, ep->dci);
+		if (!priv->dead) {
+			LOG_ERR("Slot %u endpoint %u stays halted", xdev->slot_id, ep->dci);
+			controller_died(dev);
+		}
+
 		return;
 	}
 
@@ -1602,11 +1664,12 @@ static int port_reset(const struct device *dev)
 	do {
 		k_msleep(1);
 		portsc = op_read(priv, XHCI_PORTSC);
-		if (!(portsc & XHCI_PORTSC_CCS)) {
+		if (!(portsc & XHCI_PORTSC_CCS) && !priv->assumed) {
 			return -ENODEV;
 		}
 
-		if (!(portsc & XHCI_PORTSC_PR) && (portsc & XHCI_PORTSC_PED)) {
+		if (!(portsc & XHCI_PORTSC_PR) &&
+		    ((portsc & XHCI_PORTSC_PED) || priv->assumed)) {
 			k_msleep(PORT_RESET_RECOVERY_MS);
 			return 0;
 		}
@@ -1641,22 +1704,41 @@ static void teardown(const struct device *dev)
 	k_spin_unlock(&priv->lock, key);
 }
 
+/* Return the transfers first, their callbacks use the device */
+static void device_gone(const struct device *dev)
+{
+	struct uhc_xhci_data *priv = uhc_get_private(dev);
+	bool was_connected = priv->connected;
+
+	teardown(dev);
+	if (was_connected) {
+		uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
+	}
+}
+
 static void port_connect(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	enum uhc_event_type type;
+	bool is_reported;
 	int err;
 
 	/* USB 2.0, 7.1.7.3: the connection has to be stable for 100 ms */
 	k_msleep(CONFIG_UHC_XHCI_DEBOUNCE_DELAY_MS);
 	/* Contact bounce is over, a later change means that the device was removed */
 	portsc_write(priv, 0, XHCI_PORTSC_CSC);
-	if (!(op_read(priv, XHCI_PORTSC) & XHCI_PORTSC_CCS)) {
+	is_reported = (op_read(priv, XHCI_PORTSC) & XHCI_PORTSC_CCS) != 0;
+	if (!is_reported && !priv->assume_device) {
 		return;
 	}
 
+	priv->assume_device = false;
+	priv->assumed = !is_reported;
+
 	/* The speed of a USB 2.0 device is known only after a reset (5.4.8) */
 	err = port_reset(dev);
+	/* The end of the reset is a port change too, do not take it for another device */
+	priv->port_failed = (err != 0);
 	if (err != 0) {
 		LOG_ERR("Failed to reset the root port: %d", err);
 		uhc_submit_event(dev, UHC_EVT_ERROR, err);
@@ -1674,7 +1756,14 @@ static void port_connect(const struct device *dev)
 		type = UHC_EVT_DEV_CONNECTED_LS;
 		break;
 	default:
+		if (priv->assumed) {
+			LOG_WRN("Port reports no device, trying a full-speed one");
+			type = UHC_EVT_DEV_CONNECTED_FS;
+			break;
+		}
+
 		LOG_ERR("Unknown port speed");
+		priv->port_failed = true;
 		uhc_submit_event(dev, UHC_EVT_ERROR, -ENOTSUP);
 		return;
 	}
@@ -1686,14 +1775,14 @@ static void port_connect(const struct device *dev)
 static void handle_dead(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
-	bool was_connected = priv->connected;
 
-	priv->dead = true;
-	teardown(dev);
-	uhc_submit_event(dev, UHC_EVT_ERROR, -EIO);
-	if (was_connected) {
-		uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
+	if (!priv->dead) {
+		/* A host system error, reported by the interrupt handler */
+		controller_died(dev);
 	}
+
+	device_gone(dev);
+	uhc_submit_event(dev, UHC_EVT_ERROR, -EIO);
 }
 
 /* For disable(). In this thread, so that nothing in it uses a register afterwards */
@@ -1702,7 +1791,7 @@ static void stop_controller(const struct device *dev)
 	const struct uhc_xhci_config *config = dev->config;
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 
-	teardown(dev);
+	device_gone(dev);
 	op_write(priv, XHCI_USBCMD, 0);
 	(void)wait_halted(priv, true);
 	config->irq_disable_func(dev);
@@ -1713,6 +1802,8 @@ static void handle_port(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	uint32_t portsc = op_read(priv, XHCI_PORTSC);
+	bool is_reported = (portsc & XHCI_PORTSC_CCS) != 0;
+	bool has_changed = (portsc & XHCI_PORTSC_CSC) != 0;
 
 	if (priv->dead) {
 		return;
@@ -1725,14 +1816,12 @@ static void handle_port(const struct device *dev)
 	}
 
 	/* A connect change on a connected port is a device that was swapped */
-	if (priv->connected &&
-	    (!(portsc & XHCI_PORTSC_CCS) || (portsc & XHCI_PORTSC_CSC))) {
-		/* Return the transfers first, their callbacks use the device */
-		teardown(dev);
-		uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
+	if (priv->connected && (has_changed || (!is_reported && !priv->assumed))) {
+		device_gone(dev);
 	}
 
-	if (!priv->connected && (portsc & XHCI_PORTSC_CCS)) {
+	if (!priv->connected && (is_reported || priv->assume_device) &&
+	    (has_changed || !priv->port_failed)) {
 		port_connect(dev);
 		return;
 	}
@@ -1789,9 +1878,16 @@ static void handle_suspend(const struct device *dev)
 	/* Endpoints have to be stopped before the port goes to U3 (4.15.1) */
 	ARRAY_FOR_EACH_PTR(priv->devs, xdev) {
 		ARRAY_FOR_EACH(xdev->ep, dci) {
-			if (xdev->ep[dci] != NULL && !xdev->ep[dci]->halted) {
-				(void)cmd_ep(dev, xdev, xdev->ep[dci],
-					     XHCI_TRB_TYPE_STOP_ENDPOINT);
+			struct uhc_xhci_ep *ep = xdev->ep[dci];
+
+			if (ep == NULL || ep->halted) {
+				continue;
+			}
+
+			if (ep->deq != ep->ring.enqueue) {
+				ep_stop(dev, xdev, ep);
+			} else {
+				(void)cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT);
 			}
 		}
 	}
@@ -1948,6 +2044,9 @@ static int uhc_xhci_enable(const struct device *dev)
 	k_event_clear(&priv->events, UINT32_MAX);
 	priv->connected = false;
 	priv->suspended = false;
+	priv->assume_device = config->quirks->no_connect_detect;
+	priv->assumed = false;
+	priv->port_failed = false;
 	priv->event_deq = 0;
 	priv->event_cycle = 1;
 	priv->cmd_addr = 0;
@@ -2015,7 +2114,7 @@ static int uhc_xhci_bus_reset(const struct device *dev)
 	int err;
 
 	/* xHCI cannot reset a port without a device; there is nothing to reset then */
-	if (op_read(priv, XHCI_PORTSC) & XHCI_PORTSC_CCS) {
+	if (priv->assumed || (op_read(priv, XHCI_PORTSC) & XHCI_PORTSC_CCS)) {
 		err = port_reset(dev);
 		if (err != 0) {
 			LOG_ERR("Failed to reset the root port: %d", err);
@@ -2040,6 +2139,10 @@ static int uhc_xhci_bus_suspend(const struct device *dev)
 
 	if (priv->suspended) {
 		return -EALREADY;
+	}
+
+	if (!priv->connected) {
+		return -ENODEV;
 	}
 
 	k_event_post(&priv->events, EVT_SUSPEND);
