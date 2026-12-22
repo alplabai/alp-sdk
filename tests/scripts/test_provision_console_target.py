@@ -470,6 +470,9 @@ def _fast(monkeypatch):
     monkeypatch.setattr(lt, "SYSTEM_POLL_S", 0.0)
     monkeypatch.setattr(Console, "PACE_GAP_S", 0.0)
     monkeypatch.setattr(ct, "BEGIN_WINDOW_S", 0.1)
+    # The marker counter is shared by the whole process and its digits are part of the sent
+    # line, so without a fixed start the byte a seed flips depends on test order (#3264).
+    monkeypatch.setattr(ct, "_marker", 0)
     return lt
 
 
