@@ -716,8 +716,32 @@ What to know before you use it:
   be a DMA buffer outside the memory it needs.
 - **MCUboot** stays on GCC; the alp-sdk Zephyr module fails the
   configure of an MCUboot image that ended up on Clang.
-- **Known failure:** `examples/aen/aen-trace-runner` overflows FLASH by
-  20440 B under Clang.
+- **Image size.**  A Clang image is larger than the same image built
+  with GCC.  Two causes were measured on `examples/aen/aen-evk-demo`
+  for the M55-HE: the picolibc that ships with the Zephyr SDK's LLVM
+  toolchain, and Clang's code generation.  An image linked into the
+  256 KB ITCM can therefore fit with GCC and overflow `FLASH` with
+  Clang.  `aen-evk-demo`, `aen-trace-runner` and
+  `aen-trace-runner/hp_vision` did, by 10216-30900 B, and so did
+  `ai-object-detection-realtime` on the RZ/V2N CM33, by 37509 B of
+  its RAM-resident image.  Each now
+  defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` (`-Oz`) when
+  Clang builds it, in the example's own `Kconfig`, and keeps its GCC
+  setting.  Do the same in your application if a Clang image does not
+  fit:
+
+  ```kconfig
+  choice COMPILER_OPTIMIZATIONS
+  	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && !DEBUG && !COVERAGE
+  endchoice
+
+  source "Kconfig.zephyr"
+  ```
+- **Twister marks an lld overflow as an error.**  Twister recognises
+  only the GNU ld overflow message, so it skips a GCC image that does
+  not fit.  The same image built with Clang, overflowing in lld, is
+  reported as an error.  Pass `--overflow-as-errors` to report both as
+  errors, as the Clang CI job does.
 
 ## 8. Vendor licences when integrating against real silicon
 

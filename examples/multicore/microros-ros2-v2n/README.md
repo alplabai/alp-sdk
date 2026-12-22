@@ -148,11 +148,20 @@ State of this change, precisely:
   is an ADR 0035 bench item 5.
 - **Module patch.** The pinned module has no bring-your-own-transport
   Kconfig choice (its `serial` transport needs a `usart1` node label the
-  V2N M33 board lacks). `m33_sm/patches/` carries two patches:
+  V2N M33 board lacks). `m33_sm/patches/` carries four patches:
   `0001` adds `MICROROS_TRANSPORT_CUSTOM`; `0002` makes the module's colcon
   cross-build and link work on Zephyr 4.4 with picolibc (see
   `docs/upstream/micro-ros-zephyr-4.4.md`, an upstream PR draft for
-  micro-ROS/micro_ros_zephyr_module#158). `m33_sm/CMakeLists.txt` applies
+  micro-ROS/micro_ros_zephyr_module#158). `0003` and `0004` are only for a
+  Clang build (`build.compiler: llvm`, #3200) and change nothing with GCC:
+  `0003` passes Clang's `--target` to the colcon cross-build, and `0004`
+  compiles it against Clang's own sysroot, so that it finds the C library
+  headers. Drop each one once the pinned module passes `--target` itself
+  (`0003`) or stops putting its own directory in `CMAKE_SYSROOT` for the
+  compile (`0004`); a Clang build of `m33_sm` that still configures without
+  it shows when. Even with both, the Clang build stops in `rcutils`
+  (`-Wstrict-prototypes`), as the GCC build does (`-Wunused-parameter`):
+  #3230. `m33_sm/CMakeLists.txt` applies
   every `patches/*.patch` in order to a per-build copy of the module
   (under the build directory, so the shared west checkout is never touched;
   `-DMICROROS_ZEPHYR_MODULE_DIR=<path>` patches that checkout in place

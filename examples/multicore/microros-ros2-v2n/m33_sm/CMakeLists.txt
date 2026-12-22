@@ -45,6 +45,8 @@ endif()
 # Carried patches, applied in order (each file's header says why):
 #   0001  no "bring your own transport" Kconfig choice in the pinned module
 #   0002  the module's colcon cross-build and link on Zephyr 4.4 / picolibc
+#   0003  Clang's --target for that colcon cross-build (build.compiler: llvm)
+#   0004  Clang's own sysroot for that colcon cross-build's compiles
 # Apply each once; already-applied is detected by a reverse check.
 file(GLOB _microros_patches ${CMAKE_CURRENT_SOURCE_DIR}/patches/*.patch)
 list(SORT _microros_patches)

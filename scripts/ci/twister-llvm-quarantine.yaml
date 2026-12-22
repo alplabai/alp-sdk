@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Known failures of the Clang CI job (.github/workflows/pr-twister-llvm.yml),
+# passed to twister with --quarantine-list.  Twister skips each entry and
+# gives the comment as the reason, so any other failure turns a shard red.
+# Each one also fails with GCC.  docs/ci/README.md ("Known failures in the
+# Clang job") lists the same builds; change both together, and remove an
+# entry once its issue is fixed.
+
+- scenarios:
+    - alp_sdk.example.acoustic_anomaly_wind_turbine.aen_build
+    - alp_sdk.example.acoustic_safety_events.aen_build
+    - alp_sdk.examples.audio_wake_word.aen
+  platforms:
+    - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+  comment: "RAM region overflow with GCC and Clang (alp-sdk#3229)"
+
+- scenarios:
+    - alp_sdk.examples.microros_ros2_v2n.m33_sm
+  platforms:
+    - alp_e1m_v2n101_m33_sm/r9a09g056n48gbg/cm33
+  comment: "warnings-as-errors reach micro-ROS rcutils with GCC and Clang (alp-sdk#3230)"

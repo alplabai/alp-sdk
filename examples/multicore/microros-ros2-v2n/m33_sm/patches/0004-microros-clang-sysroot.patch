@@ -1,0 +1,38 @@
+From: Alp Lab AB <contact@alplab.ai>
+Subject: libmicroros: compile the colcon cross-build against Clang's own sysroot
+
+The colcon toolchain file sets CMAKE_SYSROOT to the libmicroros directory,
+and CMake passes it to every compile as --sysroot.  GCC takes picolibc's
+headers from its specs file and does not care.  Clang's bare-metal driver
+looks up the multilib, and with it the C library headers, under the
+sysroot, so with Zephyr's Clang (alp-sdk board.yaml `build.compiler: llvm`)
+the first colcon package failed:
+
+  micro-CDR/src/c/common.c:17:10: fatal error: 'string.h' file not found
+
+When the compiler is Clang, set CMAKE_SYSROOT_COMPILE to the clang-runtimes
+directory next to it, which is where Clang looks when no --sysroot is
+given.  CMAKE_SYSROOT still applies to the find_* root paths.  GCC builds
+are unchanged.  Applies after 0001 to 0003.
+
+Drop it once the pinned module stops putting its own directory in
+CMAKE_SYSROOT for the compile.  A Clang build of m33_sm that still finds
+string.h without it shows when.
+
+---
+--- a/modules/libmicroros/zephyr_toolchain.cmake.in
++++ b/modules/libmicroros/zephyr_toolchain.cmake.in
+@@ -26,5 +26,13 @@
+ set(CMAKE_C_COMPILER @CMAKE_C_COMPILER@)
+ set(CMAKE_CXX_COMPILER @CMAKE_CXX_COMPILER@)
+
++# Clang finds its multilib C library headers under its own sysroot, which
++# CMAKE_SYSROOT above would replace on every compile line.
++get_filename_component(_microros_cc_name "${CMAKE_C_COMPILER}" NAME)
++if(_microros_cc_name MATCHES "^clang")
++  get_filename_component(_microros_cc_dir "${CMAKE_C_COMPILER}" DIRECTORY)
++  set(CMAKE_SYSROOT_COMPILE "${_microros_cc_dir}/../lib/clang-runtimes")
++endif()
++
+ set(CMAKE_C_FLAGS_INIT "@CFLAGS@" CACHE STRING "" FORCE)
+ set(CMAKE_CXX_FLAGS_INIT "@CXXFLAGS@" CACHE STRING "" FORCE)

@@ -332,6 +332,19 @@ if(CONFIG_USE_RZ_FSP_SCI_B_SPI)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi)
+    # hal_renesas's R_BSP_MODULE_START/STOP wrap a `{ ... }` block macro in
+    # parentheses, a GNU statement expression split across two macro
+    # expansions.  Clang rejects that under -Werror
+    # (-Wcompound-token-split-by-macro); GCC has no such warning.  The macros
+    # are vendor headers and expand to the same code either way, so silence
+    # the warning for the two FSP files built here, r_sci_b_spi.c and
+    # r_dmac_b.c below, only (alp-sdk#3200).
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c
+            ${ZEPHYR_HAL_RENESAS_MODULE_DIR}/drivers/rz/fsp/src/rzv/r_dmac_b/r_dmac_b.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
     # SCI7 DMA fast path: the rzv FSP DMAC-B transfer driver.  hal_renesas
     # ships it for rzv2n (src/rzv/r_dmac_b + the SCI7 RXI/TXI trigger events in
     # bsp/mcu/rzv2n/bsp_dmac.h) and does compile it under
@@ -369,6 +382,12 @@ if(CONFIG_USE_RZ_FSP_MHU_B)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # ipc_service backend for the V2N/V2M CM33 <-> A55 rpmsg link, so <alp/rpc.h>
@@ -397,6 +416,12 @@ if(CONFIG_USE_RZ_FSP_WDT_RZV)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # Alif Ensemble ARM MHUv2 inter-core mailbox driver -- vendor-ext,

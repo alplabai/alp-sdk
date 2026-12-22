@@ -12,7 +12,7 @@ reference.
 
 ## Workflows shipped
 
-`.github/workflows/` carries **26** workflow files as of this revision
+`.github/workflows/` carries **27** workflow files as of this revision
 (counted via `ls .github/workflows/*.yml .github/workflows/*.yaml
 2>/dev/null | wc -l`; recount before trusting this number, it moves
 every time a workflow is added or retired).  The table below is a
@@ -34,6 +34,7 @@ then.
 |--------------------------------------------------------------------------------|------------------|------------|------------------------------------------------------------------------------------------------|
 | [`pr-twister.yml`](../../.github/workflows/pr-twister.yml)                        | PR + push to `main` + nightly + manual | active     | On a PR into `dev` or `main`, `scripts/select_checks.py` decides from the changed files: the full suite in 8 shards, or, when it proves no native_sim build input changed, only shard 1's Zephyr-oracle checks. The aggregator `twister · native_sim/native/64` fails unless `select` and the shards both succeeded. Runs on `ubuntu-latest` (no docker container) with `ZEPHYR_TOOLCHAIN_VARIANT=host` so native_sim uses the runner's stock gcc.  west init + west update (cached), twister against `tests/zephyr/**` + `examples/**` on `native_sim/native/64`.  PR fails if any ztest fails. |
 | [`nightly-cloud-sdks.yml`](../../.github/workflows/nightly-cloud-sdks.yml)        | nightly + manual | active     | Not a PR gate and not a required context.  Clones the two `extras-cloud` pins from `west.yml` (AWS IoT Device SDK for Embedded C, Azure SDK for C) and runs `tests/zephyr/cloud_sdks` on `native_sim/native/64`, building the `CONFIG_ALP_AWS_IOT` / `CONFIG_ALP_AZURE_IOT` glue; fails if the test is skipped.  `pr-twister` never fetches the group, so the test skips there. |
+| [`pr-twister-llvm.yml`](../../.github/workflows/pr-twister-llvm.yml)              | nightly + manual + PR (paths) | active (advisory) | Not a required context.  Builds every `examples/**` twister scenario that targets the AEN801/AEN803 M55-HE and M55-HP, AEN401 M55-HP or V2N101/V2M101 Cortex-M33 with the Zephyr SDK's Clang (the `llvm-toolchain` row of `metadata/toolchains.json`), in 16 shards, with the arguments a `build.compiler: llvm` slice passes; MCUboot stays on GCC.  An example with no scenario for these targets is not built: see "Examples the Clang job does not build" below.  Runs twister with `--overflow-as-errors`, so a GNU ld or imgtool size overflow fails the shard instead of being skipped, and with `--quarantine-list scripts/ci/twister-llvm-quarantine.yaml` for the known failures listed below the table; a shard that built nothing fails.  A PR runs it only when it touches `west.yml`, `zephyr/CMakeLists.txt`, the Clang build glue in `zephyr/cmake/`, `zephyr/patches*`, `metadata/toolchains.json`, the example Kconfig files that pick `-Oz` under Clang, the micro-ROS patches, the quarantine list or the workflow (#3200). |
 | [`pr-plain-cmake.yml`](../../.github/workflows/pr-plain-cmake.yml)                | PR + push | active | Plain-CMake builds for `ALP_OS=baremetal`, `ALP_OS=baremetal -DALP_SOM={aen,v2n}`, and `ALP_OS=yocto` with `ALP_BUILD_TESTS=ON`.  Installs `libmosquitto-dev` + `libasound2-dev` + `libssl-dev` + `pkg-config` so the Yocto-side wrappers (MQTT, ALSA audio, OpenSSL security) compile + their ctest binaries run. Also the `abidiff` job (`scripts/check_abidiff.py`): **advisory** (not in the `plain-cmake · all` verdict, so it never blocks a merge; skipped on `merge_group` to save the full-history checkout + two builds).  Before the first tag of a new minor it compares against the previous minor in report-only mode and says so in a GitHub Actions warning annotation; with no release tag at all it fails.  Reviewed, time-boxed exceptions live in [`docs/abi/abidiff-waivers.yaml`](../abi/abidiff-waivers.yaml) (`symbol`, `kind`, `reason`, `issue`, `until`; the format is in the file header): a covered change is dropped and printed as `waived:`, anything else still fails, and a malformed or expired waiver fails the gate. The trigger is unfiltered (a `detect` job holds the path list) and the static-named summary `plain-cmake · all` (#2972) is required on `main` only (cost: ~10 build jobs per run); on `merge_group` the build jobs run when `detect` finds a watched path, with the `add_subdirectory()` consumer capped to its `none` leg. |
 | [`pr-static-analysis.yml`](../../.github/workflows/pr-static-analysis.yml)        | PR + push        | active     | `clang-format-diff` on changed lines + `shellcheck` over every shipped `*.sh` (repo-wide `git ls-files` sweep over `*.sh`, issue #1550; `-x -S warning` for `scripts/bench/**` and `scripts/test-all.sh`, `-S error` elsewhere), both in the `clang-format-diff` job so a shellcheck defect hard-blocks too (`clang-format · diff-only` is one of `dev`'s required contexts; a separate job's context is not) + `cppcheck` informational pass over `src/` + `chips/` in its own non-required job. |
 | [`pr-generated-files.yml`](../../.github/workflows/pr-generated-files.yml)        | PR + push | active | Catches drift in `<alp/soc_caps.h>` (re-runs `scripts/gen_soc_caps.py`) and `docs/abi/*.json` (re-runs `scripts/abi_snapshot.py`). Unfiltered trigger + `detect` job; summary `generated-files · all` (#2972) is required on `dev` and `main`. |
@@ -46,6 +47,51 @@ then.
 | [`onramp-clean-container.yml`](../../.github/workflows/onramp-clean-container.yml)| PR (paths) + weekly + manual + `run-full-quickstart` label | active | Runs the documented first-install journey (`docs/getting-started.md` §1–4) inside a genuinely bare `ubuntu:24.04` container — no apt package this job doesn't itself install. `prereqs-and-bootstrap` (every relevant PR) proves `bash scripts/bootstrap.sh` refuses with actionable hints then succeeds. `full-quickstart-build` (weekly cron + `workflow_dispatch` — both inert until this file reaches the default branch — or a PR carrying the `run-full-quickstart` label) walks the rest: installs `tan`, `west sdk install`s the Zephyr SDK, `tan build --sdk-root` (plus a `tan init` scaffold and a build of it), and asserts a real `zephyr.elf` came out. See issue #949. |
 | [`pr-tan-build.yml`](../../.github/workflows/pr-tan-build.yml) | PR | active | Builds one Zephyr example per SoM family (AEN `gpio-button-led`, V2N `rpmsg-v2n`) through the pinned tan-cli release's `tan build --format json` (`TAN_REF`); fails on `ok:false`, a non-`ok` Zephyr slice, or a missing `zephyr.elf`; uploads the envelope. Unfiltered trigger + `detect` job; summary `tan-build · all` (#2972) is required on `dev` and `main`. Bump `TAN_REF` in the workflow whenever tan-cli cuts a release. |
 | [`pr-bootstrap-distro-install.yml`](../../.github/workflows/pr-bootstrap-distro-install.yml)| PR + manual | active | Unfiltered trigger + `detect` job: the matrix runs on a PR into `dev` or `main` when the manifest, its schema, the bootstrap scripts or this workflow changed; summary `distro install · all` always reports. Container-job proof for `metadata/bootstrap.json`'s `prerequisites.install.linux` (issue #1464): a 3-leg matrix (`debian:12`/apt, `fedora:42`/dnf, `rockylinux:9`/dnf) derives the install commands from the manifest at run time, actually runs them, and asserts every declared tool lands on `PATH` — the admission bar that keeps a guessed package name from ever shipping. |
+
+### Known failures in the Clang job
+
+These builds fail with Clang and with GCC.  `pr-twister-llvm.yml` passes
+them to twister through
+[`scripts/ci/twister-llvm-quarantine.yaml`](../../scripts/ci/twister-llvm-quarantine.yaml),
+which skips them with the issue below as the reason, so any other failure
+turns a shard red.  Change the list and this table together, and remove an
+entry once its issue is fixed.  The GCC job (`pr-twister-aen.yml`) does not
+show the three `RAM` overflows, because twister without
+`--overflow-as-errors` marks a GNU ld region overflow as skipped.
+
+| Scenario | Target | Failure | Issue |
+|---|---|---|---|
+| `alp_sdk.example.acoustic_anomaly_wind_turbine.aen_build` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.example.acoustic_safety_events.aen_build` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.examples.audio_wake_word.aen` | AEN801 M55-HE | `RAM` region overflow | #3229 |
+| `alp_sdk.examples.microros_ros2_v2n.m33_sm` | V2N101 CM33 | The application's warnings-as-errors reach micro-ROS's `rcutils`.  GCC stops on `-Werror=unused-parameter` in `error_handling_helpers.h`; Clang stops on `-Werror,-Wstrict-prototypes` in `src/allocator.c:101` | #3230 |
+
+### Examples the Clang job does not build
+
+69 of the 180 example apps have no twister scenario for the job's seven
+targets, so the job never builds them with Clang.  #3256 lists all of them
+and tracks closing the gap before Clang becomes the default compiler.  Most
+are portable examples whose scenarios target only `native_sim` or other
+boards, although their `board.yaml` names an AEN or V2N module.  The apps
+written for one AEN or V2N board come first:
+
+- No `testcase.yaml`: `aen/aen-inference-energy`,
+  `aen/aen-inference-latency`, `aen/aen-npu-inference`,
+  `aen/aen-npu-inference-alif`, `aen/aen-npu-inference-alp`,
+  `aen/aen-npu-inference-person-mram`, `aen/aen-trace-runner/probe/camera`,
+  `aen/aen-trace-runner/probe/fillrate`, `aen/aen-trace-runner/probe/npu`,
+  `aen/aen-trace-runner/sound`, `peripheral-io/usb-host-storage`.
+- A `testcase.yaml` with no scenario for these targets:
+  `aen/aen-analog-validate`, `aen/aen-cc3501e-ble-gatt`,
+  `aen/aen-cc3501e-bringup`, `aen/aen-cc3501e-companion-tour`,
+  `aen/aen-cc3501e-gatt-register`, `aen/aen-cc3501e-gpio`,
+  `aen/aen-eeprom-manifest`, `aen/aen-eeprom-provision`,
+  `aen/aen-secure-element-sign`, `aen/edgeai-vision-aen`,
+  `connectivity/iot-connected-camera`, `multicore/rpmsg-aen/m55_hp`, `v2n/v2n-board-id-readout`,
+  `v2n/v2n-eeprom-manifest-dump`, `v2n/v2n-gd32-bridge-functional`,
+  `v2n/v2n-gd32-bridge-hil-soak`, `v2n/v2n-gd32-bridge-loopback`,
+  `v2n/v2n-gd32-bridge-ping`, `v2n/v2n-gd32-swd-flash`,
+  `v2n/v2n-pwm-fan-control`.
 
 ## Workflows planned
 
