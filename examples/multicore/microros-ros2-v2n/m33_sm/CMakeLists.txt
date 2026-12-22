@@ -73,6 +73,12 @@ project(microros_ros2_v2n_m33_sm LANGUAGES C)
 # Two libmetal regions: the rpmsg buffer pool + the resource table.
 zephyr_compile_definitions(METAL_MAX_DEVICE_REGIONS=2)
 
+# The ROS packages include headers that Zephyr generates during the build, such
+# as <zephyr/version.h> (patch 0006).  The pinned module declares no dependency
+# on them, so without this line ninja may start its colcon build first, and it
+# then fails with "'zephyr/version.h' file not found" depending on timing.
+add_dependencies(libmicroros_project zephyr_generated_headers)
+
 # Reuse the SDK's bench-proven vendor-shaped resource table verbatim rather
 # than forking it; the board's devicetree is the same.
 set(_rpmsg_v2n_src ${ALP_SDK_ROOT}/zephyr/drivers/ipc)
