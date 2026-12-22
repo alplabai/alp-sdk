@@ -26946,7 +26946,7 @@ Found while chasing an intermittent first-command stall on
 signature, it does not say which one is the root cause on this board. A
 power-up reorder and a stop-state settle poll were also tried against that
 same stall and bench-verified NOT to fix it (20 cold boots); see
-`changelog.d/2199-aen-panel-init-intermittent.md` for the numbers and what
+the header comment of `src/zephyr/panel_init_retry.c` for the numbers and what
 else was ruled out.
 
 ### Fixed — the E1M EVK HX8394 panel is brought up with retries before `main()` (#2199)
