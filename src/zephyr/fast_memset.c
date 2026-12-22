@@ -50,13 +50,18 @@
 #if defined(__clang__)
 #define FILL_ATTR NO_INSTRUMENT __attribute__((no_builtin("memset")))
 #define NO_UNROLL _Pragma("clang loop unroll(disable)")
+#define LOOP_TAIL inline __attribute__((always_inline))
 #else
-/* no-tree-scev-cprop only keeps GCC from recomputing the pointer after the
- * loop from the start address, which costs a few instructions per call. */
+/* The last two options only save instructions in fill_large(): GCC would otherwise
+ * recompute the pointer after the loop from the start address, and the block
+ * count from the end address. */
 #define FILL_ATTR \
 	NO_INSTRUMENT \
-	__attribute__((optimize("no-tree-loop-distribute-patterns", "no-tree-scev-cprop")))
+	__attribute__((optimize("no-tree-loop-distribute-patterns", "no-tree-scev-cprop", "no-ivopts")))
 #define NO_UNROLL _Pragma("GCC unroll 1")
+/* A real call: with the tail inlined, GCC addresses it from the pointer of
+ * the last iteration and copies that pointer in every iteration. */
+#define LOOP_TAIL __attribute__((noinline, used))
 #endif
 
 /* The buffer can hold objects of any type, so the wide stores must be
@@ -130,6 +135,14 @@ fill_tail(alias_u32_t *w, uint32_t v, size_t n)
 	}
 }
 
+/* The tail after fill_large()'s loop. */
+FILL_ATTR static LOOP_TAIL void *fill_end(void *dst, uint32_t v, size_t n, alias_u32_t *w)
+{
+	fill_tail(w, v, n);
+
+	return dst;
+}
+
 /* n >= 64, w 8-byte aligned. A function of its own, so that short fills do
  * not save the registers its loop needs. `used` stops Clang from dropping
  * the dst argument, which would cost the caller its tail call. */
@@ -158,7 +171,7 @@ fill_large(void *dst, uint32_t v, size_t n, alias_u32_t *w)
 	} while (--blocks != 0U);
 
 	if (n % 64U != 0U) {
-		fill_tail(w, v, n);
+		return fill_end(dst, v, n, w);
 	}
 
 	return dst;

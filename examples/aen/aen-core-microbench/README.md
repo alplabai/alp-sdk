@@ -26,7 +26,7 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 | `overhead` | an empty call through the harness: the fixed cost in every other line |
 | `memcpy_{64,1k,64k}_{aligned,misaligned}` | `memcpy()` of 64 B / 1 KiB / 64 KiB |
 | `memset_{64,1k,64k}_{aligned,misaligned}` | `memset()` of the same sizes |
-| `memset_<n>_off{0,3}` | 100 `memset()` calls of `<n>` = 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128 or 256 bytes, at a 32-byte boundary (`off0`) or 3 bytes past one (`off3`); cycles are **per call** and include the loop around the calls |
+| `memset_<n>_off{0,1,3}` | 100 `memset()` calls of `<n>` = 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128 or 256 bytes, at a 32-byte boundary (`off0`) or 1 or 3 bytes past one (`off1`, `off3`); cycles are **per call** and include the loop around the calls |
 | `crc32_table_64k`, `crc32_bitwise_64k` | CRC-32 (IEEE, `0xEDB88320` reflected) over 64 KiB, 256-entry table vs bit-by-bit |
 | `fmac_f32_1024` | `out[i] = a[i] * b[i] + c[i]`, 1024 `float` elements |
 | `mac_q15_1024` | the same loop in q15 fixed point, saturating |
@@ -71,8 +71,8 @@ BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
 BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
-BENCH-DONE results=42 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
-RESULT PASS: aen-core-microbench 42 results timing_warnings=0
+BENCH-DONE results=54 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 54 results timing_warnings=0
 ```
 
 `fmt=2` is the format above. `fmt=1` (the first silicon capture) had no `kok`, `alp_sdk`,
@@ -117,8 +117,9 @@ the version stays `2`.
 - **The `kmin` cross-check** runs only when `kratio=1`: the kernel timer is the SysTick
   and the SysTick counts the processor clock (`SYST_CSR.CLKSOURCE` = 1, read at boot).
   Then one kernel cycle is one CPU cycle, and each line's `kmin` must equal its `min`
-  plus the fixed timer-read offset measured on the `overhead` line, within 3 % + 64
-  cycles; outside that the line gets `kok=0`. It catches a DWT counter that stopped or
+  plus the fixed timer-read offset measured on the `overhead` line, within 3 % + 2
+  cycles + 64 cycles per sample (divided by the calls or round trips in it, as `min` and
+  `kmin` are); outside that the line gets `kok=0`. It catches a DWT counter that stopped or
   ran slow for part of a workload. With `kratio=unknown` the two counters' ratio is not
   known and only the whole-run stall test applies; `kmin` is printed but not compared.
 - **`dwt_rearm`** counts samples that were thrown away and run again because the DWT

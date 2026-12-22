@@ -25,6 +25,8 @@ that will replace this page with per-release tables is #3205.
   that is about 40 % slower than its own generic C version on the M55. A
   faster routine, 3.1 times the speed of the current one, is submitted
   upstream (picolibc/picolibc#1521); alp-sdk images do not contain it yet.
+  `-O2` M55 images with the FPU on use the SDK's own `memset` instead
+  (table 4).
 
 ## Hardware
 
@@ -37,7 +39,8 @@ that will replace this page with per-release tables is #3205.
 | Code placement | ITCM, RAM-run (table 1; table 2's app links its M55-HE image into ITCM) or TCM (table 3). No XIP from MRAM in any table |
 
 Each table below names its own toolchain, Zephyr revision and method,
-because the three measurements were taken separately.
+because the measurements were taken separately. Table 4's hardware is in its
+own setup paragraph.
 
 ## Table 1: Clang vs GCC on the same C source (#3200)
 
@@ -153,8 +156,8 @@ picolibc.
 Until it is, `CONFIG_ALP_SDK_FAST_MEMSET` replaces the routine measured above
 with the SDK's own C loop. It is on by default in an `-O2` M55 image with
 `CONFIG_ALP_SDK=y` and `CONFIG_FPU=y` (see
-[board-config-features.md](../board-config-features.md)). That loop is not one
-of the versions in the tables on this page and has not been timed yet.
+[board-config-features.md](../board-config-features.md)). Table 4 has its
+timings; it is not one of the versions in the table below.
 
 Measured on an E1M-AEN803 M55-HE (160 MHz configured), Zephyr v4.5.0, GCC
 14.3.0, hard-float ABI, code in ITCM, data in DTCM, instruction and data caches
@@ -172,6 +175,36 @@ separate runs and equal to SysTick:
 Generic C here is picolibc's `memset.c` built with `-O2` for the M55, without
 Helium in the first C column. It is not the prebuilt FPU-off library of table 3,
 so its cycle count differs from the 20549 there. Only the M55-HE was timed.
+
+## Table 4: the SDK's `memset` (`CONFIG_ALP_SDK_FAST_MEMSET`)
+
+**Setup.** `aen-core-microbench` at commit `a8d5f34b` on an E1M-AEN803 M55-HE,
+Zephyr v4.5.0, `-O2`, `CONFIG_ALP_SDK=y`, `CONFIG_FPU=y`, hard-float ABI, code
+in ITCM, data in DTCM, instruction and data caches on (read back from the
+core's `CCR`). GCC 14.3.0 and Clang 19.1.7. DWT cycles, minimum of 20 runs,
+identical in repeated captures. "picolibc" is the same image with the option
+set to `n`.
+
+| Fill | GCC, picolibc | GCC, SDK | Clang, picolibc | Clang, SDK |
+|---|---|---|---|---|
+| 64 B aligned | 89 | 71 (1) | 93 | 74 |
+| 64 B misaligned | 111 | 83 (1) | 115 | 85 |
+| 1 KiB aligned | 509 | 221 (1) | 513 | 212 |
+| 1 KiB misaligned | 531 | 247 (1) | 535 | 237 |
+| 64 KiB aligned | 28733 | 10301, new measurement pending (1) | 28737 | 9284 |
+| 64 KiB misaligned | 28755 | 10327, new measurement pending (1) | 28759 | 9309 |
+
+(1) GCC's code for fills of 64 B and more changed after that commit: one
+instruction less per 64-byte block, and a call for the remainder. These
+columns are the older code. Clang's code and GCC's code for shorter fills are
+unchanged.
+
+Short fills, per call in a loop of 100 calls whose own cost of about 12 cycles
+is included: from 1 to 48 bytes, at a 32-byte boundary and 3 bytes past one,
+the SDK's `memset` is 2 to 25 cycles faster with either compiler. The one
+exception is 8 bytes at offset 3, a tie (55.20 cycles with GCC and 54.28 with
+Clang, for both versions). GCC with the softfp ABI gave the same numbers as
+with hard-float. Clang with softfp was not timed.
 
 ## What this means for your build
 

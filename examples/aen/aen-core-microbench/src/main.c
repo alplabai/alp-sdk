@@ -11,7 +11,7 @@
  *   DWT cycle counter and prints one machine-readable line per result:
  *
  *     memcpy / memset   64 B, 1 KiB, 64 KiB; aligned and misaligned
- *     short memset      12 sizes, 1 to 256 B, at offsets 0 and 3
+ *     short memset      12 sizes, 1 to 256 B, at offsets 0, 1 and 3
  *     CRC-32            64 KiB, table-driven and bitwise (same answer)
  *     multiply-add      1024 elements, f32 and the q15 integer twin
  *     k_sem ping-pong   two threads, cycles per give/take round trip
@@ -329,13 +329,15 @@ static unsigned int n_dwt_rearm;   /* samples redone after a DWT re-arm      */
 static bool     kratio_known;
 static uint32_t k_offset; /* kmin - min of the empty workload, CPU cycles */
 
-/* Agreement tolerance: 3 % of the DWT figure plus 64 cycles of slack for
- * the timer-read jitter, which matters only for the shortest workloads. */
+/* Agreement tolerance: 3 % of the DWT figure, plus 64 cycles per sample for
+ * the timer-read jitter, which matters only for the shortest workloads, plus
+ * 2 because min, kmin and the offset are each rounded down.  min and kmin are
+ * already divided by `per`, so the jitter share is too. */
 static bool kmin_agrees(const struct stats *st, uint32_t per)
 {
 	const int64_t expect = (int64_t)st->min + (int64_t)(k_offset / per);
 	const int64_t diff   = (int64_t)st->kmin - expect;
-	const int64_t tol    = (int64_t)st->min * 3 / 100 + 64;
+	const int64_t tol    = (int64_t)st->min * 3 / 100 + (int64_t)(64u / per) + 2;
 
 	return diff <= tol && diff >= -tol;
 }
@@ -682,13 +684,15 @@ static void run_small_memset_case(size_t len, size_t off)
 
 /* The sizes where a memset()'s set-up and tail code, not its main loop,
  * decide the cost: either side of a word, of two and of four, then whole
- * blocks.  Offset 3 needs every step of an alignment prologue. */
+ * blocks.  To reach an 8-byte boundary, offset 1 needs seven bytes (a byte, a
+ * halfword and a word store) and offset 3 needs five (a byte and a word). */
 static void run_small_memset_suite(void)
 {
 	static const uint16_t sizes[] = { 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128, 256 };
 
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
 		run_small_memset_case(sizes[i], 0u);
+		run_small_memset_case(sizes[i], 1u);
 		run_small_memset_case(sizes[i], MIS_DST);
 	}
 }

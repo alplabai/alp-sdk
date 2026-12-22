@@ -28,8 +28,8 @@ check to fail, so none of the above can pass vacuously.
 
 Skips a compiler that is not installed, because most jobs that sweep
 tests/scripts have no Zephyr SDK. ALP_REQUIRE_ZEPHYR_SDK=1 turns the skip into
-a failure; shard 1 of .github/workflows/pr-twister-llvm.yml, which installs
-both toolchains, sets it. The ztest under tests/unit/fast_memset is the
+a failure; .github/workflows/pr-fast-mem-guards.yml, which installs both
+toolchains, sets it. The ztest under tests/unit/fast_memset is the
 correctness gate and needs neither.
 """
 import glob
@@ -89,11 +89,15 @@ _NAMES = {
 }
 
 # Every function in the file and the only symbols its code may refer to.
-_REFERENCES = {
+# fill_end() is a function of its own with GCC only.
+_COMMON_REFERENCES = {
     "alp_fast_memset": {"fill_large"},
-    "fill_large": set(),
     "__aeabi_memset": {"alp_fast_memset"},
     "__aeabi_memclr": {"alp_fast_memset"},
+}
+_EXPECTED_REFERENCES = {
+    "gcc": {**_COMMON_REFERENCES, "fill_large": {"fill_end"}, "fill_end": set()},
+    "clang": {**_COMMON_REFERENCES, "fill_large": set()},
 }
 
 # Any v-prefixed mnemonic, or the ldc/stc form in which binutils prints some
@@ -172,20 +176,25 @@ def _disassemble(obj: Path, *args: str) -> str:
     return _run(_tool("arm-zephyr-eabi-objdump"), "-dr", *args, obj)
 
 
-def _references(obj: Path) -> dict[str, set[str]]:
+def _references(obj: Path, compiler: str) -> dict[str, set[str]]:
     """For each function of the file, the symbols its own code refers to. Reads
     them one by one, because Clang's --coverage also adds start-up functions."""
     result = {}
-    for function in _REFERENCES:
+    for function in _EXPECTED_REFERENCES[compiler]:
         out = _disassemble(obj, "-j", f".text.{function}")
         assert f"<{function}>:" in out, out
         result[function] = set(re.findall(r"R_ARM_\w+\s+([^\s+-]+)", out))
     return result
 
 
-def _byte_stores(obj: Path) -> int:
+# Cuts the function off after the n < 8 path, so its object holds no other store.
+_SHORT_PATH_ONLY = ("if (n < 8U) {", "if (n >= 8U) {\n\t\treturn dst;\n\t}\n\t{")
+
+
+def _stores(obj: Path) -> list[str]:
+    """The store mnemonics in alp_fast_memset(), without condition or width."""
     disasm = _disassemble(obj, "-j", ".text.alp_fast_memset")
-    return len(re.findall(r"\tstrb\w*(?:\.\w)?\t", disasm))
+    return re.findall(r"\t(str[bhd]?|stm)\w*(?:\.\w)?\t", disasm)
 
 
 @pytest.fixture(params=["hard", "softfp"])
@@ -212,7 +221,8 @@ def test_flags_match_the_module_cmake():
 
 
 def test_no_call_back_into_memset(build, tmp_path):
-    assert _references(_compile(build, tmp_path)) == _REFERENCES
+    expected = _EXPECTED_REFERENCES[build.compiler]
+    assert _references(_compile(build, tmp_path), build.compiler) == expected
 
 
 def test_no_fp_or_mve_instruction(build, tmp_path):
@@ -221,19 +231,27 @@ def test_no_fp_or_mve_instruction(build, tmp_path):
 
 
 def test_short_fill_keeps_byte_stores(build, tmp_path):
-    # Seven bytes (4 + 2 + 1); the compiler may share the last with the tail.
-    assert _byte_stores(_compile(build, tmp_path)) >= 7
+    # Seven bytes (4 + 2 + 1), each stored on its own.
+    source = _mutant(tmp_path, _SHORT_PATH_ONLY)
+    assert _stores(_compile(build, tmp_path, source=source)) == ["strb"] * 7
 
 
 def test_no_instrumentation(build, tmp_path):
+    expected = _EXPECTED_REFERENCES[build.compiler]
     for flags in _INSTRUMENT_FLAGS[build.compiler]:
-        assert _references(_compile(build, tmp_path, *flags)) == _REFERENCES, flags
+        obj = _compile(build, tmp_path, *flags)
+        assert _references(obj, build.compiler) == expected, flags
 
 
-def test_block_loop_stores_doublewords(build, tmp_path):
-    """The point of the override: strd in the bulk loop, not single str."""
+def test_block_loop_is_minimal(build, tmp_path):
+    """The point of the override: eight strd and one pointer step per 64 bytes.
+    One more instruction in this loop costs about a cycle per block."""
     disasm = _disassemble(_compile(build, tmp_path), "-j", ".text.fill_large")
-    assert len(re.findall(r"\tstrd\w*\t", disasm)) >= 8, disasm
+    insns = re.findall(r"^\s*([0-9a-f]+):\t[0-9a-f ]+\t(\S+)(.*)$", disasm, re.MULTILINE)
+    end = next(i for i, insn in enumerate(insns) if insn[1] == "le")
+    target = re.search(r"lr, ([0-9a-f]+)", insns[end][2])[1]
+    start = next(i for i, insn in enumerate(insns) if insn[0] == target)
+    assert [insn[1] for insn in insns[start:end]] == ["strd"] * 8 + ["adds"], disasm
 
 
 def test_defines_every_name(build, tmp_path):
@@ -258,17 +276,18 @@ def test_the_checks_can_fail(build, tmp_path):
     # Neither compiler rewrites today's block loop, so try the loop a later
     # edit is most likely to add. The attribute must keep it a loop.
     byte_loop = (
-        "fill_tail(w, v, n);\n\t}\n",
-        "for (size_t i = 0; i < n % 64U; i++) ((uint8_t *)w)[i] = (uint8_t)v;\n\t}\n",
+        "\tif (n % 64U != 0U) {\n",
+        "\tfor (size_t i = 0; i < n % 64U; i++) ((uint8_t *)w)[i] = (uint8_t)v;\n"
+        "\tif (n % 64U != 0U) {\n",
     )
     no_idiom = {
         "gcc": '"no-tree-loop-distribute-patterns", ',
         "clang": '__attribute__((no_builtin("memset")))',
     }[build.compiler]
     obj = _compile(build, tmp_path, source=_mutant(tmp_path, byte_loop))
-    assert not _references(obj)["fill_large"]
+    assert not _references(obj, build.compiler)["fill_large"] & _NAMES
     obj = _compile(build, tmp_path, source=_mutant(tmp_path, byte_loop, (no_idiom, "")))
-    assert _references(obj)["fill_large"] & _NAMES
+    assert _references(obj, build.compiler)["fill_large"] & _NAMES
 
     # The same loop is one that both compilers vectorise without the flag.
     mutant = _mutant(tmp_path, byte_loop)
@@ -279,9 +298,13 @@ def test_the_checks_can_fail(build, tmp_path):
 
     # Clang does not merge these stores today; the flag keeps it that way.
     if build.compiler == "gcc":
-        assert _byte_stores(_compile(build, tmp_path, drop=_NO_UNALIGNED_FLAG)) < 7
+        short = _mutant(tmp_path, _SHORT_PATH_ONLY)
+        stores = _stores(_compile(build, tmp_path, source=short, drop=_NO_UNALIGNED_FLAG))
+        assert set(stores) - {"strb"}, stores
 
     attribute = "__attribute__((no_instrument_function, no_profile_instrument_function))"
     mutant = _mutant(tmp_path, (attribute, ""))
+    expected = _EXPECTED_REFERENCES[build.compiler]
     for flags in _INSTRUMENT_FLAGS[build.compiler]:
-        assert _references(_compile(build, tmp_path, *flags, source=mutant)) != _REFERENCES, flags
+        obj = _compile(build, tmp_path, *flags, source=mutant)
+        assert _references(obj, build.compiler) != expected, flags

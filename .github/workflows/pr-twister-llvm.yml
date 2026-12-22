@@ -41,9 +41,8 @@
 # Promote it once it has run clean on dev for a while.
 #
 # When it runs: nightly on dev, on dispatch, and on a pull request that
-# touches the Clang-specific build glue, the patches, the toolchain pin, the
-# memcpy()/memset() overrides (their build guards run in shard 1) or this
-# file.  A pull request that only changes examples or drivers does not
+# touches the Clang-specific build glue, the patches, the toolchain pin or
+# this file.  A pull request that only changes examples or drivers does not
 # run it (that would add ~300 Clang builds to every such PR); the nightly run
 # catches those the same day.
 #
@@ -77,11 +76,6 @@ on:
       - 'examples/aen/aen-trace-runner/hp_vision/Kconfig'
       - 'examples/camera-vision/ai-object-detection-realtime/Kconfig'
       - 'examples/multicore/microros-ros2-v2n/m33_sm/patches/**'
-      # The memcpy()/memset() overrides and their build guards, which run in
-      # shard 1.
-      - 'src/common/alp_fast_mem*'
-      - 'src/zephyr/fast_mem*'
-      - 'tests/scripts/test_fast_mem*_build_guard.py'
       - 'scripts/ci/twister-llvm-quarantine.yaml'
       - '.github/workflows/pr-twister-llvm.yml'
   workflow_dispatch:
@@ -249,21 +243,6 @@ jobs:
           test -x "$HOME/zephyr-sdk/llvm/bin/clang"
           "$HOME/zephyr-sdk/llvm/bin/clang" --version
           echo "ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk" >> "$GITHUB_ENV"
-
-      # These guards compile the overrides with the Zephyr SDK's GCC and Clang
-      # and inspect the objects with its binutils.  The bare-checkout pytest
-      # sweeps have no SDK and skip them.  ALP_REQUIRE_ZEPHYR_SDK=1 turns the
-      # skip into a failure here, where both toolchains are installed.
-      - name: check · memcpy()/memset() override build guards (#2285, #3205)
-        if: matrix.subset == 1
-        working-directory: ${{ github.workspace }}/alp-sdk
-        timeout-minutes: 5
-        env:
-          ALP_REQUIRE_ZEPHYR_SDK: '1'
-        run: |
-          python3 -m pytest -q \
-            tests/scripts/test_fast_memcpy_core_build_guard.py \
-            tests/scripts/test_fast_memset_build_guard.py
 
       - name: twister · zephyr/llvm · ${{ matrix.subset }}/16 over examples/
         id: twister

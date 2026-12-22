@@ -68,8 +68,8 @@ can't be found -- this machine-specific toolchain isn't guaranteed to be
 on every host running the pytest suite; the native_sim ztest under
 tests/unit/fast_memcpy is the mandatory correctness gate for this file,
 this is an additional code-quality check where the toolchain is available.
-ALP_REQUIRE_ZEPHYR_SDK=1 turns the skip into a failure; shard 1 of
-.github/workflows/pr-twister-llvm.yml, which installs the SDK, sets it.
+ALP_REQUIRE_ZEPHYR_SDK=1 turns the skip into a failure;
+.github/workflows/pr-fast-mem-guards.yml, which installs it, sets that.
 """
 import glob
 import os
