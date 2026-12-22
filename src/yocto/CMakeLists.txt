@@ -953,8 +953,9 @@ endif()
 # Verified on an E1M-V2M103: healthy inference of two models, 20 times #
 # each, against the board's own runtime (mera2-drpai-tvm               #
 # 2.8.0+hotfix2), with this backend linked statically into a test      #
-# program.  Not verified: the backend inside libalp_sdk of a baked     #
-# image.  Exception handling: host tests only so far.                  #
+# program; and, the same way, runtime exceptions while a model loads.  #
+# Not verified: the backend inside libalp_sdk of a baked image.        #
+# Exceptions during a run: host tests only.                            #
 # ------------------------------------------------------------------ #
 if(ALP_SDK_USE_DRPAI_V2N)
     # Detect the WHOLE stack before enabling anything.  TWO DIFFERENT paths

@@ -567,8 +567,10 @@ In order:
    text once (`LoadModel threw: ...`) and returns one of the statuses above.
    **What ran on a board:** healthy inference of two models, 20 times each, on
    an E1M-V2M103 against the board's own runtime, with the backend linked
-   statically into a test program, not from a baked image. The handling of
-   runtime exceptions is covered by host tests only.
+   statically into a test program, not from a baked image. The same way: a
+   missing `/dev/rgnmm` and three kinds of broken model bundle, each followed
+   by a good open in the same process. Exceptions during a run are covered by
+   host tests only.
 
 ## 8. Running more than one model
 
@@ -718,10 +720,10 @@ this and prints per-NPU latency and combined FPS.
   the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
   (`/dev/rgnmmbuf`) were present; flash the full image instead. Since #3179 a
   missing or inaccessible `/dev/drpai0` or `/run/alp/drpai.lock` returns
-  `ALP_ERR_NOSUPPORT` and names the missing piece on stderr (run on an
-  E1M-V2M103). The same for `/dev/rgnmm` is covered by host tests, not yet run
-  on a board. A missing `/dev/rgnmmbuf` did not stop the tested model from
-  loading.
+  `ALP_ERR_NOSUPPORT` and names the missing piece on stderr, and so does a
+  missing `/dev/rgnmm` (all run on an E1M-V2M103; an inaccessible `/dev/rgnmm`
+  is not yet run on a board). A missing `/dev/rgnmmbuf` did not stop the tested
+  model from loading.
 - **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
   (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
   what Scarthgap ships. This recipe does not install them.

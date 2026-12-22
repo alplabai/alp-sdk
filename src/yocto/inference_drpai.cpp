@@ -8,11 +8,13 @@
  * Bench status.  Proven: healthy inference of two models, 20 times each, on
  * an E1M-V2M103 against the board's own runtime (mera2-drpai-tvm
  * 2.8.0+hotfix2), with this backend linked statically into a test program,
- * NOT from a baked image.  Not proven: this file as part of the libalp_sdk
- * of a baked, clean-flashed image; and the handling of runtime exceptions
- * below, which only the host tests in
- * tests/yocto/inference_drpai_regression.cpp cover so far (that the runtime
- * throws was measured on the board).  Compiled only when
+ * NOT from a baked image.  The same way: the exception that LoadModel()
+ * throws for a missing /dev/rgnmm and for three kinds of broken model
+ * bundle, each followed by a good open in the same process.  Not proven:
+ * this file as part of the libalp_sdk of a baked, clean-flashed image; and
+ * exceptions from SetInput() or Run() with the arena range kept for a job
+ * that may still run, which only the host tests in
+ * tests/yocto/inference_drpai_regression.cpp cover.  Compiled only when
  * ALP_SDK_USE_DRPAI_V2N=ON (default OFF).
  *
  * Exceptions
