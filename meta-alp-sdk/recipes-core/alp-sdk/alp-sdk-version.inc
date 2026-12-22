@@ -13,4 +13,4 @@ PV      = "0.19.0~rc2"
 # commit the vPV tag points at.  Bump it with PV, see "Bumping the alp-sdk
 # pin" in meta-alp-sdk/README.md (tests/scripts/test_yocto_srcrev_pin.py
 # fails on AUTOREV, a dev branch or a malformed pin).
-SRCREV  = "94725ffb19db99d643918b2d1d6d8126783bc577"
+SRCREV  = "f35b289ba8fcf359f6da9d6fa8b0a6a0e32cbcf0"
