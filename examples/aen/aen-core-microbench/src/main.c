@@ -11,6 +11,7 @@
  *   DWT cycle counter and prints one machine-readable line per result:
  *
  *     memcpy / memset   64 B, 1 KiB, 64 KiB; aligned and misaligned
+ *     short memset      12 sizes, 1 to 256 B, at offsets 0 and 3
  *     CRC-32            64 KiB, table-driven and bitwise (same answer)
  *     multiply-add      1024 elements, f32 and the q15 integer twin
  *     k_sem ping-pong   two threads, cycles per give/take round trip
@@ -356,7 +357,8 @@ static void sort_u32(uint32_t *v, int n)
 
 /*
  * Run `fn` once untimed, then RUNS timed, and fill `st`.  `per` divides every
- * sample (1 for a whole call; ROUND_TRIPS for the k_sem loop).
+ * sample (1 for a whole call; ROUND_TRIPS for the k_sem loop; SMALL_CALLS
+ * for the short memset() loop).
  *
  * Interrupts stay enabled.  The k_sem workload needs the scheduler, and
  * locking them would hide SysTick wraps from k_cycle_get_32().  A tick
@@ -446,8 +448,9 @@ static MEASURE_ATTR void measure(bench_fn fn, uint32_t per, struct stats *st)
  *         kmin=<cyc> sum=0x<8 hex> ok=<0|1> kok=<0|1>
  *
  * `n` is how much work one unit is (bytes, elements, or round trips per
- * timed call); `unit` says what min/med are cycles OF; `per` is n for a
- * round-trip line and 1 otherwise (what the samples were divided by).
+ * timed call); `unit` says what min/med are cycles OF; `per` is what the
+ * samples were divided by: n for a round-trip line, SMALL_CALLS for a short
+ * memset() line, 1 otherwise.
  *
  * Two separate verdicts:
  *   ok  -- CORRECTNESS: the caller's self-check (right answer, in bounds).
@@ -565,6 +568,22 @@ static __noinline uint32_t bench_memset(void)
 	return 0u;
 }
 
+/* A short fill takes a few dozen cycles, about what the harness itself costs
+ * (`overhead`), so one timed run makes SMALL_CALLS of them and the line
+ * reports cycles per call.  That figure includes this loop's own cost: a
+ * branch, a counter and three volatile or global reads.  It is the same for
+ * every size, so compare lines with each other and between builds of the
+ * same compiler. */
+#define SMALL_CALLS 100u
+
+static __noinline uint32_t bench_memset_small(void)
+{
+	for (uint32_t i = 0; i < SMALL_CALLS; i++) {
+		(void)memset_fn(cur_dst, MEMSET_VALUE, cur_len);
+	}
+	return 0u;
+}
+
 /* FNV-1a of the whole source buffer right after it was filled (main()).  A
  * different hash later means another bus master wrote the source. */
 static uint32_t src_sum;
@@ -582,6 +601,17 @@ static bool guards_intact(const uint8_t *dst, size_t len)
 		return false;
 	}
 	return dst[len] == GUARD_BYTE;
+}
+
+/* Every byte of [cur_dst, cur_dst+len) must be the fill value. */
+static bool fill_intact(size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		if (cur_dst[i] != MEMSET_VALUE) {
+			return false;
+		}
+	}
+	return true;
 }
 
 static void run_mem_case(const char *op, const char *size_name, size_t len, bool misaligned)
@@ -620,19 +650,47 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 		 * hold the fixed-seed bytes it was filled with. */
 		ok = memcmp(cur_dst, cur_src, len) == 0 && src_intact();
 	} else {
-		/* Every written byte must be the fill value. */
-		ok = true;
-		for (size_t i = 0; i < len; i++) {
-			if (cur_dst[i] != MEMSET_VALUE) {
-				ok = false;
-				break;
-			}
-		}
+		ok = fill_intact(len);
 	}
 	ok = ok && guards_intact(cur_dst, len);
 	ok = ok && fnv1a(cur_dst, len) == sum;
 
 	report(name, (uint32_t)len, "call", 1u, &st, sum, ok);
+}
+
+/* One short fill, `off` bytes past a 32-byte boundary.  Same checks, in the
+ * same order, as run_mem_case(). */
+static void run_small_memset_case(size_t len, size_t off)
+{
+	char         name[40];
+	struct stats st;
+
+	cur_dst = dst_buf + off;
+	cur_len = len;
+	memset(dst_buf, GUARD_BYTE, sizeof(dst_buf));
+	snprintk(name, sizeof(name), "memset_%u_off%u", (unsigned int)len, (unsigned int)off);
+
+	measure(bench_memset_small, SMALL_CALLS, &st);
+
+	const uint32_t sum = fnv1a(cur_dst, len);
+	bool           ok  = fill_intact(len) && guards_intact(cur_dst, len);
+
+	ok = ok && fnv1a(cur_dst, len) == sum;
+
+	report(name, (uint32_t)len, "call", SMALL_CALLS, &st, sum, ok);
+}
+
+/* The sizes where a memset()'s set-up and tail code, not its main loop,
+ * decide the cost: either side of a word, of two and of four, then whole
+ * blocks.  Offset 3 needs every step of an alignment prologue. */
+static void run_small_memset_suite(void)
+{
+	static const uint16_t sizes[] = { 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128, 256 };
+
+	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
+		run_small_memset_case(sizes[i], 0u);
+		run_small_memset_case(sizes[i], MIS_DST);
+	}
 }
 
 static void run_mem_suite(void)
@@ -654,6 +712,7 @@ static void run_mem_suite(void)
 		run_mem_case("memset", sizes[i].name, sizes[i].len, false);
 		run_mem_case("memset", sizes[i].name, sizes[i].len, true);
 	}
+	run_small_memset_suite();
 }
 
 /* ------------------------------------------------------------------------ */

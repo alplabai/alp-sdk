@@ -163,26 +163,31 @@ config ALP_SDK_FAST_MEMSET
 	bool "Override memset() with a doubleword loop (issue #3205)"
 	default y
 	depends on CPU_CORTEX_M55
-	depends on FP_HARDABI
+	depends on FPU
 	depends on SPEED_OPTIMIZATIONS
 	depends on PICOLIBC_USE_TOOLCHAIN
 	help
-	  With the hard-float ABI (what CONFIG_FPU=y selects by default) an
-	  -O2 image links a picolibc build whose memset() is an assembly
-	  routine that stores one word at a time. On a Cortex-M55 it is
-	  slower than the C memset() of an image with the FPU off: 28733
-	  against 20549 cycles for 64 KiB with GCC
-	  (docs/bench/cpu-benchmarks.md, table 3).
+	  With the FPU on, an -O2 image links a build of the toolchain's
+	  picolibc whose memset() is an assembly routine that stores one
+	  word at a time. On a Cortex-M55 it is slower than the C memset()
+	  of an image with the FPU off: 28733 against 20549 cycles for
+	  64 KiB with GCC and the hard-float ABI
+	  (docs/bench/cpu-benchmarks.md, table 3). GCC links that routine
+	  for the softfp ABI too; Clang then links a memset() that stores
+	  one byte at a time.
 
 	  This replaces memset(), __aeabi_memset*() and __aeabi_memclr*()
 	  with a C loop that stores eight bytes at a time
-	  (src/common/alp_fast_memset_core.c), with GCC and with Clang. It
+	  (src/zephyr/fast_memset.c), with GCC and with Clang. It
 	  uses no FP or MVE register, so it is safe in early boot and in
 	  interrupt handlers.
 
-	  The symbol exists only where that slow routine would be linked:
-	  a size-optimised or soft-float image gets a different picolibc
-	  build and is not changed. Say n to get picolibc's memset() back.
+	  An image that is size-optimised or has the FPU off gets a
+	  different picolibc build and is not changed. Not covered: an image
+	  that compiles picolibc from its Zephyr module
+	  (CONFIG_PICOLIBC_USE_MODULE=y). It keeps picolibc's memset().
+
+	  Say n to get picolibc's memset() back.
 
 config ALP_STATUS_DESCRIPTIONS
 	bool "Compile alp_status_description() string table"

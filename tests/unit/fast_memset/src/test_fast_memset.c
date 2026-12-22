@@ -2,21 +2,17 @@
  * Copyright 2026 Alp Lab AB
  * SPDX-License-Identifier: Apache-2.0
  *
- * native_sim test for the memset override (issue #3205): the core
- * (src/common/alp_fast_memset_core.c) and the names in front of it
- * (src/zephyr/fast_memset.c, with memset renamed to alp_test_memset, see
- * CMakeLists.txt).
+ * native_sim test for the memset override (src/zephyr/fast_memset.c, issue
+ * #3205), with memset renamed to alp_test_memset (see CMakeLists.txt).
  *
- * The core runs every destination offset 0..7 crossed with every length
- * 0..130, which covers the byte loop, the alignment prologue, two 64-byte
- * blocks and every tail length. The buffer is prepared and compared with
- * plain loops, so the check does not depend on another memset() being right.
+ * Every destination offset 0..7 is crossed with every length 0..200, which
+ * covers the short path, the alignment prologue, up to three 64-byte blocks
+ * and every tail length. The buffer is prepared and compared with plain
+ * loops, so the check does not depend on another memset() being right.
  */
 #include <stdint.h>
 
 #include <zephyr/ztest.h>
-
-#include "alp_fast_memset_core.h"
 
 void *alp_test_memset(void *dst, int c, size_t n);
 void  __aeabi_memset(void *dst, size_t n, int c);
@@ -31,7 +27,7 @@ ZTEST_SUITE(fast_memset, NULL, NULL, NULL, NULL, NULL);
 #define GUARD_LEN  16
 #define GUARD_BYTE 0xA5u
 #define MAX_OFFSET 7
-#define MAX_LEN    130
+#define MAX_LEN    200
 #define BUF_SIZE   (GUARD_LEN + MAX_OFFSET + MAX_LEN + GUARD_LEN)
 
 static uint8_t buf[BUF_SIZE] __aligned(8);
@@ -67,7 +63,7 @@ static void check(size_t off, size_t len, uint8_t value)
 static void fill_and_check(size_t off, size_t len, int c, uint8_t value)
 {
 	uint8_t *dst = prepare(off);
-	void    *ret = alp_fast_memset_core(dst, c, len);
+	void    *ret = alp_test_memset(dst, c, len);
 
 	zassert_equal_ptr(ret, dst, "return must be dst (off=%zu len=%zu)", off, len);
 	check(off, len, value);
@@ -83,7 +79,7 @@ ZTEST(fast_memset, test_all_alignments_and_lengths)
 	}
 }
 
-/* The value is converted to unsigned char. A core that keeps the upper bits
+/* The value is converted to unsigned char. Code that keeps the upper bits
  * would smear them into the neighbouring bytes of the word. */
 ZTEST(fast_memset, test_value_is_truncated_to_unsigned_char)
 {
@@ -95,14 +91,6 @@ ZTEST(fast_memset, test_value_is_truncated_to_unsigned_char)
 			fill_and_check(off, MAX_LEN, values[i], (uint8_t)values[i]);
 		}
 	}
-}
-
-ZTEST(fast_memset, test_memset_returns_dst)
-{
-	uint8_t *dst = prepare(1);
-
-	zassert_equal_ptr(alp_test_memset(dst, 0x5A, 100), dst);
-	check(1, 100, 0x5Au);
 }
 
 /* The Arm run-time ABI swaps the last two arguments: (dest, n, c). The

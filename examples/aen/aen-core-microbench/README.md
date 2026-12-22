@@ -26,6 +26,7 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 | `overhead` | an empty call through the harness: the fixed cost in every other line |
 | `memcpy_{64,1k,64k}_{aligned,misaligned}` | `memcpy()` of 64 B / 1 KiB / 64 KiB |
 | `memset_{64,1k,64k}_{aligned,misaligned}` | `memset()` of the same sizes |
+| `memset_<n>_off{0,3}` | 100 `memset()` calls of `<n>` = 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128 or 256 bytes, at a 32-byte boundary (`off0`) or 3 bytes past one (`off3`); cycles are **per call** and include the loop around the calls |
 | `crc32_table_64k`, `crc32_bitwise_64k` | CRC-32 (IEEE, `0xEDB88320` reflected) over 64 KiB, 256-entry table vs bit-by-bit |
 | `fmac_f32_1024` | `out[i] = a[i] * b[i] + c[i]`, 1024 `float` elements |
 | `mac_q15_1024` | the same loop in q15 fixed point, saturating |
@@ -33,6 +34,12 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 
 "Misaligned" offsets the source by 1 byte and the destination by 3. The two phases
 differ, so no copy can move whole words on both sides at once.
+
+The short `memset_<n>_off<k>` lines show the set-up and tail cost of a `memset()`,
+which the 1 KiB and 64 KiB lines hide. The loop around the calls costs the same for
+every size, so compare these lines with each other and between builds of the same
+compiler. Do not compare `memset_64_off0` with `memset_64_aligned`: that one times a
+single call through the harness.
 
 `memcpy()` is called through a `volatile` function pointer, so the compiler cannot
 expand it inline: the line measures whichever `memcpy` the image links. That is
@@ -49,7 +56,7 @@ multilib per option set. An `-Os` image links the size-optimised picolibc and an
 memcpy/memset difference between those rows comes from the library build that got
 linked, not from how this app was compiled. One exception: with `CONFIG_ALP_SDK=y`,
 `CONFIG_FPU=y` and `-O2`, `memset` is the SDK's loop
-(`src/common/alp_fast_memset_core.c`), unless `CONFIG_ALP_SDK_FAST_MEMSET=n`.
+(`src/zephyr/fast_memset.c`), unless `CONFIG_ALP_SDK_FAST_MEMSET=n`.
 
 CRC-32 runs over 64 KiB, not the 512 KiB in #3205: the input must fit in RAM next to the
 copy buffers in the HE's 256 KiB DTCM. 512 KiB needs the input as a `const` array in
@@ -64,13 +71,15 @@ BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
 BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
-BENCH-DONE results=18 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
-RESULT PASS: aen-core-microbench 18 results timing_warnings=0
+BENCH-DONE results=42 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 42 results timing_warnings=0
 ```
 
 `fmt=2` is the format above. `fmt=1` (the first silicon capture) had no `kok`, `alp_sdk`,
 `cpacr_cp10_11`, `timing_warnings` or `dwt_rearm`, and folded timing problems into `ok`.
-Early `fmt=2` captures have no `fast_memset` field; read it as `0`.
+Early `fmt=2` captures have no `fast_memset` field (read it as `0`) and no
+`memset_<n>_off<k>` lines (`results=18`). No existing field or line changed meaning, so
+the version stays `2`.
 
 - **`BENCH-CFG`** is what the image was built with (Kconfig and compiler macros):
   compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`,

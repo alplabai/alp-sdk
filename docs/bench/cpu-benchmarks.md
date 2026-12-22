@@ -151,8 +151,8 @@ post-indexed. It is open for review upstream and is **not** in the Zephyr SDK's
 picolibc.
 
 Until it is, `CONFIG_ALP_SDK_FAST_MEMSET` replaces the routine measured above
-with the SDK's own C loop. It is on by default in a hard-float `-O2` M55 image
-with `CONFIG_ALP_SDK=y` (see
+with the SDK's own C loop. It is on by default in an `-O2` M55 image with
+`CONFIG_ALP_SDK=y` and `CONFIG_FPU=y` (see
 [board-config-features.md](../board-config-features.md)). That loop is not one
 of the versions in the tables on this page and has not been timed yet.
 

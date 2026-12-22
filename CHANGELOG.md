@@ -7,14 +7,6 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
-### Added — `CONFIG_ALP_SDK_FAST_MEMSET`: a doubleword `memset()` for Cortex-M55 images with the FPU on (#3205)
-
-**A Cortex-M55 image with `CONFIG_ALP_SDK=y`, the hard-float ABI and `-O2` now links the SDK's own `memset()` instead of picolibc's word-at-a-time `memset-thumb2.S`, with GCC and with Clang.** Turning the FPU on switches the toolchain's picolibc to that assembly routine, which is slower on this core than the C one it replaces (28733 vs 20549 cycles for 64 KiB with GCC, `docs/bench/cpu-benchmarks.md` table 3). The new loop stores eight bytes at a time; it has not been timed on a board yet.
-- **What it replaces.** `memset()`, `__aeabi_memset{,4,8}()` and `__aeabi_memclr{,4,8}()`. Clang calls the `__aeabi_` names directly; GCC calls `memset()`.
-- **When it applies.** Default `y`, and available only with `CPU_CORTEX_M55`, `FP_HARDABI`, `SPEED_OPTIMIZATIONS` and `PICOLIBC_USE_TOOLCHAIN`; `CONFIG_ALP_SDK_FAST_MEMSET=n` brings picolibc's back. Images at `-Os` or with the FPU off are unchanged.
-- **Safe in early boot and in interrupt handlers.** It is compiled without FP or MVE registers, stack protector or LTO. `tests/scripts/test_fast_memset_core_build_guard.py` checks the GCC and Clang objects for FP/MVE instructions and for a loop rewritten into a recursive `memset()` call.
-- **Size.** `aen-core-microbench` for the AEN803 M55-HE, `CONFIG_ALP_SDK=y CONFIG_FPU=y` at `-O2`: +88 B of text with GCC (111512 → 111600), +388 B with Clang (143600 → 143988). Its `BENCH-CFG` line now reports `fast_memset=`.
-
 ### Added — docs: published CPU benchmarks for the AEN M55-HE (#3200, #3205)
 
 **New `docs/bench/cpu-benchmarks.md` publishes the cycle counts behind the Clang, `-O2` and hand-kernel decisions, measured on the E1M-AEN803 M55-HE.** It carries three dated tables with their method and toolchain versions: the #3200 same-image Clang vs GCC trial (Q15 FIR 162901 vs 54360 cycles, Clang/GCC 0.334 with Helium; CRC-16 0.740; CRC-32 1.000), the #3205 `-O2` vs `-Os` gains, and picolibc's 64 KiB `memset` with the FPU on and off (20549 cycles generic C vs 28733 for `memset-thumb2.S` on GCC 14.3.0, reported as picolibc/picolibc#1520). The page says how to choose `build.compiler`, when `llvm` becomes the default, and how to reproduce with `aen-core-microbench`; it notes that the #3200 harness was a one-off image not in the repository, and that every figure is ITCM/TCM-resident code on one core, not XIP. Linked from the docs index, the Clang section of `docs/getting-started.md`, the `build` row of `docs/board-config-schema.md` and the `aen-core-microbench` README.

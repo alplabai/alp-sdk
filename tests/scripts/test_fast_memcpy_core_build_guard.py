@@ -68,6 +68,8 @@ can't be found -- this machine-specific toolchain isn't guaranteed to be
 on every host running the pytest suite; the native_sim ztest under
 tests/unit/fast_memcpy is the mandatory correctness gate for this file,
 this is an additional code-quality check where the toolchain is available.
+ALP_REQUIRE_ZEPHYR_SDK=1 turns the skip into a failure; shard 1 of
+.github/workflows/pr-twister-llvm.yml, which installs the SDK, sets it.
 """
 import glob
 import os
@@ -75,6 +77,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -144,6 +147,12 @@ _MEMCPY_CALL_RE = re.compile(r"\bbl?(?:\.\w+)?\s+\S*<memcpy>", re.IGNORECASE)
 _WORD_LDR_STR_RE = re.compile(r"\b(ldr|str)\b(?!.*\bq\d)", re.IGNORECASE)
 
 
+def _skip_or_fail(why: str) -> NoReturn:
+    if os.environ.get("ALP_REQUIRE_ZEPHYR_SDK") == "1":
+        pytest.fail(f"ALP_REQUIRE_ZEPHYR_SDK=1 but {why}")
+    pytest.skip(why)
+
+
 def _find_arm_zephyr_eabi_gcc() -> str | None:
     found = shutil.which("arm-zephyr-eabi-gcc")
     if found:
@@ -184,13 +193,13 @@ def _find_tool(gcc_path: str, tool_suffix: str) -> str:
     found = shutil.which(f"arm-zephyr-eabi-{tool_suffix}")
     if found:
         return found
-    pytest.skip(f"arm-zephyr-eabi-{tool_suffix} not found next to {gcc_path}")
+    _skip_or_fail(f"arm-zephyr-eabi-{tool_suffix} not found next to {gcc_path}")
 
 
 def _compile_core(tmp_path_factory, tag: str, flags: list[str]) -> Path:
     gcc = _find_arm_zephyr_eabi_gcc()
     if gcc is None:
-        pytest.skip("arm-zephyr-eabi-gcc (Zephyr SDK) not found on this host")
+        _skip_or_fail("arm-zephyr-eabi-gcc (Zephyr SDK) not found on this host")
 
     out_dir = tmp_path_factory.mktemp(tag)
     obj_path = out_dir / "alp_fast_memcpy_core.o"
