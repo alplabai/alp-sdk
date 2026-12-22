@@ -648,7 +648,7 @@ static void ep_stop(const struct device *dev, const struct uhc_xhci_dev *xdev,
 	/* The command is refused if the endpoint does not run. That includes an endpoint
 	 * whose doorbell was just rung and which starts a moment later, so ask again.
 	 */
-	for (int i = 0; i < STOP_RETRIES && ep->deq != ep->ring.enqueue; i++) {
+	for (int i = 0; i < STOP_RETRIES; i++) {
 		if (cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT) != -EALREADY) {
 			return;
 		}
@@ -656,6 +656,11 @@ static void ep_stop(const struct device *dev, const struct uhc_xhci_dev *xdev,
 		sys_cache_data_invd_range(ctx, priv->ctx_size);
 		state = *(volatile uint32_t *)ctx & EP_STATE_MASK;
 		if (state != EP_STATE_RUNNING && state != EP_STATE_STOPPED) {
+			return;
+		}
+
+		/* The last transfer finished in the meantime: nothing left to let go of */
+		if (ep->deq == ep->ring.enqueue) {
 			return;
 		}
 
@@ -1884,11 +1889,7 @@ static void handle_suspend(const struct device *dev)
 				continue;
 			}
 
-			if (ep->deq != ep->ring.enqueue) {
-				ep_stop(dev, xdev, ep);
-			} else {
-				(void)cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_STOP_ENDPOINT);
-			}
+			ep_stop(dev, xdev, ep);
 		}
 	}
 
@@ -2112,6 +2113,11 @@ static int uhc_xhci_bus_reset(const struct device *dev)
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 	int err;
+
+	/* The registers have no clock before init and after shutdown */
+	if (!uhc_is_enabled(dev)) {
+		return -EPERM;
+	}
 
 	/* xHCI cannot reset a port without a device; there is nothing to reset then */
 	if (priv->assumed || (op_read(priv, XHCI_PORTSC) & XHCI_PORTSC_CCS)) {

@@ -129,7 +129,9 @@ int main(void)
 	}
 
 	/* 3. usbh_enable(): starts the controller.  Enumeration runs in the threads
-	 * of the host stack from now on, also for a device plugged in later. */
+	 * of the host stack from now on.  If the port reports no connection, the driver
+	 * assumes a device and tries it once, so it has to be there already. */
+	printk("The device has to be plugged into J13 before this point\n");
 	g_usbdev.enable = usbh_enable(&usb_host);
 	if (g_usbdev.enable != 0) {
 		printk("RESULT FAIL: usbh_enable rc=%d\n", (int)g_usbdev.enable);
@@ -143,6 +145,10 @@ int main(void)
 
 	g_usbdev.portsc = sys_read32(base + (sys_read32(base) & 0xFFu) + 0x400u);
 	printk("PORTSC 0x%08x\n", g_usbdev.portsc);
+	/* PHY supply and clock: VBAT PWR_CTRL bits 16 and 17 have to be 0, CLK_ENA bit 22 1 */
+	printk("PWR_CTRL 0x%08x CLK_ENA 0x%08x\n",
+	       sys_read32(DT_REG_ADDR_BY_NAME(DT_NODELABEL(clockctrl), vbat) + 0x08u),
+	       sys_read32(DT_REG_ADDR_BY_NAME(DT_NODELABEL(clockctrl), cgu) + 0x14u));
 	if (found == 0) {
 		printk("RESULT PASS: device enumerated on J13\n");
 	} else {

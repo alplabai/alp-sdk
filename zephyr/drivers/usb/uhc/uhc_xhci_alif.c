@@ -69,6 +69,17 @@ LOG_MODULE_REGISTER(uhc_xhci_alif, CONFIG_UHC_DRIVER_LOG_LEVEL);
 #define XHCI_USBSTS			0x04
 #define XHCI_USBSTS_CNR			BIT(11)
 
+/* 20 MHz reference clock of the PHY. The SVD does not name this bit; it is the one that
+ * Alif sets for USB in soc_common.c of its Zephyr tree (CLKEN_CLK_20M).
+ */
+#define CGU_CLK_ENA			(DT_REG_ADDR_BY_NAME(DT_NODELABEL(clockctrl), cgu) + 0x14)
+#define CGU_CLK_ENA_20M			BIT(22)
+
+/* Supply of the PHY, both bits are 1 after reset (AE822 SVD, VBAT PWR_CTRL) */
+#define VBAT_PWR_CTRL			(DT_REG_ADDR_BY_NAME(DT_NODELABEL(clockctrl), vbat) + 0x08)
+#define VBAT_PWR_CTRL_UPHY_PWR_MASK	BIT(16)
+#define VBAT_PWR_CTRL_UPHY_ISO		BIT(17)
+
 #define PHY_POR_SETTLE_MS		5
 #define SOFT_RESET_HOLD_MS		50
 #define READY_TIMEOUT_MS		200
@@ -145,6 +156,14 @@ static int uhc_xhci_alif_init(const struct device *dev)
 		LOG_ERR("USB needs its memory in SRAM0: set zephyr,sram = &sram0 in an overlay");
 		return -ENOTSUP;
 	}
+
+	/* Supply first, then the isolation, as in vbat_init() of the Alif DevKit-E8. Nothing
+	 * else turns the PHY on. A later Secure Enclave run profile without USB_PHY_MASK can
+	 * turn it off again.
+	 */
+	update_reg(CGU_CLK_ENA, 0, CGU_CLK_ENA_20M);
+	update_reg(VBAT_PWR_CTRL, VBAT_PWR_CTRL_UPHY_PWR_MASK, 0);
+	update_reg(VBAT_PWR_CTRL, VBAT_PWR_CTRL_UPHY_ISO, 0);
 
 	/* An access to the controller without its clock is a bus fault */
 	update_reg(CLKCTL_PERIPH_CLK_ENA, 0, CLKCTL_PERIPH_CLK_ENA_USB);
