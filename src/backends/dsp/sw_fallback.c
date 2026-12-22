@@ -18,8 +18,8 @@
  *
  * @par Cost: ROM varies with CMSIS-DSP linkage (8-30 KB).  RAM =
  *      sizeof(struct dsp_be) per backend slot = ~19 KB worst case
- *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 2 floats scratch
- *      + one window-sample buffer); two pool slots = ~34 KB static.
+ *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 3 floats scratch
+ *      + one window-sample buffer); two pool slots = ~38 KB static.
  *      Helium builds with CMSIS-DSP add the biquad kernel's 1 KB
  *      rearranged-coefficient table to every stage slot (about +5.4 KB
  *      across the pool); the FIR's extra 32-float Helium scratch block
