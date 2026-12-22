@@ -27,8 +27,9 @@
 # fixes (hal_alif/0018 JPEG library choice, zephyr/0007 video pool section).  The
 # mcuboot/sim-only regression-test patches (mcuboot/0003, 0005), the ipm poll
 # patch (zephyr/0002), the se-service patches (hal_alif/0002, 0015), the ISP
-# wrapper include-path patch (hal_alif/0017) and the Kconfig-serialize patch
-# (zephyr/0003) fail at build/link time when absent, so they need no guard.
+# wrapper include-path patch (hal_alif/0017), the Kconfig-serialize patch
+# (zephyr/0003) and the llvm S19 patch (zephyr/0008) fail at build/link time
+# when absent, so they need no guard.
 #
 # Scope: an entry only fires when the Kconfig symbol(s) that make the build
 # depend on the patch are enabled, so a build that never touches the camera is

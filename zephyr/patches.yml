@@ -1146,3 +1146,20 @@ patches:
       tests/drivers/display/display_read_write/src/main.c:20, which no
       alp-sdk board builds; an upstream fix should cover all three.
       Upstream to Zephyr then drop.
+  - path: zephyr/0008-llvm-bintools-s19-without-srec-len.patch
+    sha256sum: 36fdeb6cac726a393722d1f0c7d1f6546f94e43f9427fd9d96b8beb7b658068c
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-22
+    upstreamable: true
+    comments: |
+      cmake/bintools/llvm sets elfconvert_flag_srec_len to --srec-len=,
+      which llvm-objcopy does not accept, so every Clang build with
+      CONFIG_BUILD_OUTPUT_S19 (the RZ/V2N SoC default, so every V2N and
+      V2M CM33 image) failed after the link with `llvm-objcopy: error:
+      unknown argument '--srec-len=1'`. The patch empties the llvm flag
+      and adds the record length to the S19 conversion only when the
+      bintools has a flag for it. GCC builds are unchanged. A missing
+      patch fails the build, so alp_patch_guard.cmake needs no entry
+      (alp-sdk#3200). Upstream to Zephyr then drop.
