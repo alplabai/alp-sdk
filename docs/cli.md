@@ -238,8 +238,8 @@ recipe in process -- one entry per non-`off` core, with the resolved app source
 dir, exact tool command, and environment. The executor materialises the plan and
 writes its `system-manifest.yaml`. The plan is hermetic: under
 `planPathMode: tokened`, checkout-/project-anchored absolute paths
-are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}`
-tokens instead of this run's real paths, and `tan` substitutes them
+are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` /
+`${BUILD_ROOT}` / `${PYTHON}` tokens instead of this run's real paths, and `tan` substitutes them
 at materialise time -- see the "Hermetic paths" paragraph in
 [heterogeneous-builds.md](heterogeneous-builds.md) for the field
 list.  It is independently versioned and
@@ -257,6 +257,10 @@ spawns:
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit build-plan
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit system-manifest
 ```
+
+Building a plan emitted this way with `tan build --plan-from` needs tan
+0.9.0-rc3 or later (the `${BUILD_ROOT}` token, #3223). An older tan refuses it
+with `build.plan-token-unresolved` and builds nothing.
 
 See [heterogeneous-builds.md](heterogeneous-builds.md) for the
 per-core fan-out the plan describes.

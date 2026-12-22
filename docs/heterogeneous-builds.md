@@ -466,7 +466,8 @@ the slice's other image-scoped args, `-D<image>_ZEPHYR_TOOLCHAIN_VARIANT=`
 stale `<image>_ZEPHYR_TOOLCHAIN_VARIANT` is ignored by Zephyr, and the
 `-DALP_REQUESTED_COMPILER` guard then fails the configure) /
 `-DSB_CONF_FILE=` / `west build`-appdir command args — is instead a
-literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}` token, so the
+literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${BUILD_ROOT}` /
+`${PYTHON}` token, so the
 same plan is reusable across checkouts rather than baking in this
 run's absolute paths.  `tan` substitutes these tokens at materialise
 time; a consumer implementing its own plan reader must do the same
@@ -477,6 +478,20 @@ mis-rooted.  Additive under `schemaVersion 1` — see the
 `planPathMode` field in
 [`metadata/schemas/build-plan-v1.schema.json`](../metadata/schemas/build-plan-v1.schema.json).
 
+**Sources and generated files (`${PROJECT_ROOT}` / `${BUILD_ROOT}`, #3223).**
+`${PROJECT_ROOT}` is the directory holding the `board.yaml` and names
+sources.  `${BUILD_ROOT}` is the plan's `buildRoot` under the directory the
+plan is built in, and names every generated file a command reads
+(`alp_sysbuild.conf`, each core's `alp.conf`).  The two differ when you build
+outside the project, for example
+`tan build --plan-from plan.json --execute --build-root /tmp/out`: the sources
+stay in the project and the generated files are read from `/tmp/out/build`.
+`boardYaml` is always `${PROJECT_ROOT}/<file name>`, whatever directory the
+plan was emitted from.  A plan with `${BUILD_ROOT}` needs tan 0.9.0-rc3 or
+later: an older tan stops with `build.plan-token-unresolved` before it writes
+or builds anything.  `tan build` without `--plan-from` plans in process and is
+not affected.
+
 **Deferred placeholders (`deferredPlaceholders`, #2696).**  A board.yaml
 value written as `${NAME}` (e.g. `ota.server.tenant: "${MENDER_TENANT_TOKEN}"`)
 is copied verbatim into a slice config artefact for the build host or the
@@ -485,7 +500,7 @@ plan does not resolve it and does not promise that anything downstream will.  Th
 lists those names (always present, `[]` when there are none) so a consumer
 leaves them alone instead of refusing them as unresolved plan tokens.  The
 emitter refuses a plan where such a name collides with a plan token
-(`SDK_ROOT`, `PROJECT_ROOT`, `PYTHON`, `TOOLCHAIN_ROOT`), is not upper-case
+(`SDK_ROOT`, `PROJECT_ROOT`, `PYTHON`, `BUILD_ROOT`, `TOOLCHAIN_ROOT`), is not upper-case
 (`[A-Z][A-Z0-9_]*`), does not appear as `${NAME}` in the project's
 board.yaml, sits in a config artefact that is not a `.conf` file (CMake would
 expand it), or appears outside `configArtefacts`.  A placeholder on a *live*

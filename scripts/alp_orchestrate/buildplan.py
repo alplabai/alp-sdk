@@ -64,9 +64,10 @@ def _execution_policy(slices_out: list[dict[str, Any]]) -> dict[str, str]:
     return _EXECUTION_POLICY
 
 # The `${NAME}` tokens a plan consumer substitutes in a `planPathMode:
-# tokened` plan.  This emitter writes the first three; tan-cli also resolves
+# tokened` plan.  This emitter writes the first four; tan-cli also resolves
 # TOOLCHAIN_ROOT, so a board.yaml placeholder must not reuse that name either.
-PLAN_PATH_TOKENS = frozenset({"SDK_ROOT", "PROJECT_ROOT", "PYTHON", "TOOLCHAIN_ROOT"})
+PLAN_PATH_TOKENS = frozenset(
+    {"SDK_ROOT", "PROJECT_ROOT", "PYTHON", "BUILD_ROOT", "TOOLCHAIN_ROOT"})
 
 # Any `${...}` in a plan field, and the names `deferredPlaceholders` may carry
 # (the schema's pattern; tan-cli matches the same).
@@ -793,6 +794,7 @@ def emit_build_plan(
         _slice_post_commands,
         _tokenize,
         iter_buildable_slices,
+        project_build_root,
     )
     build_root = Path(build_root)
     # Anchor every slice's relative `app:` on the board.yaml's own
@@ -813,6 +815,10 @@ def emit_build_plan(
             f"--build-root '{build_root}' is outside both the project "
             f"({base_dir}) and the SDK checkout ({REPO}); use a path "
             f"under one of them (or a relative path)")
+    # A build root inside the project is written relative to it, however it
+    # was given: `${BUILD_ROOT}` is the plan's `buildRoot` under the
+    # consumer's own base directory, so an absolute one has no value (#3223).
+    build_root = project_build_root(build_root, base_dir) or build_root
     slices_out: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
 
@@ -1099,13 +1105,11 @@ def emit_build_plan(
     plan: dict[str, Any] = {
         "schemaVersion":   1,
         # Additive to schemaVersion 1 (issue #865): every path in this plan
-        # that anchors on THIS checkout or THIS project is now emitted as
-        # a `${SDK_ROOT}`/`${PROJECT_ROOT}`/`${PYTHON}` token rather than a
-        # baked-in absolute path -- tan-cli's plan reader requires this literal
-        # value before it will substitute them. `boardYaml` is deliberately
-        # NOT tokenized (kept repo-relative as-passed) -- it is the anchor
-        # both this plan's own comparator and a plan consumer use to locate
-        # PROJECT_ROOT in the first place.
+        # that anchors on THIS checkout, THIS project or its build root is
+        # emitted as a `${SDK_ROOT}`/`${PROJECT_ROOT}`/`${BUILD_ROOT}`/
+        # `${PYTHON}` token rather than a baked-in absolute path -- tan-cli's
+        # plan reader requires this literal value before it will substitute
+        # them.
         "planPathMode":    "tokened",
         # Additive (issue #2696): the `${NAME}` values left unresolved on
         # purpose, so a consumer never mistakes one for a plan path token
@@ -1120,7 +1124,9 @@ def emit_build_plan(
         # isn't available (e.g. a wheel-installed CLI with no checkout).
         "sdkVersion":      _sdk_version(),
         "sdkCommit":       _sdk_commit(),
-        "boardYaml":       Path(board_yaml).as_posix(),
+        # `${PROJECT_ROOT}` IS this file's directory, so the value does not
+        # depend on the emitter's CWD or on how `--input` was spelled (#3223).
+        "boardYaml":       f"${{PROJECT_ROOT}}/{Path(board_yaml).resolve().name}",
         "sku":             project.sku,
         "buildRoot":       build_root.as_posix(),
         "executionPolicy": _execution_policy(slices_out),

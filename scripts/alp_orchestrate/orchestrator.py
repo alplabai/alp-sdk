@@ -13,6 +13,7 @@ SDK reference plan to parity tooling, Alp Studio, or Python Tan's explicit
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -340,6 +341,39 @@ def _tokenize(path: Path, base_dir: Path, repo: Path) -> str:
     raise UnrootedPathError(path.as_posix())
 
 
+def project_build_root(build_root: Path, base_dir: Path) -> Optional[Path]:
+    """`build_root` as a normalised path relative to `base_dir`, or None when
+    it is outside the project.
+
+    `${BUILD_ROOT}` (#3223) stands for the plan's `buildRoot` under the
+    directory the consumer builds in, so it only has a value for a `buildRoot`
+    that is relative and does not climb out with `..`; tan refuses the token
+    with any other (`build.plan-invalid`).
+    """
+    base = Path(os.path.normpath(base_dir))
+    try:
+        return Path(os.path.normpath(base / build_root)).relative_to(base)
+    except ValueError:
+        return None
+
+
+def _tokenize_generated(path: Path, slice_: Slice, base_dir: Path) -> str:
+    """Render a planner-generated file or directory under the build root as
+    `${BUILD_ROOT}/...` (#3223).
+
+    `path` is `slice_.build_dir`'s parent (the build root) or below, relative
+    to `base_dir` unless the build root is absolute. Only generated paths come
+    here: a source path that happens to sit under the build root stays a
+    `_tokenize` path, because it does not move with the consumer's build root.
+    A build root outside the project has no `${BUILD_ROOT}` value and falls
+    back to `_tokenize` (`${SDK_ROOT}/...`, or `UnrootedPathError`).
+    """
+    build_root = Path(slice_.build_dir).parent
+    if project_build_root(build_root, base_dir) is None:
+        return _tokenize((Path(base_dir) / path).resolve(), base_dir, REPO)
+    return f"${{BUILD_ROOT}}/{path.relative_to(build_root).as_posix()}"
+
+
 def _slice_command(
     project: BoardProject,
     slice_: Slice,
@@ -442,16 +476,12 @@ def _slice_command(
             # so the cwd-relative form this used to emit would silently
             # look for the overlay under the application's source dir.
             #
-            # Anchor on `base_dir` (the board.yaml directory), never the
-            # emitting process's CWD: `slice_.build_dir`'s parent is the
-            # build root, which may itself be a relative path, and
-            # resolving a relative path bare falls back to
-            # `Path.cwd()` -- the same #596 CWD-dependence bug class
-            # `_resolve_app_path` guards against for `app:`.
-            build_root_dir = Path(slice_.build_dir).parent
-            if not build_root_dir.is_absolute():
-                build_root_dir = base_dir / build_root_dir
-            sb_conf = (build_root_dir.resolve() / "alp_sysbuild.conf")
+            # `${BUILD_ROOT}` (#3223), which the consumer resolves to an
+            # absolute path: the overlay is a generated file at the root of
+            # its build root, wherever that is.
+            sb_conf = _tokenize_generated(
+                Path(slice_.build_dir).parent / "alp_sysbuild.conf",
+                slice_, base_dir)
             # LAYER, don't replace: SB_CONF_FILE accepts a `;`-joined
             # list, and sysbuild merges every listed file in order
             # (later files win on a repeated symbol).  When the SoM
@@ -468,13 +498,12 @@ def _slice_command(
             # with "File ... not found", the same class of bug
             # #849 fixed for -DPython3_EXECUTABLE. `_tokenize` (#865)
             # already emits posix-form tokens, so this holds for both:
-            # `sb_conf` is project-anchored (`${PROJECT_ROOT}/...`),
+            # `sb_conf` is under the build root (`${BUILD_ROOT}/...`),
             # `family_base` is SDK-anchored (`${SDK_ROOT}/...`) -- the
             # `;`-joined list correctly carries both roots.
             sb_conf_files = (
-                [_tokenize(family_base, base_dir, REPO),
-                 _tokenize(sb_conf, base_dir, REPO)]
-                if family_base else [_tokenize(sb_conf, base_dir, REPO)]
+                [_tokenize(family_base, base_dir, REPO), sb_conf]
+                if family_base else [sb_conf]
             )
             defines.append(f"-DSB_CONF_FILE={';'.join(sb_conf_files)}")
             # The curated base carries no signing key (a conf file
@@ -512,8 +541,8 @@ def _slice_command(
         # (`_slice_config_artefact` -> build_dir/alp.conf, carried in the
         # plan's `configArtefacts`) into the build command via
         # EXTRA_CONF_FILE -- Zephyr's supported extra-fragment merge point
-        # (layered on prj.conf). The path is ABSOLUTE and anchored on
-        # `base_dir` (issue #596), never Path.cwd(), so the plan is
+        # (layered on prj.conf). The path is `${BUILD_ROOT}`-anchored
+        # (#3223), never Path.cwd() (issue #596), so the plan is
         # byte-identical wherever it is emitted.
         #
         # A --sysbuild build scopes per-image variables as
@@ -535,17 +564,14 @@ def _slice_command(
         # stale image and Zephyr silently ignores the arg. A consumer that
         # relocates the project root must re-derive the prefix from the
         # substituted app dir (documented in docs/heterogeneous-builds.md).
-        alp_conf = Path(slice_.build_dir) / "alp.conf"
-        if not alp_conf.is_absolute():
-            alp_conf = Path(base_dir) / alp_conf
-        alp_conf = alp_conf.resolve()
+        alp_conf = _tokenize_generated(
+            Path(slice_.build_dir) / "alp.conf", slice_, base_dir)
         extra_var = "EXTRA_CONF_FILE"
         image = None
         if is_sysbuild:
             image = _zephyr_app_dir(slice_.app, base_dir).name
             extra_var = f"{image}_EXTRA_CONF_FILE"
-        defines.append(
-            f"-D{extra_var}={_tokenize(alp_conf, base_dir, REPO)}")
+        defines.append(f"-D{extra_var}={alp_conf}")
         # build.compiler (#3200): Clang for the application image only;
         # the same image-prefix CAVEAT as EXTRA_CONF_FILE above applies.
         defines.extend(zephyr_compiler_defines(slice_, image))
@@ -649,7 +675,7 @@ def _slice_command(
             # multi-config generator -- measured on Ninja Multi-Config, and
             # the default generator on Windows (Visual Studio) is one.
             f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$<1:"
-            f"{_tokenize(_baremetal_output_dir(slice_, base_dir), base_dir, REPO)}>",
+            f"{_tokenize_generated(Path(slice_.build_dir) / 'output', slice_, base_dir)}>",
             # tan-cli#551: the slice's `-DALP_SOM_SKU` / `-DALP_SOM_FAMILY`
             # / `-DALP_CORE_ID` / `-DALP_TOOLCHAIN` / NPU-dispatch cache
             # entries. They used to be rendered ONLY into a `cmake-args.txt`
@@ -663,20 +689,6 @@ def _slice_command(
             *_baremetal_project_include_arg(project, slice_, base_dir),
         ]
     return None
-
-
-def _baremetal_output_dir(slice_: Slice, base_dir: Path) -> Path:
-    """Absolute directory a baremetal slice's linked executables land in.
-
-    Anchored on `base_dir` (the board.yaml's own directory), never
-    `Path.cwd()`, so the emitted plan is byte-identical wherever it is
-    emitted from -- the same rule `_resolve_app_path` and the zephyr
-    branch's `-DEXTRA_CONF_FILE` follow (issue #596).
-    """
-    out = Path(slice_.build_dir)
-    if not out.is_absolute():
-        out = Path(base_dir) / out
-    return (out / "output").resolve()
 
 
 #: Filename of the generated CMake include a baremetal slice's configure
@@ -784,19 +796,16 @@ def _baremetal_project_include_arg(
     slice has no guards to carry (absence-emits-nothing: no dangling
     reference to a file `_slice_config_artefact` would not have written).
 
-    ABSOLUTE and `base_dir`-anchored, never cwd-relative: CMake resolves a
+    ABSOLUTE once the token is resolved, never cwd-relative: CMake resolves a
     relative `CMAKE_PROJECT_INCLUDE` against the SOURCE dir of the
     `project()` that pulls it in, which is the app's tree, not the slice's
-    build dir. Same anchoring rule as the zephyr branch's
-    `-DEXTRA_CONF_FILE` (issue #596) and tokened the same way (#865).
+    build dir. Tokened like the zephyr branch's `-DEXTRA_CONF_FILE` (#3223).
     """
     if _baremetal_project_include(project, slice_) is None:
         return []
-    inc = Path(slice_.build_dir)
-    if not inc.is_absolute():
-        inc = Path(base_dir) / inc
-    inc = (inc / BAREMETAL_PROJECT_INCLUDE).resolve()
-    return [f"-DCMAKE_PROJECT_INCLUDE={_tokenize(inc, base_dir, REPO)}"]
+    inc = _tokenize_generated(
+        Path(slice_.build_dir) / BAREMETAL_PROJECT_INCLUDE, slice_, base_dir)
+    return [f"-DCMAKE_PROJECT_INCLUDE={inc}"]
 
 
 def _slice_post_commands(slice_: Slice) -> list[list[str]]:
