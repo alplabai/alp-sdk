@@ -350,7 +350,10 @@ alp_inference_get_input(alp_inference_t *inf, size_t index, alp_inference_tensor
  * @param[out] out    Filled with the tensor descriptor.
  *                    Must be non-NULL.
  * @return ALP_OK / ALP_ERR_INVAL / ALP_ERR_OUT_OF_RANGE /
- *         ALP_ERR_NOT_READY / ALP_ERR_NOSUPPORT (the model's real rank for
+ *         ALP_ERR_NOT_READY (handle closed, or out of use after a DRP-AI3
+ *         runtime error, see @ref alp_inference_invoke) / ALP_ERR_IO (the
+ *         vendor runtime failed to return the output) / ALP_ERR_NOMEM /
+ *         ALP_ERR_NOSUPPORT (the model's real rank for
  *         this tensor exceeds the fixed `shape[4]` -- the ORT, DEEPX, and
  *         TFLM backends all refuse rather than silently truncate, issue
  *         #1729).
@@ -374,6 +377,9 @@ alp_inference_get_output(alp_inference_t *inf, size_t index, alp_inference_tenso
  * its own model format (AUTO then picks that format's NPU) and invoke
  * from one thread per NPU.  See
  * `examples/v2n/v2n-two-models/`.
+ *
+ * Do not cancel a thread (`pthread_cancel()`) while it is inside an
+ * inference call: the call may hold a lock that the other handles need.
  *
  * @par DRP-AI3 is one process per board
  * DRP-AI3-only; see ext/renesas/inference.h.  The DX-M1 has no such limit.
