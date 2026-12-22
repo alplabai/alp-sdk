@@ -622,8 +622,21 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   `ALP_ERR_NOMEM` when it ran out of memory). The runtime does not say what
   state it is left in, so `alp_inference_invoke()` and
   `alp_inference_get_output()` on that handle then return
-  `ALP_ERR_NOT_READY`; close it and open a new one. Other handles are not
-  affected by the SDK.
+  `ALP_ERR_NOT_READY`; close it and open a new one. Other handles stay
+  open and keep their own memory. If the failed job is still running, the
+  DRP-AI is busy, so their next `alp_inference_invoke()` can fail too.
+- **A job that may still run keeps its memory.** After such an exception or
+  `ALP_ERR_TIMEOUT`, `alp_inference_close()` waits up to 100 ms for the job to
+  end (up to about 3 s more if the driver does not answer). If it does not
+  end, its arena range stays reserved so that no new model is loaded over it,
+  and the SDK prints `a DRP-AI job may still be running: its memory stays
+  reserved`. Until then less of the arena is free, so a new open can return
+  `ALP_ERR_NOMEM`. The range is freed by the next open or close that finds the
+  device idle, or when the last DRP-AI handle of the process closes: the
+  driver resets the device when its last file descriptor closes. If the
+  runtime keeps its descriptor open after that, the range and the lock file
+  below stay held until the job has ended or the process exits, so other
+  processes keep getting `ALP_ERR_BUSY`. Host tests only so far.
 - **DRP-AI is one process per board.** The arena placement above is per
   process, so two processes would both load at the arena base and corrupt
   each other. The first DRP-AI handle in a process therefore takes an

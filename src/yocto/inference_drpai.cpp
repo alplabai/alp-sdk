@@ -27,7 +27,8 @@
  *   again: the closed runtime does not say what state it is left in, a job
  *   may still be running, and the outputs may be half written.  invoke() and
  *   get_output() then return ALP_ERR_NOT_READY until the application closes
- *   the handle and opens a new one.
+ *   the handle and opens a new one.  close() keeps the handle's arena range
+ *   reserved while such a job may still write into it (drpai_arena.h).
  *
  * ----------------------------------------------------------------------
  * Real vendor API
@@ -124,8 +125,9 @@
  *   leaving the arena tail free
  *   for pre-processing, and open() returns ALP_ERR_NOMEM when it no longer
  *   fits -- and (b) invoke() holds one process-wide mutex across SetInput +
- *   Run, so threads on different handles take turns.  Two PROCESSES are not
- *   coordinated: both would load at the arena base.
+ *   Run, so threads on different handles take turns.  A second PROCESS is
+ *   refused with ALP_ERR_BUSY by a file lock (drpai_arena.h): it would load at
+ *   the arena base too.
  *
  * Dispatcher contract
  *   Mirrors the 7-symbol hook shape the Yocto dispatcher in
@@ -371,15 +373,19 @@ alp_status_t _drpai_mem_start(uint64_t &out, uint64_t &out_size)
  *  the close that leaves one fd runs drpai_close_process() (another device
  *  reset).  Our status query must therefore never be the first open: that
  *  would reset a device the runtime is about to use and wipe the job result.
- *  Only this process is checked; DRP-AI is one process per board (flock). */
-bool _drpai_fd_held()
+ *  Only this process is checked; DRP-AI is one process per board (flock).
+ *
+ *  @p if_unknown is the answer when the fd list cannot be read (e.g. no fd
+ *  left): each caller passes the one that is safe for it. */
+bool _drpai_fd_held(bool if_unknown)
 {
 #ifdef ALP_DRPAI_TEST_FD_HELD
+	(void)if_unknown;
 	return ALP_DRPAI_TEST_FD_HELD;
 #else
 	DIR *d = ::opendir("/proc/self/fd");
 	if (d == nullptr) {
-		return false;
+		return if_unknown;
 	}
 	const int self = ::dirfd(d);
 	bool      held = false;
@@ -438,7 +444,7 @@ bool _drpai_fd_held()
  *          ALP_ERR_IO (recorded job error, or any other query failure). */
 alp_status_t _drpai_job_status()
 {
-	if (!_drpai_fd_held()) {
+	if (!_drpai_fd_held(false)) {
 		return ALP_OK;
 	}
 	const int fd = ::open(kDrpAiDevice, O_RDWR | O_CLOEXEC);
@@ -463,6 +469,40 @@ alp_status_t _drpai_job_status()
 		return _drpai_errno_to_status(e);
 	}
 	return ALP_OK;
+}
+
+/** True if no DRP-AI job of this process can still be writing to the arena.
+ *  Caller holds the run lock, so no invoke() is in progress and a job in RUN is
+ *  one that a timed-out or failed invoke() left behind.
+ *
+ *  Without a /dev/drpai0 fd the driver has reset the device (see
+ *  _drpai_fd_held()).  Otherwise ask it: a job in RUN is polled up to
+ *  @p polls times, 10 ms apart; a query that fails is not repeated, because it
+ *  may already have waited on the driver semaphore (see _drpai_job_status()).
+ *
+ *  @return false also when the driver gives no clear answer. */
+bool _drpai_quiet(int polls)
+{
+	for (int i = 0;; ++i) {
+		if (!_drpai_fd_held(true)) {
+			return true;
+		}
+		const int fd = ::open(kDrpAiDevice, O_RDWR | O_CLOEXEC);
+		if (fd < 0) {
+			return false;
+		}
+		drpai_status_t st = {};
+		const int      rc = ::ioctl(fd, DRPAI_GET_STATUS, &st);
+		::close(fd);
+		if (st.status != DRPAI_STATUS_RUN) {
+			/* On a failed call an unfilled @st reads 0, so only trust IDLE. */
+			return rc == 0 || st.status == DRPAI_STATUS_IDLE;
+		}
+		if (i >= polls) {
+			return false;
+		}
+		::usleep(10000);
+	}
 }
 
 /** Recursively remove a staging directory created by _stage_drpai_blob().
@@ -578,6 +618,9 @@ struct DrpaiState {
 	 * "Exceptions" in the file header).  Atomic: get_output() reads it
 	 * without the run lock. */
 	std::atomic<bool> failed{ false };
+	/* Set when invoke() started a job and did not see it end well: close()
+	 * then checks the device before it frees arena_range.  Run lock held. */
+	bool job_may_run = false;
 
 	/* One SDK-owned input staging buffer per input tensor; the app fills
      * these via get_input(), invoke() pushes them with SetInput(). */
@@ -747,6 +790,11 @@ static alp_status_t _drpai_open(struct alp_inference *h_, const alp_inference_co
 		return (lk == EWOULDBLOCK || lk == EAGAIN)
 		           ? ALP_ERR_BUSY
 		           : _drpai_prereq_status(alp_drpai::Arena::lock_path().c_str(), lk);
+	}
+
+	/* A closed handle's job may have ended since: take its range back. */
+	if (arena.has_reserved_locked() && _drpai_quiet(0)) {
+		arena.release_reserved_locked();
 	}
 
 	uint64_t     mem_base = 0, mem_size = 0;
@@ -1010,7 +1058,8 @@ extern "C" alp_status_t alp_inference_drpai_invoke(struct alp_inference *h_)
 		return ALP_OK;
 	});
 	if (rc == ALP_OK) {
-		rc = _drpai_guard("Run", [&] {
+		st->job_may_run = true;
+		rc              = _drpai_guard("Run", [&] {
 			st->runtime.Run();
 			return ALP_OK;
 		});
@@ -1022,7 +1071,9 @@ extern "C" alp_status_t alp_inference_drpai_invoke(struct alp_inference *h_)
 
 	/* Run() is void and blocks until DRP-AI completes, so ask the driver
 	 * what it recorded (see _drpai_job_status() for what that can miss). */
-	return _drpai_job_status();
+	rc              = _drpai_job_status();
+	st->job_may_run = rc != ALP_OK;
+	return rc;
 }
 
 extern "C" void alp_inference_drpai_close(struct alp_inference *h_)
@@ -1037,15 +1088,35 @@ extern "C" void alp_inference_drpai_close(struct alp_inference *h_)
      * the staging dir AFTER the runtime is gone (it may hold the dir open). */
 	const std::string      dir   = std::move(st->staged_dir); /* no allocation */
 	const alp_drpai::Range range = st->arena_range;
+	alp_drpai::Arena      &arena = alp_drpai::arena();
 	{
-		/* The runtime's teardown talks to the device: not while another
-		 * handle's job is running. */
+		/* Same order as open(): arena, then run.  The runtime's teardown talks
+		 * to the device: not while another handle's job is running. */
+		std::lock_guard<std::mutex> arena_lk(arena.mutex());
 		std::lock_guard<std::mutex> run_lk(alp_drpai::run_mutex());
+
+		/* Give a job this handle left behind up to 100 ms to end, before the
+		 * runtime frees its buffers.  (A driver that does not answer can make
+		 * the one failed query take up to 3 s, see _drpai_job_status().) */
+		const bool job_may_run = st->job_may_run;
+		bool       quiet       = !(job_may_run || arena.has_reserved_locked()) || _drpai_quiet(10);
 		_drpai_delete_state(st);
+		if (!quiet) {
+			quiet = !_drpai_fd_held(true); /* the last fd is gone: device reset */
+		}
+		if (quiet) {
+			arena.release_reserved_locked();
+		}
+		if (quiet || !job_may_run) {
+			arena.release_locked(range);
+		} else {
+			std::fprintf(stderr,
+			             "[alp_sdk][inference_drpai] a DRP-AI job may still be running: its "
+			             "memory stays reserved\n");
+			arena.reserve_locked(range);
+		}
+		arena.lock_release_locked(); /* the process lock goes with the last handle */
 	}
-	/* Not nested inside the run lock: arena -> run is the only order. */
-	alp_drpai::arena().release(range);
-	alp_drpai::arena().lock_release(); /* the process lock goes with the last handle */
 	_rm_rf(dir);
 	h->be_state = nullptr;
 }

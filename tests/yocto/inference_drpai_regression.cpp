@@ -231,6 +231,10 @@ void fake_device(uint64_t model_bytes)
 	drpai_test::g_throw_text      = "fake runtime error";
 	drpai_test::g_check_bundle    = false;
 	drpai_test::g_with_tensors    = false;
+
+	drpai_test::g_status_state        = 1; /* DRPAI_STATUS_IDLE */
+	drpai_test::g_run_queries         = 0;
+	drpai_test::g_fd_outlives_runtime = false;
 }
 
 constexpr uint64_t kMiB = 1ull << 20;
@@ -969,6 +973,163 @@ void test_invoke_throw_retires_the_handle()
 	drpai_test::g_device_present = false;
 }
 
+/* How an invoke() can leave its job running on the NPU. */
+enum class Left { ByThrow, ByTimeout };
+
+/* Open @p h, let its invoke() fail with the job still in RUN, and return the
+ * address the model was loaded at. */
+uint64_t leave_job_running(struct alp_inference *h, const alp_inference_config_t &cfg, Left how)
+{
+	drpai_test::g_load_starts.clear();
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(h, &cfg), ALP_OK);
+	const uint64_t start = drpai_test::g_load_starts.empty() ? 0 : drpai_test::g_load_starts[0];
+
+	drpai_test::g_status_state = 2; /* DRPAI_STATUS_RUN */
+	if (how == Left::ByThrow) {
+		drpai_test::g_throw_at = drpai_test::Site::Run;
+	}
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_invoke(h),
+	                  how == Left::ByThrow ? ALP_ERR_IO : ALP_ERR_TIMEOUT);
+	drpai_test::g_throw_at = drpai_test::Site::None;
+	return start;
+}
+
+/* Open @p h and return the address its model was loaded at. */
+uint64_t open_start(struct alp_inference *h, const alp_inference_config_t &cfg)
+{
+	drpai_test::g_load_starts.clear();
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(h, &cfg), ALP_OK);
+	return drpai_test::g_load_starts.empty() ? 0 : drpai_test::g_load_starts[0];
+}
+
+/* Test 2s1: a job that is still running when its handle closes keeps its arena
+ * range while another handle is open: the next model must not load there.
+ * Once the driver reports the device idle, the next open() reuses the range. */
+void test_running_job_keeps_its_arena_range()
+{
+	for (Left how : { Left::ByThrow, Left::ByTimeout }) {
+		fake_device(16 * kMiB);
+		const alp_inference_config_t   cfg    = tar_cfg();
+		const std::vector<std::string> before = staging_folders();
+		struct alp_inference           other = {}, h = {}, next = {};
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&other, &cfg), ALP_OK);
+		const uint64_t old_start = leave_job_running(&h, cfg, how);
+
+		const auto t0 = std::chrono::steady_clock::now();
+		alp_inference_drpai_close(&h);
+		ALP_ASSERT_TRUE(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(1));
+		ALP_ASSERT_NULL(h.be_state);
+
+		ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 2); /* other + the reserved range */
+		ALP_ASSERT_TRUE(open_start(&next, cfg) >= old_start + 16 * kMiB);
+		alp_inference_drpai_close(&next);
+
+		drpai_test::g_status_state = 1; /* the job has ended */
+		ALP_ASSERT_TRUE(open_start(&next, cfg) == old_start);
+		alp_inference_drpai_close(&next);
+		alp_inference_drpai_close(&other);
+		assert_nothing_leaked(before);
+	}
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2s2: a job that ends within close()'s short wait keeps nothing. */
+void test_job_that_ends_during_close_frees_its_range()
+{
+	for (Left how : { Left::ByThrow, Left::ByTimeout }) {
+		fake_device(16 * kMiB);
+		const alp_inference_config_t cfg   = tar_cfg();
+		struct alp_inference         other = {}, h = {}, next = {};
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&other, &cfg), ALP_OK);
+		const uint64_t old_start = leave_job_running(&h, cfg, how);
+
+		drpai_test::g_status_state = 1; /* idle after three more queries */
+		drpai_test::g_run_queries  = 3;
+		alp_inference_drpai_close(&h);
+		ALP_ASSERT_EQ_INT(drpai_test::g_run_queries, 0);
+		ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 1);
+		ALP_ASSERT_TRUE(open_start(&next, cfg) == old_start);
+		alp_inference_drpai_close(&next);
+		alp_inference_drpai_close(&other);
+	}
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2s3: a driver that does not answer counts as "still running". */
+void test_unanswered_status_query_keeps_the_range()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg   = tar_cfg();
+	struct alp_inference         other = {}, h = {}, next = {};
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&other, &cfg), ALP_OK);
+	const uint64_t old_start = leave_job_running(&h, cfg, Left::ByThrow);
+
+	drpai_test::g_status_state      = 1;
+	drpai_test::g_status_open_errno = ETIMEDOUT;
+	alp_inference_drpai_close(&h);
+	drpai_test::g_status_open_errno = 0;
+	ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 2);
+
+	ALP_ASSERT_TRUE(open_start(&next, cfg) == old_start); /* it answers again: idle */
+	alp_inference_drpai_close(&next);
+	alp_inference_drpai_close(&other);
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2s4: the last close() ends with the runtime's fd gone, so the driver
+ * has reset the device: everything is released, whatever ran before. */
+void test_last_close_releases_a_reserved_range()
+{
+	for (Left how : { Left::ByThrow, Left::ByTimeout }) {
+		fake_device(16 * kMiB);
+		const alp_inference_config_t   cfg    = tar_cfg();
+		const std::vector<std::string> before = staging_folders();
+		struct alp_inference           other = {}, h = {};
+		ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&other, &cfg), ALP_OK);
+		(void)leave_job_running(&h, cfg, how);
+		alp_inference_drpai_close(&h);
+		ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 2);
+		alp_inference_drpai_close(&other);
+		assert_nothing_leaked(before);
+
+		/* The same with a single handle. */
+		drpai_test::g_status_state = 1;
+		(void)leave_job_running(&h, cfg, how);
+		alp_inference_drpai_close(&h);
+		assert_nothing_leaked(before);
+
+		drpai_test::g_status_state = 1;
+		assert_healthy_cycle(cfg);
+	}
+	drpai_test::g_device_present = false;
+}
+
+/* Test 2s5: if the runtime keeps its fd after the last close(), nothing resets
+ * the device.  The file lock then stays, so that no other process loads a model
+ * over the running job, and goes once the device is idle. */
+void test_running_job_keeps_the_process_lock()
+{
+	fake_device(16 * kMiB);
+	drpai_test::g_fd_outlives_runtime     = true;
+	const alp_inference_config_t   cfg    = tar_cfg();
+	const std::vector<std::string> before = staging_folders();
+	struct alp_inference           h = {}, next = {};
+	const uint64_t                 old_start = leave_job_running(&h, cfg, Left::ByThrow);
+	alp_inference_drpai_close(&h);
+	ALP_ASSERT_EQ_INT(drpai_test::g_runtimes.load(), 0);
+	ALP_ASSERT_TRUE(lock_is_held_by_others());
+
+	ALP_ASSERT_TRUE(open_start(&next, cfg) >= old_start + 16 * kMiB);
+	alp_inference_drpai_close(&next);
+	ALP_ASSERT_TRUE(lock_is_held_by_others()); /* the job still runs */
+
+	drpai_test::g_status_state = 1;
+	ALP_ASSERT_TRUE(open_start(&next, cfg) == old_start);
+	alp_inference_drpai_close(&next);
+	assert_nothing_leaked(before);
+	drpai_test::g_device_present = false;
+}
+
 /* Test 2t: GetOutput() only reads, so an exception there fails that call and
  * leaves the handle usable. */
 void test_get_output_throw_is_reported()
@@ -1102,6 +1263,11 @@ int main(void)
 	test_bad_alloc_in_open_is_nomem();
 	test_query_throw_after_load_fails_open();
 	test_invoke_throw_retires_the_handle();
+	test_running_job_keeps_its_arena_range();
+	test_job_that_ends_during_close_frees_its_range();
+	test_unanswered_status_query_keeps_the_range();
+	test_last_close_releases_a_reserved_range();
+	test_running_job_keeps_the_process_lock();
 	test_get_output_throw_is_reported();
 	test_teardown_throw_is_contained();
 	test_staging_folder_stays_private();

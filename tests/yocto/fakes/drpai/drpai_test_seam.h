@@ -114,6 +114,15 @@ inline int      g_status_ioctl_errno = 0; /* nonzero: ioctl fails with it */
 inline int      g_status_open_errno  = 0; /* nonzero: open fails with it */
 /* Whether the runtime holds /dev/drpai0 open; if false, no status query. */
 inline bool g_runtime_fd_held = true;
-inline int  g_status_opens    = 0; /* opens made by the status query */
+/* A runtime that keeps its fd until the process exits: the last close() then
+ * does not reset the device.  By default the fd goes with the last runtime. */
+inline bool g_fd_outlives_runtime = false;
+inline bool runtime_fd_held()
+{
+	return g_runtime_fd_held && (g_runtimes.load() > 0 || g_fd_outlives_runtime);
+}
+/* This many status queries report a job in RUN before g_status_state counts. */
+inline int g_run_queries  = 0;
+inline int g_status_opens = 0; /* opens made by the status query */
 
 } /* namespace drpai_test */
