@@ -48,6 +48,10 @@ inline std::atomic<bool> g_run_block{ false };
  * flight -- the SDK must never allow either. */
 inline std::atomic<int> g_overlap_events{ 0 };
 
+/* When true, LoadModel() returns false (what the real wrapper does both for a
+ * broken model and for a device node it cannot open). */
+inline bool g_load_fails = false;
+
 /* When true, LoadModel() reports an end address of 0 (a CPU-only model). */
 inline bool g_cpu_only = false;
 

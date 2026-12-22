@@ -41,7 +41,9 @@
  * root:video without PACKAGECONFIG[drpai]), so root and non-root processes lock the
  * SAME file.  There is deliberately no fallback to another path: two processes
  * locking different files would both proceed and silently break the rule.  If
- * the file cannot be opened, the DRP-AI open fails with ALP_ERR_IO.
+ * the file is missing or not accessible to this user, the DRP-AI open fails
+ * with ALP_ERR_NOSUPPORT (any other open error: ALP_ERR_IO) and the path and
+ * errno are logged on stderr.
  */
 #ifndef ALP_SDK_YOCTO_DRPAI_ARENA_H
 #define ALP_SDK_YOCTO_DRPAI_ARENA_H
@@ -73,6 +75,12 @@ constexpr uint64_t kArenaPreprocReserve = 32ull << 20;
  *  never changes it; host tests point it at a temp dir to avoid needing
  *  /run/alp, and at a missing dir to prove an unopenable lock fails the open. */
 inline const char *g_lock_dir = "/run/alp";
+
+/** Renesas memory-manager nodes the DRP-AI runtime allocates its buffers
+ *  through (see meta-alp-sdk's 99-alp-drpai.rules).  The SDK never opens
+ *  them; it only checks them to explain a failed LoadModel().  Like
+ *  g_lock_dir, only host tests change these. */
+inline const char *g_mmngr_nodes[2] = { "/dev/rgnmm", "/dev/rgnmmbuf" };
 
 /** A model's [start, end) in the arena.  start == end means "uses none"
  *  (CPU-only model); releasing it is a no-op. */
@@ -143,6 +151,12 @@ class Arena
 		}
 	}
 
+	/** Path of the one-process-per-board lock file. */
+	static std::string lock_path()
+	{
+		return std::string(g_lock_dir) + "/drpai.lock";
+	}
+
 	/** Take (or share, if this process already holds it) the one-process-per-
 	 *  board lock.  Caller holds mutex().  Returns 0, EWOULDBLOCK when another
 	 *  process holds it, or another errno.  Every success must be paired with
@@ -150,7 +164,9 @@ class Arena
 	int lock_acquire_locked()
 	{
 		if (lock_holders_ == 0) {
-			int fd = open_lock_file_();
+			const std::string path = lock_path();
+			/* No fallback path (see the file comment). */
+			const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0660);
 			if (fd < 0) {
 				return errno;
 			}
@@ -189,13 +205,6 @@ class Arena
 	}
 
   private:
-	/** Open <g_lock_dir>/drpai.lock; no fallback path (see the file comment). */
-	static int open_lock_file_()
-	{
-		const std::string path = std::string(g_lock_dir) + "/drpai.lock";
-		return ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0660);
-	}
-
 	uint64_t cursor_() const
 	{
 		uint64_t c = base_;

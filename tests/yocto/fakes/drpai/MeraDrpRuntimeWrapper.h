@@ -50,7 +50,7 @@ class MeraDrpRuntimeWrapper
 		}
 		drpai_test::g_load_starts.push_back(start_address);
 		last_address_ = drpai_test::g_cpu_only ? 0 : start_address + drpai_test::g_model_bytes;
-		return true;
+		return !drpai_test::g_load_fails;
 	}
 
 	~MeraDrpRuntimeWrapper()

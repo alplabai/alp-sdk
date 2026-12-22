@@ -189,9 +189,8 @@ constexpr std::size_t kDrpAiMaxModelBytes = 64u * 1024u * 1024u;
  *    - EINPROGRESS / EADDRNOTAVAIL the V2N shared-memory exclusion lock
  *                                  (R_DRPAI_LockDrpaiContStatus) is contended
  *                                  or already held.
- *  Everything else stays ALP_ERR_IO -- notably ENOENT, i.e. /dev/drpai0 is
- *  absent because &drpai0 never got enabled, which is what lets a caller
- *  tell "no DRP-AI on this board" from "busy, retry".
+ *  Everything else stays ALP_ERR_IO.  open() refines that catch-all through
+ *  _drpai_prereq_status(), so a missing /dev/drpai0 is ALP_ERR_NOSUPPORT.
  */
 alp_status_t _drpai_errno_to_status(int err)
 {
@@ -204,6 +203,46 @@ alp_status_t _drpai_errno_to_status(int err)
 	default:
 		return ALP_ERR_IO;
 	}
+}
+
+/** Log that open() could not use the DRP-AI prerequisite @p path (a device
+ *  node or the lock file) and map @p err onto a status (issue #3179).
+ *
+ *  @return ALP_ERR_NOSUPPORT when @p path is absent, has no driver behind it,
+ *          or this user may not open it: the image or the user's groups must
+ *          change, not the model.  ALP_ERR_IO for any other errno. */
+alp_status_t _drpai_prereq_status(const char *path, int err)
+{
+	const bool missing =
+	    err == ENOENT || err == ENODEV || err == ENXIO || err == EACCES || err == EPERM;
+	std::fprintf(stderr,
+	             "[alp_sdk][inference_drpai] %s %s: %s (errno %d)\n",
+	             missing ? "missing DRP-AI prerequisite" : "cannot use",
+	             path,
+	             std::strerror(err),
+	             err);
+	return missing ? ALP_ERR_NOSUPPORT : ALP_ERR_IO;
+}
+
+/** Explain a LoadModel() failure.  The runtime only reports false, both for a
+ *  broken model and for a memory-manager node it could not open, so check the
+ *  nodes afterwards.  Only after a failure: whether every model needs them is
+ *  the closed runtime's business, so an absent node must not refuse a model
+ *  that would have loaded.
+ *
+ *  @return _drpai_prereq_status() of the first unusable node, else
+ *          ALP_ERR_IO. */
+alp_status_t _drpai_load_failure_status()
+{
+	for (const char *node : alp_drpai::g_mmngr_nodes) {
+		if (::faccessat(AT_FDCWD, node, R_OK | W_OK, AT_EACCESS) != 0) {
+			return _drpai_prereq_status(node, errno);
+		}
+	}
+	std::fprintf(stderr,
+	             "[alp_sdk][inference_drpai] LoadModel failed with every device node "
+	             "accessible: check the model bundle\n");
+	return ALP_ERR_IO;
 }
 
 /** Resolve the physical base of the DRP-AI reserved working-memory arena
@@ -240,14 +279,17 @@ alp_status_t _drpai_errno_to_status(int err)
  *
  *  @return ALP_OK on success; otherwise the mapped driver errno --
  *          ALP_ERR_TIMEOUT / ALP_ERR_BUSY when the driver is contended,
- *          ALP_ERR_IO when the node is absent (i.e. &drpai0 was never
- *          enabled) or the ioctl fails for any other reason.
+ *          ALP_ERR_NOSUPPORT when the node is absent (i.e. &drpai0 was never
+ *          enabled) or not accessible to this user, ALP_ERR_IO when the open
+ *          or the ioctl fails for any other reason.
  */
 alp_status_t _drpai_mem_start(uint64_t &out, uint64_t &out_size)
 {
 	const int fd = ::open(kDrpAiDevice, O_RDWR | O_CLOEXEC);
 	if (fd < 0) {
-		return _drpai_errno_to_status(errno);
+		const int          open_err = errno;
+		const alp_status_t st       = _drpai_errno_to_status(open_err);
+		return st == ALP_ERR_IO ? _drpai_prereq_status(kDrpAiDevice, open_err) : st;
 	}
 
 	drpai_data_t area = {};
@@ -559,7 +601,9 @@ extern "C" alp_status_t alp_inference_drpai_open(struct alp_inference         *h
 	 * Handles in this process share the single lock (drpai_arena.h). */
 	const int lk = arena.lock_acquire_locked();
 	if (lk != 0) {
-		return (lk == EWOULDBLOCK || lk == EAGAIN) ? ALP_ERR_BUSY : ALP_ERR_IO;
+		return (lk == EWOULDBLOCK || lk == EAGAIN)
+		           ? ALP_ERR_BUSY
+		           : _drpai_prereq_status(alp_drpai::Arena::lock_path().c_str(), lk);
 	}
 
 	uint64_t     mem_base = 0, mem_size = 0;
@@ -605,7 +649,7 @@ extern "C" alp_status_t alp_inference_drpai_open(struct alp_inference         *h
 	/* LoadModel returns false on a missing/corrupt object dir or a DRP-AI
      * memory-mapping failure. */
 	if (!st->runtime.LoadModel(st->model_dir, mem_start)) {
-		return fail(ALP_ERR_IO);
+		return fail(_drpai_load_failure_status());
 	}
 	/* GetLastAddress() is the absolute end of the model (0 for a CPU-only
 	 * model that used no DRP-AI memory; see drpai_arena.h); the next handle

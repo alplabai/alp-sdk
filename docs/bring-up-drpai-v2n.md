@@ -219,16 +219,14 @@ below hold:
 `alp_inference_open()` returns `NULL` with `ALP_ERR_NOSUPPORT` even though
 the node and userspace payload are present. Omitting `ALP_ENABLE_DRPAI`
 also fails, not idles: with a compiled backend but no `&drpai0` node,
-`/dev/drpai0` does not exist, so `open()`'s `ENOENT` collapses to
-`ALP_ERR_IO` (`src/yocto/inference_drpai.cpp`'s `_drpai_mem_start()`,
-called first from `alp_inference_drpai_open()`, via
-`_drpai_errno_to_status()`'s default case). A driver that IS present
-but contended returns a different code from that same mapping instead
-— `ALP_ERR_TIMEOUT` for `ETIMEDOUT`, `ALP_ERR_BUSY` for `EINPROGRESS`/
-`EADDRNOTAVAIL` — so absent (`ALP_ERR_IO`) and busy
-(`ALP_ERR_TIMEOUT`/`ALP_ERR_BUSY`) are distinguishable, not the same
-code path. Neither switch silently half-works, and neither missing
-switch is silent either.
+`/dev/drpai0` does not exist, so `alp_inference_open()` also returns
+`NULL` with `ALP_ERR_NOSUPPORT`. The two are told apart on stderr: only a
+compiled backend prints `[alp_sdk][inference_drpai] missing DRP-AI
+prerequisite /dev/drpai0: No such file or directory (errno 2)` (see §7). A
+driver that IS present but contended returns `ALP_ERR_TIMEOUT` for
+`ETIMEDOUT` and `ALP_ERR_BUSY` for `EINPROGRESS`/`EADDRNOTAVAIL`, so absent
+and busy stay distinguishable. Neither switch silently half-works, and
+neither missing switch is silent either.
 
 Enable the backend through the SDK recipe's PACKAGECONFIG:
 
@@ -547,9 +545,16 @@ In order:
    branch's packaging is meant to close, once run through a `drpai`-enabled
    bake (§4).
 5. Run the model. `alp_inference_open(.backend = ALP_INFERENCE_BACKEND_DRPAI)`
-   returning `NULL` with `ALP_ERR_NOSUPPORT` means the backend was not compiled
-   in; `ALP_ERR_TIMEOUT` means the driver semaphore expired; `ALP_ERR_BUSY` means
-   the shared-memory exclusion lock is contended. **Not yet reachable: no model
+   returning `NULL` with `ALP_ERR_NOSUPPORT` means a prerequisite is missing if
+   stderr has a line like `[alp_sdk][inference_drpai] missing DRP-AI
+   prerequisite /dev/rgnmmbuf: No such file or directory (errno 2)`, and
+   otherwise that the backend was not compiled in. The line names what to fix:
+   `/dev/drpai0`, `/run/alp/drpai.lock`, `/dev/rgnmm` or `/dev/rgnmmbuf`.
+   `Permission denied (errno 13)` means the user is not in the `drpai` group
+   (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed with every
+   device node accessible` points at the model bundle; `ALP_ERR_TIMEOUT` means
+   the driver semaphore expired; `ALP_ERR_BUSY` means another process holds
+   DRP-AI or the shared-memory exclusion lock is contended. **Not yet reachable: no model
    has been compiled (§5).**
 
 ## 8. Running more than one model
@@ -608,8 +613,9 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   in that process closes. A second process gets `ALP_ERR_BUSY` from
   `alp_inference_open()`. Several handles inside one process stay allowed.
   There is no fallback path: a root and a non-root process must lock the
-  same file, so if the lock file cannot be opened `alp_inference_open()`
-  fails with `ALP_ERR_IO`. The DX-M1 has no such limit: a second
+  same file, so if the lock file is missing or not accessible
+  `alp_inference_open()` fails with `ALP_ERR_NOSUPPORT` and prints the path
+  and errno on stderr. The DX-M1 has no such limit: a second
   process uses only the DX-M1, through `dxrtd`.
 
 ### One model per NPU (V2M)
@@ -673,7 +679,9 @@ this and prints per-NPU latency and combined FPS.
   and the rootfs was not reflashed, so a clean-flash boot is still unverified.
   The piecewise install returned `ALP_ERR_IO` from `alp_inference_open()` until
   the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
-  (`/dev/rgnmmbuf`) were present; flash the full image instead.
+  (`/dev/rgnmmbuf`) were present; flash the full image instead. Since #3179
+  that case returns `ALP_ERR_NOSUPPORT` and names the missing piece on stderr
+  (covered by host tests, not yet run on a board).
 - **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
   (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
   what Scarthgap ships. This recipe does not install them.
