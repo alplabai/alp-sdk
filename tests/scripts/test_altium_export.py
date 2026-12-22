@@ -118,3 +118,10 @@ def test_quotes_and_commas_survive_csv(harness: Path, tmp_path: Path) -> None:
     assert r1["Parameters"] == 'Value=0.413" Dia | '
     assert r1["UniqueId"] == r"\PARTNEW1"
     assert _rows(tmp_path, "pinmap")[0]["PinNumber"] == "1,10"
+
+
+def test_pinmap_quotes_designator_and_pin_only_when_needed(harness: Path, tmp_path: Path) -> None:
+    """The pin map is searched with `grep ',U46,'`, so plain values stay bare."""
+    _export(harness, tmp_path, PROJECT, "Release")
+    lines = (tmp_path / "board_pinmap.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[1:3] == ['"NET",R1,"1,10","PIN"', '"NET",R2,1,"PIN"']

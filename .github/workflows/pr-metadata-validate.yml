@@ -527,6 +527,17 @@ jobs:
               fi
           done
 
+      # test_altium_export.py compiles the Altium export script with Free
+      # Pascal and skips without it, so a DNP regression would stay green (#3239).
+      - name: Install Free Pascal
+        # 20min: generous for a slow package mirror, finite so a
+        # HUNG fetch fails here and names this step (#1549).
+        timeout-minutes: 20
+        run: |
+          scripts/ci/apt-bounded.sh update
+          scripts/ci/apt-bounded.sh install -y --no-install-recommends fp-compiler
+          fpc -iV
+
       # Pytest sweep -- the whole tests/scripts/ suite (~4,400 tests), not
       # only the doc-yaml linter, silicon-determined-field rejection
       # (regression-lock for commit a3cd4fd) and per-(SoM x core) topology

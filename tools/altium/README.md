@@ -75,5 +75,8 @@ CSV is already on disk.
   identifier", paste it — each is a one-line swap.
 - `tests/scripts/test_altium_export.py` compiles the script with Free Pascal
   (`fpc`) against a small stand-in for the Altium API and checks the CSVs. It
-  is skipped when `fpc` is not installed, and it does not replace a run in
-  Altium: the real `DM_*` names and unique-id format are only proven there.
+  is skipped when `fpc` is not installed; in CI, `pr-metadata-validate`
+  installs it (Debian/Ubuntu package `fp-compiler`). It does not replace a run
+  in Altium: the real `DM_*` names and unique-id format are only proven there.
+- In `_pinmap.csv`, `Designator` and `PinNumber` are quoted only when the value
+  needs it (such as `"1,10"`), so `grep ',U46,'` finds every pin of `U46`.

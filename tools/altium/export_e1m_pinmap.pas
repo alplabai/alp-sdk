@@ -76,6 +76,16 @@ Begin
     Result := '"' + r + '"';
 End;
 
+{ Quote S only when CSV needs it.  The pin map's Designator and PinNumber
+  columns are written bare so that a plain search such as  grep ',U46,'
+  finds every pin of a part; only a value like "1,10" is quoted. }
+Function QIfNeeded(S : String) : String;
+Begin
+    Result := S;
+    If (Pos(',', S) > 0) Or (Pos('"', S) > 0) Or
+       (Pos(#13, S) > 0) Or (Pos(#10, S) > 0) Then Result := Q(S);
+End;
+
 { True when unique-id path Full ends with Tail, on a whole-segment boundary:
   "\SHEET001\PART0001" ends with "\PART0001" and with "PART0001". }
 Function IdEndsWith(Full, Tail : String) : Boolean;
@@ -240,8 +250,8 @@ Begin
         Begin
             Pin := Comp.DM_Pins(k);
             sl.Add(Q(Pin.DM_FlattenedNetName) + ',' +
-                   Q(Comp.DM_PhysicalDesignator) + ',' +
-                   Q(Pin.DM_PinNumber) + ',' + Q(Pin.DM_PinName));
+                   QIfNeeded(Comp.DM_PhysicalDesignator) + ',' +
+                   QIfNeeded(Pin.DM_PinNumber) + ',' + Q(Pin.DM_PinName));
         End;
     End;
     nPins := sl.Count - 1;
