@@ -28,7 +28,10 @@
 # should carry) -- both halves together, e.g.:
 #   -DEXTRA_CONF_FILE="scripts/bench/aen/aen-bench-shared.conf;scripts/bench/aen/aen-flowc-itcm.conf" \
 #   -DEXTRA_DTC_OVERLAY_FILE="scripts/bench/aen/aen-flowc-itcm.overlay"
-# See docs/aen-bench-bringup.md, Flow C. Prints errors + the memory-region
+# See docs/aen-bench-bringup.md, Flow C.
+# To replace the automatic files instead of adding to them, pass
+# -DDTC_OVERLAY_FILE=<file>, "-DCONF_FILE=prj.conf;<file>" or
+# -DAPPLICATION_CONFIG_DIR=<dir>. Prints errors + the memory-region
 # summary only.
 set -e
 
@@ -191,8 +194,9 @@ fi
 unset _board_parts _q
 
 # bench_build_require_board_qualified <ext> <label> — refuse when
-# $APP_DIR/boards ships an alp_e1m_*_rtss_h[ep].<ext> file (board-
-# qualified for SOME AEN board target), or a near-miss name for THIS
+# $CONFIG_DIR/boards ($APP_DIR/boards by default) ships an
+# alp_e1m_*_rtss_h[ep].<ext> file (board-qualified for SOME AEN board
+# target), or a near-miss name for THIS
 # board specifically (bare board, or board+SoC), but neither $BOARD_STEM
 # nor $BOARD_SHORT_STEM is present. Also refuses when BOTH $BOARD_STEM and
 # $BOARD_SHORT_STEM are present at once -- Zephyr's own zephyr_file(
@@ -207,11 +211,11 @@ bench_build_require_board_qualified() {
 	# effect, so a same-line reference to $ext here would expand against
 	# whatever `ext` held before this call (empty on the first call) --
 	# not the "$1" just assigned above.
-	local expected_full="$APP_DIR/boards/$BOARD_STEM.$ext"
-	local expected_short="$APP_DIR/boards/$BOARD_SHORT_STEM.$ext"
-	local near_bare="$APP_DIR/boards/$BOARD_BARE.$ext"
+	local expected_full="$CONFIG_DIR/boards/$BOARD_STEM.$ext"
+	local expected_short="$CONFIG_DIR/boards/$BOARD_SHORT_STEM.$ext"
+	local near_bare="$CONFIG_DIR/boards/$BOARD_BARE.$ext"
 	local near_board_soc=""
-	[ -n "$BOARD_BOARD_SOC" ] && near_board_soc="$APP_DIR/boards/$BOARD_BOARD_SOC.$ext"
+	[ -n "$BOARD_BOARD_SOC" ] && near_board_soc="$CONFIG_DIR/boards/$BOARD_BOARD_SOC.$ext"
 	local have=0 f
 
 	# The inequality guard matters for a zero-qualifier $BOARD (no '/' at
@@ -230,7 +234,7 @@ bench_build_require_board_qualified() {
 		exit 2
 	fi
 
-	for f in "$APP_DIR"/boards/alp_e1m_*_rtss_h[ep]."$ext"; do
+	for f in "$CONFIG_DIR"/boards/alp_e1m_*_rtss_h[ep]."$ext"; do
 		[ -e "$f" ] || continue
 		have=1
 		break
@@ -258,7 +262,7 @@ bench_build_require_board_qualified() {
 	echo "build:   expected either: $expected_full" >&2
 	echo "build:              or:   $expected_short" >&2
 	echo "build:   present:" >&2
-	for f in "$APP_DIR"/boards/alp_e1m_*_rtss_h[ep]."$ext"; do
+	for f in "$CONFIG_DIR"/boards/alp_e1m_*_rtss_h[ep]."$ext"; do
 		[ -e "$f" ] || continue
 		echo "build:     $(basename "$f")" >&2
 	done
@@ -268,16 +272,73 @@ bench_build_require_board_qualified() {
 	echo "build: refusing to build with no $label applied (alp-sdk#2094)." >&2
 	echo "build: to build anyway, name the board explicitly:" >&2
 	echo "build:   AEN_BOARD=<fully-qualified board> $0 $APP" >&2
+	echo "build: or choose the $label yourself (alp-sdk#3244):" >&2
+	if [ "$ext" = overlay ]; then
+		echo "build:   $0 $APP -DDTC_OVERLAY_FILE=<file>" >&2
+	else
+		echo "build:   $0 $APP \"-DCONF_FILE=prj.conf;<file>\"" >&2
+	fi
 	exit 2
 }
 
-if [ -d "$APP_DIR/boards" ]; then
+# Arguments that change what Zephyr auto-applies (alp-sdk#3244). Each one
+# turns off only the part of the check it really covers
+# (zephyr/cmake/modules/configuration_files.cmake, v4.5.0):
+#   DTC_OVERLAY_FILE        no automatic overlay lookup. The automatic .conf
+#                           lookup still runs, so .conf is still checked.
+#   CONF_FILE               the same for the .conf side. It also replaces
+#                           prj.conf.
+#   APPLICATION_CONFIG_DIR  Zephyr reads <dir>/boards instead of the app's
+#                           own boards/. It can drop a file from there just as
+#                           silently, so the check moves to that directory.
+# EXTRA_DTC_OVERLAY_FILE and EXTRA_CONF_FILE only add files and cover nothing.
+# An empty value (typically an unset shell variable) also covers nothing. When
+# an argument is repeated the last one wins, as in CMake.
+OVERLAY_ARG=""
+CONF_ARG=""
+CONFIG_DIR_ARG=""
+for _a in "$@"; do
+	case "$_a" in
+	-DDTC_OVERLAY_FILE=* | -DDTC_OVERLAY_FILE:*=*) OVERLAY_ARG="${_a#*=}" ;;
+	-DCONF_FILE=* | -DCONF_FILE:*=*) CONF_ARG="${_a#*=}" ;;
+	-DAPPLICATION_CONFIG_DIR=* | -DAPPLICATION_CONFIG_DIR:*=*) CONFIG_DIR_ARG="${_a#*=}" ;;
+	esac
+done
+unset _a
+
+CONFIG_DIR="$APP_DIR"
+if [ -n "$CONFIG_DIR_ARG" ]; then
+	# Zephyr resolves a relative value against the app source directory.
+	case "$CONFIG_DIR_ARG" in
+	/* | [A-Za-z]:[/\\]*) CONFIG_DIR="$CONFIG_DIR_ARG" ;;
+	*) CONFIG_DIR="$APP_DIR/$CONFIG_DIR_ARG" ;;
+	esac
+	if [ ! -d "$CONFIG_DIR" ]; then
+		echo "build: APPLICATION_CONFIG_DIR is not a directory: $CONFIG_DIR" >&2
+		echo "build:   a relative path starts at the app directory; use an absolute path if unsure." >&2
+		exit 2
+	fi
+	echo "build: skipped the board-file check of $APP_DIR/boards: -DAPPLICATION_CONFIG_DIR is given, so Zephyr reads $CONFIG_DIR/boards; checking that instead" >&2
+fi
+
+OVERLAY_SOURCE="auto-applied by full or short board stem"
+if [ -n "$OVERLAY_ARG" ]; then
+	OVERLAY_SOURCE="$OVERLAY_ARG"
+	echo "build: skipped the overlay board-file check: -DDTC_OVERLAY_FILE is given, so Zephyr applies no overlay from boards/ by itself" >&2
+elif [ -d "$CONFIG_DIR/boards" ]; then
 	bench_build_require_board_qualified overlay "overlay"
+fi
+
+CONF_SOURCE="auto-applied by full or short board stem"
+if [ -n "$CONF_ARG" ]; then
+	CONF_SOURCE="$CONF_ARG"
+	echo "build: skipped the .conf board-file check: -DCONF_FILE is given, so Zephyr applies no .conf from boards/ by itself" >&2
+elif [ -d "$CONFIG_DIR/boards" ]; then
 	bench_build_require_board_qualified conf ".conf"
 fi
 
 cd "$ALP_SDK_DIR"
-echo ">>> build $NAME  (overlay/.conf: auto-applied by full or short board stem)" >&2
+echo ">>> build $NAME  (overlay: $OVERLAY_SOURCE; .conf: $CONF_SOURCE)" >&2
 # The build output is filtered through grep for readability, which means the
 # pipeline's status is GREP's, not west's -- and the `|| true` discarded even
 # that. Capture west's own status out of PIPESTATUS so a failure is still
