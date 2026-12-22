@@ -635,8 +635,12 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   device idle, or when the last DRP-AI handle of the process closes: the
   driver resets the device when its last file descriptor closes. If the
   runtime keeps its descriptor open after that, the range and the lock file
-  below stay held until the job has ended or the process exits, so other
-  processes keep getting `ALP_ERR_BUSY`. Host tests only so far.
+  below stay held with no handle open. They are not freed when the job ends by
+  itself, but at the next open in this process that finds the device idle, or
+  when the process exits; until then other processes get `ALP_ERR_BUSY`.
+  Only the arena range is protected: closing the handle also frees the
+  runtime's own buffers, even if the job still runs after the wait, so the
+  chip could still write to them. Host tests only so far.
 - **DRP-AI is one process per board.** The arena placement above is per
   process, so two processes would both load at the arena base and corrupt
   each other. The first DRP-AI handle in a process therefore takes an

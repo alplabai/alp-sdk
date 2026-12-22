@@ -124,5 +124,7 @@ inline bool runtime_fd_held()
 /* This many status queries report a job in RUN before g_status_state counts. */
 inline int g_run_queries  = 0;
 inline int g_status_opens = 0; /* opens made by the status query */
+/* How long each status query takes, like a wait on the driver semaphore. */
+inline int g_status_delay_ms = 0;
 
 } /* namespace drpai_test */

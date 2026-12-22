@@ -137,6 +137,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -476,14 +477,18 @@ alp_status_t _drpai_job_status()
  *  one that a timed-out or failed invoke() left behind.
  *
  *  Without a /dev/drpai0 fd the driver has reset the device (see
- *  _drpai_fd_held()).  Otherwise ask it: a job in RUN is polled up to
- *  @p polls times, 10 ms apart; a query that fails is not repeated, because it
- *  may already have waited on the driver semaphore (see _drpai_job_status()).
+ *  _drpai_fd_held()).  Otherwise ask it: a job in RUN is polled every 10 ms.
+ *  The loop gives up when the next query would start later than @p wait, but
+ *  one query can itself wait up to 3 s on the driver semaphore (see
+ *  _drpai_job_status()).  A query that fails is not repeated, because it may
+ *  already have done that.
  *
  *  @return false also when the driver gives no clear answer. */
-bool _drpai_quiet(int polls)
+bool _drpai_quiet(std::chrono::milliseconds wait)
 {
-	for (int i = 0;; ++i) {
+	constexpr std::chrono::milliseconds kPoll{ 10 };
+	const auto                          deadline = std::chrono::steady_clock::now() + wait;
+	for (;;) {
 		if (!_drpai_fd_held(true)) {
 			return true;
 		}
@@ -498,10 +503,10 @@ bool _drpai_quiet(int polls)
 			/* On a failed call an unfilled @st reads 0, so only trust IDLE. */
 			return rc == 0 || st.status == DRPAI_STATUS_IDLE;
 		}
-		if (i >= polls) {
+		if (std::chrono::steady_clock::now() + kPoll >= deadline) {
 			return false;
 		}
-		::usleep(10000);
+		::usleep(static_cast<useconds_t>(kPoll.count()) * 1000);
 	}
 }
 
@@ -793,7 +798,7 @@ static alp_status_t _drpai_open(struct alp_inference *h_, const alp_inference_co
 	}
 
 	/* A closed handle's job may have ended since: take its range back. */
-	if (arena.has_reserved_locked() && _drpai_quiet(0)) {
+	if (arena.has_reserved_locked() && _drpai_quiet(std::chrono::milliseconds(0))) {
 		arena.release_reserved_locked();
 	}
 
@@ -1095,14 +1100,23 @@ extern "C" void alp_inference_drpai_close(struct alp_inference *h_)
 		std::lock_guard<std::mutex> arena_lk(arena.mutex());
 		std::lock_guard<std::mutex> run_lk(alp_drpai::run_mutex());
 
-		/* Give a job this handle left behind up to 100 ms to end, before the
-		 * runtime frees its buffers.  (A driver that does not answer can make
-		 * the one failed query take up to 3 s, see _drpai_job_status().) */
+		/* Give a job this handle left behind up to 100 ms to end (plus one
+		 * stuck query, see _drpai_quiet()), before the teardown.  The teardown
+		 * then frees the runtime's own buffers even if the job still runs, so
+		 * the NPU could still write to them: reserving the arena range does not
+		 * cover those buffers. */
 		const bool job_may_run = st->job_may_run;
-		bool       quiet       = !(job_may_run || arena.has_reserved_locked()) || _drpai_quiet(10);
+		bool       quiet       = true;
+		if (job_may_run || arena.has_reserved_locked()) {
+			quiet = _drpai_quiet(std::chrono::milliseconds(100));
+		}
 		_drpai_delete_state(st);
 		if (!quiet) {
-			quiet = !_drpai_fd_held(true); /* the last fd is gone: device reset */
+			/* Our last fd is gone, so the driver has reset the device.  Limit:
+			 * an fd that a child process inherited, or a mapping of the device
+			 * that is still in place, keeps the driver open without an entry in
+			 * our fd list.  Then there is no reset, and this does not see it. */
+			quiet = !_drpai_fd_held(true);
 		}
 		if (quiet) {
 			arena.release_reserved_locked();

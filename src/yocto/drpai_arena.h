@@ -57,8 +57,10 @@
  * a range is reserved, even with no handle open, so no other process can load
  * a model over a running job.  At process exit the kernel closes both the
  * device (which resets it) and the lock.  It does that fd by fd, so for a
- * moment the lock may be free before the reset; a loading process would have
- * to open the device in that moment.
+ * moment the lock may be free before the reset.  If another process opens the
+ * device in that moment, the reset may not happen at all, because the driver
+ * is then never without an open fd; the old job could still write into the
+ * range where that process loads its model.
  */
 #ifndef ALP_SDK_YOCTO_DRPAI_ARENA_H
 #define ALP_SDK_YOCTO_DRPAI_ARENA_H

@@ -235,6 +235,7 @@ void fake_device(uint64_t model_bytes)
 	drpai_test::g_status_state        = 1; /* DRPAI_STATUS_IDLE */
 	drpai_test::g_run_queries         = 0;
 	drpai_test::g_fd_outlives_runtime = false;
+	drpai_test::g_status_delay_ms     = 0;
 }
 
 constexpr uint64_t kMiB = 1ull << 20;
@@ -1076,6 +1077,27 @@ void test_unanswered_status_query_keeps_the_range()
 	drpai_test::g_device_present = false;
 }
 
+/* Test 2s3b: the 100 ms of close() are time, not a number of queries.  With
+ * 60 ms per query only the ones at 0 ms and 70 ms start before the deadline. */
+void test_slow_status_queries_do_not_stretch_close()
+{
+	fake_device(16 * kMiB);
+	const alp_inference_config_t cfg   = tar_cfg();
+	struct alp_inference         other = {}, h = {};
+	ALP_ASSERT_EQ_INT(alp_inference_drpai_open(&other, &cfg), ALP_OK);
+	(void)leave_job_running(&h, cfg, Left::ByThrow);
+
+	drpai_test::g_status_delay_ms = 60;
+	drpai_test::g_status_opens    = 0;
+	alp_inference_drpai_close(&h);
+	ALP_ASSERT_TRUE(drpai_test::g_status_opens >= 1 && drpai_test::g_status_opens <= 2);
+	ALP_ASSERT_EQ_INT(alp_drpai::arena().live(), 2);
+
+	drpai_test::g_status_delay_ms = 0;
+	alp_inference_drpai_close(&other);
+	drpai_test::g_device_present = false;
+}
+
 /* Test 2s4: the last close() ends with the runtime's fd gone, so the driver
  * has reset the device: everything is released, whatever ran before. */
 void test_last_close_releases_a_reserved_range()
@@ -1266,6 +1288,7 @@ int main(void)
 	test_running_job_keeps_its_arena_range();
 	test_job_that_ends_during_close_frees_its_range();
 	test_unanswered_status_query_keeps_the_range();
+	test_slow_status_queries_do_not_stretch_close();
 	test_last_close_releases_a_reserved_range();
 	test_running_job_keeps_the_process_lock();
 	test_get_output_throw_is_reported();
