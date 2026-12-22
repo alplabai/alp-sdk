@@ -93,13 +93,18 @@ plan in `VERSIONS.md`.
 | **PWM** (`<alp/pwm.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **ADC** (`<alp/adc.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **Counter / QEnc** (`<alp/counter.h>`) | code complete¹  | code complete¹         | code complete¹            |
-| **I²S / SAI** (`<alp/i2s.h>`) | code complete¹ (ALSA)     | code complete¹ (ALSA)  | code complete¹ (ALSA)     |
+| **I²S / SAI** (`<alp/i2s.h>`) | code complete¹ (ALSA)     | code complete¹ (ALSA) [^i2s2] | code complete¹ (ALSA) [^i2s2] |
 | **CAN / CAN-FD** (`<alp/can.h>`) | code complete¹         | code complete¹         | code complete¹            |
 | **RTC** (`<alp/rtc.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **Watchdog** (`<alp/wdt.h>`) | code complete¹             | code complete¹         | code complete¹            |
 | **Audio** (`<alp/audio.h>`) | code complete¹              | code complete¹         | code complete¹            |
 | **Camera** (`<alp/camera.h>`) | planned                   | code complete¹ [^cam1]  | code complete¹ [^cam1]     |
 | **IoT** (`<alp/iot.h>`)   | **GA**                        | **GA**                 | **GA**                    |
+
+[^i2s2]: On the E1M-X EVK the device tree offers one playback card (two
+    TAS2563 amplifiers) and no capture.  It plays at the right rate on an
+    E1M-V2M103; a listening test is not recorded
+    ([details](e1m-x-v2n-sdk-integration.md#audio--board_id-gap-3--captured)).
 
 [^cam1]: The Yocto/A55 camera backend (`src/backends/camera/yocto_drv.c`,
     `silicon_ref = "*"`, priority 100) is a real V4L2 + media-controller backend:
@@ -125,7 +130,7 @@ plan in `VERSIONS.md`.
 | **PWM** (`<alp/pwm.h>`)   | **GA** (Zephyr `pwm_*`)  | **GA** (Zephyr `pwm_*`)  | **GA** (Zephyr `pwm_*`)   | **GA** (Zephyr `pwm_*`)   | stub               | stub                 |
 | **ADC** (`<alp/adc.h>`)   | **GA** (Zephyr `adc_*`)  | **GA** (Zephyr `adc_*`)  | **GA** (Zephyr `adc_*`)   | **GA** (Zephyr `adc_*`)   | stub               | stub                 |
 | **Counter / QEnc** (`<alp/counter.h>`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | stub | stub |
-| **I²S / SAI** (`<alp/i2s.h>`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`)   | **GA** (Zephyr `i2s_*`)   | stub               | stub                 |
+| **I²S / SAI** (`<alp/i2s.h>`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`)   | **GA** (Zephyr `i2s_*`)   | stub [^i2s1]       | stub [^i2s1]         |
 | **CAN / CAN-FD** (`<alp/can.h>`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | stub               | stub                 |
 | **RTC** (`<alp/rtc.h>`)   | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)   | **GA** (Zephyr `rtc_*`)   | code complete¹     | code complete¹       |
 | **Watchdog** (`<alp/wdt.h>`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`)   | **GA** (Zephyr `wdt_*`)   | code complete¹     | code complete¹       |
@@ -142,6 +147,12 @@ plan in `VERSIONS.md`.
     (E1M-AEN401) M55-HP overlay and `ensemble_e4_camera.dtsi` exist (#2809,
     compile-only, not bench-verified); there is no E4 M55-HE camera overlay, and
     E3 and E5..E7 have no camera DT or shield overlay.
+
+[^i2s1]: There is no Zephyr driver for the RZ/V2N SSIU, so I²S has no real
+    backend on the CM33.  Audio on V2N / V2N-M1 runs on the A55 through ALSA
+    ([current state](e1m-x-v2n-sdk-integration.md#audio--board_id-gap-3--captured)).
+    The CM33 driver waits for a product that needs it
+    ([#2894](https://github.com/alplabai/alp-sdk/issues/2894)).
 
 ¹ **code complete** — migrated to the registry/dispatcher pattern with real Linux
 backends in the v0.8 cycle (issue #33), which also lands the per-class
