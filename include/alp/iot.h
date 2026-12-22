@@ -214,8 +214,11 @@ alp_mqtt_t *alp_mqtt_open(const alp_mqtt_config_t *cfg);
  * @param[in] m           Handle from @ref alp_mqtt_open.
  * @param[in] timeout_ms  Max wait for the CONNECT handshake.
  *
- * @return ALP_OK / ALP_ERR_INVAL / ALP_ERR_TIMEOUT /
- *         ALP_ERR_IO (TLS or CONNECT error) / ALP_ERR_NOSUPPORT.
+ * @return ALP_OK once the broker has accepted the connection /
+ *         ALP_ERR_INVAL / ALP_ERR_TIMEOUT (no answer within
+ *         @p timeout_ms) / ALP_ERR_NOT_READY (Linux: the broker
+ *         refused or dropped the connection) / ALP_ERR_IO (TLS or
+ *         CONNECT error) / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_mqtt_connect(alp_mqtt_t *m, uint32_t timeout_ms);
 
