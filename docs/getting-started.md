@@ -71,7 +71,7 @@ this is the clone-and-build path CI itself exercises):
 > (`sudo apt install -y git curl` on Debian/Ubuntu).
 
 ```bash
-# an empty folder for the checkout: `tan bootstrap` builds the west workspace here
+# an empty folder for the checkout; bootstrap builds the west workspace in it
 mkdir alp-workspace && cd alp-workspace
 git clone https://github.com/alplabai/alp-sdk
 cd alp-sdk
@@ -79,7 +79,8 @@ git clone --branch dev https://github.com/alplabai/tan-cli ../../tan-cli
 python3 -m venv ../../tan-cli/.venv
 ../../tan-cli/.venv/bin/python -m pip install ../../tan-cli/python
 export PATH="$PWD/../../tan-cli/.venv/bin:$PATH"
-tan bootstrap --sdk-root "$PWD"                      # one-time: west + Zephyr workspace + venv
+# one-time: west + Zephyr workspace + venv
+tan bootstrap --sdk-root "$PWD"
 
 # one-time: the arm-zephyr-eabi cross toolchain this build needs (~a few
 # hundred MB with --no-hosttools) -- bootstrap.sh does not install this

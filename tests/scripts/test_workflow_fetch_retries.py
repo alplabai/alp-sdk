@@ -107,6 +107,12 @@ _WEST_GIT_FETCH_RE = _west_invocation_re(r"init|update")
 #: `west init` is NOT in this set, on purpose -- see the module docstring.
 _WEST_RETRYABLE_RE = _west_invocation_re(r"update|sdk\s+install")
 
+#: `west sdk install` and the option that authenticates its GitHub API lookup.
+_WEST_SDK_INSTALL_RE = _west_invocation_re(r"sdk\s+install")
+_WEST_SDK_TOKEN_ARG = '--personal-access-token "$GH_TOKEN"'
+#: The step env that fills it; unset, west gets "" and sends no auth header.
+_WEST_SDK_TOKEN_ENV = "${{ github.token }}"
+
 #: git's own transport timeout, the only knob that reaches a stalled git
 #: fetch.  BOTH halves are required: a limit with no time, or a time with no
 #: limit, configures nothing.
@@ -293,10 +299,14 @@ def test_west_sdk_install_is_authenticated(wf):
     Hosted runners share the anonymous per-IP limit with other people's jobs,
     and that limit resets far more slowly than the retry loop waits (#3191).
     """
+    doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
     offenders = [
-        f"{wf.name}: job {job} step {name!r}"
-        for job, name, run in ((j, n, _shell_commands(r)) for j, n, r in _run_steps(wf))
-        if "west sdk install --" in run and "--personal-access-token" not in run
+        f"{wf.name}: job {job_id} step {step.get('name')!r}"
+        for job_id, job in (doc.get("jobs") or {}).items()
+        for step in job.get("steps") or []
+        if _WEST_SDK_INSTALL_RE.search(run := _shell_commands(step.get("run") or ""))
+        and (_WEST_SDK_TOKEN_ARG not in run
+             or (step.get("env") or {}).get("GH_TOKEN") != _WEST_SDK_TOKEN_ENV)
     ]
     assert not offenders, (
         "unauthenticated `west sdk install` -- add `GH_TOKEN: ${{ github.token }}` "
