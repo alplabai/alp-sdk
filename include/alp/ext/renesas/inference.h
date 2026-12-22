@@ -42,8 +42,9 @@
  *      while `/dev/rgnmm` or `/dev/rgnmmbuf` is.  The image or the user's
  *      groups must change, not the model.  The path and `errno` are printed
  *      on stderr, which also tells this apart from a build without the DRP-AI
- *      backend (same status, nothing printed).  @ref ALP_ERR_IO means the
- *      model itself did not load, or another device or file error.
+ *      backend and from an `accel_unit_mask` with any bit other than bit 0
+ *      set (same status, nothing printed).  @ref ALP_ERR_IO means the model
+ *      itself did not load, or another device or file error.
  *
  * @par ABI status: [ABI-EXPERIMENTAL]
  *      Header lands ahead of the vendor pack body; every function

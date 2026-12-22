@@ -548,7 +548,8 @@ In order:
    returning `NULL` with `ALP_ERR_NOSUPPORT` means a prerequisite is missing if
    stderr has a line like `[alp_sdk][inference_drpai] missing DRP-AI
    prerequisite /dev/rgnmmbuf: No such file or directory (errno 2)`, and
-   otherwise that the backend was not compiled in. The line names what to fix:
+   otherwise that the backend was not compiled in or `accel_unit_mask` names a
+   unit other than bit 0. The line names what to fix:
    `/dev/drpai0`, `/run/alp/drpai.lock`, `/dev/rgnmm` or `/dev/rgnmmbuf`.
    `Permission denied (errno 13)` means the user is not in the `drpai` group
    (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed with every
