@@ -854,7 +854,9 @@ void test_broken_bundle_is_io_error()
 	for (std::vector<uint8_t> *tar : { &no_model, &cut_json, &no_so }) {
 		const std::string log = assert_open_fails(tar_finish(*tar), ALP_ERR_IO);
 		ALP_ASSERT_EQ_INT(count(log, "fake runtime: broken model bundle"), 1);
-		ALP_ASSERT_TRUE(contains(log, "check the model bundle"));
+		ALP_ASSERT_TRUE(contains(
+		    log, "LoadModel failed: check the model bundle and the runtime message above\n"));
+		ALP_ASSERT_TRUE(!contains(log, "accessible")); /* no claim about the nodes */
 		ALP_ASSERT_TRUE(!contains(log, "missing DRP-AI prerequisite"));
 	}
 	(void)assert_open_fails(base_cfg(), ALP_ERR_IO); /* four bytes, no archive */

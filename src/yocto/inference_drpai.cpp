@@ -261,10 +261,15 @@ template <typename F> alp_status_t _drpai_guard(const char *what, F &&fn) noexce
 }
 
 /** Explain a failure of the runtime's constructor or of LoadModel(); @p what is
- *  the line to log when no prerequisite explains it.  The runtime's own error does not reliably tell a broken model from a memory-manager node
- *  it could not open, so check the nodes afterwards.  Only after a failure:
- *  whether a model needs them is the closed runtime's business, so an absent
- *  node must not refuse a model that would have loaded.
+ *  the line to log when no prerequisite explains it.  The runtime's own error
+ *  does not reliably tell a broken model from a memory-manager node it could
+ *  not open, so check the nodes afterwards.  Only after a failure: whether a
+ *  model needs them is the closed runtime's business, so an absent node must
+ *  not refuse a model that would have loaded.
+ *
+ *  faccessat() sees a missing node and missing permissions, but not a node
+ *  without a driver behind it.  That needs an open(), which could disturb the
+ *  driver, so it is not tried and the log does not say that the node is fine.
  *
  *  Only g_mmngr_node decides the status.  A model was measured to load
  *  without g_mmngr_buf_node, so its absence proves nothing about this failure:
@@ -277,10 +282,7 @@ alp_status_t _drpai_load_failure_status(const char *what)
 	if (::faccessat(AT_FDCWD, alp_drpai::g_mmngr_node, R_OK | W_OK, AT_EACCESS) != 0) {
 		return _drpai_prereq_status(alp_drpai::g_mmngr_node, errno);
 	}
-	std::fprintf(stderr,
-	             "[alp_sdk][inference_drpai] %s (%s is accessible)\n",
-	             what,
-	             alp_drpai::g_mmngr_node);
+	std::fprintf(stderr, "[alp_sdk][inference_drpai] %s\n", what);
 	if (::faccessat(AT_FDCWD, alp_drpai::g_mmngr_buf_node, R_OK | W_OK, AT_EACCESS) != 0) {
 		const int err = errno;
 		std::fprintf(stderr,
@@ -761,7 +763,8 @@ static alp_status_t _drpai_open(struct alp_inference *h_, const alp_inference_co
 	});
 	if (made != ALP_OK) {
 		arena.lock_release_locked();
-		return made == ALP_ERR_IO ? _drpai_load_failure_status("the DRP-AI runtime did not start")
+		return made == ALP_ERR_IO ? _drpai_load_failure_status("the DRP-AI runtime did not start: "
+		                                                       "see the runtime message above")
 		                          : made;
 	}
 
@@ -801,7 +804,8 @@ static alp_status_t _drpai_open(struct alp_inference *h_, const alp_inference_co
 	});
 	if (load != ALP_OK) {
 		return fail(load == ALP_ERR_IO
-		                ? _drpai_load_failure_status("LoadModel failed: check the model bundle")
+		                ? _drpai_load_failure_status("LoadModel failed: check the model bundle and "
+		                                             "the runtime message above")
 		                : load);
 	}
 	/* GetLastAddress() is the absolute end of the model (0 for a CPU-only

@@ -553,8 +553,11 @@ In order:
    `/dev/drpai0`, `/run/alp/drpai.lock` or `/dev/rgnmm`.
    `Permission denied (errno 13)` means the user is not in the `drpai` group
    (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed: check the
-   model bundle` points at the model: an archive without a model, with a
-   cut-off `deploy.json` or without `deploy.so`. A `note:` line about
+   model bundle and the runtime message above` is usually the model: an
+   archive without a model, with a cut-off `deploy.json` or without
+   `deploy.so`. The SDK only checks that `/dev/rgnmm` exists and that the user
+   may open it, so a node without a loaded driver also ends here; the
+   runtime's own message is then the only hint. A `note:` line about
    `/dev/rgnmmbuf` may follow; the runtime loaded a model without that node on
    an E1M-V2M103, so it is a hint, not the cause. `ALP_ERR_NOMEM` means out of
    memory or a full arena (§8); `ALP_ERR_TIMEOUT` means
