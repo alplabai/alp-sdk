@@ -44,7 +44,7 @@ def harness(tmp_path_factory: pytest.TempPathFactory) -> Path:
     build = subprocess.run(
         ["fpc", f"-Fi{REPO / 'tools/altium'}", f"-FU{out}", f"-o{exe}",
          str(REPO / "tests/fixtures/altium/harness.pas")],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, encoding="utf-8", timeout=120,
     )
     assert build.returncode == 0, build.stdout + build.stderr
     return exe
@@ -54,7 +54,7 @@ def _export(harness: Path, tmp_path: Path, rows: list[tuple[str, ...]], variant:
     scenario = tmp_path / "project.txt"
     scenario.write_text("".join("\t".join(r) + "\n" for r in rows), encoding="utf-8")
     run = subprocess.run([str(harness), str(scenario), str(tmp_path / "board"), variant],
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert run.returncode == 0, run.stdout + run.stderr
     return run.stdout
 
