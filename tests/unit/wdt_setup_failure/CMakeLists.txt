@@ -1,7 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.20.0)
+# The .cmsdk scenario gives the first fake the compatible of the CMSDK driver.
+if(WDT_TEST_CMSDK)
+    set(EXTRA_DTC_OVERLAY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmsdk.overlay)
+    set(test_source src/test_wdt_cmsdk.c)
+else()
+    set(test_source src/test_wdt_setup_failure.c)
+endif()
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(test_wdt_setup_failure)
 target_sources(app PRIVATE
     src/fake_wdt.c
-    src/test_wdt_setup_failure.c)
+    ${test_source})

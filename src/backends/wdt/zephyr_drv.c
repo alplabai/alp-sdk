@@ -34,24 +34,28 @@ static const struct device *const _devs[] = {
 };
 
 /* What the wdt API cannot be asked at run time: how the driver behind each
- * alias treats a failed wdt_setup().  A driver not named here keeps the
- * timeout, as every driver in Zephyr v4.5.0 does, and reports an option it
- * cannot do from wdt_setup() itself. */
+ * alias treats a failed wdt_setup(), an option or a window.  A driver not
+ * named here keeps the timeout after a failure and itself refuses an option
+ * or a window it cannot do.  The CMSDK driver accepts and ignores a window
+ * and both options (#3271). */
 #define ALP_WDT_HAS_COMPAT(idx, compat) DT_NODE_HAS_COMPAT(DT_ALIAS(_CONCAT(alp_wdt, idx)), compat)
 
 #define ALP_WDT_TRAITS(idx) \
 	{ \
 		/* The SDK's RZ/V2N driver drops the timeout when setup fails. */ \
 		.setup_failure_frees = ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt), \
+		.ignores_window      = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
 		.refused_opts = \
-		    ALP_WDT_HAS_COMPAT(idx, zephyr_counter_watchdog) \
+		    (ALP_WDT_HAS_COMPAT(idx, zephyr_counter_watchdog) || \
+		     ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog)) \
 		        ? (WDT_OPT_PAUSE_IN_SLEEP | WDT_OPT_PAUSE_HALTED_BY_DBG) \
 		        : (ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt) ? WDT_OPT_PAUSE_HALTED_BY_DBG : 0u), \
 	}
 
 static const struct {
 	bool    setup_failure_frees; /* a failed wdt_setup() removes the timeout */
-	uint8_t refused_opts;        /* WDT_OPT_* bits wdt_setup() always refuses */
+	bool    ignores_window;      /* window.min is accepted but has no effect */
+	uint8_t refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
 } _traits[ARRAY_SIZE(_devs)] = {
 	ALP_WDT_TRAITS(0),
 	ALP_WDT_TRAITS(1),
@@ -160,8 +164,9 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		                           : (cfg->on_timeout == ALP_WDT_RESET_CPU ? WDT_FLAG_RESET_CPU_CORE
 		                                                                   : WDT_FLAG_RESET_SOC),
 	};
+	if (cfg->window_min_ms != 0u && _traits[wdt_id].ignores_window) return ALP_ERR_NOSUPPORT;
 	/* Sleep / debug pause (#1637).  Options the driver is known to refuse
-	 * are answered here, before a channel is installed (#3250).  Any other
+	 * or ignore are answered here, before a channel is installed (#3250).  Any other
 	 * driver answers -ENOTSUP from wdt_setup() below, which
 	 * _errno_to_alp() maps to the same ALP_ERR_NOSUPPORT. */
 	uint8_t opts = 0u;

@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Added on top of boards/native_sim*.overlay for the .cmsdk scenario.  The
+ * upstream driver for this compatible needs CONFIG_RUNTIME_NMI, which
+ * native_sim does not have, so only the fake uses the node.
+ */
+/ {
+	test_clk: test-clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <1000000>;
+	};
+};
+
+/delete-node/ &test_wdt0;
+
+/ {
+	test-bus {
+		test_wdt0: watchdog@22220000 {
+			compatible = "arm,cmsdk-watchdog";
+			reg = <0x22220000 0x1000>;
+			clocks = <&test_clk>;
+			status = "okay";
+		};
+	};
+};
