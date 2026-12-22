@@ -547,16 +547,25 @@ In order:
 5. Run the model. `alp_inference_open(.backend = ALP_INFERENCE_BACKEND_DRPAI)`
    returning `NULL` with `ALP_ERR_NOSUPPORT` means a prerequisite is missing if
    stderr has a line like `[alp_sdk][inference_drpai] missing DRP-AI
-   prerequisite /dev/rgnmmbuf: No such file or directory (errno 2)`, and
+   prerequisite /dev/rgnmm: No such file or directory (errno 2)`, and
    otherwise that the backend was not compiled in or `accel_unit_mask` names a
    unit other than bit 0. The line names what to fix:
-   `/dev/drpai0`, `/run/alp/drpai.lock`, `/dev/rgnmm` or `/dev/rgnmmbuf`.
+   `/dev/drpai0`, `/run/alp/drpai.lock` or `/dev/rgnmm`.
    `Permission denied (errno 13)` means the user is not in the `drpai` group
-   (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed with every
-   device node accessible` points at the model bundle; `ALP_ERR_TIMEOUT` means
+   (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed: check the
+   model bundle` points at the model: an archive without a model, with a
+   cut-off `deploy.json` or without `deploy.so`. A `note:` line about
+   `/dev/rgnmmbuf` may follow; the runtime loaded a model without that node on
+   an E1M-V2M103, so it is a hint, not the cause. `ALP_ERR_NOMEM` means out of
+   memory or a full arena (§8); `ALP_ERR_TIMEOUT` means
    the driver semaphore expired; `ALP_ERR_BUSY` means another process holds
-   DRP-AI or the shared-memory exclusion lock is contended. **Not yet reachable: no model
-   has been compiled (§5).**
+   DRP-AI or the shared-memory exclusion lock is contended. The runtime
+   reports its own errors by throwing; the backend catches that, prints the
+   text once (`LoadModel threw: ...`) and returns one of the statuses above.
+   **What ran on a board:** healthy inference of two models, 20 times each, on
+   an E1M-V2M103 against the board's own runtime, with the backend linked
+   statically into a test program, not from a baked image. The handling of
+   runtime exceptions is covered by host tests only.
 
 ## 8. Running more than one model
 
@@ -605,6 +614,13 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   result only after its checks, so the previous result reads as success).
   Whether the closed MERA2 runtime keeps its fd open during `Run()` is not
   bench-verified on V2N; if it does not, the check never runs.
+- **After an exception in the runtime, reopen the handle.** If the runtime
+  throws during `alp_inference_invoke()`, the call returns `ALP_ERR_IO` (or
+  `ALP_ERR_NOMEM` when it ran out of memory). The runtime does not say what
+  state it is left in, so `alp_inference_invoke()` and
+  `alp_inference_get_output()` on that handle then return
+  `ALP_ERR_NOT_READY`; close it and open a new one. Other handles are not
+  affected by the SDK.
 - **DRP-AI is one process per board.** The arena placement above is per
   process, so two processes would both load at the arena base and corrupt
   each other. The first DRP-AI handle in a process therefore takes an
@@ -680,9 +696,12 @@ this and prints per-NPU latency and combined FPS.
   and the rootfs was not reflashed, so a clean-flash boot is still unverified.
   The piecewise install returned `ALP_ERR_IO` from `alp_inference_open()` until
   the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
-  (`/dev/rgnmmbuf`) were present; flash the full image instead. Since #3179
-  that case returns `ALP_ERR_NOSUPPORT` and names the missing piece on stderr
-  (covered by host tests, not yet run on a board).
+  (`/dev/rgnmmbuf`) were present; flash the full image instead. Since #3179 a
+  missing or inaccessible `/dev/drpai0` or `/run/alp/drpai.lock` returns
+  `ALP_ERR_NOSUPPORT` and names the missing piece on stderr (run on an
+  E1M-V2M103). The same for `/dev/rgnmm` is covered by host tests, not yet run
+  on a board. A missing `/dev/rgnmmbuf` did not stop the tested model from
+  loading.
 - **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
   (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
   what Scarthgap ships. This recipe does not install them.

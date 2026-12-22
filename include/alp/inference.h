@@ -25,8 +25,9 @@
  *     (`src/yocto/inference_drpai.cpp`) against the real
  *     `MeraDrpRuntimeWrapper` DRP-AI TVM runtime -- an M-class
  *     (Zephyr) handle can never be DRP-AI-backed.  Gated
- *     `ALP_SDK_USE_DRPAI_V2N` (default OFF); BENCH-UNVERIFIED
- *     (issue #58).
+ *     `ALP_SDK_USE_DRPAI_V2N` (default OFF).  Ran healthy inference on
+ *     an E1M-V2M103, linked statically into a test program; not
+ *     verified from a baked image (issue #58).
  *   - **DEEPX DX-M1**: real A55/Yocto-side backend
  *     (`src/yocto/inference_deepx.cpp`) against the real
  *     `dxrt::InferenceEngine` runtime.  Gated
@@ -388,13 +389,17 @@ alp_inference_get_output(alp_inference_t *inf, size_t index, alp_inference_tenso
  * or @ref ALP_ERR_IO.  If the runtime holds no fd the extra open would be
  * the driver's first (init and device resets), so the query is skipped and
  * the result is @ref ALP_OK.  A start the driver rejects before running is
- * not seen and also returns @ref ALP_OK.
+ * not seen and also returns @ref ALP_OK.  If the runtime itself throws, the
+ * call returns @ref ALP_ERR_IO (@ref ALP_ERR_NOMEM when out of memory) and
+ * the handle is out of use: @ref alp_inference_invoke and
+ * @ref alp_inference_get_output then return @ref ALP_ERR_NOT_READY until it
+ * is closed and a new one is opened.
  *
  * @param[in] inf  Handle from @ref alp_inference_open.
  *
- * @return ALP_OK / ALP_ERR_NOT_READY (handle closed) /
- *         ALP_ERR_INVAL / ALP_ERR_TIMEOUT (NPU stuck) /
- *         ALP_ERR_IO (NPU error).
+ * @return ALP_OK / ALP_ERR_NOT_READY (handle closed, or out of use after a
+ *         DRP-AI3 runtime error) / ALP_ERR_INVAL / ALP_ERR_TIMEOUT (NPU
+ *         stuck) / ALP_ERR_IO (NPU error) / ALP_ERR_NOMEM.
  */
 alp_status_t alp_inference_invoke(alp_inference_t *inf);
 

@@ -39,12 +39,22 @@
  *      @ref alp_inference_open on a DRP-AI3 model returns NULL with
  *      @ref ALP_ERR_NOSUPPORT when `/dev/drpai0` or the lock file is missing
  *      or not accessible to the calling user, or when the model load fails
- *      while `/dev/rgnmm` or `/dev/rgnmmbuf` is.  The image or the user's
+ *      while `/dev/rgnmm` is.  The image or the user's
  *      groups must change, not the model.  The path and `errno` are printed
  *      on stderr, which also tells this apart from a build without the DRP-AI
  *      backend and from an `accel_unit_mask` with any bit other than bit 0
  *      set (same status, nothing printed).  @ref ALP_ERR_IO means the model
- *      itself did not load, or another device or file error.
+ *      itself did not load, or another device or file error; a missing
+ *      `/dev/rgnmmbuf` is then only noted on stderr, because the runtime can
+ *      load a model without it.
+ *
+ * @par DRP-AI3 runtime errors
+ *      The vendor runtime reports errors as C++ exceptions.  They do not
+ *      leave the SDK: the text is printed on stderr and the call returns a
+ *      status.  After one in @ref alp_inference_invoke (@ref ALP_ERR_IO, or
+ *      @ref ALP_ERR_NOMEM when out of memory), @ref alp_inference_invoke and
+ *      @ref alp_inference_get_output on that handle return
+ *      @ref ALP_ERR_NOT_READY; close it and open a new one.
  *
  * @par ABI status: [ABI-EXPERIMENTAL]
  *      Header lands ahead of the vendor pack body; every function
