@@ -53,11 +53,23 @@ Every `se_service_*` call bounds its wait internally (returns `0` / `-EAGAIN`
 (timeout, retry) / `-EBUSY` (SE busy) / a positive SE error code), so a call
 never hangs — if the SE is unreachable you get a bounded error, not a lockup.
 
-The portable `<alp/*.h>` backends that use the SE turn these results into an
+The SE backends for storage key provisioning, peer-core boot, power, power
+profiles, SoC identity and random numbers turn these results into an
 `alp_status_t` with one shared function, `se_rc_to_alp()` in
 `src/common/alif_se_rc.h`: `0` is `ALP_OK`, `-EINVAL` is `ALP_ERR_INVAL`,
 `-EAGAIN` and `-EBUSY` are `ALP_ERR_NOT_READY`, and anything else, including
 every positive SE error code, is `ALP_ERR_IO`.
+
+Two paths do not report a busy SE or a timeout as `ALP_ERR_NOT_READY`:
+
+- **SHA-256 and AEAD requests** (AES-GCM and ChaCha20-Poly1305) return
+  `ALP_ERR_IO` for every transport failure, including `-EAGAIN` and `-EBUSY`.
+  Only the error code inside the SE response goes through `se_rc_to_alp()`. So
+  `ALP_ERR_IO` from an AEAD decrypt can mean a failed tag check or an SE that
+  did not answer. Never use the output in either case.
+- **The update-log boot metadata backend** returns `ALP_ERR_NOSUPPORT` when it
+  cannot read the number of TOC entries. It skips a single entry that it cannot
+  read, and returns `ALP_ERR_NOSUPPORT` if no other entry matches.
 
 ### 0.1 Version pairing — the SERAM image and the services library must match
 

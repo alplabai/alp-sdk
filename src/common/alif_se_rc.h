@@ -4,8 +4,11 @@
  *
  * Shared Alif Secure Enclave result -> alp_status_t mapping (#3248).
  *
- * Used by every backend that talks to the Secure Enclave (SE) through
- * hal_alif's se_service client.  Do not add a private copy to a backend:
+ * Used by the storage, mproc, power, power-profile, security and soc_info
+ * backends for the Secure Enclave (SE).  Not every SE result goes through it:
+ * the security backend returns ALP_ERR_IO for any transport failure of a hash
+ * or AEAD request, and the update_log metadata backend returns
+ * ALP_ERR_NOSUPPORT.  Do not add a private copy to a backend:
  * tests/scripts/test_aen_se_backend_scope.py rejects one.
  *
  * Internal header.  It needs no vendor header, so host tests can include it.
