@@ -3492,7 +3492,7 @@
       "script": "scripts/check_cross_platform.py"
     },
     {
-      "purpose": "Reject a fixed-literal `alp_delay_us(N)` with N >= 1000 under chips/.",
+      "purpose": "Reject an `alp_delay_us()` wait of 1 ms or more under chips/, given as a literal or a named constant.",
       "script": "scripts/check_delay_us_literal.py"
     },
     {

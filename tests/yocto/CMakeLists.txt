@@ -80,6 +80,24 @@ target_compile_features(alp_test_eeprom_24c128_secure_page PRIVATE c_std_99)
 add_test(NAME alp_test_eeprom_24c128_secure_page
          COMMAND alp_test_eeprom_24c128_secure_page)
 
+# deepx_dxm1_bring_up() boot wait (#3252): sleeps for whole milliseconds,
+# spins only below 1 ms.  Shared with tests/baremetal/.  Links
+# alp_sdk_headers only, because the test supplies its own recording fakes
+# for alp_gpio_write() / alp_delay_us() / alp_delay_ms().
+add_executable(alp_test_deepx_dxm1_boot_wait
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/deepx_dxm1_boot_wait.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/deepx_dxm1/deepx_dxm1.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/pi3dbs12212/pi3dbs12212.c
+)
+target_link_libraries(alp_test_deepx_dxm1_boot_wait PRIVATE alp_sdk_headers)
+target_include_directories(alp_test_deepx_dxm1_boot_wait PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_features(alp_test_deepx_dxm1_boot_wait PRIVATE c_std_99)
+
+add_test(NAME alp_test_deepx_dxm1_boot_wait
+         COMMAND alp_test_deepx_dxm1_boot_wait)
+
 # alp_secure_page_mirror_t unit checks (struct size/layout, CRC round-trip,
 # blank-page detection) -- pure header logic, no chip driver source needed.
 add_executable(alp_test_alp_secure_page_mirror
