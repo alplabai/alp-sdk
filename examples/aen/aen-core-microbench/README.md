@@ -5,6 +5,8 @@ E1M-AEN803 (Alif Ensemble E8) and prints one checksummed line per result. It is 
 fixed app that the build-configuration matrix of #3205 (D-cache, `-Os`/`-O2`/LTO,
 GCC/Clang, XIP vs ITCM) runs against: the code never changes between runs, only the
 build settings do, and every capture records the settings it was built with.
+Published results from it and from the #3200 compiler trial are in
+[`docs/bench/cpu-benchmarks.md`](../../../docs/bench/cpu-benchmarks.md).
 
 | Core | Board target | Code | Console |
 |---|---|---|---|
