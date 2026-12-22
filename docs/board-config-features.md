@@ -134,6 +134,20 @@ build tool today. `CONFIG_ALP_SDK_FAST_MEMCPY` depends on
 `CONFIG_SIZE_OPTIMIZATIONS`, so an app that uses it must set the size
 line too.
 
+**`memset()` on a Cortex-M55 with the FPU on.** With `CONFIG_FPU=y`
+(hard-float or softfp ABI), the toolchain's picolibc gives an -O2 image
+a slower `memset()` than an image with the FPU off
+([table 3](bench/cpu-benchmarks.md), hard-float): one that stores a word
+at a time, or a byte at a time with Clang and softfp. For those images
+`CONFIG_ALP_SDK_FAST_MEMSET` defaults to `y` and replaces it with a C
+loop that stores eight bytes at a time, with GCC and with Clang. It uses
+no FP or MVE register, so it is safe in early boot and in interrupt
+handlers, and costs a few hundred bytes of text at most. Set
+`CONFIG_ALP_SDK_FAST_MEMSET=n` in `prj.conf` to get picolibc's back. On
+other cores, at -Os, with the FPU off, or when picolibc is built from
+its Zephyr module (`CONFIG_PICOLIBC_USE_MODULE=y`), the option does not
+exist and nothing changes.
+
 | Key | Emits |
 |---|---|
 | `build.optimization` | exactly one of `CONFIG_SIZE_OPTIMIZATIONS` / `SPEED_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` / `NO_OPTIMIZATIONS` `=y`; omitted: nothing, and the Kconfig default `SPEED_OPTIMIZATIONS` applies |
