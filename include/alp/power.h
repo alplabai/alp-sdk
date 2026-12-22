@@ -175,9 +175,8 @@ typedef struct alp_power alp_power_t;
 /**
  * @brief Acquire the system-wide power-management handle.
  *
- * The handle is single-instance per process: a second open() call
- * returns the same underlying handle (or @ref ALP_ERR_BUSY via
- * NULL + alp_last_error, depending on backend).
+ * There is one handle: a second open() before @ref alp_power_close
+ * returns NULL and sets @ref ALP_ERR_NOMEM.
  *
  * @return Handle on success, NULL with @ref alp_last_error set on
  *         backend-specific failure.

@@ -17,7 +17,7 @@
  * convolution, DF1 biquad loop, radix-2 FFT and sqrtf magnitudes.
  *
  * @par Cost: ROM varies with CMSIS-DSP linkage (8-30 KB).  RAM =
- *      sizeof(struct dsp_be) per backend slot = ~17 KB worst case
+ *      sizeof(struct dsp_be) per backend slot = ~19 KB worst case
  *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 2 floats scratch
  *      + one window-sample buffer); two pool slots = ~34 KB static.
  *      Helium builds with CMSIS-DSP add the biquad kernel's 1 KB

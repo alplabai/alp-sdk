@@ -28,7 +28,7 @@ config ALP_SDK_DSP
 	  AEN once the wave-2 bridge stabilises) pre-empt the
 	  sw_fallback transparently when registered at higher priority.
 
-	  Static cost: ~30 KB for the chain pool (two concurrent
+	  Static cost: ~38 KB for the chain pool (two concurrent
 	  chains sized to ALP_DSP_MAX_FIR_TAPS / IIR_SECTIONS /
 	  FFT_POINTS).  Pulls in math.h transcendentals (sinf, cosf,
 	  sqrtf, lrintf).  Off by default to keep tight firmware
@@ -38,7 +38,7 @@ config ALP_SDK_MAX_DSP_HANDLES
 	int "Maximum concurrent alp_dsp_chain_t handles"
 	default 2
 	help
-	  Each handle costs about 9 KB of RAM (FFT buffers, window
+	  Each handle costs about 19 KB of RAM (FFT buffers, window
 	  samples and filter state).
 
 config ALP_SDK_POWER

@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 _SOURCE_DIRS = ("src", "include", "chips")
 _SOURCE_SUFFIXES = {".c", ".cpp", ".h"}
 _USE_RE = re.compile(r"\bCONFIG_(ALP_SDK_\w*[A-Za-z0-9])\b")
-_DEFINITION_RE = re.compile(r"^\s*(?:menu)?config\s+(ALP_SDK_\w+)", re.MULTILINE)
+_DEFINITION_RE = re.compile(r"^(?:menu)?config\s+(ALP_SDK_\w+)", re.MULTILINE)
 
 
 def _defined_symbols(root: Path) -> set[str]:

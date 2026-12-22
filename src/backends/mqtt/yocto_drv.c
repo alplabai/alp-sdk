@@ -400,10 +400,11 @@ static alp_status_t y_connect(alp_mqtt_backend_state_t *state, uint32_t timeout_
 		return ALP_ERR_NOT_READY;
 	}
 	/* A reconnect must wait for its own CONNACK. */
-	be->connected = false;
-	/* mosquitto_connect() opens the TCP (and TLS) connection and sends
-	 * CONNECT.  It does not wait for the CONNACK: on_connect() reports
-	 * that from inside mosquitto_loop(). */
+	be->connected          = false;
+	const int64_t deadline = monotonic_ms() + (int64_t)timeout_ms;
+	/* mosquitto_connect() opens the TCP connection and sends CONNECT.  It
+	 * takes no timeout.  It does not wait for the CONNACK: on_connect()
+	 * reports that from inside mosquitto_loop(). */
 	int rc = mosquitto_connect(be->mosq, be->host, be->port, be->keepalive_s);
 	if (rc != MOSQ_ERR_SUCCESS) {
 		return mosq_to_alp(rc);
@@ -411,10 +412,16 @@ static alp_status_t y_connect(alp_mqtt_backend_state_t *state, uint32_t timeout_
 	/* One pass can return before the whole CONNACK has arrived, so keep
 	 * going until on_connect() has run or timeout_ms is over (#3267).  If
 	 * the broker refuses, mosquitto_loop() returns the error. */
-	const int64_t deadline = monotonic_ms() + (int64_t)timeout_ms;
-	int64_t       left     = (int64_t)timeout_ms;
+	int64_t left = deadline - monotonic_ms();
 	do {
-		rc = mosquitto_loop(be->mosq, (left > INT_MAX) ? INT_MAX : (int)left, 1);
+		/* A negative timeout would mean "one second" to libmosquitto. */
+		const int wait_ms = (left < 0) ? 0 : (left > INT_MAX) ? INT_MAX : (int)left;
+
+		rc = mosquitto_loop(be->mosq, wait_ms, 1);
+		/* libmosquitto gives up on a silent broker after keepalive_s. */
+		if (rc == MOSQ_ERR_KEEPALIVE) {
+			return ALP_ERR_TIMEOUT;
+		}
 		if (rc != MOSQ_ERR_SUCCESS) {
 			return mosq_to_alp(rc);
 		}

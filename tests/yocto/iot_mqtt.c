@@ -380,7 +380,8 @@ static long elapsed_ms(const struct timespec *start)
 }
 
 /* Connects to a broker that answers as mode says (#3267). */
-static void check_connect(enum connack_mode mode, uint32_t timeout_ms, alp_status_t want)
+static void
+check_connect(enum connack_mode mode, uint16_t keepalive_s, uint32_t timeout_ms, alp_status_t want)
 {
 	struct broker b;
 
@@ -388,7 +389,7 @@ static void check_connect(enum connack_mode mode, uint32_t timeout_ms, alp_statu
 	alp_mqtt_config_t cfg = {
 		.broker_uri    = b.uri,
 		.client_id     = "alp-test",
-		.keepalive_s   = 30,
+		.keepalive_s   = keepalive_s,
 		.clean_session = true,
 	};
 	alp_mqtt_t     *m = alp_mqtt_open(&cfg);
@@ -400,7 +401,7 @@ static void check_connect(enum connack_mode mode, uint32_t timeout_ms, alp_statu
 
 	const long took = elapsed_ms(&start);
 
-	if (want == ALP_ERR_TIMEOUT) {
+	if (want == ALP_ERR_TIMEOUT && timeout_ms < keepalive_s * 1000u) {
 		/* 2 ms for the rounding of both clock readings. */
 		ALP_ASSERT_TRUE(took + 2 >= (long)timeout_ms);
 	}
@@ -411,17 +412,19 @@ static void check_connect(enum connack_mode mode, uint32_t timeout_ms, alp_statu
 
 static void test_connect_waits_for_the_whole_connack(void)
 {
-	check_connect(CONNACK_IN_TWO_PARTS, 5000, ALP_OK);
+	check_connect(CONNACK_IN_TWO_PARTS, 30, 5000, ALP_OK);
 }
 
 static void test_connect_times_out_without_a_connack(void)
 {
-	check_connect(CONNACK_NEVER, 300, ALP_ERR_TIMEOUT);
+	check_connect(CONNACK_NEVER, 30, 300, ALP_ERR_TIMEOUT);
+	/* libmosquitto itself gives up after the keepalive time. */
+	check_connect(CONNACK_NEVER, 5, 8000, ALP_ERR_TIMEOUT);
 }
 
 static void test_connect_reports_a_refusal(void)
 {
-	check_connect(CONNACK_REFUSE, 5000, ALP_ERR_NOT_READY);
+	check_connect(CONNACK_REFUSE, 30, 5000, ALP_ERR_NOT_READY);
 }
 
 struct size_capture {

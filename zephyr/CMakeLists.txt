@@ -1298,7 +1298,7 @@ endif()
 # Dispatcher + sw_fallback ship unconditionally -- they ARE the
 # production code on every SoC.  CONFIG_ALP_SDK_DSP is the opt-in
 # feature gate; when off, neither file is linked so the static
-# cost (~17 KB pool slot) is paid only by apps that use the chain
+# cost (~19 KB per pool slot) is paid only by apps that use the chain
 # API.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_DSP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/dsp_dispatch.c

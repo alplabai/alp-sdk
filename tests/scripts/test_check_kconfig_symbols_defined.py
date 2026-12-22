@@ -58,6 +58,14 @@ def test_a_longer_defined_name_does_not_count(tmp_path: Path) -> None:
     assert len(find_problems(_tree(tmp_path, {"chips/x/x.c": source}))) == 1
 
 
+def test_help_text_is_not_a_definition(tmp_path: Path) -> None:
+    files = {
+        "zephyr/kconfigs/bar.kconfig": "config OTHER\n\thelp\n\t  See\n\t  config ALP_SDK_BAR\n",
+        "src/x.c": "int n = CONFIG_ALP_SDK_BAR;\n",
+    }
+    assert len(find_problems(_tree(tmp_path, files))) == 1
+
+
 def test_prefix_in_a_comment_is_skipped(tmp_path: Path) -> None:
     source = "/* see CONFIG_ALP_SDK_CC3501E_* */\n"
     assert find_problems(_tree(tmp_path, {"src/x.c": source})) == []

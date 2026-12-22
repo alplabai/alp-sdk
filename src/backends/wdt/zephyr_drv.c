@@ -37,7 +37,8 @@ static const struct device *const _devs[] = {
  * alias treats a failed wdt_setup(), an option or a window.  A driver not
  * named here keeps the timeout after a failure and itself refuses an option
  * or a window it cannot do.  The CMSDK driver accepts and ignores a window
- * and both options (#3271). */
+ * and both options (#3271); it also ignores the reset flags, which is not
+ * handled here. */
 #define ALP_WDT_HAS_COMPAT(idx, compat) DT_NODE_HAS_COMPAT(DT_ALIAS(_CONCAT(alp_wdt, idx)), compat)
 
 #define ALP_WDT_TRAITS(idx) \
@@ -166,8 +167,8 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	};
 	if (cfg->window_min_ms != 0u && _traits[wdt_id].ignores_window) return ALP_ERR_NOSUPPORT;
 	/* Sleep / debug pause (#1637).  Options the driver is known to refuse
-	 * or ignore are answered here, before a channel is installed (#3250).  Any other
-	 * driver answers -ENOTSUP from wdt_setup() below, which
+	 * or ignore are answered here, before a channel is installed (#3250).
+	 * Any other driver answers -ENOTSUP from wdt_setup() below, which
 	 * _errno_to_alp() maps to the same ALP_ERR_NOSUPPORT. */
 	uint8_t opts = 0u;
 	if ((cfg->flags & ALP_WDT_PAUSE_IN_SLEEP) != 0u) opts |= WDT_OPT_PAUSE_IN_SLEEP;
