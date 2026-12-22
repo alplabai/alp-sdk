@@ -470,8 +470,15 @@ These notes apply to a board with the reworked 74LV3257 mux and the
   `CONFIG_SD_LOG_LEVEL_DBG=y`:
   - `Found SDHC with CMD8 support`: a card answered, so look for the fault
     after CMD8.
-  - `SD CMD8 failed with error ...` on every try: nothing answered. Check
-    the card, the mux enable (`IO20` low) and P18.
+  - `SD CMD8 failed with error ...` on every try: no valid answer to CMD8.
+    The error number does not say why, because the SD host driver returns
+    `-EIO` for every error the controller reports. Look at the driver's own
+    line, `CMD error event: 0x...`:
+    - Bit 16 (`0x00010000`) is a command timeout: nothing answered. Check
+      the card, the mux enable (`IO20` low) and P18. An old SD 1.x card
+      gives the same result, because it does not know CMD8.
+    - Bit 17 (`0x00020000`) is a CRC error: an answer arrived but was
+      corrupted. Check the signal quality.
 - **A failing `DISK_IOCTL_GET_CARD_CID` does not prove a broken bus.** On a
   native SD host (as here), Zephyr sends CMD2 (`SD_ALL_SEND_CID`) again for
   this call. A card only answers CMD2 during identification, and after
