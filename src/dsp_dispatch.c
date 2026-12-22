@@ -70,10 +70,6 @@ ALP_BACKEND_ANCHOR(dsp);
 
 #include "alp_z_last_error.h"
 
-#ifndef CONFIG_ALP_SDK_MAX_DSP_HANDLES
-#define CONFIG_ALP_SDK_MAX_DSP_HANDLES 2
-#endif
-
 static struct alp_dsp_chain _pool[CONFIG_ALP_SDK_MAX_DSP_HANDLES];
 
 static struct alp_dsp_chain *_alloc(void)

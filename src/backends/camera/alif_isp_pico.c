@@ -115,10 +115,6 @@ LOG_MODULE_REGISTER(alp_camera_alif_isp_pico, CONFIG_LOG_DEFAULT_LEVEL);
 #include "alp_sliced_wait.h"
 #include "yuv_to_rgb565.h"
 
-#ifndef CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
-#define CONFIG_ALP_SDK_MAX_CAMERA_HANDLES 2
-#endif
-
 #define ALP_ALIF_ISP_DEV_OR_NULL(idx) \
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_ALIAS(_CONCAT(alp_camera, idx)), okay), \
 	            (DEVICE_DT_GET(DT_ALIAS(_CONCAT(alp_camera, idx)))), \

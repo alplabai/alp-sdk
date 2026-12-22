@@ -170,12 +170,8 @@ struct dsp_be {
 	bool  in_use;
 };
 
-/* Static backend-data pool.  Same shape + size as the legacy
- * ALP_DSP_CHAIN_POOL_SIZE = 2; the dispatcher's pool is independent
- * but defaults to the same count so the worst-case footprint is
- * unchanged from the v0.3 build. */
-#define DSP_BE_POOL_SIZE 2u
-static struct dsp_be g_be_pool[DSP_BE_POOL_SIZE];
+/* Static backend-data pool, one slot per dispatcher handle. */
+static struct dsp_be g_be_pool[CONFIG_ALP_SDK_MAX_DSP_HANDLES];
 
 /* issue #1115: this used to be a plain `if (!in_use) return &slot;` scan
  * that returned a pointer WITHOUT claiming it -- in_use was only set
@@ -190,7 +186,7 @@ static struct dsp_be g_be_pool[DSP_BE_POOL_SIZE];
  * again until it is released. */
 static struct dsp_be *acquire_be_slot(void)
 {
-	for (size_t i = 0u; i < DSP_BE_POOL_SIZE; i++) {
+	for (size_t i = 0u; i < (size_t)CONFIG_ALP_SDK_MAX_DSP_HANDLES; i++) {
 		if (alp_slot_try_claim(&g_be_pool[i].in_use)) {
 			return &g_be_pool[i];
 		}

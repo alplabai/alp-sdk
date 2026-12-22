@@ -95,12 +95,7 @@
 #include "som_power.h"
 
 /* Held-lock bookkeeping so close() / repeated request_sleep can
- * unwind without leaking pm_policy lock references.  The Power
- * dispatcher caps live handles at 1 by default (one PMU, one
- * handle), so a single static is enough; if
- * CONFIG_ALP_SDK_MAX_POWER_HANDLES is overridden the dispatcher
- * still serialises calls onto the policy, so per-handle state is
- * still correct in aggregate. */
+ * unwind without leaking pm_policy lock references. */
 typedef struct {
 	bool sleep_lock_held;      /* PM_STATE_SUSPEND_TO_IDLE held? */
 	bool deep_sleep_lock_held; /* PM_STATE_STANDBY held?         */
@@ -226,16 +221,12 @@ static void _release_all_locks(pm_locks_t *l)
 	}
 }
 
-#ifndef CONFIG_ALP_SDK_MAX_POWER_HANDLES
-#define CONFIG_ALP_SDK_MAX_POWER_HANDLES 1
-#endif
-
-static pm_locks_t _lock_pool[CONFIG_ALP_SDK_MAX_POWER_HANDLES];
-static bool       _lock_in_use[CONFIG_ALP_SDK_MAX_POWER_HANDLES];
+static pm_locks_t _lock_pool[ALP_POWER_HANDLES];
+static bool       _lock_in_use[ALP_POWER_HANDLES];
 
 static pm_locks_t *_alloc_locks(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_POWER_HANDLES; ++i) {
+	for (size_t i = 0; i < ALP_POWER_HANDLES; ++i) {
 		/* Atomic claim (src/common/alp_slot_claim.h, issue #1115):
 		 * a compare-exchange, so exactly one concurrent opener wins the
 		 * slot.  in_use lives in a parallel array rather than inside the
@@ -251,7 +242,7 @@ static pm_locks_t *_alloc_locks(void)
 
 static void _free_locks(pm_locks_t *l)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_POWER_HANDLES; ++i) {
+	for (size_t i = 0; i < ALP_POWER_HANDLES; ++i) {
 		if (&_lock_pool[i] == l) {
 			alp_slot_release(&_lock_in_use[i]);
 			return;
@@ -264,7 +255,7 @@ static void _free_locks(pm_locks_t *l)
  * UART_RX / RTC-alarm wake, so a request with wake_after_ms == 0 has
  * nothing that will ever give this (see z_request_sleep's guard).
  * Single-instance is fine because the dispatcher serialises sleep
- * requests through its one-slot handle pool by default. */
+ * requests through its one-slot handle pool. */
 static K_SEM_DEFINE(_wake_sem, 0, 1);
 
 static void _timer_expiry(struct k_timer *t)

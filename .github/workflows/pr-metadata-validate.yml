@@ -502,6 +502,9 @@ jobs:
       - name: "Gate — no unreviewed alp_delay_us() wait of 1 ms or more under chips/ (#1621, #3252)"
         run: python3 scripts/check_delay_us_literal.py
 
+      - name: "Gate — every CONFIG_ALP_SDK_* named in the C sources has a Kconfig definition (#3266)"
+        run: python3 scripts/check_kconfig_symbols_defined.py
+
       - name: alp.lock generator self-check
         # alp.lock is generated on demand, not committed (#1576): its
         # `digests.metadata` is a single hash over the whole metadata/**
