@@ -14,7 +14,9 @@ project(edgeai_vision_aen LANGUAGES C)
 #               stores the full template signature with each one.
 if(COMPILER STREQUAL "clang" AND CONFIG_CPU_CORTEX_M)
   zephyr_ld_options(-Wl,--icf=safe -Wl,-O2)
-  target_compile_definitions(modules__tflite-micro PRIVATE NDEBUG)
+  if(TARGET modules__tflite-micro)
+    target_compile_definitions(modules__tflite-micro PRIVATE NDEBUG)
+  endif()
 endif()
 
 target_sources(app PRIVATE src/main.c)

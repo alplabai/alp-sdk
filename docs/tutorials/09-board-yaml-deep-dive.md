@@ -258,7 +258,8 @@ Allowed values (exactly the schema enum):
 
 ```
 adc, can, counter, dac, emmc, ethernet, flash, gpio, i2c,
-i2s, i3c, pwm, rtc, sensor, spi, uart, usb, watchdog
+i2s, i3c, pwm, rtc, sensor, spi, uart, usb, usb_device,
+usb_host, watchdog
 ```
 
 Higher-level concerns ride other paths: audio is composed from

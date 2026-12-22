@@ -26,15 +26,16 @@ tan flash
 
 ### Inside an SDK checkout (twister / CI)
 
-These commands only work from an alp-sdk checkout, because `-DEXTRA_ZEPHYR_MODULES=$PWD` points at the SDK root.
+These commands only work from an alp-sdk checkout, because `scripts/gen_example_alp_conf.py` writes `generated/alp.conf` there.
 
 ```bash
-# From the alp-sdk root:
+# From the alp-sdk root.  generated/alp.conf turns on the USB host stack.
+python3 scripts/gen_example_alp_conf.py examples/peripheral-io/usb-host-storage
 west build \
     -b alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp \
     examples/peripheral-io/usb-host-storage \
     -d /tmp/usb_host \
-    -- -DEXTRA_ZEPHYR_MODULES=$PWD
+    -- -DEXTRA_CONF_FILE=generated/alp.conf -DEXTRA_ZEPHYR_MODULES=$PWD
 
 # Flash (SETOOLS -- alif_flash runner):
 west flash -d /tmp/usb_host

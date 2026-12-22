@@ -57,9 +57,13 @@ ZTEST(alp_usb, test_device_enumerates_and_restarts)
 	zassert_equal(alp_usb_device_enable(a), ALP_OK);
 	zassert_true(WAIT_FOR(host_sees_device(), 2000000, k_msleep(10)));
 
-	/* A second handle shares the one device; whoever stops it first wins. */
+	/* A second handle shares the one device: either one stops it, and the
+	 * other can start it again. */
 	zassert_equal(alp_usb_device_enable(b), ALP_OK);
 	zassert_equal(alp_usb_device_disable(b), ALP_OK);
+	zassert_true(WAIT_FOR(!host_sees_device(), 2000000, k_msleep(10)));
+	zassert_equal(alp_usb_device_enable(a), ALP_OK);
+	zassert_true(WAIT_FOR(host_sees_device(), 2000000, k_msleep(10)));
 	zassert_equal(alp_usb_device_disable(a), ALP_OK);
 	zassert_true(WAIT_FOR(!host_sees_device(), 2000000, k_msleep(10)));
 

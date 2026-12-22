@@ -195,11 +195,16 @@ config ALP_SDK_RPC_TX_FRAME_MAX
 	  small JSON snippets, and the v0.7 protobuf-framing upgrade
 	  comfortably.  Sends that don't fit return ALP_ERR_NOMEM.
 
+# native_sim labels its old-stack controller zephyr_udc0 too, and no driver of
+# the current stack binds to it.
+DT_COMPAT_NATIVE_POSIX_UDC := zephyr,native-posix-udc
+
 config ALP_SDK_USB
 	bool "Real USB device stack for <alp/usb.h>"
 	default y
 	depends on USB_DEVICE_STACK_NEXT
 	depends on $(dt_nodelabel_enabled,zephyr_udc0)
+	depends on !$(dt_nodelabel_has_compat,zephyr_udc0,$(DT_COMPAT_NATIVE_POSIX_UDC))
 	help
 	  Gates the real Zephyr USBD-stack body inside
 	  src/backends/usb/zephyr_drv.c.  When OFF, the registry

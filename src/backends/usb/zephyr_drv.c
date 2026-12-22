@@ -120,9 +120,12 @@ static int _usbd_add_speed(enum usbd_speed speed, struct usbd_config_node *cfg)
 	if (err != 0) return err;
 	err = usbd_register_all_classes(&alp_usbd, speed, 1, NULL);
 	if (err != 0) return err;
-	/* CDC-ACM has two interfaces, so the device must announce that it uses
-	 * an interface association; MSC and HID name their class themselves. */
-	if (IS_ENABLED(CONFIG_USBD_CDC_ACM_CLASS)) {
+	/* These classes have several interfaces, so the device must announce that
+	 * it uses an interface association; the others name their class in the
+	 * interface.  Same list as Zephyr's sample_usbd_init.c. */
+	if (IS_ENABLED(CONFIG_USBD_CDC_ACM_CLASS) || IS_ENABLED(CONFIG_USBD_CDC_ECM_CLASS) ||
+	    IS_ENABLED(CONFIG_USBD_CDC_NCM_CLASS) || IS_ENABLED(CONFIG_USBD_MIDI2_CLASS) ||
+	    IS_ENABLED(CONFIG_USBD_AUDIO2_CLASS) || IS_ENABLED(CONFIG_USBD_VIDEO_CLASS)) {
 		return usbd_device_set_code_triple(&alp_usbd, speed, USB_BCC_MISCELLANEOUS, 0x02, 0x01);
 	}
 	return usbd_device_set_code_triple(&alp_usbd, speed, 0, 0, 0);
@@ -209,7 +212,7 @@ static alp_status_t z_dev_enable(alp_usb_dev_state_t *st)
 #if defined(CONFIG_ALP_SDK_USB)
 	struct usb_dev_be *be = (struct usb_dev_be *)st->be_data;
 	if (be == NULL) return ALP_ERR_NOT_READY;
-	if (be->enabled) return ALP_OK;
+	/* be->enabled is not checked: another handle may have stopped the device. */
 	int err = _usbd_setup_once();
 	if (err != 0) return errno_to_alp(err);
 	err = usbd_enable(&alp_usbd);
