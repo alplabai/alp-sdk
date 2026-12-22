@@ -720,7 +720,9 @@ What to know before you use it:
   toolchain, and Clang's code generation.  An image linked into the
   256 KB ITCM can therefore fit with GCC and overflow `FLASH` with
   Clang.  `aen-evk-demo`, `aen-trace-runner` and
-  `aen-trace-runner/hp_vision` did, by 10216-30900 B.  Each now
+  `aen-trace-runner/hp_vision` did, by 10216-30900 B, and so did
+  `ai-object-detection-realtime` on the RZ/V2N CM33, by 37509 B of
+  its RAM-resident image.  Each now
   defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` (`-Oz`) when
   Clang builds it, in the example's own `Kconfig`, and keeps its GCC
   setting.  Do the same in your application if a Clang image does not

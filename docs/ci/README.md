@@ -55,12 +55,12 @@ fail with GCC too.  Twister marks a GNU ld region overflow as skipped, so a
 GCC run does not show the three `RAM` overflows, but it reports an lld
 overflow as an error.  Any other failure in the job is new.
 
-| Scenario | Target | Failure (GCC and Clang) |
+| Scenario | Target | Failure |
 |---|---|---|
 | `alp_sdk.example.acoustic_anomaly_wind_turbine.aen_build` | AEN801 M55-HE | `RAM` region overflow |
 | `alp_sdk.example.acoustic_safety_events.aen_build` | AEN801 M55-HE | `RAM` region overflow |
 | `alp_sdk.examples.audio_wake_word.aen` | AEN801 M55-HE | `RAM` region overflow |
-| `alp_sdk.examples.microros_ros2_v2n.m33_sm` | V2N101 CM33 | micro-ROS `rcutils` `error_handling_helpers.h`: `-Werror=unused-parameter` |
+| `alp_sdk.examples.microros_ros2_v2n.m33_sm` | V2N101 CM33 | The application's warnings-as-errors reach micro-ROS's `rcutils`.  GCC stops on `-Werror=unused-parameter` in `error_handling_helpers.h`; Clang stops on `-Werror,-Wstrict-prototypes` in `src/allocator.c:101` |
 
 ## Workflows planned
 
