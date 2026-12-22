@@ -1,3 +1,0 @@
-### Fixed — the dev-kit feed finds the SDK packages again (#2854)
-
-**The `alp-sdk` recipe keeps its package names `alp-sdk` and `alp-sdk-dev` instead of the soname-based `libalp-sdk0.18` / `libalp-sdk-dev`.** debian.bbclass renamed them after the library soname, so `scripts/package_devkit_feed.sh`, which allowlists `alp-sdk` and `alp-sdk-dev`, stopped with "allowlisted package missing from the index", and the name would have changed with every minor release. An image built before this change has `libalp-sdk0.18` installed; reflash it to switch to the `alp-sdk` package name before upgrading from the feed.
