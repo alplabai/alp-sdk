@@ -10,7 +10,11 @@
  * defined, and z_dev_open()/z_dev_close() are called directly.
  */
 
-#define CONFIG_ALP_SDK_USB 1
+#define CONFIG_ALP_SDK_USB                     1
+#define CONFIG_ALP_SDK_USB_DEVICE_VID          0x2FE3
+#define CONFIG_ALP_SDK_USB_DEVICE_PID          0x0100
+#define CONFIG_ALP_SDK_USB_DEVICE_MANUFACTURER "ZEPHYR"
+#define CONFIG_ALP_SDK_USB_DEVICE_PRODUCT      "USB-DEV"
 
 #include "../../../../src/backends/usb/zephyr_drv.c"
 

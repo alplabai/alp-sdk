@@ -2003,7 +2003,7 @@ _LOG_MODULES: dict[str, tuple[str, str | tuple[str, ...], str]] = {
     "pm":              ("PM", "PM", "LOG"),                      # subsys/pm/Kconfig:55
     "pm_device":       ("PM_DEVICE", "PM_DEVICE", "LOG"),        # subsys/pm/Kconfig:118
     "tls_credentials": ("TLS_CREDENTIALS", "TLS_CREDENTIALS", "LOG"),  # subsys/net/lib/tls_credentials/Kconfig:11
-    "usb_device":      ("USB_DEVICE", "USB_DEVICE_STACK", "LOG"),  # subsys/usb/device/Kconfig:16
+    "usb_device":      ("USBD", "USB_DEVICE_STACK_NEXT", "LOG"),  # subsys/usb/device_next/Kconfig:14
     # subsys/net -- Kconfig.template.log_config.net (`module-dep = NET_LOG`)
     "coap":            ("COAP", "COAP", "NET_LOG"),              # subsys/net/lib/coap/Kconfig:286-287
     "net_core":        ("NET_CORE", "NETWORKING", "NET_LOG"),    # subsys/net/ip/Kconfig.debug:48-49

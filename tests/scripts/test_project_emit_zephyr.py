@@ -111,13 +111,25 @@ class TestZephyrEmit(unittest.TestCase):
                     "CONFIG_FLASH_PAGE_LAYOUT=y",
                 ],
             },
+            # Plain `usb` is the host role; neither role turns on the other, nor
+            # the old device stack, which has no driver to link (#3268).
             "usb": {
                 "periph": "usb",
                 "core": "m33_sm",
-                "kconfig": [
-                    "CONFIG_USB_DEVICE_STACK=y",
-                    "CONFIG_USB_HOST_STACK=y",
-                ],
+                "kconfig": ["CONFIG_USB_HOST_STACK=y"],
+                "absent": ["CONFIG_USB_DEVICE_STACK"],
+            },
+            "usb_host": {
+                "periph": "usb_host",
+                "core": "m33_sm",
+                "kconfig": ["CONFIG_USB_HOST_STACK=y"],
+                "absent": ["CONFIG_USB_DEVICE_STACK"],
+            },
+            "usb_device": {
+                "periph": "usb_device",
+                "core": "m33_sm",
+                "kconfig": ["CONFIG_USB_DEVICE_STACK_NEXT=y"],
+                "absent": ["CONFIG_USB_DEVICE_STACK=y", "CONFIG_USB_HOST_STACK"],
             },
         }
         for periph, case in cases.items():
@@ -142,6 +154,8 @@ class TestZephyrEmit(unittest.TestCase):
                 self.assertEqual(rv.returncode, 0, msg=rv.stderr)
                 for kconfig in case["kconfig"]:
                     self.assertIn(kconfig, rv.stdout)
+                for kconfig in case.get("absent", []):
+                    self.assertNotIn(kconfig, rv.stdout)
 
     def test_yocto_peripherals_are_explicit_bsp_owned_noops(self) -> None:
         """Yocto slices should not silently drop board.yaml peripherals."""

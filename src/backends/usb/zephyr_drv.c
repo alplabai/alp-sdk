@@ -6,8 +6,9 @@
  * design spec Section 2 backend matrix (zephyr_drv wins on every
  * SoC unless a more specific backend registers).
  *
- * Device side: usb_enable / usb_disable lifecycle on top of
- * Zephyr's USB device stack.  Per-class endpoint read/write
+ * Device side: usbd_enable / usbd_disable lifecycle on top of
+ * Zephyr's USB device stack (CONFIG_USB_DEVICE_STACK_NEXT), on the
+ * controller labelled zephyr_udc0.  Per-class endpoint read/write
  * (CDC-ACM / MSC / HID) lands once the per-class wrappers are
  * wired.
  *
@@ -39,7 +40,7 @@
 #include "usb_ops.h"
 
 #if defined(CONFIG_ALP_SDK_USB)
-#include <zephyr/usb/usb_device.h>
+#include <zephyr/usb/usbd.h>
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -95,6 +96,77 @@ static alp_status_t errno_to_alp(int err)
 	 * produced for them is unchanged. */
 	return alp_status_from_zephyr_errno(err);
 }
+
+/* The one USB device of the image: identity from Kconfig, classes from
+ * whatever USBD_*_CLASS options the application enables. */
+USBD_DEVICE_DEFINE(alp_usbd,
+                   DEVICE_DT_GET(DT_NODELABEL(zephyr_udc0)),
+                   CONFIG_ALP_SDK_USB_DEVICE_VID,
+                   CONFIG_ALP_SDK_USB_DEVICE_PID);
+USBD_DESC_LANG_DEFINE(alp_usbd_lang);
+USBD_DESC_MANUFACTURER_DEFINE(alp_usbd_mfr, CONFIG_ALP_SDK_USB_DEVICE_MANUFACTURER);
+USBD_DESC_PRODUCT_DEFINE(alp_usbd_product, CONFIG_ALP_SDK_USB_DEVICE_PRODUCT);
+IF_ENABLED(CONFIG_HWINFO, (USBD_DESC_SERIAL_NUMBER_DEFINE(alp_usbd_serial);))
+
+/* bMaxPower is in units of 2 mA: 100 mA, what a device may draw before the
+ * host has configured it. */
+#define ALP_USBD_MAX_POWER 50
+USBD_CONFIGURATION_DEFINE(alp_usbd_fs_cfg, USB_SCD_SELF_POWERED, ALP_USBD_MAX_POWER, NULL);
+USBD_CONFIGURATION_DEFINE(alp_usbd_hs_cfg, USB_SCD_SELF_POWERED, ALP_USBD_MAX_POWER, NULL);
+
+static int _usbd_add_speed(enum usbd_speed speed, struct usbd_config_node *cfg)
+{
+	int err = usbd_add_configuration(&alp_usbd, speed, cfg);
+	if (err != 0) return err;
+	err = usbd_register_all_classes(&alp_usbd, speed, 1, NULL);
+	if (err != 0) return err;
+	/* CDC-ACM has two interfaces, so the device must announce that it uses
+	 * an interface association; MSC and HID name their class themselves. */
+	if (IS_ENABLED(CONFIG_USBD_CDC_ACM_CLASS)) {
+		return usbd_device_set_code_triple(&alp_usbd, speed, USB_BCC_MISCELLANEOUS, 0x02, 0x01);
+	}
+	return usbd_device_set_code_triple(&alp_usbd, speed, 0, 0, 0);
+}
+
+static int _usbd_setup(void)
+{
+	struct usbd_desc_node *const descs[] = { &alp_usbd_lang,
+		                                     &alp_usbd_mfr,
+		                                     &alp_usbd_product,
+		                                     IF_ENABLED(CONFIG_HWINFO, (&alp_usbd_serial, )) };
+
+	for (size_t i = 0; i < ARRAY_SIZE(descs); ++i) {
+		int err = usbd_add_descriptor(&alp_usbd, descs[i]);
+		if (err != 0) return err;
+	}
+	if (USBD_SUPPORTS_HIGH_SPEED && usbd_caps_speed(&alp_usbd) == USBD_SPEED_HS) {
+		int err = _usbd_add_speed(USBD_SPEED_HS, &alp_usbd_hs_cfg);
+		if (err != 0) return err;
+	}
+	int err = _usbd_add_speed(USBD_SPEED_FS, &alp_usbd_fs_cfg);
+	if (err != 0) return err;
+	usbd_self_powered(&alp_usbd, true);
+	return usbd_init(&alp_usbd);
+}
+
+/* The setup runs once per boot.  A failure is one of the build's descriptors
+ * or classes, or a controller that is not ready; a second try cannot fix it
+ * and would add the descriptors twice, so the first result is kept. */
+static int _usbd_setup_once(void)
+{
+	static K_MUTEX_DEFINE(lock);
+	static bool done;
+	static int  result;
+
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	if (!done) {
+		result = _usbd_setup();
+		done   = true;
+	}
+	int err = result;
+	(void)k_mutex_unlock(&lock);
+	return err;
+}
 #endif /* CONFIG_ALP_SDK_USB */
 
 /* ================================================================== */
@@ -138,7 +210,9 @@ static alp_status_t z_dev_enable(alp_usb_dev_state_t *st)
 	struct usb_dev_be *be = (struct usb_dev_be *)st->be_data;
 	if (be == NULL) return ALP_ERR_NOT_READY;
 	if (be->enabled) return ALP_OK;
-	int err = usb_enable(NULL);
+	int err = _usbd_setup_once();
+	if (err != 0) return errno_to_alp(err);
+	err = usbd_enable(&alp_usbd);
 	if (err == 0 || err == -EALREADY) {
 		be->enabled = true;
 		return ALP_OK;
@@ -156,7 +230,8 @@ static alp_status_t z_dev_disable(alp_usb_dev_state_t *st)
 	struct usb_dev_be *be = (struct usb_dev_be *)st->be_data;
 	if (be == NULL) return ALP_ERR_NOT_READY;
 	if (!be->enabled) return ALP_OK;
-	int err = usb_disable();
+	int err = usbd_disable(&alp_usbd);
+	if (err == -EALREADY) err = 0; /* another handle has stopped the device */
 	if (err == 0) be->enabled = false;
 	return errno_to_alp(err);
 #else
@@ -195,7 +270,7 @@ static void z_dev_close(alp_usb_dev_state_t *st)
 	struct usb_dev_be *be = (struct usb_dev_be *)st->be_data;
 	if (be == NULL) return;
 	if (be->enabled) {
-		(void)usb_disable();
+		(void)usbd_disable(&alp_usbd);
 		be->enabled = false;
 	}
 	_be_free(be);
