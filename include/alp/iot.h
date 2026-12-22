@@ -171,6 +171,10 @@ typedef enum { ALP_MQTT_QOS_0 = 0, ALP_MQTT_QOS_1 = 1, ALP_MQTT_QOS_2 = 2 } alp_
  * blocks until the loop call -- and this callback -- have returned).
  * Do not perform long-blocking work here; it runs inline on whichever
  * thread is driving @ref alp_mqtt_loop.
+ * Do not call @ref alp_mqtt_loop on @p m from this callback: the client
+ * has not finished with the current message, so messages can be lost or
+ * delivered twice, and @ref alp_mqtt_message_size is no longer valid
+ * afterwards.
  *
  * @par A payload can be cut short; compare @p len with
  *      alp_mqtt_message_size() (#1645, #3253)
@@ -300,7 +304,9 @@ alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t timeout_ms);
  * backend never truncates, so there it always equals @c len.
  *
  * Do not call it from a thread other than the one running the callback;
- * the value is not synchronised.
+ * the value is not synchronised.  It describes the message only until the
+ * callback returns, and a nested @ref alp_mqtt_loop on @p m (not allowed,
+ * see @ref alp_mqtt_msg_cb_t) invalidates it.
  *
  * @param[in] m  Handle from @ref alp_mqtt_open, or NULL.
  *

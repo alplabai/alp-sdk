@@ -269,21 +269,37 @@ static void broker_send_publish(int sock, size_t payload_len)
 	(void)send(sock, pkt, 6u + payload_len, MSG_NOSIGNAL);
 }
 
+/* Reads exactly one MQTT packet and stores what follows its fixed header
+ * in body.  TCP does not keep packet boundaries: the client may send
+ * SUBSCRIBE before it has seen the CONNACK, so one recv() can return both
+ * CONNECT and SUBSCRIBE.  The packets used here are short enough for a
+ * one-byte remaining length.  Returns the body length, or -1. */
+static int broker_read_packet(int sock, uint8_t type, uint8_t *body, size_t cap)
+{
+	uint8_t hdr[2];
+
+	if (recv(sock, hdr, sizeof(hdr), MSG_WAITALL) != (ssize_t)sizeof(hdr)) return -1;
+	if ((hdr[0] & 0xF0u) != type || hdr[1] >= 0x80u || hdr[1] > cap) return -1;
+	if (recv(sock, body, hdr[1], MSG_WAITALL) != (ssize_t)hdr[1]) return -1;
+	return hdr[1];
+}
+
 /* Scripted broker: CONNECT -> CONNACK, SUBSCRIBE -> SUBACK plus the two
  * messages, then hold the connection until the client closes it. */
 static void *broker_thread(void *arg)
 {
 	int     listen_sock = *(int *)arg;
-	uint8_t buf[256];
+	uint8_t buf[128];
 	int     sock = accept(listen_sock, NULL, NULL);
 
 	if (sock < 0) return NULL;
-	if (recv(sock, buf, sizeof(buf), 0) > 0) {
+	if (broker_read_packet(sock, 0x10, buf, sizeof(buf)) > 0) {
 		const uint8_t connack[] = { 0x20, 0x02, 0x00, 0x00 };
 		(void)send(sock, connack, sizeof(connack), MSG_NOSIGNAL);
 	}
-	if (recv(sock, buf, sizeof(buf), 0) >= 4) {
-		const uint8_t suback[] = { 0x90, 0x03, buf[2], buf[3], 0x00 };
+	if (broker_read_packet(sock, 0x80, buf, sizeof(buf)) >= 2) {
+		/* The SUBSCRIBE body starts with the packet identifier. */
+		const uint8_t suback[] = { 0x90, 0x03, buf[0], buf[1], 0x00 };
 		(void)send(sock, suback, sizeof(suback), MSG_NOSIGNAL);
 		broker_send_publish(sock, EXACT_LEN);
 		broker_send_publish(sock, ONE_OVER_LEN);
