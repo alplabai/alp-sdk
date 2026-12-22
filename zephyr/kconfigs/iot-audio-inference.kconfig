@@ -91,16 +91,17 @@ config ALP_SDK_MAX_MQTT_HANDLES
 	default 2
 	help
 	  Number of concurrent MQTT clients the wrapper can keep open.
-	  Each handle reserves CONFIG_ALP_SDK_MQTT_BUF_SIZE * 3 bytes
-	  for its rx / tx / topic scratch.
+	  Each handle reserves CONFIG_ALP_SDK_MQTT_BUF_SIZE * 2 bytes
+	  for its rx / tx scratch, plus 128 bytes for the topic.
 
 config ALP_SDK_MQTT_BUF_SIZE
 	int "Per-client MQTT rx / tx scratch buffer size"
 	default 256
 	help
-	  Allocated three times per alp_mqtt_t (rx, tx, topic).  Sized
-	  for v0.2's JSON-payload reference apps; raise for larger
-	  publish bodies or longer topic strings.
+	  Allocated twice per alp_mqtt_t (rx, tx).  Sized for v0.2's
+	  JSON-payload reference apps; raise for larger messages.  A
+	  received payload larger than this is delivered truncated;
+	  alp_mqtt_message_size() lets the subscriber detect that.
 
 # Audio (PDM input + I2S output) -- v0.2 deliverable.  Slice 4d moved
 # both directions onto the backend registry: the dispatcher

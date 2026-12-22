@@ -172,19 +172,16 @@ typedef enum { ALP_MQTT_QOS_0 = 0, ALP_MQTT_QOS_1 = 1, ALP_MQTT_QOS_2 = 2 } alp_
  * Do not perform long-blocking work here; it runs inline on whichever
  * thread is driving @ref alp_mqtt_loop.
  *
- * @par Payload length is bounded, and silently, by a backend-defined
- *      buffer (#1645)
- * @p len is capped at the backend's per-client receive scratch size
- * (`CONFIG_ALP_SDK_MQTT_BUF_SIZE` on the Zephyr backend, 256 bytes by
- * default) -- a broker message larger than that is delivered here
- * TRUNCATED to that size, with @p len reflecting only what actually
- * arrived in @p payload.  This signature is
- * [ABI-STABLE] (see this header's top-of-file note), so a truncation
- * flag cannot be added to it; the backend instead logs a warning (a
- * `LOG_WRN` on Zephyr) and drops the remainder off the wire so the
- * connection does not wedge.  A subscriber that cannot tolerate a
- * truncated payload must compare @p len against its own expected
- * size and treat a short delivery as an error.
+ * @par A payload can be cut short; compare @p len with
+ *      alp_mqtt_message_size() (#1645, #3253)
+ * @p len is the number of bytes in @p payload, not the size the
+ * publisher sent.  The Zephyr backend receives into a fixed buffer of
+ * `CONFIG_ALP_SDK_MQTT_BUF_SIZE` bytes (256 by default) and delivers a
+ * larger message TRUNCATED to that size; it drops the rest and logs a
+ * `LOG_WRN`.  The Linux backend has no such buffer and always delivers
+ * the whole message.  Call @ref alp_mqtt_message_size from inside this
+ * callback to get the full size: the payload is incomplete exactly when
+ * @p len is smaller.  That check is correct on every backend.
  */
 typedef void (*alp_mqtt_msg_cb_t)(const char    *topic,
                                   const uint8_t *payload,
@@ -253,9 +250,10 @@ alp_status_t alp_mqtt_publish(alp_mqtt_t    *m,
  *         ALP_ERR_NOSUPPORT.
  *
  * @par A message larger than the receive buffer arrives truncated (#1645)
- * See @ref alp_mqtt_msg_cb_t's own doc comment: @p cb's @p len is
- * bounded by a backend-defined buffer, not by the broker message's
- * actual size.
+ * See @ref alp_mqtt_msg_cb_t's own doc comment: @p cb's @p len can be
+ * smaller than the broker message.  @ref alp_mqtt_message_size tells
+ * the two cases apart; it needs @p m, so make the handle reachable from
+ * @p cb (for example through @p user).
  */
 alp_status_t alp_mqtt_subscribe(alp_mqtt_t       *m,
                                 const char       *topic_filter,
@@ -277,6 +275,42 @@ alp_status_t alp_mqtt_subscribe(alp_mqtt_t       *m,
  *         window) / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t timeout_ms);
+
+/**
+ * @brief Full payload size of the message being delivered right now.
+ *
+ * Call it from inside the @ref alp_mqtt_msg_cb_t of @p m, on the thread
+ * that runs the callback.  It returns the payload size the publisher
+ * sent, also when the backend could only deliver the first part:
+ *
+ * @code
+ * static alp_mqtt_t *client;
+ *
+ * static void on_msg(const char *topic, const uint8_t *payload, size_t len, void *user)
+ * {
+ *     if (len < alp_mqtt_message_size(client)) {
+ *         return;  // payload was cut short -- do not parse it
+ *     }
+ *     // payload[0 .. len - 1] is the complete message
+ * }
+ * @endcode
+ *
+ * Backends behave the same: the result equals @c len for a complete
+ * message and is larger than @c len for a truncated one.  The Linux
+ * backend never truncates, so there it always equals @c len.
+ *
+ * Do not call it from a thread other than the one running the callback;
+ * the value is not synchronised.
+ *
+ * @param[in] m  Handle from @ref alp_mqtt_open, or NULL.
+ *
+ * @return Full payload size in bytes (0 for an empty message); 0 when
+ *         @p m is NULL or no message is being delivered.
+ *
+ * @par ABI status: [ABI-EXPERIMENTAL]
+ *      Added in v0.19 (#3253).
+ */
+size_t alp_mqtt_message_size(const alp_mqtt_t *m);
 
 /**
  * @brief Disconnect + release the MQTT client.  Idempotent on NULL (or

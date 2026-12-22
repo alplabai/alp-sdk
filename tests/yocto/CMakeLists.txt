@@ -1423,7 +1423,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         )
         # Compiles its own backend copies: see alp_test_audio_alsa (#2790).
         set_target_properties(alp_test_iot_mqtt PROPERTIES ALP_SDK_NO_FORCED_BACKENDS ON)
-        target_link_libraries(alp_test_iot_mqtt PRIVATE alp::sdk)
+        target_link_libraries(alp_test_iot_mqtt PRIVATE alp::sdk Threads::Threads)
         target_include_directories(alp_test_iot_mqtt PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../src/common
             ${CMAKE_CURRENT_SOURCE_DIR}
