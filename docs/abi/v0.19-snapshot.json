@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18",
+  "generated": "2026-12-22",
   "headers": {
     "alp/adc.h": {
       "functions": {
@@ -15519,8 +15519,8 @@
           "value": "0"
         },
         "ALP_VERSION_STRING": {
-          "hash": "2d5a7ff3bb1e14c1",
-          "value": "\"0.19.0-rc1\""
+          "hash": "7b06ac967c5895fc",
+          "value": "\"0.19.0-rc2\""
         }
       },
       "typedefs": {},
