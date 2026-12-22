@@ -60,10 +60,10 @@ remove an entry once its issue is fixed.  All of these build with GCC.
 
 | Scenario | Target | Failure with Clang | Issue |
 |---|---|---|---|
-| `alp_sdk.example.catch2_selftest.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::chrono::steady_clock` | #3256 |
-| `alp_sdk.example.doctest_selftest.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::ifstream` | #3256 |
-| `alp_sdk.example.fmt_formatting.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::wstring` | #3256 |
-| `alp_sdk.example.edgeai_vision_aen.aen` | AEN801 and AEN803 M55-HP | The image is 42416 bytes too large for the 256 KB ITCM at `-Os`, 14168 bytes at `-Oz` | #3256 |
+| `alp_sdk.example.catch2_selftest.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::chrono::steady_clock` | #3270 |
+| `alp_sdk.example.doctest_selftest.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::ifstream` | #3270 |
+| `alp_sdk.example.fmt_formatting.aen` | AEN801 M55-HP | The Zephyr SDK's libc++ has no `std::wstring` | #3270 |
+| `alp_sdk.example.edgeai_vision_aen.aen` | AEN801 and AEN803 M55-HP | The image is 42416 bytes too large for the 256 KB ITCM at `-Os`, 14168 bytes at `-Oz` | #3270 |
 
 ### Every example has a real-board build
 
