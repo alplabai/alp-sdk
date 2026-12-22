@@ -210,6 +210,31 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_FAST_MEMCPY
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memcpy.c
 )
 
+# Doubleword memset() override for hard-float -O2 Cortex-M55 images (issue
+# #3205).  Same split as above: OS-agnostic core + C library names.
+if(CONFIG_ALP_SDK_FAST_MEMSET)
+    set(_alp_fast_memset_sources
+        ${ZEPHYR_CURRENT_MODULE_DIR}/src/common/alp_fast_memset_core.c
+        ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memset.c
+    )
+    zephyr_library_sources(${_alp_fast_memset_sources})
+    # memset() runs before the FPU/MVE, the stack canary and thread-local
+    # storage are set up, so it may use none of them.  No LTO: the compiler
+    # creates memset() calls after LTO has already decided which symbols to
+    # keep.  tests/scripts/test_fast_memset_core_build_guard.py compiles with
+    # the same flags; change them together.
+    if(COMPILER STREQUAL "clang")
+        set(_alp_fast_memset_no_fp -mno-implicit-float)
+    else()
+        set(_alp_fast_memset_no_fp -mgeneral-regs-only)
+    endif()
+    set_property(SOURCE ${_alp_fast_memset_sources} APPEND PROPERTY COMPILE_OPTIONS
+        ${_alp_fast_memset_no_fp}
+        -fno-stack-protector
+        -fno-lto
+    )
+endif()
+
 # JPEG software baseline fallback (Task 2): portable TooJpeg-derived
 # encoder, silicon_ref="*" priority 50 -- outranks the NOT_IMPLEMENTED
 # stub above on every board.  Default y (see zephyr/kconfigs/jpeg.kconfig)

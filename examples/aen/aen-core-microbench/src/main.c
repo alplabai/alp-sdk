@@ -889,7 +889,7 @@ static void print_header(void)
 	 * the SDK (the control row for fast_memcpy=1). */
 	printk("BENCH-CFG fmt=2 app=aen-core-microbench board=%s zephyr=%s cc=%s cc_ver=%d.%d.%d "
 	       "opt=%s lto=%d dcache=%d icache=%d fpu=%d fpu_sharing=%d alp_sdk=%d fast_memcpy=%d "
-	       "buf=%s runs=%d\n",
+	       "fast_memset=%d buf=%s runs=%d\n",
 	       CONFIG_BOARD_TARGET,
 	       KERNEL_VERSION_STRING,
 	       CC_ID,
@@ -904,6 +904,7 @@ static void print_header(void)
 	       IS_ENABLED(CONFIG_FPU_SHARING),
 	       IS_ENABLED(CONFIG_ALP_SDK),
 	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMCPY),
+	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMSET),
 	       BUF_REGION,
 	       RUNS);
 

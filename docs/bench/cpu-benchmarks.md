@@ -148,7 +148,13 @@ measured here, 0.601 of GCC's. The issue is reported upstream as
 
 We submitted a faster bulk loop: eight `strd` per 64 bytes, the last one
 post-indexed. It is open for review upstream and is **not** in the Zephyr SDK's
-picolibc, so an alp-sdk image still gets the routine measured above.
+picolibc.
+
+Until it is, `CONFIG_ALP_SDK_FAST_MEMSET` replaces the routine measured above
+with the SDK's own C loop. It is on by default in a hard-float `-O2` M55 image
+with `CONFIG_ALP_SDK=y` (see
+[board-config-features.md](../board-config-features.md)). That loop is not one
+of the versions in the tables on this page and has not been timed yet.
 
 Measured on an E1M-AEN803 M55-HE (160 MHz configured), Zephyr v4.5.0, GCC
 14.3.0, hard-float ABI, code in ITCM, data in DTCM, instruction and data caches
