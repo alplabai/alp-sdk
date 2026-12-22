@@ -33,6 +33,53 @@ static const struct device *const _devs[] = {
 	ALP_WDT_DEV_OR_NULL(1),
 };
 
+/* What the wdt API cannot be asked at run time: how the driver behind each
+ * alias treats a failed wdt_setup().  A driver not named here keeps the
+ * timeout, as every driver in Zephyr v4.5.0 does, and reports an option it
+ * cannot do from wdt_setup() itself. */
+#define ALP_WDT_HAS_COMPAT(idx, compat) DT_NODE_HAS_COMPAT(DT_ALIAS(_CONCAT(alp_wdt, idx)), compat)
+
+#define ALP_WDT_TRAITS(idx) \
+	{ \
+		/* The SDK's RZ/V2N driver drops the timeout when setup fails. */ \
+		.setup_failure_frees = ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt), \
+		.refused_opts = \
+		    ALP_WDT_HAS_COMPAT(idx, zephyr_counter_watchdog) \
+		        ? (WDT_OPT_PAUSE_IN_SLEEP | WDT_OPT_PAUSE_HALTED_BY_DBG) \
+		        : (ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt) ? WDT_OPT_PAUSE_HALTED_BY_DBG : 0u), \
+	}
+
+static const struct {
+	bool    setup_failure_frees; /* a failed wdt_setup() removes the timeout */
+	uint8_t refused_opts;        /* WDT_OPT_* bits wdt_setup() always refuses */
+} _traits[ARRAY_SIZE(_devs)] = {
+	ALP_WDT_TRAITS(0),
+	ALP_WDT_TRAITS(1),
+};
+
+/* The timeout a failed wdt_setup() left installed, per wdt_id (#3250).
+ * Zephyr has no per-channel uninstall, and wdt_disable() before a
+ * successful setup is no substitute.  In Zephyr v4.5.0 it:
+ *   - is refused and frees nothing: nrfx, renesas_rz (-EFAULT), gd32 and
+ *     stm32 (-EPERM);
+ *   - stops the counter but frees nothing: wdt_counter;
+ *   - switches the watchdog off until the next reset: sam, mcux_cop;
+ *   - frees the timeout: cmsdk_apb, mcux_wwdt and others.
+ * The return value does not tell these apart, so open() never tries it.
+ * It keeps the channel and starts that same one on the next open.  The
+ * dispatcher's one-handle-per-wdt_id claim serialises the access. */
+static struct {
+	bool                   held;
+	int                    channel_id;
+	struct wdt_timeout_cfg cfg;
+} _kept[ARRAY_SIZE(_devs)];
+
+static bool _same_timeout(const struct wdt_timeout_cfg *a, const struct wdt_timeout_cfg *b)
+{
+	return a->window.min == b->window.min && a->window.max == b->window.max &&
+	       a->callback == b->callback && a->flags == b->flags;
+}
+
 static alp_status_t _errno_to_alp(int err)
 {
 	/* Delegates to the shared negative-errno baseline (issue #1638).
@@ -113,7 +160,23 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		                           : (cfg->on_timeout == ALP_WDT_RESET_CPU ? WDT_FLAG_RESET_CPU_CORE
 		                                                                   : WDT_FLAG_RESET_SOC),
 	};
-	int channel_id = wdt_install_timeout(dev, &zcfg);
+	/* Sleep / debug pause (#1637).  Options the driver is known to refuse
+	 * are answered here, before a channel is installed (#3250).  Any other
+	 * driver answers -ENOTSUP from wdt_setup() below, which
+	 * _errno_to_alp() maps to the same ALP_ERR_NOSUPPORT. */
+	uint8_t opts = 0u;
+	if ((cfg->flags & ALP_WDT_PAUSE_IN_SLEEP) != 0u) opts |= WDT_OPT_PAUSE_IN_SLEEP;
+	if ((cfg->flags & ALP_WDT_PAUSE_HALTED_BY_DEBUG) != 0u) opts |= WDT_OPT_PAUSE_HALTED_BY_DBG;
+	if ((opts & _traits[wdt_id].refused_opts) != 0u) return ALP_ERR_NOSUPPORT;
+	int channel_id;
+	if (_kept[wdt_id].held) {
+		/* A second channel would be started together with the kept one,
+		 * and nobody would feed the kept one: refuse instead. */
+		if (!_same_timeout(&_kept[wdt_id].cfg, &zcfg)) return ALP_ERR_BUSY;
+		channel_id = _kept[wdt_id].channel_id;
+	} else {
+		channel_id = wdt_install_timeout(dev, &zcfg);
+	}
 	if (channel_id == -EBUSY) {
 		/* The dispatcher's per-wdt_id exclusivity (src/wdt_dispatch.c,
 		 * #1650) already refused this call if another live alp_wdt_t
@@ -170,24 +233,18 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		return _errno_to_alp(channel_id);
 	}
 	st->channel_id = channel_id;
-	/* Sleep / debug pause (#1637): a driver that cannot pause answers
-	 * -ENOTSUP, which _errno_to_alp() maps to ALP_ERR_NOSUPPORT. */
-	uint8_t opts = 0u;
-	if ((cfg->flags & ALP_WDT_PAUSE_IN_SLEEP) != 0u) opts |= WDT_OPT_PAUSE_IN_SLEEP;
-	if ((cfg->flags & ALP_WDT_PAUSE_HALTED_BY_DEBUG) != 0u) opts |= WDT_OPT_PAUSE_HALTED_BY_DBG;
-	int err = wdt_setup(dev, opts);
+	int err        = wdt_setup(dev, opts);
 	if (err != 0) {
-		/* wdt_install_timeout above already programmed a channel on
-		 * dev; a bail-out that skips this leaks it on retry.  Left
-		 * open: wdt_disable() is not the fix -- it is device-wide
-		 * (uninstalls every channel, not just this one) and is a
-		 * no-op on nrfx/renesas_rz/gd32-fwdgt in exactly this
-		 * pre-setup state (-EFAULT/-EPERM), while on wdt_counter it
-		 * would stop the shared counter backing every installed
-		 * channel without clearing any bookkeeping.  Needs a
-		 * per-driver-class fix, not a device-wide disable. */
+		/* The channel is still installed.  Keep it for the next open()
+		 * instead of leaking it -- see _kept[] (#3250). */
+		if (!_traits[wdt_id].setup_failure_frees) {
+			_kept[wdt_id].held       = true;
+			_kept[wdt_id].channel_id = channel_id;
+			_kept[wdt_id].cfg        = zcfg;
+		}
 		return _errno_to_alp(err);
 	}
+	_kept[wdt_id].held = false;
 	if (interrupt_only) {
 		/* Publish AFTER wdt_setup succeeds: on any earlier return the
 		 * dispatcher frees this slot without calling close(), so a
