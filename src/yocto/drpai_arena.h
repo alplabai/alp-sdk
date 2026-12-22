@@ -41,7 +41,26 @@
  * root:video without PACKAGECONFIG[drpai]), so root and non-root processes lock the
  * SAME file.  There is deliberately no fallback to another path: two processes
  * locking different files would both proceed and silently break the rule.  If
- * the file cannot be opened, the DRP-AI open fails with ALP_ERR_IO.
+ * the file is missing or not accessible to this user, the DRP-AI open fails
+ * with ALP_ERR_NOSUPPORT (any other open error: ALP_ERR_IO) and the path and
+ * errno are logged on stderr.
+ *
+ * A job that outlives its handle: after a timeout or an exception the NPU may
+ * still write into the closed handle's range.  close() then keeps that range
+ * reserved (reserve_locked()) unless the device is quiet, and the next open()
+ * or close() that finds it quiet frees it.  Quiet means that the driver
+ * reports no job in RUN, or that this process has no /dev/drpai0 fd left: the
+ * driver resets the device when its last fd closes.  Normally the last close()
+ * is such a case and frees everything.
+ *
+ * What protects another process then: the file lock.  It is not dropped while
+ * a range is reserved, even with no handle open, so no other process can load
+ * a model over a running job.  At process exit the kernel closes both the
+ * device (which resets it) and the lock.  It does that fd by fd, so for a
+ * moment the lock may be free before the reset.  If another process opens the
+ * device in that moment, the reset may not happen at all, because the driver
+ * is then never without an open fd; the old job could still write into the
+ * range where that process loads its model.
  */
 #ifndef ALP_SDK_YOCTO_DRPAI_ARENA_H
 #define ALP_SDK_YOCTO_DRPAI_ARENA_H
@@ -74,11 +93,23 @@ constexpr uint64_t kArenaPreprocReserve = 32ull << 20;
  *  /run/alp, and at a missing dir to prove an unopenable lock fails the open. */
 inline const char *g_lock_dir = "/run/alp";
 
+/** Renesas memory-manager nodes the DRP-AI runtime allocates its buffers
+ *  through (see meta-alp-sdk's 99-alp-drpai.rules).  The SDK never opens
+ *  them; it only checks them to explain a failed LoadModel().  Bench,
+ *  E1M-V2M103: without g_mmngr_node the load fails ("MMNGR allocated
+ *  failed"); without g_mmngr_buf_node the tested model still loads, so that
+ *  one never decides the status.  Like g_lock_dir, only host tests change
+ *  these. */
+inline const char *g_mmngr_node     = "/dev/rgnmm";
+inline const char *g_mmngr_buf_node = "/dev/rgnmmbuf";
+
 /** A model's [start, end) in the arena.  start == end means "uses none"
  *  (CPU-only model); releasing it is a no-op. */
 struct Range {
 	uint64_t start = 0;
 	uint64_t end   = 0;
+	/* No handle owns it any more, but a job may still write into it. */
+	bool reserved = false;
 };
 
 class Arena
@@ -122,35 +153,61 @@ class Arena
 		if (last_address <= start || last_address > limit_()) {
 			return false;
 		}
-		out = Range{ start, last_address };
+		out = Range{ start, last_address, false };
 		live_.push_back(out);
 		return true;
 	}
 
 	/** Drop @p r (a commit() result).  The cursor then falls back to the
-	 *  highest end among the remaining ranges. */
-	void release(const Range &r)
+	 *  highest end among the remaining ranges.  Caller holds mutex(). */
+	void release_locked(const Range &r)
 	{
-		if (r.start == r.end) {
-			return;
-		}
-		std::lock_guard<std::mutex> lk(mu_);
-		auto it = std::find_if(live_.begin(), live_.end(), [&](const Range &x) {
-			return x.start == r.start && x.end == r.end;
-		});
+		auto it = find_(r);
 		if (it != live_.end()) {
 			live_.erase(it);
 		}
 	}
 
+	/** Instead of release_locked(): keep @p r in place although its handle is
+	 *  gone, because a job may still write into it.  Caller holds mutex(). */
+	void reserve_locked(const Range &r)
+	{
+		auto it = find_(r);
+		if (it != live_.end()) {
+			it->reserved = true;
+		}
+	}
+
+	/** True while a reserve_locked() range is held.  Caller holds mutex(). */
+	bool has_reserved_locked() const
+	{
+		return std::any_of(live_.begin(), live_.end(), [](const Range &x) { return x.reserved; });
+	}
+
+	/** Drop every reserved range; the device is quiet.  Caller holds mutex(). */
+	void release_reserved_locked()
+	{
+		live_.erase(
+		    std::remove_if(live_.begin(), live_.end(), [](const Range &x) { return x.reserved; }),
+		    live_.end());
+	}
+
+	/** Path of the one-process-per-board lock file. */
+	static std::string lock_path()
+	{
+		return std::string(g_lock_dir) + "/drpai.lock";
+	}
+
 	/** Take (or share, if this process already holds it) the one-process-per-
 	 *  board lock.  Caller holds mutex().  Returns 0, EWOULDBLOCK when another
 	 *  process holds it, or another errno.  Every success must be paired with
-	 *  one lock_release_locked() / lock_release(). */
+	 *  one lock_release_locked(). */
 	int lock_acquire_locked()
 	{
-		if (lock_holders_ == 0) {
-			int fd = open_lock_file_();
+		if (lock_fd_ < 0) {
+			const std::string path = lock_path();
+			/* No fallback path (see the file comment). */
+			const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0660);
 			if (fd < 0) {
 				return errno;
 			}
@@ -165,20 +222,14 @@ class Arena
 		return 0;
 	}
 
-	/** Drop one hold; the file lock goes with the last.  Caller holds mutex(). */
+	/** Drop one hold; the file lock goes with the last, unless a range is still
+	 *  reserved (see the file comment).  Caller holds mutex(). */
 	void lock_release_locked()
 	{
-		if (lock_holders_ != 0 && --lock_holders_ == 0) {
+		if (lock_holders_ != 0 && --lock_holders_ == 0 && !has_reserved_locked()) {
 			::close(lock_fd_); /* closing the fd drops the flock */
 			lock_fd_ = -1;
 		}
-	}
-
-	/** lock_release_locked() for a caller that does not hold mutex(). */
-	void lock_release()
-	{
-		std::lock_guard<std::mutex> lk(mu_);
-		lock_release_locked();
 	}
 
 	/** Test hook: ranges currently held. */
@@ -189,13 +240,13 @@ class Arena
 	}
 
   private:
-	/** Open <g_lock_dir>/drpai.lock; no fallback path (see the file comment). */
-	static int open_lock_file_()
+	/* end() for a CPU-only model's empty range: commit() never stored it. */
+	std::vector<Range>::iterator find_(const Range &r)
 	{
-		const std::string path = std::string(g_lock_dir) + "/drpai.lock";
-		return ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0660);
+		return std::find_if(live_.begin(), live_.end(), [&](const Range &x) {
+			return x.start == r.start && x.end == r.end;
+		});
 	}
-
 	uint64_t cursor_() const
 	{
 		uint64_t c = base_;

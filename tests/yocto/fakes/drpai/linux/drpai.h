@@ -74,7 +74,14 @@ inline int alp_fake_drpai_ioctl(int fd, unsigned long req, void *arg)
 {
 	(void)fd;
 	if (req == DRPAI_GET_STATUS) {
-		auto *st   = static_cast<drpai_status_t *>(arg);
+		auto *st = static_cast<drpai_status_t *>(arg);
+		::usleep(static_cast<useconds_t>(drpai_test::g_status_delay_ms) * 1000);
+		if (drpai_test::g_run_queries > 0) {
+			--drpai_test::g_run_queries;
+			st->status = DRPAI_STATUS_RUN;
+			errno      = EBUSY; /* the driver fails the call while a job runs */
+			return -1;
+		}
 		st->status = drpai_test::g_status_state;
 		st->err    = drpai_test::g_status_err;
 		if (drpai_test::g_status_ioctl_errno != 0) {
@@ -93,6 +100,6 @@ inline int alp_fake_drpai_ioctl(int fd, unsigned long req, void *arg)
 	return 0;
 }
 
-#define ALP_DRPAI_TEST_FD_HELD (drpai_test::g_runtime_fd_held)
+#define ALP_DRPAI_TEST_FD_HELD (drpai_test::runtime_fd_held())
 #define open(path, flags)      alp_fake_drpai_open((path), (flags))
 #define ioctl(fd, req, a)      alp_fake_drpai_ioctl((fd), (req), (a))

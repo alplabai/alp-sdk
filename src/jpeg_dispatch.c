@@ -19,7 +19,9 @@
 ALP_BACKEND_DEFINE_CLASS(jpeg);
 ALP_BACKEND_ANCHOR(jpeg);
 
-#ifndef CONFIG_ALP_SDK_MAX_JPEG_HANDLES
+/* Zephyr always takes this from zephyr/kconfigs/jpeg.kconfig.  The
+ * plain-CMake baremetal and Yocto builds compile this file without Kconfig. */
+#if !defined(__ZEPHYR__) && !defined(CONFIG_ALP_SDK_MAX_JPEG_HANDLES)
 #define CONFIG_ALP_SDK_MAX_JPEG_HANDLES 1
 #endif
 

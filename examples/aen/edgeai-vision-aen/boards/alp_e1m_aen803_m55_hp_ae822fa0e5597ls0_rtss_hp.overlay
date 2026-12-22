@@ -47,8 +47,8 @@
  *
  * The authoritative alp_e1m_aen803_m55_hp board file ships in-tree at
  * zephyr/boards/alp/e1m_aen803_m55_hp/; this overlay only re-aliases
- * what that board exposes.  The HW-in-loop scenario stays parked
- * pending twister CI wiring (see testcase.yaml).
+ * what that board exposes.  CI only builds it
+ * (see testcase.yaml).
  */
 
 #include <zephyr/dt-bindings/gpio/gpio.h>

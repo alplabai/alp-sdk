@@ -1,9 +1,12 @@
 """Unit tests for scripts/check_doc_drift.py."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "check_doc_drift.py"
@@ -578,6 +581,83 @@ def test_removed_symbol_named_beside_its_replacement_passes(tmp_path):
                         "#define EVK_ADDR_NEW 0x71u\n")
     proc = _run("--root", str(tmp_path))
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+# One file per source layer collect_known_symbols() reads, keyed by the name
+# the check reports when that layer matches nothing (#3246).
+_LAYER_FILES = {
+    "include/**/*.h": "include/alp/api.h",  # written by _scaffold()
+    "src/**/*.h": "src/a.h",
+    "src/**/*.c": "src/a.c",
+    "src/**/*.cpp": "src/a.cpp",
+    "zephyr/Kconfig": "zephyr/Kconfig",
+    "zephyr/Kconfig.alp-libraries": "zephyr/Kconfig.alp-libraries",
+    "zephyr/kconfigs/**/*.kconfig": "zephyr/kconfigs/a.kconfig",
+    "CMakeLists.txt": "CMakeLists.txt",
+    "src/**/CMakeLists.txt": "src/CMakeLists.txt",
+    "cmake/**/*.cmake": "cmake/a.cmake",
+    "zephyr/cmake/**/*.cmake": "zephyr/cmake/a.cmake",
+    "vendors/**/CMakeLists.txt": "vendors/a/CMakeLists.txt",
+    "scripts/**/*.py": "scripts/gen_a.py",
+    "metadata/schemas/**/*.json": "metadata/schemas/a.json",
+    "examples/**/boards/*.conf": "examples/a/boards/a.conf",
+    "examples/**/boards/*.overlay": "examples/a/boards/a.overlay",
+    "keys/**/*.pem": "keys/a.pem",
+    "meta-alp-sdk/**/*.conf": "meta-alp-sdk/a.conf",
+    "meta-alp-sdk/**/*.bb": "meta-alp-sdk/a.bb",
+    "meta-alp-sdk/**/*.bbappend": "meta-alp-sdk/a.bbappend",
+    "meta-alp-sdk/**/*.inc": "meta-alp-sdk/a.inc",
+    "zephyr/boards/alp/*/board.yml": "zephyr/boards/alp/a/board.yml",
+}
+
+
+def _full_checkout(root: Path) -> None:
+    """A tree with every source layer present, marked as a full checkout."""
+    _scaffold(root)
+    for rel in _LAYER_FILES.values():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.exists():
+            p.write_text("board:\n  name: alp_a\n" if rel.endswith("board.yml")
+                         else "", encoding="utf-8")
+    (root / "metadata" / "sdk_version.yaml").write_text(
+        "version: 0.1.0\n", encoding="utf-8")
+
+
+def test_full_checkout_with_every_layer_passes(tmp_path):
+    _full_checkout(tmp_path)
+    proc = _run("--root", str(tmp_path))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize("layer", sorted(_LAYER_FILES))
+def test_empty_source_layer_fails(tmp_path, layer):
+    # The directory stays, only the matching file is gone.
+    _full_checkout(tmp_path)
+    (tmp_path / _LAYER_FILES[layer]).unlink()
+    proc = _run("--root", str(tmp_path))
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert f"  {layer}\n" in proc.stderr
+    assert "1 empty source layer(s)" in proc.stderr
+
+
+def test_missing_source_directory_fails(tmp_path):
+    # git does not keep empty directories, so this is what a CI checkout
+    # looks like after a layer's last file is removed.
+    _full_checkout(tmp_path)
+    shutil.rmtree(tmp_path / "scripts")
+    proc = _run("--root", str(tmp_path))
+    assert proc.returncode == 1
+    assert "  scripts/**/*.py\n" in proc.stderr
+
+
+def test_layer_with_only_excluded_files_fails(tmp_path):
+    # check_*.py files are not harvested, so they do not fill the layer.
+    _full_checkout(tmp_path)
+    (tmp_path / "scripts" / "gen_a.py").rename(tmp_path / "scripts" / "check_a.py")
+    proc = _run("--root", str(tmp_path))
+    assert proc.returncode == 1
+    assert "  scripts/**/*.py\n" in proc.stderr
 
 
 def test_removed_board_macro_reported_once(tmp_path):

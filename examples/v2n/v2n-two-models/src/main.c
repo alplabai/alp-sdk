@@ -178,9 +178,11 @@ prepare_handle(const char *tag, alp_inference_t *inf, const void *frame, size_t 
 {
 	if (inf == NULL) {
 		/* The reason is in the thread-local last error.  Typical here:
-		 * ALP_ERR_NOSUPPORT (that backend is not built into this image),
-		 * ALP_ERR_NOMEM (DRP-AI arena or handle pool full), ALP_ERR_BUSY
-		 * (DX-M1 core sets exhausted), ALP_ERR_IO (device absent). */
+		 * ALP_ERR_NOSUPPORT (that backend is not built into this image, or
+		 * a DRP-AI device node or lock file is missing: the SDK names it on
+		 * stderr), ALP_ERR_NOMEM (DRP-AI arena or handle pool full),
+		 * ALP_ERR_BUSY (DX-M1 core sets exhausted), ALP_ERR_IO (the model
+		 * did not load). */
 		alp_status_t err = alp_last_error();
 		fprintf(
 		    stderr, "[two-npu] %s: open failed: %d (%s)\n", tag, (int)err, alp_status_name(err));

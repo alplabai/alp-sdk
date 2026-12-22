@@ -295,8 +295,16 @@ void alp_mqtt_close(alp_mqtt_t *h)
 }
 
 /* ================================================================== */
-/* Capability getter                                                   */
+/* Getters                                                             */
 /* ================================================================== */
+
+/* No lifecycle gate: a callback that has already closed its own handle
+ * may still ask for the size, and the slot stays valid until its loop()
+ * call returns (issue #756). */
+size_t alp_mqtt_message_size(const alp_mqtt_t *h)
+{
+	return (h != NULL) ? h->state.msg_size : 0u;
+}
 
 const alp_capabilities_t *alp_mqtt_capabilities(const alp_mqtt_t *h)
 {

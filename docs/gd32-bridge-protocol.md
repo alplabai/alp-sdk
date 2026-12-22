@@ -752,10 +752,17 @@ separate timer PLL).  Unprescaled that would be a ~4.63 ns LSB and a
 the timer unprescaled**, so neither figure is the achievable limit.  It
 programs a fixed 216:1 prescale to a 1 MHz counter tick
 (`PWM_TIMER_PRESCALER` / `PWM_TIMER_TICK_NS` in the `gd32-bridge-firmware`
-repo), giving a **1 us LSB and a 65.536 ms** longest period at full
-16-bit count.  The 65.536 ms figure is the one this document already
-quotes below as the boot default, and the one an over-long `PWM_SET` is
-silently clamped to (#1730).  `CMD_PWM_GET` reads the live
+repo), giving a **1 us LSB** and a longest period, at full 16-bit count,
+of **65.536 ms edge-aligned** or **131.070 ms center-aligned**.
+
+A `PWM_SET` with a longer period is refused from firmware `v0.3.0` on: it
+answers `STATUS_OUT_OF_RANGE` (`ALP_ERR_OUT_OF_RANGE` on the host) and the
+channel keeps running at its previous period and duty.  Firmware older
+than `v0.3.0` shortens the period to the limit and still answers
+`STATUS_OK`, so on that firmware only a `CMD_PWM_GET` read-back shows the
+difference (#1730).
+
+`CMD_PWM_GET` reads the live
 timer registers (auto-reload + compare) and converts ticks back to
 nanoseconds -- it reports what the pad is actually generating, never
 an echo of the request.  Two consequences of the hardware truth:

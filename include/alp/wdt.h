@@ -207,7 +207,13 @@ typedef struct {
  *             at all once armed -- Zephyr's own watchdog.h: "not all
  *             watchdogs can be restarted after they are disabled" --
  *             surfaces that reclaim's own failure code here instead,
- *             not BUSY);
+ *             not BUSY.  Also on the Zephyr backend: an earlier open of
+ *             this @c wdt_id failed when the driver refused to start,
+ *             its timeout is still installed, and this call asks for a
+ *             different @c timeout_ms, @c window_min_ms or
+ *             @c on_timeout.  Zephyr cannot remove that timeout, so
+ *             retry with the first values; @c flags, @c on_expire and
+ *             @c user may change);
  *           @ref ALP_ERR_NOT_READY (the underlying device isn't
  *             ready);
  *           @ref ALP_ERR_NOSUPPORT (the backend cannot honour

@@ -76,6 +76,15 @@ ZTEST(alp_chips, test_gui_lvgl_attach_valid_display_is_nosupport)
 	zassert_equal(alp_gui_lvgl_attach(fake_handle), ALP_ERR_NOSUPPORT);
 }
 
+ZTEST(alp_chips, test_gui_lvgl_detach_guard_clauses)
+{
+	/* detach degrades like attach when no build wires LVGL in. */
+	alp_display_t *fake_handle = (alp_display_t *)0x1;
+
+	zassert_equal(alp_gui_lvgl_detach(NULL), ALP_ERR_INVAL);
+	zassert_equal(alp_gui_lvgl_detach(fake_handle), ALP_ERR_NOSUPPORT);
+}
+
 /* ------------------------------------------------------------------ */
 /* v0.2 / v0.3 stubbed surfaces — link-cleanliness + NOSUPPORT contract */
 /* ------------------------------------------------------------------ */
