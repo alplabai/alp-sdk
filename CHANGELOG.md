@@ -7,6 +7,108 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Fixed — the dev-kit feed finds the SDK packages again (#2854)
+
+**The `alp-sdk` recipe keeps its package names `alp-sdk` and `alp-sdk-dev` instead of the soname-based `libalp-sdk0.18` / `libalp-sdk-dev`.** debian.bbclass renamed them after the library soname, so `scripts/package_devkit_feed.sh`, which allowlists `alp-sdk` and `alp-sdk-dev`, stopped with "allowlisted package missing from the index", and the name would have changed with every minor release. An image built before this change has `libalp-sdk0.18` installed; reflash it to switch to the `alp-sdk` package name before upgrading from the feed.
+
+### Fixed — E1M-V2N101 and E1M-V2M101 build the 4 GB DDR parameters, not the 8 GB ones (#2991)
+
+**`e1m-v2n101-a55` and `e1m-v2m101-a55` (and their N48 twins `e1m-v2n104-a55` / `e1m-v2m104-a55`) now select the 4 GB BL2 DDR parameter set `ddr_param_def_lpddr4-alp-d8s32.c` and the 4 GB U-Boot SDRAM-size patch, the same as the x103 SKUs.** The V2x101 modules ship the same 4 GB LPDDR4 part as the x103s, but their BL2 was built with the 8 GB `D16S32` parameters. The TF-A and U-Boot bbappends choose by exact `MACHINE`, not by override, because the `e1m-v2n101-a55` / `e1m-v2m101-a55` overrides also sit in the 8 GB x102/x105 machines' override chains; the TF-A build now asserts the resolved file for every V2x10x machine. The V2x101 kernel dts memory node and the example-product templates carry the 4 GB range, and the OPEN "DRAM part undecided" notes are gone from the machine confs and `docs/build-yocto-v2n.md`. A V2x101 module flashed with an older image trains its DDR as 8 GB, so it must be reflashed (BL2 + FIP) to pick this up. This is not yet boot-tested on a V2x101 module.
+
+### Changed — CC3501E GATT read/write take a cancel flag and wake on `alp_ble_disconnect()` (#3103)
+
+**Breaking: `cc3501e_ble_gatt_read()` and `cc3501e_ble_gatt_write()` in `<alp/chips/cc3501e/ble.h>` gain a trailing `const bool *cancel` parameter (pass `NULL` for none).** A `alp_ble_gatt_read()`/`alp_ble_gatt_write()` blocked on the CC3501E bridge now returns `ALP_ERR_NOT_READY` within one bridge attempt plus one poll gap (<= 50 ms) of another thread calling `alp_ble_disconnect()`, instead of polling until its timeout. The retry loop behind every bridge op (`poll_by_repeat_seq()`) reads the flag with an acquire load before each attempt, and the BLE backend points it at the connection's closing flag. The v0.19 ABI snapshot is regenerated for the two new signatures. This lifts the CC3501E exception that the v0.19.0-rc1 notes give for #2977.
+
+### Added — `alpcamerasrc` GStreamer source for the V2N CRU (CR10)
+
+**`tools/gst-alpcamerasrc/` adds a GStreamer element on `<alp/camera.h>` that outputs `GRAY8`, `GRAY16_LE` and `NV12` (mono: Y = pixel, UV = 128) from the CRU's `CR10` capture, so `alpcamerasrc ! video/x-raw,format=NV12 ! omxh264enc ! h264parse ! rtph264pay` is a valid camera-to-H.264 pipeline.** `v4l2src` and `videoconvert` cannot read `CR10`. The new `gst-plugin-alp-camera` recipe is part of `packagegroup-alp-camera` on V2N/V2M machines; the conversions have a host test, `tests/yocto/gst_alpcamerasrc_convert.c`. It has not been run on silicon yet. Plugin licence string is `Apache 2.0` (GStreamer rejects others). See `docs/v2n-camera-csi.md`.
+
+**`alpcamerasrc` also takes colour Bayer sensors with no ISP: it opens `ALP_PIXFMT_RAW10` and debayers on the CPU with a 2x2 superpixel into half-size `NV12` (1456x1088 sensor, `NV12` 728x544).** The colour IMX296 offers only `SBGGR10` and failed `alp_camera_open` with `ALP_ERR_NOSUPPORT` on the mono path. Property `bayer-order` (default `bggr`) names the order because `<alp/camera.h>` does not report it, and `r-gain` / `b-gain` set a fixed white balance; there is no AWB or AE. The debayer has a host test for all four orders; not run on silicon yet.
+
+**`alpcamerasrc` now negotiates a size the sensor can deliver when downstream leaves `width` / `height` open.** A bare `alpcamerasrc ! video/x-raw,format=NV12 ! fakesink` fixated to 1456x1088, which the OV5647 (native `SBGGR10` 1296x972) cannot do, and ended in `not-negotiated`. `<alp/camera.h>` cannot list a sensor's sizes, so `fixate` opens the camera once at each known native size (1456x1088, 1296x972, 2592x1944, 1920x1080, 1280x720, 640x480; mono first, then Bayer for `NV12`) and offers the first that opens: the full size for mono, half for Bayer (OV5647: `NV12` 648x486). Explicit `width` / `height` caps are used as given; a sensor outside the table still needs them spelled out. The size rule has a host test in `tests/yocto/gst_alpcamerasrc_convert.c`.
+
+### Changed — V2N/V2M target Renesas RZ/V2N AI SDK v8.00: DRP-AI driver V1.50 and RUHMI v2.8.0-hotfix2 (#3153)
+
+**`meta-alp-sdk` now builds the DRP-AI runtime against AI SDK v8.00 pieces: the DRP-AI driver V1.50 module (`kernel-module-drpai`) and RUHMI `rzv_drp-ai_tvm` `v2.8.0-hotfix2`.** The kernel stays `6.1.141-cip43`. The recipe `mera2-drpai-tvm_2.7.0.bb` becomes `mera2-drpai-tvm_2.8.0+hotfix2.bb`; point `RUHMI_DRPAI_TVM_DIR` at a checkout of that branch (`MeraDrpRuntimeWrapper` and the runtime headers the SDK backend uses are unchanged; only comments in `src/yocto/inference_drpai.cpp` changed). In V1.50 the driver is an out-of-tree module (`drpai.ko`, autoloaded) instead of a kernel patch, and the header-only `drpai` recipe is replaced by the module recipe's `-dev` package, so `PACKAGECONFIG[drpai]` now depends on `kernel-module-drpai`, `alp-image-*` install it with the other DRP-AI runtime packages, and `mera2-drpai-tvm` runtime-depends on it. The two Alp driver fixes (`CAP_SYS_RAWIO` on the register ioctls, the s2idle resume guard) moved from `linux-renesas` kernel patches to patches on the module sources, loaded through a new `dynamic-layers/rz-drpai/` bbappend. Renesas retires the RUHMI R2026-06-30 line on 2026-11-27 and names RUHMI MPU DRP-AI3 as the successor (no public release yet); `docs/bring-up-drpai-v2n.md` carries the note. Builds that still use the AI SDK v6.30 `meta-rz-drpai` layer no longer resolve the `kernel-module-drpai` dependency.
+
+Upgrading from a v7.x or v6.30 build: fetch the v8.00 Source Code package, rebuild your RUHMI checkout at `v2.8.0-hotfix2`, and reflash the full image rather than installing pieces onto an old rootfs, because the `drpai` group, `/run/alp/drpai.lock` and `mmngrbuf` (`/dev/rgnmmbuf`) must exist or `alp_inference_open()` returns `ALP_ERR_IO`. Models compiled with the previous RUHMI run unchanged (bench-proven on E1M-V2M103: YOLOX-S/VOC at about 41 ms per frame).
+
+The bench run also showed that a missing DRP-AI prerequisite surfaces as a bare `ALP_ERR_IO`; that is tracked in #3179.
+
+### Fixed — `tan-docs-drift` reads Typer 0.29's `<bool>` flags as switches (#3176)
+
+**`scripts/check_tan_docs_surface.py` treats a `<bool>` metavar as an on/off switch that takes no value, in both a verb's `--help` and the global `tan --help`.** Typer 0.29 prints `<bool>` after every flag, so the gate took `--offline` as value-taking and false-failed four `tan validate --offline ...` lines in `docs/cli.md`. `PATH`, `<a|b|c>`, `[...]` and uppercase metavars still take a value, and tests pin both the Typer 0.29 render and the older render that prints no metavar.
+
+### Fixed — CSI-2 lane polarity is now a camera-module property, not a connector one (#3178)
+
+**The generated CAM0 devicetree fragments no longer apply the connector's `lane-polarities = <1 1 1>` to every module.** The P/N swap comes from the module and its FFC: on the same E1M-X EVK J5 with E1M-V2M103, the Raspberry Pi Camera Module 1 (OV5647) gave no frames with `<1 1 1>` and streams 30 fps at 1296x972 `SBGGR10_1X10` with `<0 0 0>`. `lane_polarity` moves from `camera_connectors` (removed from both board schemas and the validator) to `metadata/camera_modules/<module>.yaml`, defaulting to no swap; `innomaker_cam_ov9281` (`[1, 1, 1]`) and `raspberry_pi_global_shutter_camera` (`[1, 1]`) keep their bench-proven values, and `raspberry_pi_camera_module_1` is now `linux_bench: verified`. The IMX335 and IMX219 fragments lose the swap they had no bench evidence for. Re-run `scripts/gen_camera_dt.py`; a custom `board.yaml` that sets `camera_connectors.<id>.lane_polarity` must drop it.
+
+### Fixed — twister and distro-install run for real on PRs into `dev` (#3184)
+
+**`twister · native_sim/native/64` and `distro install · all` no longer pass on a PR into `dev` without testing anything.** Both deferred their work to the merge queue's `merge_group` run, and the `dev merge queue` ruleset has been disabled since 2026-12-17, so that run never came. On a PR into `dev`, `pr-twister.yml` now runs `select` and the shards with the same change-aware selection as a PR into `main`, and `pr-bootstrap-distro-install.yml` runs its container matrix when the bootstrap manifest or its inputs changed. The twister aggregator now also fails when `select` did not succeed. Expect up to 9 more jobs on a PR into `dev` that touches native_sim build inputs (2 when it provably does not), and 1 to 4 more for the distro install.
+
+Two path filters behind required contexts were too narrow and are now wider. `metadata-validate · all` runs when any file under `.github/workflows/` changes, because it hosts `check_workflow_expressions.py` and `check_apt_bounded.py`, which scan every workflow, and when any `scripts/check_*.py` changes. `generated-files · all` runs when any module its generators import changes, such as `alp_project_loader.py` or the `alp_project_emit/` package.
+
+`python-smoke · all` no longer blocks a PR when GitHub never gives its macOS leg a runner. #3156 was meant to do this, but GitHub reports the matrix as `abandoned` in that case, which the check did not recognise. A macOS leg that ran and failed, or any problem on Linux or Windows, still fails it.
+
+The two workflows that only served the queue are removed: `merge-queue-ejection-alarm.yml` and `merge-queue-changelog-citations.yml`. The `merge_group:` triggers stay so the queue can be re-enabled, and `pr-metadata-validate.yml` now grades changelog citations on that event itself, against the event's `base_sha`. The branching, release and CI docs describe the current rules for `dev`: squash merge, no queue, nine required contexts, and no requirement to be up to date with `dev`.
+
+### Fixed — `metadata-validate · all` runs its checks on every PR (#3186)
+
+**The required check `metadata-validate · all` no longer passes without running.** Its `validate` job skipped when none of the changed files matched a path list, but its checks read files across the whole repository, so a PR that changed only an unlisted input passed unchecked. Examples are `zephyr/drivers/**`, `keys/*.pub.pem`, most of `tests/**` and several shared modules under `scripts/`. `.github/workflows/pr-metadata-validate.yml` now has no path filter: `validate` runs on every PR into and push to `dev` and `main`, and the context passes only when `validate` succeeded. Expect the full job, including the `tests/scripts` pytest suite, on PRs that used to skip it.
+
+`docs/branching-and-merge-policy.md` and `CODEOWNERS` now state the branch protection settings that are live. The policy doc listed settings for `main` that are off, including one required approval, code-owner review, dismissal of stale approvals and conversation resolution. The `CODEOWNERS` header said code-owner review was turned on for `main` and `release/*`; it is off on `main`, and no `release/*` branch or rule exists. No repository setting was changed.
+
+### Fixed — bootstrap no longer needs a C compiler on Linux and macOS (#3188)
+
+**`tan bootstrap`, `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` install only the Zephyr Python packages you need to build, sign, flash and run `twister`.** Zephyr v4.5.0's full `requirements.txt` also installs its contributor checks. One of those, `tree-sitter-cmake`, has no Linux or macOS wheel, so bootstrap failed with `Failed building wheel for tree-sitter-cmake` on a machine without a C compiler and the Python headers. `zephyr.requirementsPath` in `metadata/bootstrap.json` now names `requirements-base.txt`, and `pip.sdkExtras` adds the packages `twister` imports (`ply`, `natsort`, `junitparser`, `pytest`). `tan` v0.8.0 reads both, so it installs the new set without an update.
+
+A new workspace therefore no longer contains Zephyr's optional tools. Install the ones you use into the workspace venv, for example `pip install pyocd`:
+
+- Flashing, debugging and device tools: `pyocd`, `spsdk`, `lpc_checksum`.
+- Coverage and reports: `gcovr`, `coverage`, `junit2html`, `plotly`, `graphviz`.
+- Libraries: `numpy`, `opencv-python`, `Pillow`, `cbor` (`cbor2` is still installed), `zeroconf`, `spdx-tools`, `GitPython`, `PyGithub`.
+- Linters and contributor checks: `clang-format`, `gitlint-core`, `mypy`, `pylint`, `ruff`, `sphinx-lint`, `tree-sitter`, `unidiff`, `vermin`, `yamllint`.
+
+Existing workspaces keep what they have.
+
+The bootstrap scripts now run `west zephyr-export` after the Python packages are installed, and warn if it fails. Since Zephyr v4.5.0 the command needs `jsonschema`, so on a new workspace it failed and the scripts carried on.
+
+`tan bootstrap` in v0.8.0 still runs that command too early and ignores the failure (tan-cli#1616). `tan build` is not affected. If you run CMake or `west build` yourself without `ZEPHYR_BASE` set, activate the workspace venv and run `west zephyr-export` once from the workspace directory after bootstrap.
+
+The manual setup steps in `docs/getting-started.md`, `docs/cross-platform-setup.md` and `docs/troubleshooting.md` install `jsonschema` first too, and the Linux and macOS steps now use a virtual environment, because Ubuntu 24.04 and Homebrew refuse a system-wide `pip3 install`.
+
+### Security — `uv.lock` pins patched PyJWT, mcp and opentelemetry-api (#3196)
+
+**The lockfile now resolves PyJWT 2.15.1, mcp 2.3.0 (Python 3.10) or 2.4.0 (Python 3.11 and later), and opentelemetry-api 1.46.2.** These packages come in through the optional `mcp` extra of `alp-sdk-cli`. The previous pins, PyJWT 2.13.0, mcp 2.1.1 and opentelemetry-api 1.44.0, had 22 open Dependabot advisories between them, one of them critical. Apart from these three, only `mcp-types` follows mcp, and `pydantic` 2.14.4 with `pydantic-core` 2.50.5 is added for Python 3.15 and later. The lock's own `alp-sdk-cli` entry now reads 0.19.0, the version in `pyproject.toml`; `pyproject.toml` itself is unchanged.
+
+### Added — nightly Clang build of the example scenarios for the Cortex-M targets (#3200)
+
+**`.github/workflows/pr-twister-llvm.yml` builds every example twister scenario that targets one of seven Cortex-M targets, with the Zephyr SDK's LLVM toolchain.** The targets are the M55-HE and M55-HP of the E1M-AEN801 and E1M-AEN803, the M55-HP of the E1M-AEN401, and the CM33 of the E1M-V2N101 and E1M-V2M101. 69 of the 180 example apps have no such scenario and are not built; `docs/ci/README.md` lists the AEN and V2N ones, which need a scenario before Clang becomes the default. The job is split into 16 shards. It runs every night, on manual dispatch and on pull requests that change the Clang build files, the Zephyr patches, the Clang-specific example files or `metadata/toolchains.json`. It is advisory: a failure does not block a merge. It downloads the Zephyr SDK and its arm-zephyr-eabi and LLVM toolchains from `metadata/toolchains.json` and checks each against its sha256. MCUboot images are still built with GCC. Twister runs with `--overflow-as-errors`, so a GNU ld or imgtool size overflow fails the shard instead of being skipped, and a shard that built nothing fails.
+
+**Examples that Clang refused to compile now build.** Under Clang, warnings are errors. The first sweep failed 154 of 282 example builds. Most of those failures came from code shared by many examples:
+
+- `gpio_pad_alif.c`: the port index cast to `uint8_t`, and a build-time check that each GPIO instance is an LPGPIO or `gpio0`-`gpio14`.
+- `alp_console_companion.c`: a variable that is unused when the CC3501E event IRQ is off now sits inside that `#if`.
+- `dac_alif.c`: `dac_clear_config()`, `dac_hp_mode_enable()` and `dac_lp_mode_enable()` have no caller in any configuration and are marked `__maybe_unused`.
+- `aen-trace-runner`, `aen-rpc-pingpong` and `aen-alp-rpc` no longer define variables or functions that a configuration does not use.
+- The Renesas FSP `r_sci_b_spi.c`, `r_dmac_b.c`, `r_mhu_b_ns.c` and `r_wdt.c` files build with `-Wno-compound-token-split-by-macro` under Clang, because the HAL's `R_BSP_MODULE_START`/`STOP` macros wrap a `{}` block in parentheses.
+
+**hal_alif patch `0019-isp-check-pixel-format-before-narrowing.patch` fixes an error check that never ran.** `isp_vsi_update_cfg()` stored the pixel-format lookup in a `PIXEL_FORMAT_E` field before comparing it with `-1`. With `-fshort-enums` that field is unsigned, so an unsupported format was never rejected, with GCC as well as Clang. The result is now checked as an `int` and `-ENOTSUP` returned before the narrowing. The patch guard checks it on `CONFIG_VIDEO_ISP_VSI` builds.
+
+**`-fshort-enums` is now passed as two single-language options.** The combined `$<COMPILE_LANGUAGE:C,CXX>` generator expression reached the micro-ROS external build as raw text and broke its CMake configure.
+
+**Zephyr patch `0008-llvm-bintools-s19-without-srec-len.patch` lets Clang produce the S19 image.** The RZ/V2N SoC turns on `CONFIG_BUILD_OUTPUT_S19`, so every V2N and V2M CM33 image built with Clang failed after the link with `llvm-objcopy: error: unknown argument '--srec-len=1'`. With the patch, the S19 conversion passes a record length only when the toolchain's objcopy has an option for it. GCC builds are unchanged.
+
+**micro-ROS on the V2N CM33 gets further with Clang.** Two patches fix the colcon build of the micro-ROS libraries and change nothing with GCC:
+
+- `examples/multicore/microros-ros2-v2n/m33_sm/patches/0003-microros-clang-target.patch` passes `--target`. Without it the build rejected `-mcpu=cortex-m33` and `-mtp=soft`.
+- `0004-microros-clang-sysroot.patch` compiles against Clang's own sysroot. Without it `string.h` was not found.
+
+**`aen-evk-demo`, `aen-trace-runner` and `aen-trace-runner/hp_vision` build at `-Oz` under Clang, so their ITCM images fit.** At their GCC levels (`-Os`, `-O2` and `-Os`), the Clang images overflowed the 256 KB ITCM by 10216 to 30900 bytes. Each example's `Kconfig` now defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` when the toolchain is LLVM, except in a `CONFIG_DEBUG` or `CONFIG_COVERAGE` build, and to the GCC level its `prj.conf` set before otherwise. `build.optimization` in `board.yaml` still overrides it. Frame timing of `aen-trace-runner` built with Clang has not been measured on hardware yet. It must be measured before Clang becomes the default compiler. `ai-object-detection-realtime` does the same on the RZ/V2N CM33 only: its Clang image at `-O2` was 37509 bytes too large for the CM33's RAM, and it uses 963524 B (93 %) at `-Oz`.
+
+**The Clang CI job has four known failures, in `scripts/ci/twister-llvm-quarantine.yaml` and `docs/ci/README.md`.** Twister skips them with the open issue as the reason, so any other failure turns a shard red. All four also fail with GCC. `audio-wake-word`, `acoustic-anomaly-wind-turbine` and `acoustic-safety-events` overflow `RAM` on the E1M-AEN801 M55-HE (#3229). The micro-ROS V2N CM33 build stops in micro-ROS's `rcutils`, because the application's warnings-as-errors reach it: on `-Werror=unused-parameter` with GCC and on `-Wstrict-prototypes` with Clang (#3230).
+
 ### Added — docs: published CPU benchmarks for the AEN M55-HE (#3200, #3205)
 
 **New `docs/bench/cpu-benchmarks.md` publishes the cycle counts behind the Clang, `-O2` and hand-kernel decisions, measured on the E1M-AEN803 M55-HE.** It carries three dated tables with their method and toolchain versions: the #3200 same-image Clang vs GCC trial (Q15 FIR 162901 vs 54360 cycles, Clang/GCC 0.334 with Helium; CRC-16 0.740; CRC-32 1.000), the #3205 `-O2` vs `-Os` gains, and picolibc's 64 KiB `memset` with the FPU on and off (20549 cycles generic C vs 28733 for `memset-thumb2.S` on GCC 14.3.0, reported as picolibc/picolibc#1520). The page says how to choose `build.compiler`, when `llvm` becomes the default, and how to reproduce with `aen-core-microbench`; it notes that the #3200 harness was a one-off image not in the repository, and that every figure is ITCM/TCM-resident code on one core, not XIP. Linked from the docs index, the Clang section of `docs/getting-started.md`, the `build` row of `docs/board-config-schema.md` and the `aen-core-microbench` README.

@@ -18,13 +18,17 @@ issues: [**github.com/alplabai/alp-sdk/issues**](https://github.com/alplabai/alp
 ## Quickstart
 
 ```bash
+# An empty folder for the checkout; bootstrap builds the west workspace in it.
+mkdir alp-workspace && cd alp-workspace
 git clone https://github.com/alplabai/alp-sdk && cd alp-sdk
 
 # Install tan, the build CLI (Windows PowerShell: see docs/getting-started.md).
 curl -fsSL https://raw.githubusercontent.com/alplabai/tan-cli/main/install.sh | sh
 
-tan bootstrap --sdk-root "$PWD"    # one-time: west + Zephyr workspace + Python deps
-tan doctor                         # check the host
+# One-time: west + Zephyr workspace + Python deps.
+tan bootstrap --sdk-root "$PWD"
+# Check the host.
+tan doctor
 
 # One-time: the cross toolchain real-SoM builds need (bootstrap does not install it).
 ( cd .. && west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
