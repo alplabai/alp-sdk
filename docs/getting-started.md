@@ -71,7 +71,6 @@ this is the clone-and-build path CI itself exercises):
 > (`sudo apt install -y git curl` on Debian/Ubuntu).
 
 ```bash
-# an empty folder for the checkout; bootstrap builds the west workspace in it
 mkdir alp-workspace && cd alp-workspace
 git clone https://github.com/alplabai/alp-sdk
 cd alp-sdk
@@ -79,24 +78,25 @@ git clone --branch dev https://github.com/alplabai/tan-cli ../../tan-cli
 python3 -m venv ../../tan-cli/.venv
 ../../tan-cli/.venv/bin/python -m pip install ../../tan-cli/python
 export PATH="$PWD/../../tan-cli/.venv/bin:$PATH"
-# one-time: west + Zephyr workspace + venv
 tan bootstrap --sdk-root "$PWD"
-
-# one-time: the arm-zephyr-eabi cross toolchain this build needs (~a few
-# hundred MB with --no-hosttools) -- bootstrap.sh does not install this
-# for you, only the west/Python layer above it
-( cd .. && west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
-    --install-dir "$PWD/zephyr-sdk" )
-export ZEPHYR_SDK_INSTALL_DIR="$PWD/../zephyr-sdk"
-
-# sdk install/switch are not yet ported; select this checkout explicitly.
 tan build --project examples/peripheral-io/gpio-button-led --sdk-root "$PWD"
-# this cross-compiles for the example's real SoM (E1M-AEN801) -- it
-# needs the Zephyr SDK toolchain pinned in metadata/toolchains.json;
-# flash it and open a serial monitor to see output like:
-#   [gpio] init button=BOARD_PIN_ENCODER_SW, led=BOARD_PIN_LED_RED
-#   ...
-#   [gpio] done
+```
+
+- The checkout goes into an empty folder, because `tan bootstrap` builds the
+  west workspace around it.
+- `tan bootstrap` runs once per host. It installs west, the Zephyr workspace,
+  the Python packages and the `arm-zephyr-eabi` cross toolchain pinned in
+  [`metadata/toolchains.json`](../metadata/toolchains.json).
+- `tan build` takes `--sdk-root` because `tan sdk install` and
+  `tan sdk switch` are not ported yet.
+
+The build is for the example's real SoM (E1M-AEN801). Flash it and open a
+serial monitor to see output like:
+
+```text
+[gpio] init button=BOARD_PIN_ENCODER_SW, led=BOARD_PIN_LED_RED
+...
+[gpio] done
 ```
 
 `tan bootstrap` is the canonical fresh-clone setup and runs natively on
@@ -110,9 +110,11 @@ bootstrap phases from the SDK's `metadata/bootstrap.json` on every host: it
 creates the Zephyr workspace one level up from `alp-sdk/` (or under
 `--workspace <dir>`, relocating the checkout there first if needed), runs
 `west update --narrow`, installs the Zephyr Python dependencies and SDK
-extras, and reports any missing host prerequisites -- native Windows gets
-Windows-specific guidance (7-Zip on PATH for `west sdk install`, the
-`arm-zephyr-eabi` toolchain stays a separate manual step everywhere).
+extras, and reports any missing host prerequisites. It also installs the
+pinned Zephyr SDK with the `arm-zephyr-eabi` toolchain into
+`~/.alp/toolchains/` (a download of a few hundred MB), where `tan build`
+finds it without any environment variable. On native Windows that step needs
+7-Zip on PATH.
 
 The Zephyr packages installed are the ones that building, signing, flashing
 and running `twister` need (Zephyr's `requirements-base.txt` plus a few
@@ -122,16 +124,32 @@ example `pip install pyocd`.
 
 `scripts/bootstrap.sh` (and its PowerShell twin `scripts/bootstrap.ps1`
 -- see [`docs/cross-platform-setup.md`](cross-platform-setup.md) §4)
-does the same job without `tan`, which is what CI and a host that has
-no `tan` yet use.  Either is fine; the commands above lead with `tan`
-because it is the SDK's documented user command surface (ADR
-[0020](adr/0020-sdk-owns-build-execution.md)) and because a reader who
-runs one first command everywhere has one thing to debug, not two.
+sets up the same workspace without `tan`, which is what CI and a host that
+has no `tan` yet use.  It does not install the cross toolchain: add that by
+hand as section 1 shows.  Use `tan bootstrap` when you can. It is the
+SDK's documented user command surface (ADR
+[0020](adr/0020-sdk-owns-build-execution.md)) and the only one of the two
+that sets up everything a build needs.
 
 Note the venv is **not** something you activate by hand for a build:
 the build plan carries the per-slice `PATH` additions, so `tan build`
-resolves `west` itself.  Activate it (`source ../.venv/bin/activate`)
-only if you intend to drive `west` directly.
+resolves `west` itself.
+
+To run `west build` yourself, activate the venv first, and then tell Zephyr
+where `tan bootstrap` put the toolchain. Zephyr does not search
+`~/.alp/toolchains/`; only `tan build` does. From the `alp-sdk` checkout:
+
+```bash
+source ../.venv/bin/activate
+export ZEPHYR_SDK_INSTALL_DIR="$HOME/.alp/toolchains/zephyr-sdk-1.0.1-arm-zephyr-eabi"
+```
+
+In Windows PowerShell:
+
+```powershell
+..\.venv\Scripts\Activate.ps1
+$env:ZEPHYR_SDK_INSTALL_DIR = "$HOME\.alp\toolchains\zephyr-sdk-1.0.1-arm-zephyr-eabi"
+```
 
 `tan build` validates the example's `board.yaml` with Tan's relocated planner,
 generates the build-time config from it, and
@@ -194,32 +212,43 @@ instead -- see
 | C compiler  | GCC 11+ / Clang 14+ | `native_sim` builds; cross-toolchain for real silicon. |
 | west        | 1.2+             | `pip install west` if your distro doesn't ship it.       |
 
-Per-platform install one-liners:
+Per-platform install one-liners follow.  On macOS and Linux they leave out
+`pip3 install west`: bootstrap installs west into the workspace venv, and
+a system-wide `pip3 install` fails outright with Homebrew's Python 3.12 and
+on Ubuntu 24.04 (PEP 668, externally managed environment).
+
+macOS (Homebrew):
 
 ```bash
-# macOS (Homebrew)
 brew install cmake ninja python git curl
-# no `pip3 install west` here -- scripts/bootstrap.sh installs west into
-# the workspace venv itself, and Homebrew's Python 3.12 is PEP 668
-# externally-managed too, so a system-wide `pip3 install` fails outright
+```
 
-# Linux (Debian / Ubuntu)
+Linux (Debian / Ubuntu):
+
+```bash
 sudo apt install -y cmake ninja-build python3 python3-pip python3-venv git curl xz-utils wget
-# no `pip3 install west` here -- scripts/bootstrap.sh installs west into
-# the workspace venv itself, and on Ubuntu 24.04 running it against the
-# system interpreter fails outright (PEP 668 externally-managed-environment)
-# xz-utils/wget: scripts/bootstrap.sh hard-refuses without them on Linux --
-# GNU tar (what `west sdk install` shells out to) execs a standalone
-# /usr/bin/xz to unpack the SDK archive, and the pinned Zephyr SDK's own
-# setup.sh hard-checks for `wget` on Linux (issue #949)
+```
 
-# Windows -- PowerShell + Python from Microsoft Store
+`scripts/bootstrap.sh` refuses to run on Linux without `xz-utils` and
+`wget`: GNU tar runs a standalone `/usr/bin/xz` to unpack the Zephyr SDK
+archive, and the SDK's own `setup.sh` checks for `wget` (issue #949).
+
+Windows, with PowerShell:
+
+```powershell
 winget install -e --id Kitware.CMake
 winget install -e --id Ninja-build.Ninja
 winget install -e --id Python.Python.3.12
+winget install -e --id 7zip.7zip
 pip install west
+```
 
-# Windows -- WSL2 path (use the Linux instructions inside Ubuntu)
+If `7z` is not found in a new PowerShell window afterwards, add
+`C:\Program Files\7-Zip` to PATH.
+
+Windows, with WSL2 (then use the Linux instructions inside Ubuntu):
+
+```powershell
 wsl --install -d Ubuntu
 ```
 
@@ -229,9 +258,10 @@ west/Zephyr workspace and pin, the effective Python floor, host prerequisites,
 the Zephyr SDK, and programming tools. Each problem includes a fix hint:
 
 ```bash
-tan doctor                    # human-readable report
-tan doctor --format json      # machine-readable
+tan doctor
 ```
+
+Add `--format json` for a machine-readable report.
 
 It is HW-free (no build and no flash), so it is safe to run anytime. An
 unhealthy environment exits 4. `--build` remains accepted for compatibility
@@ -247,28 +277,42 @@ repairs.
 Every `west build` needs Ninja, so install it before continuing if the report
 cannot find it:
 
-```bash
-sudo apt-get install -y ninja-build   # Linux
-brew install ninja                    # macOS
-winget install -e --id Ninja-build.Ninja   # Windows
-```
+| Host    | Command                                      |
+|---------|----------------------------------------------|
+| Linux   | `sudo apt-get install -y ninja-build`        |
+| macOS   | `brew install ninja`                         |
+| Windows | `winget install -e --id Ninja-build.Ninja`   |
 
 See [`docs/cli.md`](cli.md#tan-doctor) for the
 current check contract and [`docs/troubleshooting.md`](troubleshooting.md) for
 the failures each check prevents.
 
-For real-silicon builds you'll also need the Zephyr SDK toolchain --
-its pinned version/URL/sha256 live in
+Real-silicon builds also need a JTAG / SWD probe matching your board, and
+the Zephyr SDK toolchain.  Its pinned version/URL/sha256 live in
 [`metadata/toolchains.json`](../metadata/toolchains.json), the
-single source (see `docs/zephyr-version-policy.md`) -- and a JTAG /
-SWD probe matching your board.  Nothing installs it for you; from
-your west workspace's top-level directory (the alp-sdk checkout's
-parent):
+single source (see `docs/zephyr-version-policy.md`).
+
+**`tan bootstrap` installs the toolchain. If you ran it, skip this step.**
+Install it by hand only if you used `scripts/bootstrap.sh` /
+`scripts/bootstrap.ps1` instead, or on arm64 Linux, where `tan bootstrap`
+skips it.  An Intel Mac or an arm64 Windows PC has no Zephyr SDK build at
+this version, so build on an x86_64 Linux host.  `west` lives in
+the workspace venv, so activate that first.  From the west workspace's
+top-level directory (the alp-sdk checkout's parent):
 
 ```bash
+source .venv/bin/activate
 west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
     --install-dir "$PWD/zephyr-sdk"
 export ZEPHYR_SDK_INSTALL_DIR="$PWD/zephyr-sdk"
+```
+
+In Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools --install-dir "$PWD\zephyr-sdk"
+$env:ZEPHYR_SDK_INSTALL_DIR = "$PWD\zephyr-sdk"
 ```
 
 Select the alp-sdk checkout with `--sdk-root` when you build:
@@ -318,15 +362,21 @@ keeps working alongside the studio-generated code.  See
 
 ## 3. Set up a Zephyr workspace
 
+**`tan bootstrap` does everything in this section. If you ran it, go to
+section 4.**  The steps below set the workspace up by hand; the last one
+adds the toolchain.
+
 The SDK is a Zephyr **module** — your build pulls Zephyr,
 modules, and the SDK in one go via `west`.  The steps use a virtual
 environment, because a system-wide `pip3 install` is refused on
-Ubuntu 24.04 and with Homebrew's Python (see §1):
+Ubuntu 24.04 and with Homebrew's Python (see §1).  In Windows PowerShell,
+create it with `python -m venv .venv` and activate it with
+`.venv\Scripts\Activate.ps1`:
 
 ```bash
 mkdir alp-workspace && cd alp-workspace
-python3 -m venv .venv         # Windows PowerShell: python -m venv .venv
-source .venv/bin/activate     # Windows PowerShell: .venv\Scripts\Activate.ps1
+python3 -m venv .venv
+source .venv/bin/activate
 pip install west
 west init -m https://github.com/alplabai/alp-sdk
 west update --narrow -o=--depth=1
@@ -351,7 +401,8 @@ saves ~30 GB of unrelated git history.
 
 The steps above get you Zephyr itself, not a cross toolchain — every
 example below targets a real SoM, so install the Zephyr SDK's
-`arm-zephyr-eabi` too (one-time, still from `alp-workspace`):
+`arm-zephyr-eabi` too (one-time, still from `alp-workspace` with the
+virtual environment active; section 1 has the PowerShell form):
 
 ```bash
 west sdk install --gnu-toolchains arm-zephyr-eabi --no-hosttools \
@@ -483,11 +534,12 @@ for ex in peripheral-io/pwm-led-fade peripheral-io/adc-voltmeter \
           peripheral-io/can-loopback peripheral-io/qenc-readout \
           power-timing/counter-alarm power-timing/rtc-clock \
           power-timing/wdt-feed audio/i2s-tone; do
-    # --sdk-root applies to this invocation, so the loop needs no persistent
-    # per-project pointer.
     tan build --sdk-root "$PWD/alp-sdk" --project alp-sdk/examples/$ex
 done
 ```
+
+`--sdk-root` applies to each invocation, so the loop needs no persistent
+per-project pointer.
 
 On `native_sim` most peripherals don't have emul controllers
 (only I²C / SPI / GPIO / UART do).  The examples that target
@@ -519,9 +571,11 @@ whether it's compatible — run this from *your project's* directory
 appears when `doctor` is run where it can find that `board.yaml`:
 
 ```bash
-cd <your-project-dir>   # contains the board.yaml you just edited
-tan doctor               # a "libraries" line reports tier + licence + fit
+cd <your-project-dir>
+tan doctor
 ```
+
+The `libraries` line reports each library's tier, licence and fit.
 
 `doctor`'s library check only handles the bare-string `libraries: [name,
 ...]` form shown above today; the dict form (`- name: lvgl` / `cores:
@@ -616,13 +670,12 @@ install yourself before building with Clang:
 2. Check the archive against the row's `sha256` before extracting it,
    and stop if they differ:
 
-   ```bash
-   sha256sum toolchain_llvm_linux-x86_64.tar.xz            # Linux
-   shasum -a 256 toolchain_llvm_macos-aarch64.tar.xz       # macOS
-   ```
-   ```powershell
-   Get-FileHash -Algorithm SHA256 toolchain_llvm_windows-x86_64.7z   # Windows
-   ```
+   | Host    | Command                                                           |
+   |---------|-------------------------------------------------------------------|
+   | Linux   | `sha256sum toolchain_llvm_linux-x86_64.tar.xz`                    |
+   | macOS   | `shasum -a 256 toolchain_llvm_macos-aarch64.tar.xz`               |
+   | Windows | `Get-FileHash -Algorithm SHA256 toolchain_llvm_windows-x86_64.7z` |
+
 3. Extract it in the SDK root so the result is `<sdk>/llvm/` next to
    `<sdk>/gnu/`, for example
    `tar -xJf toolchain_llvm_linux-x86_64.tar.xz -C "$ZEPHYR_SDK_INSTALL_DIR"`
@@ -810,11 +863,11 @@ opt-in:
 
 ```bash
 west update --group-filter +vendor-sdks
-ls modules/                       # hal/alif/ (always)
-ls modules/vendors/                # rzv-fsp/ (group-on)
-ls modules/drivers/                # dave2d/ (group-on)
-ls modules/lib/                    # aipl/ (group-on)
 ```
+
+`modules/hal/alif/` is always there. The group adds
+`modules/vendors/rzv-fsp/`, `modules/drivers/dave2d/` and
+`modules/lib/aipl/`.
 
 For Renesas the `vendor-sdks` pin (`rzv-fsp`)
 duplicates `hal_renesas` --

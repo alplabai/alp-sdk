@@ -350,7 +350,7 @@ def test_the_west_steps_that_had_no_protection_are_covered():
     `test_the_four_steps_that_failed_on_2026_08_12_are_covered` exists above.
 
     Without this, all three rules above pass vacuously the day someone deletes
-    the last west step, and nothing records that these five ever needed it.
+    the last west step, and nothing records that these steps ever needed it.
     """
     # (workflow, the command that identifies the step, needs the git knobs?)
     expected = [
@@ -359,7 +359,6 @@ def test_the_west_steps_that_had_no_protection_are_covered():
         ("nightly-extras-tier1-pins.yml", "west init -l .", True),
         # python-requests, not git: retry required, git knobs meaningless.
         ("pr-twister.yml", "west sdk install --gnu-toolchains arm-zephyr-eabi", False),
-        ("onramp-clean-container.yml", "west sdk install --gnu-toolchains arm-zephyr-eabi", False),
     ]
     for name, needle, needs_git_knobs in expected:
         wf = next((w for w in WORKFLOWS if w.name == name), None)
