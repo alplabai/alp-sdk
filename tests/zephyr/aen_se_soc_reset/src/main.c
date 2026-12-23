@@ -9,30 +9,69 @@
  *   west build -p -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
  *     tests/zephyr/aen_se_soc_reset -- -DCONFIG_BENCH_MODE_THREAD=y
  *
- * CONFIG_BENCH_MODE_...   UART  what it does                        expected
- *   SILENT       (R4)     S     times an attempt, silent SE         no restart
- *   THREAD       (R1)     T     request from a thread               restart
- *   NMI_CONTROL           C     NMI, no request                     NO restart
- *   NMI_BUSY     (R2a)    B     NMI over a busy loop                restart
- *   NMI_LOCKED   (R2b)    L     NMI over irq_lock()                 restart
- *   NMI_SE       (R3)     E     NMI in one state of an SE call:     restart
- *                               CONFIG_BENCH_SE_STATE_UNREAD, _NO_ANSWER,
- *                               _ANSWER or _ACCESS_ONLY
- *   EAGAIN       (R5)     G     posts, drops the access request     the point
- *   SYS_REBOOT   (R6)     R     sys_reboot() -> sys_arch_reboot()   restart
+ * CONFIG_BENCH_...      letter  what it does                   restart  1st char
+ *   MODE_SILENT      (R4)  S  times an attempt, silent SE     no       none
+ *   MODE_THREAD      (R1)  T  request from a thread           yes      0 4
+ *   MODE_NMI_CONTROL       C  NMI, no request                 NO       none
+ *   MODE_NMI_BUSY    (R2a) B  NMI over a busy loop            yes      0 4
+ *   MODE_NMI_LOCKED  (R2b) L  NMI over irq_lock()             yes      0 4
+ *   MODE_NMI_SE      (R3)     NMI in one state of an SE call:
+ *     SE_STATE_UNREAD      a  SE has not read the word        yes, 5 s S W
+ *     SE_STATE_NO_ANSWER   b  SE has read it, not answered    yes      2 6
+ *     SE_STATE_ANSWER      c  the answer waits                yes      8 : < >
+ *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
+ *   MODE_EAGAIN      (R5)  G  posts and does not wait         yes      @ D
+ *   MODE_SYS_REBOOT  (R6)  R  sys_reboot(), sys_arch_reboot() yes      0 4
+ *
+ * PASS for "yes": the WHOLE chip restarts. The other M55 AND the A32 boot again;
+ * a restart of this core alone is a fail. Control: watch it for 60 s; nothing
+ * may restart.
  *
  * Load the image into RAM and detach the debugger within
  * CONFIG_BENCH_START_DELAY_MS.
  *
- * Output:
- *  - UART5, 115200 8N1: "SE3273 <letter><phase>" before each phase, the last
- *    one just before the first attempt. The time from there to the boot
- *    messages tells which phase caused the restart. R3 prints '?' when it finds
- *    its state and '-' when the state was gone again.
- *  - ram_console_buf over SWD: the text.
- *  - bench_rec over SWD: struct bench_record below. The first word is
- *    BENCH_MAGIC. A restart ends the program, so it is only there if the chip
- *    did not restart.
+ * Output on UART5, 115200 8N1:
+ *  - "SE3273 <letter><phase> d<0|1>" before each phase, the last one just before
+ *    the first attempt. The time from there to the boot messages tells which
+ *    phase caused the restart. d is bit 0 of DHCSR: d1 means that a debugger is
+ *    still attached, or has left without switching debug off. A pass needs d0
+ *    in the last marker.
+ *  - R3: '?' when it finds its state, '-' when the state was gone again.
+ *  - One character per attempt, directly after the post: '0' + a number.
+ *      bit 0  send CH_ST was not 0 (a word was unread)  } read directly
+ *      bit 1  ACCESS_REQUEST was up                     } before the post
+ *      bit 2  ACCESS_READY was up                       }
+ *      bit 3  receive CH_ST was not 0 (an answer waits) }
+ *      bits 5:4  what the post returned: 0 is 0, 1 -EAGAIN, 2 -EBUSY, 3 other
+ *
+ * A run counts only if the first character is there and is one of those in the
+ * table. The table is for a post that returns 0. With -EAGAIN (the SE needs
+ * longer than the ack wait) the state is the same and the character is 0x10
+ * higher; that counts too: '@' 'D' for '0' '4', 'B' 'F' for '2' '6', 'H' 'J' 'L'
+ * 'N' for '8' ':' '<' '>'. Not in R5: a '0' or '4' there means that the SE was
+ * quicker than the program, so the run tested nothing.
+ *
+ * R3a: the first attempt must return -EBUSY, so the restart comes with the
+ * second one, about CONFIG_BENCH_RETRY_WAIT_MS after the '?'.
+ *
+ * If the chip restarts but the first character is missing in R1 as well, the SE
+ * is quicker than the UART (87 us per character). Report that; do not count it.
+ *
+ * Without UART5 the runs of R3 and R5 prove nothing. So first run SILENT and
+ * see "SE3273 S1" arrive. If it does not, look over SWD: bench_rec.magic wrong
+ * means that this image does not run (stack pointer not set from the vector
+ * table, or the program in flash took the core back); magic right means that
+ * the wiring or the port is wrong.
+ *
+ * Output over SWD, only if the chip did not restart:
+ *  - ram_console_buf: the text.
+ *  - bench_rec: struct bench_record below. The first word is BENCH_MAGIC.
+ *    R3: misses equal to CONFIG_BENCH_MAX_MISSES (20000) means that the state
+ *    was never met: "not tested", neither pass nor fail.
+ *
+ * CONFIG_BENCH_DIRECT=y calls alp_se_soc_reset_try() itself, with the mailboxes
+ * from the devicetree and without the characters. One THREAD run per core with
+ * it covers that lookup.
  *
  * Recovery: nothing here writes to flash, so a restart or a power cycle brings
  * the board back to its programs in flash. Every path ends in a busy loop, in
@@ -76,8 +115,8 @@ enum bench_phase {
 	PHASE_ARMED         = 2,  /* watchdog runs, thread does its part */
 	PHASE_NMI           = 3,  /* in the NMI, no request made yet */
 	PHASE_REQUEST       = 4,  /* normal attempts */
-	PHASE_POSTED        = 5,  /* R5: posted, access request dropped */
-	PHASE_ACCESS_RAISED = 6,  /* R5: access request raised again by hand */
+	PHASE_POSTED        = 5,  /* R5: posted without a wait */
+	PHASE_ACCESS_RAISED = 6,  /* R5: access request raised by hand */
 	PHASE_SYS_REBOOT    = 7,  /* R6: about to call sys_reboot() */
 	PHASE_END           = 8,  /* ran to the end without a restart */
 	PHASE_ERROR         = 9,  /* set-up error, see last_ret */
@@ -104,9 +143,10 @@ struct bench_record {
 	uint32_t answers; /* words found by the answer wait */
 	uint32_t answer_word;
 	uint32_t hdr_error_code;
-	/* Mailbox state just before the first attempt, and after the last. */
+	/* Mailbox state just before the first post, and after the last attempt. */
 	uint32_t before_tx_ch_st;
 	uint32_t before_access_request;
+	uint32_t before_access_ready;
 	uint32_t before_rx_ch_st;
 	uint32_t after_tx_ch_st;
 	/* NMI modes. */
@@ -171,6 +211,9 @@ static void marker(enum bench_phase phase)
 	}
 	put_char((char)bench_rec.mode);
 	put_char((char)('0' + phase));
+	put_char(' ');
+	put_char('d');
+	put_char((DCB->DHCSR & DCB_DHCSR_C_DEBUGEN_Msk) != 0U ? '1' : '0');
 	put_char('\r');
 	put_char('\n');
 	spin_us(2000); /* let the last characters leave the UART */
@@ -178,18 +221,49 @@ static void marker(enum bench_phase phase)
 
 /* ---- The request, through devices that record what passes ---- */
 
-static bool                       drop_access_at_once;
+static bool                       no_ack_wait;
 static volatile service_header_t *message;
+
+/* The character of the file header. */
+static char attempt_char(uint32_t tx, uint32_t request, uint32_t ready, uint32_t rx, int ret)
+{
+	uint32_t bits = (tx != 0U ? BIT(0) : 0U) | ((request & MHU_ACC_REQ) != 0U ? BIT(1) : 0U) |
+	                ((ready & MHU_ACC_RDY) != 0U ? BIT(2) : 0U) | (rx != 0U ? BIT(3) : 0U);
+	uint32_t code = ret == 0 ? 0U : ret == -EAGAIN ? 1U : ret == -EBUSY ? 2U : 3U;
+
+	return (char)('0' + (code << 4 | bits));
+}
 
 static int
 rec_poll_out(const struct device *dev, uint32_t id, const void *data, int size, k_timeout_t timeout)
 {
+	uint32_t tx;
+	uint32_t request;
+	uint32_t ready;
+	uint32_t rx;
+	int      ret;
+
 	ARG_UNUSED(dev);
 	message = (volatile service_header_t *)global_to_local((void *)*(const uint32_t *)data);
-	/* With no wait the driver posts the word, clears ACCESS_REQUEST in the
-	 * next instructions and returns -EAGAIN. */
-	return ipm_poll_out(
-	    DEVICE_DT_GET(TX_NODE), id, data, size, drop_access_at_once ? K_NO_WAIT : timeout);
+	if (no_ack_wait) {
+		timeout = K_NO_WAIT;
+	}
+
+	/* Nothing between these reads and the post: the SE goes on meanwhile. */
+	tx      = TX_REGS->CHANNEL[0].CH_ST;
+	request = TX_REGS->ACCESS_REQUEST;
+	ready   = TX_REGS->ACCESS_READY;
+	rx      = RX_REGS->CHANNEL[0].CH_ST;
+	ret     = ipm_poll_out(DEVICE_DT_GET(TX_NODE), id, data, size, timeout);
+	put_char(attempt_char(tx, request, ready, rx, ret));
+
+	if (bench_rec.attempts == 0U) {
+		bench_rec.before_tx_ch_st       = tx;
+		bench_rec.before_access_request = request;
+		bench_rec.before_access_ready   = ready;
+		bench_rec.before_rx_ch_st       = rx;
+	}
+	return ret;
 }
 
 static int
@@ -222,15 +296,11 @@ static int attempt(void)
 	int      ret;
 
 	if (bench_rec.attempts == 0U) {
-		bench_rec.before_tx_ch_st       = TX_REGS->CHANNEL[0].CH_ST;
-		bench_rec.before_access_request = TX_REGS->ACCESS_REQUEST;
-		bench_rec.before_rx_ch_st       = RX_REGS->CHANNEL[0].CH_ST;
-		bench_rec.dhcsr                 = DCB->DHCSR;
+		bench_rec.dhcsr = DCB->DHCSR;
 	}
 
 	start = cycles_start();
-	if (IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)) {
-		/* The one mode that takes the devices from the devicetree. */
+	if (IS_ENABLED(CONFIG_BENCH_DIRECT)) {
 		ret = alp_se_soc_reset_try();
 	} else {
 		ret = alp_se_soc_reset_try_on(&rec_dev, &rec_dev);
@@ -431,25 +501,30 @@ K_THREAD_DEFINE(spinner_tid,
 /* ---- R5 ---- */
 
 /*
- * On an ack timeout the MHUv2 driver drops ACCESS_REQUEST although the SE has
- * not read the word, and a retry returns -EBUSY before it raises it again. Does
- * the SE still read the word? The phase in which the chip restarts answers it:
- *   5  yes, dropping it does no harm
- *   6  only after the access request is raised again: the driver must keep it
- *   4  only after normal attempts
+ * Regression check for the driver: on an ack timeout it has to leave
+ * ACCESS_REQUEST raised, so that the SE still reads the word. With no wait at
+ * all the timeout comes directly after the post. The phase in which the chip
+ * restarts gives the result:
+ *   5 or 6  pass: the SE read the word that was posted once
+ *   4       fail: it took normal attempts
+ * A run counts only with '@' or 'D' as its first character: the driver returned
+ * -EAGAIN. If it returned 0, the SE had read the word before the driver looked.
  */
 static FUNC_NORETURN void run_eagain(void)
 {
 	marker(PHASE_POSTED);
-	drop_access_at_once = true;
+	no_ack_wait = true;
 	(void)attempt();
-	drop_access_at_once = false;
-	printk("R5: ret %d (want %d), CH_ST 0x%08x after the attempt\n",
+	no_ack_wait = false;
+	printk("R5: ret %d (want %d), CH_ST 0x%08x, ACCESS_REQUEST %u (want 1 while CH_ST is not 0)\n",
 	       bench_rec.last_ret,
 	       -EAGAIN,
-	       TX_REGS->CHANNEL[0].CH_ST);
+	       TX_REGS->CHANNEL[0].CH_ST,
+	       TX_REGS->ACCESS_REQUEST);
 	spin_us(CONFIG_BENCH_RETRY_WAIT_MS * 1000U);
-	printk("R5: no restart, CH_ST 0x%08x\n", TX_REGS->CHANNEL[0].CH_ST);
+	printk("R5: no restart, CH_ST 0x%08x, ACCESS_REQUEST %u\n",
+	       TX_REGS->CHANNEL[0].CH_ST,
+	       TX_REGS->ACCESS_REQUEST);
 
 	marker(PHASE_ACCESS_RAISED);
 	TX_REGS->ACCESS_REQUEST = MHU_ACC_REQ;
@@ -566,14 +641,17 @@ static FUNC_NORETURN void run_silent(void)
 
 static char mode_letter(void)
 {
-	return IS_ENABLED(CONFIG_BENCH_MODE_THREAD)        ? 'T'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_CONTROL) ? 'C'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_BUSY)    ? 'B'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_LOCKED)  ? 'L'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_SE)      ? 'E'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)      ? 'G'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)  ? 'R'
-	                                                   : 'S';
+	return IS_ENABLED(CONFIG_BENCH_MODE_THREAD)            ? 'T'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_CONTROL)     ? 'C'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_BUSY)        ? 'B'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_LOCKED)      ? 'L'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)      ? 'a'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_NO_ANSWER)   ? 'b'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)      ? 'c'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY) ? 'd'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)          ? 'G'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)      ? 'R'
+	                                                       : 'S';
 }
 
 int main(void)

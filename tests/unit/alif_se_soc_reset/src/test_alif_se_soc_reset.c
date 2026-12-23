@@ -192,6 +192,15 @@ ZTEST(alif_se_soc_reset, test_posted_but_not_read)
 	f.out_ret = -EAGAIN;
 	zassert_equal(alp_se_soc_reset_try(), -EAGAIN);
 	zassert_equal(f.in_calls, 1);
+
+	/* The next attempts find our own word unread. The SE can read the
+	 * request at any moment, so the buffer has to stay complete. */
+	f.busy_left = 2;
+	for (int i = 0; i < 2; i++) {
+		zassert_equal(alp_se_soc_reset_try(), -EBUSY);
+		assert_request();
+		zassert_equal(reset_msg.hdr.hdr_service_id, SERVICE_BOOT_RESET_SOC);
+	}
 }
 
 ZTEST(alif_se_soc_reset, test_old_answer_is_drained_and_is_not_success)
