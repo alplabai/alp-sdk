@@ -177,6 +177,9 @@ ZTEST(alp_wdt_cmsdk, test_disable_in_a_late_callback_works)
 	zassert_equal(_expiries, 1, "and must not call back");
 }
 
+/* Tests the backend only.  An application must not do this: wdt.h forbids
+ * alp_wdt_close() in on_expire, because it can wait for the interrupted thread.
+ * Here no thread uses the handle meanwhile. */
 static void _overrun_then_reopen(alp_wdt_t *wdt, void *user)
 {
 	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);

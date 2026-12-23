@@ -766,14 +766,20 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine, uint32_t
 /* Which offsets of the fine sweep were really reached. */
 static uint8_t reached[2 * FINE_MAX_OFFSETS];
 
+/* Opens after which CTRL did not fit the mode; one is enough to fail the step. */
+static uint32_t wrong_ctrl;
+
 /* Step d or l.  With ALP_WDT_RESET_SOC there is no on_expire; nmi_entry() counts
  * and clears the expiries in its place. */
 static alp_wdt_t *open_for_sweep(void)
 {
-	return open_wdt(IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC) ? ALP_WDT_RESET_SOC
-	                                                      : ALP_WDT_INTERRUPT_ONLY,
-	                SWEEP_MS,
-	                on_expire);
+	const bool soc = IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC);
+	alp_wdt_t *wdt =
+	    open_wdt(soc ? ALP_WDT_RESET_SOC : ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+	const uint32_t want = soc ? BIT_MASK(2) : BIT(0); /* the reset request on or off */
+
+	if (wdt != NULL && (sys_read32(WDOGCTRL) & BIT_MASK(2)) != want) wrong_ctrl++;
+	return wdt;
 }
 
 /* After a bad try: the watchdog, started again if the try has disabled it, has
@@ -918,6 +924,18 @@ static void race(enum step step)
 			ok = false;
 		}
 	}
+	if (wdt != NULL) {
+		/* The last try was a bad one, so the watchdog runs again.  Stop it: after
+		 * `done` a debugger may halt the core.  The feed keeps the disable away
+		 * from the deadline. */
+		(void)alp_wdt_feed(wdt);
+		if (alp_wdt_disable(wdt) != ALP_OK) ok = false;
+		alp_wdt_close(wdt);
+	}
+	if (wrong_ctrl != 0u) {
+		printk("[wdt] d CTRL was wrong after %u opens\n", wrong_ctrl);
+		ok = false;
+	}
 	for (uint32_t op = 0u; op < ARRAY_SIZE(rec.d); op++) {
 		bad += rec.d[op].bad;
 		both += rec.d[op].both;
@@ -941,9 +959,9 @@ static void race(enum step step)
 	/* A bad try is wanted here: it is what the SDK has to survive.  The step
 	 * passes when each sweep covered both sides of the deadline, both fine ones
 	 * had bad tries, the next expiry worked after each of them, the handler
-	 * never cleared too late, and no status of 0 came from outside the bad
-	 * tries.  A cycle the fine sweep could not reach is reported in d_fine_gaps
-	 * and is not a failure. */
+	 * never cleared too late, no status of 0 came from outside the bad tries,
+	 * and CTRL fitted the mode after every open.  A cycle the fine sweep could
+	 * not reach is reported in d_fine_gaps and is not a failure. */
 	verdict(step, ok && both == 0u && rec.status_zero == bad);
 }
 

@@ -14,6 +14,7 @@
 #include <zephyr/device.h>
 #include <zephyr/arch/cpu.h>
 #include <zephyr/drivers/watchdog.h>
+#include <zephyr/irq.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 #if defined(CONFIG_WDOG_CMSDK_APB)
@@ -226,9 +227,11 @@ static void _clear_expiry(const struct device *dev, int channel_id)
 /* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
  * that runs longer than the period has the next expiry pending already, and
  * clearing its status would lose that expiry.  Left alone, it is handled as a
- * normal one.  So z_feed() does nothing in a callback.  A disable or a reopen
- * works there, also in a late one: it means to end that expiry, and _cmsdk_nmi()
- * ignores the NMI that is left over. */
+ * normal one.  So z_feed() does nothing in a callback.  A disable works there,
+ * also in a late one: it means to end that expiry, and _cmsdk_nmi() ignores the
+ * NMI that is left over.  This backend allows a reopen there too, but it needs
+ * alp_wdt_close(), which wdt.h forbids in on_expire: it can wait for the
+ * interrupted thread and hang. */
 static volatile bool _in_callback[ARRAY_SIZE(_devs)];
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
@@ -261,8 +264,10 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
  * The first open that gets the watchdog installs it, in every mode, and it
  * stays, because nothing can put the driver's static handler back.  So it
  * replaces an NMI handler of the application, and a later direct user of the
- * Zephyr device gets no callback.  The driver has one instance and also takes
- * the NMI for itself, so neither was ever shared safely. */
+ * Zephyr device gets no callback.  If the last SDK open was an interrupt-only
+ * one, such a user also loses its reset request at the first missed deadline,
+ * because _clear_expiry() switches it off.  The driver has one instance and also
+ * takes the NMI for itself, so neither was ever shared safely. */
 #if defined(CONFIG_WDOG_CMSDK_APB)
 static volatile bool _cmsdk_interrupt_only; /* the mode of the last open */
 
@@ -393,9 +398,20 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		 * failure path with no dedicated status of its own.  Callers
 		 * for whom that residual gap matters should not depend on the
 		 * post-close armed state surviving a later open() attempt on
-		 * the same wdt_id. */
-		_take_nmi(wdt_id); /* this disable may meet the deadline */
+		 * the same wdt_id.
+		 *
+		 * This disable may meet the deadline, so take the NMI first.  If direct
+		 * Zephyr code started the watchdog, _cmsdk_nmi() may not clear its expiry,
+		 * and a deadline between the two calls would keep the core in the handler.
+		 * The lock keeps other threads and interrupts out of that gap.  It does
+		 * not mask the NMI, so the few cycles from the new handler to the write
+		 * that stops the counter remain.  Other drivers do not need the lock, and
+		 * their wdt_disable() might not work under it. */
+		const bool         lock = (_traits[wdt_id].cmsdk_base != 0u);
+		const unsigned int key  = lock ? irq_lock() : 0u;
+		_take_nmi(wdt_id);
 		int disable_rc = wdt_disable(dev);
+		if (lock) irq_unlock(key);
 		if (disable_rc != 0) {
 			return _errno_to_alp(disable_rc);
 		}

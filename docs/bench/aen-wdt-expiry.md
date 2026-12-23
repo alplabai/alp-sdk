@@ -103,8 +103,14 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 190 words there (J-Link: `mem32 <address>, BE`, the count is
-   hexadecimal). Reading does not need a halt. The console text is in `ram_console_buf`.
+   gives the address; read 190 words there **without a halt**:
+   `tan probe read 0x<address> 190 --core m55_he --probe-usb-path <bus-port> --format json`
+   (`m55_hp` for the M55-HP). In J-Link Commander send only `connect`,
+   `mem32 0x<address>, BE` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
+   Wait for the time in the table above before the first read: if the debugger cannot
+   connect, J-Link may reset the chip by itself, and the record is lost. If word 6 (`done`)
+   is still 0, wait and read again. The console text is in `ram_console_buf`; `--ram-console`
+   reads it without a halt after `--wait` seconds.
 5. After a hang (always after control and control2), pulse nRESET or power-cycle before the
    next image: the core is still inside the NMI handler. **Both restart the whole chip**,
    Linux included. If Linux starts again, shut it down again before the next run.
@@ -118,7 +124,14 @@ M55-HE too. A control run that hangs shows that this request does nothing on tha
 the core or the chip restarted instead, driver would do the same. Fast and stopped make no
 such request: they check that it is off first, and if it is on, they fail without the long
 callback. In race_soc the request is on, as in every reset mode, but the program clears each
-missed deadline at once. Only a hang there would lead to a request.
+missed deadline at once. Two things would still lead to a request there: a hang, and a halted
+core.
+
+**Do not halt or reload race_soc before `done` = 1.** The watchdog runs on while the core is
+halted. With a period of 1 ms the reset request comes within 2 ms. A new load halts the core
+too, and so do `scripts/bench/aen/reread.sh` and `tan probe regs`. Read the record as in step
+4 instead. If the run has to be aborted earlier, treat it like a hang, as in step 5: pulse
+nRESET or power-cycle, and load nothing before that. After `done` = 1 the watchdog is off.
 
 **M55-HP: a hang may turn into a restart.** On the M55-HE the reset request did nothing when
 this was measured with a program in RAM. On the M55-HP it may restart the core or the whole
@@ -210,6 +223,8 @@ The step fails if
 - a sweep saw no try in time, or none that expired first: it missed the deadline;
 - a fine sweep had no bad try: it did not test the handler;
 - a next expiry did not work;
+- the watchdog's CTRL bits did not fit the mode after an open: they have to be 1 in step d and
+  3 in step l. The console then says `CTRL was wrong`, and no word of the record shows it;
 - `both` is above 0: a try with a callback and a status of 0, so the handler's own clear came
   too late;
 - `status_zero` is not the sum of the four `bad` counts.
