@@ -322,6 +322,41 @@ ZTEST(alp_wdt_cmsdk, test_an_nmi_without_a_status_is_ignored)
 	zassert_equal(_expiries, 1);
 }
 
+ZTEST(alp_wdt_cmsdk, test_an_nmi_without_a_status_is_ignored_in_reset_mode)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u); /* ALP_WDT_RESET_SOC */
+	alp_wdt_t       *w   = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	(void)alp_wdt_feed(w);
+	fake_wdt_nmi_after_clear(f);
+	(void)alp_wdt_disable(w);
+	fake_wdt_nmi_after_clear(f);
+	alp_wdt_close(w);
+	zassert_equal(f->isr_entries, 2);
+	zassert_equal(f->reboots, 0, "the core would hang");
+}
+
+/* Somebody else has installed a timeout and not started it yet. */
+ZTEST(alp_wdt_cmsdk, test_a_failed_open_leaves_the_nmi_alone)
+{
+	struct fake_wdt       *f       = fake_wdts[0];
+	const alp_wdt_action_t modes[] = { ALP_WDT_RESET_SOC, ALP_WDT_INTERRUPT_ONLY };
+
+	f->installed = FAKE_WDT_CHANNELS;
+	for (size_t i = 0; i < ARRAY_SIZE(modes); i++) {
+		alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+		cfg.on_timeout = modes[i];
+		cfg.on_expire  = _on_expire;
+		cfg.user       = &_expiries;
+		zassert_is_null(alp_wdt_open(&cfg));
+		zassert_equal(alp_last_error(), ALP_ERR_NOMEM);
+		zassert_true(fake_wdt_has_driver_handler());
+	}
+}
+
 /* A reset mode must not get the clearing of ALP_WDT_INTERRUPT_ONLY, also when
  * the SDK's handler is still installed from an earlier open. */
 ZTEST(alp_wdt_cmsdk, test_reset_mode_does_not_clear_the_interrupt)

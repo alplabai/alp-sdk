@@ -72,6 +72,11 @@ bool fake_wdt_irq_pending(const struct fake_wdt *f)
 /* What runs at an NMI.  NULL = the driver's own handler, _cmsdk_isr(). */
 static void (*_nmi_handler)(void);
 
+bool fake_wdt_has_driver_handler(void)
+{
+	return _nmi_handler == NULL;
+}
+
 #ifdef FAKE_WDT_CMSDK
 void z_arm_nmi_set_handler(void (*handler)(void))
 {

@@ -252,13 +252,11 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
  * and calls sys_reboot(), which hangs an E1M-AEN core for good.  This one
  * ignores it: the call was as good as on time (#3273).
  *
- * The first ALP_WDT_INTERRUPT_ONLY open installs it, and it stays, because
- * nothing can put the driver's static handler back.  Two limits follow:
- *   - a watchdog only ever opened with ALP_WDT_RESET_SOC keeps the driver's
- *     handler and its hang;
- *   - it replaces an NMI handler of the application, and a later direct user of
- *     the Zephyr device gets no callback.  The driver has one instance and also
- *     takes the NMI for itself, so neither was ever shared safely. */
+ * The first open that gets the watchdog installs it, in every mode, and it
+ * stays, because nothing can put the driver's static handler back.  So it
+ * replaces an NMI handler of the application, and a later direct user of the
+ * Zephyr device gets no callback.  The driver has one instance and also takes
+ * the NMI for itself, so neither was ever shared safely. */
 #if defined(CONFIG_WDOG_CMSDK_APB)
 static volatile bool _cmsdk_interrupt_only; /* the mode of the last open */
 
@@ -276,7 +274,8 @@ static void _cmsdk_nmi(void)
 }
 #endif
 
-/* Before anything that can disable or start the watchdog. */
+/* Before anything that can disable or start the watchdog, but not before it is
+ * known to be free: an open that fails must leave the NMI alone. */
 static void _take_nmi(uint32_t wdt_id)
 {
 #if defined(CONFIG_WDOG_CMSDK_APB)
@@ -339,7 +338,6 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	if ((cfg->flags & ALP_WDT_PAUSE_IN_SLEEP) != 0u) opts |= WDT_OPT_PAUSE_IN_SLEEP;
 	if ((cfg->flags & ALP_WDT_PAUSE_HALTED_BY_DEBUG) != 0u) opts |= WDT_OPT_PAUSE_HALTED_BY_DBG;
 	if ((opts & _traits[wdt_id].refused_opts) != 0u) return ALP_ERR_NOSUPPORT;
-	if (interrupt_only) _take_nmi(wdt_id);
 	int channel_id;
 	if (_kept[wdt_id].held) {
 		/* A second channel would be started together with the kept one,
@@ -391,6 +389,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		 * post-close armed state surviving a later open() attempt on
 		 * the same wdt_id. */
 		if (_in_late_callback(wdt_id)) return ALP_ERR_BUSY;
+		_take_nmi(wdt_id); /* this disable may meet the deadline */
 		int disable_rc = wdt_disable(dev);
 		if (disable_rc != 0) {
 			return _errno_to_alp(disable_rc);
@@ -406,6 +405,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		return _errno_to_alp(channel_id);
 	}
 	st->channel_id = channel_id;
+	_take_nmi(wdt_id);
 	_set_nmi_mode(wdt_id, interrupt_only);
 	int err = wdt_setup(dev, opts);
 	if (err != 0) {

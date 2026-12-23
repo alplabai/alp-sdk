@@ -53,6 +53,9 @@ void fake_wdt_expire(struct fake_wdt *f);
  * moment: the handler runs and finds 0. */
 void fake_wdt_nmi_after_clear(struct fake_wdt *f);
 
+/* The NMI still goes to the driver's own handler. */
+bool fake_wdt_has_driver_handler(void);
+
 /* The status the CMSDK driver's ISR checks; false for the other fakes. */
 bool fake_wdt_irq_pending(const struct fake_wdt *f);
 
