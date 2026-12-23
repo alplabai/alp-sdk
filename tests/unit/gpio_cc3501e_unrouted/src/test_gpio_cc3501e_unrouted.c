@@ -37,8 +37,9 @@
 ZTEST_SUITE(alp_gpio_cc3501e_unrouted, NULL, NULL, NULL, NULL, NULL);
 
 /* Board-provided unrouted list (this test build's SoM pad map): IO21 is
- * open on AEN r2.  cc3501e_gpio_routes[] stays the WEAK empty default, so
- * every OTHER pin_id falls through to the platform delegate unchanged. */
+ * open on AEN r2.  This suite attaches no bridge, so the one route that
+ * test_gpio_cc3501e_irq.c adds is inactive here and every OTHER pin_id falls
+ * through to the platform delegate unchanged. */
 const uint32_t cc3501e_gpio_unrouted[]     = { ALP_E1M_GPIO_IO21 };
 const size_t   cc3501e_gpio_unrouted_count = 1u;
 
