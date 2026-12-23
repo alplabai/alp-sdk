@@ -92,16 +92,15 @@ typedef struct alp_wdt alp_wdt_t;
  * before it calls this, so an application that stays stuck gets one call
  * per @c timeout_ms and no reset.  There the callback must finish well
  * within @c timeout_ms: a longer one is called again at once and leaves the
- * application no time to run.  It need not feed, and @ref alp_wdt_feed does
- * nothing inside it.  @ref alp_wdt_disable works inside it only until the
- * next deadline; after that it returns @ref ALP_ERR_BUSY and the watchdog
- * keeps running.
+ * application no time to run.  However many deadlines it runs past, it is
+ * called again once for all of them, and the watchdog keeps running.  It need
+ * not feed, and @ref alp_wdt_feed does nothing inside it.
+ * @ref alp_wdt_disable works inside it only until the next deadline; after
+ * that it returns @ref ALP_ERR_BUSY and the watchdog keeps running.
  *
- * @warning On E1M-AEN a callback that runs past two deadlines, so for longer
- *          than twice @c timeout_ms, can stop the watchdog without any error:
- *          this callback is not called again, and the application runs on
- *          without a watchdog.  Measured on the M55-HE with a callback four
- *          times as long as @c timeout_ms (alp-sdk#3273).
+ * On E1M-AEN the first open with @ref ALP_WDT_INTERRUPT_ONLY also installs the
+ * SDK's own NMI handler, for good.  It replaces one the application has set
+ * with Zephyr's `z_arm_nmi_set_handler()`, so do not set one there.
  *
  * Do not close the handle inside @c on_expire; set a flag and close it from
  * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
@@ -268,9 +267,11 @@ alp_wdt_t *alp_wdt_open(const alp_wdt_config_t *cfg);
  *
  * On E1M-AEN a call inside @c on_expire does nothing and returns ALP_OK.
  *
- * @warning On E1M-AEN, for now, a thread that feeds within a few clock cycles
- *          of the deadline can stop the core (alp-sdk#3273).  Feed well before
- *          the deadline.
+ * On E1M-AEN under @ref ALP_WDT_INTERRUPT_ONLY, a feed within a few clock
+ * cycles of the deadline counts as in time: @c on_expire is not called.
+ *
+ * @warning On E1M-AEN under @ref ALP_WDT_RESET_SOC, for now, such a feed can
+ *          stop the core (alp-sdk#3273).  Feed well before the deadline.
  *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
@@ -287,10 +288,10 @@ alp_status_t alp_wdt_feed(alp_wdt_t *wdt);
  * On E1M-AEN a call inside an @c on_expire that has run past the next deadline
  * returns ALP_ERR_BUSY and leaves the watchdog running.
  *
- * @warning On E1M-AEN, for now, a thread that disables the watchdog within a
- *          few clock cycles of the deadline can stop the core (alp-sdk#3273).
- *          Disable well before the deadline, for example right after a feed
- *          that was itself on time.
+ * @warning On E1M-AEN under @ref ALP_WDT_RESET_SOC, for now, a thread that
+ *          disables the watchdog within a few clock cycles of the deadline can
+ *          stop the core (alp-sdk#3273).  Disable well before the deadline, for
+ *          example right after a feed that was itself on time.
  *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK on success;
@@ -331,8 +332,8 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  *     do not and arm a reset regardless of the requested mode -- e.g.
  *     the CMSDK APB watchdog of E1M-AEN stores the flags but never
  *     reads them back, and always asks for a reset at the second
- *     expiry in a row.  There the SDK clears the first expiry itself,
- *     also after close(), so the second is not reached and the core
+ *     expiry in a row.  There the SDK switches that request off and
+ *     clears each expiry itself, also after close(), so the core
  *     keeps running.  For other drivers the SDK only forwards the
  *     request and cannot make a driver honour a flag it ignores.
  *     A caller for whom the post-close window (silent @c on_expire loss, and on
