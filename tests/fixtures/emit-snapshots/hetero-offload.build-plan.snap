@@ -3,9 +3,9 @@
   "planPathMode": "tokened",
   "deferredPlaceholders": [],
   "generatedBy": "scripts/alp_orchestrate.py",
-  "sdkVersion": "0.19.0-rc1",
+  "sdkVersion": "0.19.0-rc2",
   "sdkCommit": "<SDK_COMMIT>",
-  "boardYaml": "examples/multicore/heterogeneous-offload/board.yaml",
+  "boardYaml": "${PROJECT_ROOT}/board.yaml",
   "sku": "E1M-V2N101",
   "buildRoot": "build",
   "executionPolicy": {
@@ -119,7 +119,7 @@
           "${PROJECT_ROOT}/m33_sm",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m33_sm-zephyr/alp.conf",
+          "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m33_sm-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
           "-DALP_PSA_KEY_SLOTS="
         ],

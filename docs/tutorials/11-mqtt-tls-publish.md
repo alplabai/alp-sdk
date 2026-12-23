@@ -92,7 +92,13 @@ backend.
    the work here minimal (copy what you need, signal a worker thread). */
 static void on_control(const char *topic, const uint8_t *payload,
                        size_t len, void *user) {
-    (void)user;
+    alp_mqtt_t *m = *(alp_mqtt_t **)user;
+    size_t full = alp_mqtt_message_size(m);
+    if (len < full) {
+        /* Larger than the receive buffer: only the first part is here. */
+        fprintf(stderr, "ignored %s: got %zu of %zu bytes\n", topic, len, full);
+        return;
+    }
     printf("rx %.*s on %s\n", (int)len, (const char *)payload, topic);
 }
 
@@ -121,7 +127,7 @@ int main(void) {
     }
     printf("mqtt connected\n");
 
-    alp_mqtt_subscribe(m, "alp/control/#", ALP_MQTT_QOS_1, on_control, NULL);
+    alp_mqtt_subscribe(m, "alp/control/#", ALP_MQTT_QOS_1, on_control, &m);
 
     int counter = 0;
     while (1) {
@@ -136,6 +142,11 @@ int main(void) {
     }
 }
 ```
+
+The size check in `on_control` matters on Zephyr, where a message larger
+than `CONFIG_ALP_SDK_MQTT_BUF_SIZE` (256 bytes by default) arrives
+truncated.  The Linux backend always delivers the whole message, so there
+the check never fires; keeping it makes the callback portable.
 
 ## 4. `board.yaml` for Yocto
 

@@ -95,7 +95,6 @@
  * no automated coverage anywhere in this tree.
  */
 
-#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -103,6 +102,7 @@
 #include <alp/ext/alif/storage.h>
 #include <alp/storage.h>
 
+#include "alif_se_rc.h"
 #include "alp_slot_claim.h"
 #include "backends/storage/storage_ops.h"
 
@@ -123,28 +123,6 @@ static bool _is_alif_backend(const alp_storage_t *s)
 }
 
 #if defined(CONFIG_ALP_SDK_STORAGE_ALIF_SECAES)
-
-/* se_service_send_request() returns 0 on a completed transport
- * round-trip, a negative errno for the transport (-EAGAIN timeout,
- * -EBUSY SE busy, -EINVAL bad arg), or never a positive value -- the
- * SE's own verdict lands in the packet's header.hdr_error_code /
- * resp_error_code fields instead, both checked separately by the
- * caller. */
-static alp_status_t se_rc_to_alp(int rc)
-{
-	if (rc == 0) {
-		return ALP_OK;
-	}
-	switch (rc) {
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		return ALP_ERR_IO;
-	}
-}
 
 /*
  * Build the OSPI write-key request packet, send it, and read back BOTH

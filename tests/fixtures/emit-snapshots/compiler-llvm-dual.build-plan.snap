@@ -3,9 +3,9 @@
   "planPathMode": "tokened",
   "deferredPlaceholders": [],
   "generatedBy": "scripts/alp_orchestrate.py",
-  "sdkVersion": "0.19.0-rc1",
+  "sdkVersion": "0.19.0-rc2",
   "sdkCommit": "<SDK_COMMIT>",
-  "boardYaml": "tests/fixtures/compiler-llvm-dual/board.yaml",
+  "boardYaml": "${PROJECT_ROOT}/board.yaml",
   "sku": "E1M-AEN801",
   "buildRoot": "build",
   "executionPolicy": {
@@ -76,7 +76,7 @@
           "${SDK_ROOT}/examples/multicore/mproc-mailbox/peer",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_he-zephyr/alp.conf",
+          "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m55_he-zephyr/alp.conf",
           "-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm",
           "-DALP_REQUESTED_COMPILER=llvm",
           "-DALP_PSA_KEY_SLOTS="
@@ -157,7 +157,7 @@
           "${SDK_ROOT}/examples/multicore/mproc-mailbox",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_hp-zephyr/alp.conf",
+          "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m55_hp-zephyr/alp.conf",
           "-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm",
           "-DALP_REQUESTED_COMPILER=llvm",
           "-DALP_PSA_KEY_SLOTS="

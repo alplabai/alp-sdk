@@ -130,7 +130,7 @@ def test_baremetal_artifacts_describe_what_the_slice_produces(
 
     args = slice_["command"]["args"]
     assert "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" in args
-    # Absolute + ${PROJECT_ROOT}-tokened (#865/#596): CMake resolves a
+    # Absolute + ${BUILD_ROOT}-tokened (#3223): CMake resolves a
     # RELATIVE runtime-output dir against each target's own
     # CMAKE_CURRENT_BINARY_DIR, scattering a multi-subdirectory app's
     # outputs instead of pinning them where `outputDir` claims.
@@ -141,7 +141,7 @@ def test_baremetal_artifacts_describe_what_the_slice_produces(
     # `<buildDir>/output` while the binary sat in `output/Debug/`.
     # CMake suppresses that append when a generator expression is used.
     assert ("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY="
-            "$<1:${PROJECT_ROOT}/build/m55_hp-baremetal/output>") in args
+            "$<1:${BUILD_ROOT}/m55_hp-baremetal/output>") in args
 
 
 def test_baremetal_artifacts_do_not_promise_a_compile_database(
@@ -287,7 +287,7 @@ def test_baremetal_compile_guards_reach_the_preprocessor(
     # against the SOURCE dir of the project() that pulls it in (the app's
     # tree), not against the slice's build dir.
     assert ("-DCMAKE_PROJECT_INCLUDE="
-            "${PROJECT_ROOT}/build/m55_hp-baremetal/alp-baremetal.cmake") \
+            "${BUILD_ROOT}/m55_hp-baremetal/alp-baremetal.cmake") \
         in slice_["command"]["args"]
 
 
@@ -356,6 +356,7 @@ def test_baremetal_plan_actually_produces_a_binary(tmp_path: Path) -> None:
 
     def detoken(tok: str) -> str:
         return (tok.replace("${PROJECT_ROOT}", str(tmp_path))
+                   .replace("${BUILD_ROOT}", (tmp_path / "build").as_posix())
                    .replace("${SDK_ROOT}", str(REPO)))
 
     # The consumer's materialise step: byte-write every artefact contents.
@@ -446,6 +447,7 @@ def test_an_empty_output_dir_does_not_mean_the_slice_built_nothing(
 
     def detoken(tok: str) -> str:
         return (tok.replace("${PROJECT_ROOT}", str(tmp_path))
+                   .replace("${BUILD_ROOT}", (tmp_path / "build").as_posix())
                    .replace("${SDK_ROOT}", str(REPO)))
 
     for art in slice_["configArtefacts"]:

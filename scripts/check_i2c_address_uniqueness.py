@@ -60,6 +60,11 @@ green without linking an open issue is the exact failure mode this gate
 exists to prevent; see check_slot_claim_atomic.py's ALLOWLIST for the same
 convention.
 
+An allowlisted collision is not silent: each run prints it as a ``NOTE:``
+line with its reason. An entry that matches no collision any more (the strap
+was fixed, the file was renamed, the key has a typo) fails the check, so the
+entry cannot stay behind and excuse a later collision (#3246).
+
 Run locally:
 
     python3 scripts/check_i2c_address_uniqueness.py
@@ -101,9 +106,9 @@ from typing import Any
 
 import yaml
 
-# (repo-relative file, bus id, "0xNN" 7-bit address) -> why this collision is
-# real hardware ambiguity, not a bug in the gate. Each entry must name the
-# tracking issue -- see the module docstring.
+# (repo-relative file, bus id, "0xNN" 7-bit address) -> (sorted claimant
+# labels, why this collision is real hardware ambiguity and not a bug in the
+# gate). The reason must name the tracking issue -- see the module docstring.
 ALLOWLIST: dict[tuple[str, str, str], tuple[tuple[str, ...], str]] = {}
 
 # Synthetic bus id for metadata/boards/*.yaml's top-level i2c_devices: block
@@ -275,10 +280,16 @@ def _merge(*groups: dict[str, list[_Claim]]) -> dict[str, list[_Claim]]:
     return merged
 
 
-def find_problems(root: Path) -> list[str]:
+def find_problems(root: Path, notes: list[str] | None = None,
+                  collisions: set[tuple[str, str, str]] | None = None,
+                  ) -> list[str]:
     """Return one message per address claimed more than once on the same
     declared bus, across every metadata/e1m_modules and metadata/boards
-    YAML -- empty when every declared address is unique on its bus."""
+    YAML -- empty when every declared address is unique on its bus.
+
+    Appends one line per allowlisted collision to @p notes, and adds the
+    ALLOWLIST key of every collision found, excused or not, to
+    @p collisions (the input of find_stale_waivers())."""
     problems: list[str] = []
     malformed: list[str] = []
 
@@ -323,6 +334,8 @@ def find_problems(root: Path) -> list[str]:
                 if len(labels) < 2:
                     continue
                 addr_label = _addr_label(addr)
+                if collisions is not None:
+                    collisions.add((rel, bus, addr_label))
                 excused = ALLOWLIST.get((rel, bus, addr_label))
                 # An ALLOWLIST entry excuses ONE known set of claimants, not
                 # the address forever: it pins exactly who is colliding. A
@@ -336,6 +349,13 @@ def find_problems(root: Path) -> list[str]:
                 # excused slipped through silently. That is the same hole the
                 # per-address allowlist exists to avoid, one level down.
                 if excused and excused[0] == tuple(sorted(labels)):
+                    if notes is not None:
+                        notes.append(
+                            f"NOTE: {rel}: bus '{bus}' address {addr_label} "
+                            f"is claimed by {len(labels)} devices "
+                            f"({', '.join(labels)}) -- allowlisted: "
+                            f"{excused[1]}"
+                        )
                     continue
                 problems.append(
                     f"{rel}: bus '{bus}' address {addr_label} is claimed by "
@@ -348,6 +368,19 @@ def find_problems(root: Path) -> list[str]:
                     f"{Path(__file__).name} naming the tracking issue."
                 )
     return problems
+
+
+def find_stale_waivers(collisions: set[tuple[str, str, str]]) -> list[str]:
+    """One message per ALLOWLIST entry that matches none of the
+    @p collisions find_problems() collected. An entry whose collision still
+    exists with other claimants is not stale: find_problems() reports it."""
+    return [
+        f"{rel}: ALLOWLIST entry for bus '{bus}' address {addr_label} is "
+        f"stale -- no such collision exists ({ALLOWLIST[rel, bus, addr_label][1]}). "
+        f"Remove the entry from ALLOWLIST in {Path(__file__).name}, or "
+        f"correct its key."
+        for rel, bus, addr_label in sorted(ALLOWLIST.keys() - collisions)
+    ]
 
 
 def _som_bus_key(carrier_bus: str) -> str:
@@ -406,22 +439,29 @@ def find_carrier_som_problems(root: Path) -> list[str]:
     return problems
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Check I2C 7-bit address uniqueness per declared bus."
     )
     ap.add_argument("--root", default=".", help="repository root to scan")
-    args = ap.parse_args()
-    problems = find_problems(Path(args.root))
+    args = ap.parse_args(argv)
+    notes: list[str] = []
+    collisions: set[tuple[str, str, str]] = set()
+    problems = find_problems(Path(args.root), notes, collisions)
+    problems.extend(find_stale_waivers(collisions))
     problems.extend(find_carrier_som_problems(Path(args.root)))
+    for note in notes:
+        print(note)
     for p in problems:
         print(p, file=sys.stderr)
     if problems:
-        # "problem" covers two classes: an address claimed twice, and a
-        # partially-declared entry that could not be compared at all.
-        # Calling both "collisions" would misreport the second.
-        print(f"\n{len(problems)} I2C address problem(s) found "
-              f"(collisions and/or uncomparable entries).", file=sys.stderr)
+        # "problem" covers three classes: an address claimed twice, a
+        # partially-declared entry that could not be compared at all, and a
+        # stale ALLOWLIST entry. Calling all of them "collisions" would
+        # misreport the last two.
+        print(f"\n{len(problems)} I2C address problem(s) found (collisions, "
+              f"uncomparable entries and/or stale ALLOWLIST entries).",
+              file=sys.stderr)
         return 1
     return 0
 

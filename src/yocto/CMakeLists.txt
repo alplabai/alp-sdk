@@ -948,7 +948,14 @@ endif()
 # vendored here.  Headers + libs come from the RZ/V Yocto SDK sysroot, #
 # or for a maintainer header-check from ALP_DRPAI_TVM_APPS (the        #
 # rzv_drp-ai_tvm/apps dir that ships MeraDrpRuntimeWrapper.h).         #
-# BENCH-UNVERIFIED + needs the sysroot to cross-link.                  #
+# Cross-linking needs the sysroot.                                     #
+#                                                                      #
+# Verified on an E1M-V2M103: healthy inference of two models, 20 times #
+# each, against the board's own runtime (mera2-drpai-tvm               #
+# 2.8.0+hotfix2), with this backend linked statically into a test      #
+# program; and, the same way, runtime exceptions while a model loads.  #
+# Not verified: the backend inside libalp_sdk of a baked image.        #
+# Exceptions during a run: host tests only.                            #
 # ------------------------------------------------------------------ #
 if(ALP_SDK_USE_DRPAI_V2N)
     # Detect the WHOLE stack before enabling anything.  TWO DIFFERENT paths
@@ -1117,10 +1124,13 @@ endif()
 # C API (onnxruntime_c_api.h).  This is alp-sdk's OWN recipe (never a #
 # vendor fork -- see metadata/libraries/onnxruntime.yaml), built by    #
 # meta-alp-sdk/recipes-devtools/onnxruntime and staged onto the Yocto  #
-# sysroot as libonnxruntime + onnxruntime_c_api.h.  Not installed on   #
-# this dev host -- BENCH-UNVERIFIED, same posture as DRP-AI            #
-# above.  Same probe-first shape as the (simpler) DEEPX block: a       #
-# single header + a single library, no multi-input stack like DRP-AI's.#
+# sysroot as libonnxruntime + onnxruntime_c_api.h.  Same probe-first   #
+# shape as the (simpler) DEEPX block: a single header + a single       #
+# library, no multi-input stack like DRP-AI's.                         #
+#                                                                      #
+# Verified on an E1M-V2M103: ONNX Runtime 1.20.1 ran a small CNN 20    #
+# times, with this backend linked statically into a test program.  Not #
+# verified: the backend inside libalp_sdk of a baked image.            #
 # ------------------------------------------------------------------ #
 if(ALP_SDK_USE_ORT_CPU)
     # PROBE FIRST, then decide whether to compile the backend in -- same

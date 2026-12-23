@@ -134,9 +134,15 @@ alp_status_t deepx_dxm1_set_reset_polarity(deepx_dxm1_t *ctx, deepx_dxm1_reset_p
  *   - Linux kernel driver can open `/dev/dxrt0` (`dxrt::InferenceEngine` construction) after the boot
  *     delay has elapsed.
  *
+ * @note Call this from a thread, never from an interrupt handler or with
+ *       the scheduler locked: a @p boot_us of 1000 or more sleeps the
+ *       calling thread (@ref alp_delay_ms).
+ *
  * @param ctx      DEEPX DX-M1 sequencer context (must be initialised first).
- * @param boot_us  Delay (microseconds) the sequencer waits between
- *                 releasing M1_RESET and returning.  Pass 0 to skip
+ * @param boot_us  Minimum delay (microseconds) the sequencer waits between
+ *                 releasing M1_RESET and returning.  Whole milliseconds
+ *                 are slept, so other threads run; the remainder below
+ *                 1 ms is a busy-wait.  Pass 0 to skip
  *                 the wait (the caller will poll PCIe link-up via
  *                 its own mechanism).  Default suggestion:
  *                 @ref DEEPX_DXM1_DEFAULT_BOOT_US.

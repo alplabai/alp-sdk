@@ -420,8 +420,12 @@ extern "C" alp_status_t alp_inference_deepx_get_input(struct alp_inference   *h_
 	}
 	/* Hand back the SDK-owned staging buffer, not the engine's internal
      * pointer -- the app fills this before invoke(). */
-	if (!fill_tensor_descriptor(st->inputs[index], st->input_bufs[index].data(), out)) {
-		return ALP_ERR_NOSUPPORT; /* real rank > 4 -- see #1729 */
+	try {
+		if (!fill_tensor_descriptor(st->inputs[index], st->input_bufs[index].data(), out)) {
+			return ALP_ERR_NOSUPPORT; /* real rank > 4 -- see #1729 */
+		}
+	} catch (...) { /* the dx_rt tensor accessors are not noexcept */
+		return ALP_ERR_IO;
 	}
 	return ALP_OK;
 }
@@ -452,15 +456,19 @@ extern "C" alp_status_t alp_inference_deepx_get_output(struct alp_inference   *h
      * tensor's rank here too before trusting it (issue #1729). */
 	void *data = nullptr;
 	bool  ok;
-	if (index < st->last_outputs.size() && st->last_outputs[index] != nullptr) {
-		if (st->last_outputs[index]->shape().size() > 4) {
-			return ALP_ERR_NOSUPPORT;
+	try {
+		if (index < st->last_outputs.size() && st->last_outputs[index] != nullptr) {
+			if (st->last_outputs[index]->shape().size() > 4) {
+				return ALP_ERR_NOSUPPORT;
+			}
+			data = st->last_outputs[index]->data();
+			ok   = fill_tensor_descriptor(*st->last_outputs[index], data, out);
+		} else {
+			data = st->outputs[index].data();
+			ok   = fill_tensor_descriptor(st->outputs[index], data, out);
 		}
-		data = st->last_outputs[index]->data();
-		ok   = fill_tensor_descriptor(*st->last_outputs[index], data, out);
-	} else {
-		data = st->outputs[index].data();
-		ok   = fill_tensor_descriptor(st->outputs[index], data, out);
+	} catch (...) {
+		return ALP_ERR_IO;
 	}
 	if (!ok) {
 		return ALP_ERR_NOSUPPORT; /* real rank > 4 -- see #1729 */
@@ -526,14 +534,20 @@ extern "C" alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h_,
 	if (adm != ALP_OK) {
 		return adm;
 	}
-	dxrt::InferenceOption opt{};
-	opt.boundOption = bound;
 
-	/* Build the new engine first: on failure the old one keeps serving. */
+	/* Build the new engine and query it first: on failure the old one keeps
+	 * serving.  Nothing after this block can throw. */
 	dxrt::InferenceEngine *fresh = nullptr;
+	dxrt::Tensors          fresh_outputs;
 	try {
-		fresh = new (std::nothrow) dxrt::InferenceEngine(st->model, st->model_size, opt);
+		dxrt::InferenceOption opt{};
+		opt.boundOption = bound;
+		fresh           = new (std::nothrow) dxrt::InferenceEngine(st->model, st->model_size, opt);
+		if (fresh != nullptr) {
+			fresh_outputs = fresh->GetOutputs();
+		}
 	} catch (...) {
+		delete fresh;
 		cores_release(bound);
 		return ALP_ERR_IO;
 	}
@@ -545,8 +559,8 @@ extern "C" alp_status_t alp_inference_deepx_bind_cores(struct alp_inference *h_,
 	std::unique_lock<std::shared_mutex> lk(st->engine_mtx); /* waits out in-flight invokes */
 	delete st->engine;
 	cores_release(st->bound.exchange(bound)); /* under engine_mtx */
-	st->engine  = fresh;
-	st->outputs = fresh->GetOutputs();
+	st->engine = fresh;
+	st->outputs.swap(fresh_outputs);
 	st->last_outputs.clear(); /* results of the old engine */
 	return ALP_OK;
 }

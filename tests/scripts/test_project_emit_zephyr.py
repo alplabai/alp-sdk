@@ -112,8 +112,8 @@ class TestZephyrEmit(unittest.TestCase):
                 ],
             },
             "usb": {
-                "path": REPO / "examples" / "peripheral-io" / "usb-host-storage" / "board.yaml",
-                "core": "m55_hp",
+                "periph": "usb",
+                "core": "m33_sm",
                 "kconfig": [
                     "CONFIG_USB_DEVICE_STACK=y",
                     "CONFIG_USB_HOST_STACK=y",

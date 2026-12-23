@@ -137,11 +137,12 @@ Build any of them as:
 ```bash
 cd alp-workspace
 tan build --project alp-sdk/examples/<name> --sdk-root "$PWD/alp-sdk"
-# the target comes from the example's board.yaml `som.sku` -- there
-# is no `--board` flag.  Every example in this repo targets a real
-# SoM (none ship a native_sim target), so this cross-compiles; also
-# flash it: tan flash alp-sdk/examples/<name>
 ```
+
+The target comes from the example's `board.yaml` `som.sku`; there is no
+`--board` flag.  Every example in this repo targets a real SoM (none ship a
+`native_sim` target), so this cross-compiles.  To flash it, run
+`tan flash alp-sdk/examples/<name>`.
 
 Python Tan resolves an SDK from `--sdk-root`, `.alp/sdk-path`, a sibling
 checkout, or `ALP_SDK_ROOT`, in that order. `tan sdk install` and `tan sdk
@@ -302,18 +303,19 @@ reference.
 ## 7. Build for real silicon
 
 `tan build` figures out the cross-compile target from the project's
-`board.yaml` `som.sku` field -- there is no `--board` flag. Common
-targets:
+`board.yaml` `som.sku` field -- there is no `--board` flag.  Run these from
+`alp-workspace/` (see §3), like the rest of this document.  Common targets:
+
+V2N (RZ/V2N):
 
 ```bash
-cd alp-workspace   # if you left it after §4 -- the rest of this doc is
-                    # relative to alp-workspace/ (see §3)
-
-# V2N (RZ/V2N)
 tan build --project alp-sdk/examples/v2n/v2n-gd32-bridge-ping --sdk-root "$PWD/alp-sdk"
 tan flash alp-sdk/examples/v2n/v2n-gd32-bridge-ping
+```
 
-# AEN (Alif Ensemble)
+AEN (Alif Ensemble):
+
+```bash
 tan build --project alp-sdk/examples/peripheral-io/gpio-button-led --sdk-root "$PWD/alp-sdk"
 tan flash alp-sdk/examples/peripheral-io/gpio-button-led
 ```

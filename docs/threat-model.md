@@ -188,8 +188,8 @@ keys, or insert a backdoored vendor library.
 - Release tarballs ship SHA-256 + SHA-512 checksums per the
   `release.yml` workflow.
 - Release builds emit SLSA L3 provenance attestations per
-  Pillar 8 of `docs/v1.0-readiness.md` (L2 landed in Â§C.18, upgraded
-  to L3 in Â§C.27).
+  Pillar 8 of `docs/v1.0-readiness.md` (L2 landed in §C.18, upgraded
+  to L3 in §C.27).
 - `keys/.gitignore` excludes every `*.pem` file except
   `*.pub.pem`; only the generator script, the README, and the
   release-signing PUBLIC keys

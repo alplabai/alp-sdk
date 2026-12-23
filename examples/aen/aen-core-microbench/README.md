@@ -26,6 +26,7 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 | `overhead` | an empty call through the harness: the fixed cost in every other line |
 | `memcpy_{64,1k,64k}_{aligned,misaligned}` | `memcpy()` of 64 B / 1 KiB / 64 KiB |
 | `memset_{64,1k,64k}_{aligned,misaligned}` | `memset()` of the same sizes |
+| `memset_<n>_off{0,1,3}` | 100 `memset()` calls of `<n>` = 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128 or 256 bytes, at a 32-byte boundary (`off0`) or 1 or 3 bytes past one (`off1`, `off3`); cycles are **per call** and include the loop around the calls |
 | `crc32_table_64k`, `crc32_bitwise_64k` | CRC-32 (IEEE, `0xEDB88320` reflected) over 64 KiB, 256-entry table vs bit-by-bit |
 | `fmac_f32_1024` | `out[i] = a[i] * b[i] + c[i]`, 1024 `float` elements |
 | `mac_q15_1024` | the same loop in q15 fixed point, saturating |
@@ -33,6 +34,12 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 
 "Misaligned" offsets the source by 1 byte and the destination by 3. The two phases
 differ, so no copy can move whole words on both sides at once.
+
+The short `memset_<n>_off<k>` lines show the set-up and tail cost of a `memset()`,
+which the 1 KiB and 64 KiB lines hide. The loop around the calls costs the same for
+every size, so compare these lines with each other and between builds of the same
+compiler. Do not compare `memset_64_off0` with `memset_64_aligned`: that one times a
+single call through the harness.
 
 `memcpy()` is called through a `volatile` function pointer, so the compiler cannot
 expand it inline: the line measures whichever `memcpy` the image links. That is
@@ -47,7 +54,9 @@ picolibc is not compiled with the app: the toolchain ships it prebuilt, in one
 multilib per option set. An `-Os` image links the size-optimised picolibc and an
 `-O2` image the speed-optimised one, and GCC and Clang link their own builds. So a
 memcpy/memset difference between those rows comes from the library build that got
-linked, not from how this app was compiled.
+linked, not from how this app was compiled. One exception: with `CONFIG_ALP_SDK=y`,
+`CONFIG_FPU=y` and `-O2`, `memset` is the SDK's loop
+(`src/zephyr/fast_memset.c`), unless `CONFIG_ALP_SDK_FAST_MEMSET=n`.
 
 CRC-32 runs over 64 KiB, not the 512 KiB in #3205: the input must fit in RAM next to the
 copy buffers in the HE's 256 KiB DTCM. 512 KiB needs the input as a `const` array in
@@ -56,23 +65,26 @@ MRAM, which means an XIP build.
 ## Output
 
 ```
-BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 buf=zephyr_sram runs=20
+BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 fast_memset=0 buf=zephyr_sram runs=20
 BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=<0|1> ccr_ic=1 cpacr_cp10_11=0x0 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex> src_sum=0x<hex>
 BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 ok=1 kok=1
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
 BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
-BENCH-DONE results=18 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
-RESULT PASS: aen-core-microbench 18 results timing_warnings=0
+BENCH-DONE results=54 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 54 results timing_warnings=0
 ```
 
 `fmt=2` is the format above. `fmt=1` (the first silicon capture) had no `kok`, `alp_sdk`,
 `cpacr_cp10_11`, `timing_warnings` or `dwt_rearm`, and folded timing problems into `ok`.
+Early `fmt=2` captures have no `fast_memset` field (read it as `0`) and no
+`memset_<n>_off<k>` lines (`results=18`). No existing field or line changed meaning, so
+the version stays `2`.
 
 - **`BENCH-CFG`** is what the image was built with (Kconfig and compiler macros):
   compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`,
   `size_aggressive` = `-Oz`), LTO, D-cache, I-cache, FPU, FPU sharing, whether the SDK
-  is linked (`alp_sdk`), the SDK memcpy override, buffer placement, runs.
+  is linked (`alp_sdk`), the SDK memcpy and memset overrides, buffer placement, runs.
 - **`BENCH-HW`** is the run-time state. Read from the core's registers: where the code
   runs (`itcm` / `mram`) and where the buffers are, the `SCB->CCR` D-cache and I-cache
   enables, the CP10/CP11 field of `SCB->CPACR` (`0xE000ED88`, bits 20-23), whether the
@@ -105,8 +117,9 @@ RESULT PASS: aen-core-microbench 18 results timing_warnings=0
 - **The `kmin` cross-check** runs only when `kratio=1`: the kernel timer is the SysTick
   and the SysTick counts the processor clock (`SYST_CSR.CLKSOURCE` = 1, read at boot).
   Then one kernel cycle is one CPU cycle, and each line's `kmin` must equal its `min`
-  plus the fixed timer-read offset measured on the `overhead` line, within 3 % + 64
-  cycles; outside that the line gets `kok=0`. It catches a DWT counter that stopped or
+  plus the fixed timer-read offset measured on the `overhead` line, within 3 % + 2
+  cycles + 64 cycles per sample (divided by the calls or round trips in it, as `min` and
+  `kmin` are); outside that the line gets `kok=0`. It catches a DWT counter that stopped or
   ran slow for part of a workload. With `kratio=unknown` the two counters' ratio is not
   known and only the whole-run stall test applies; `kmin` is printed but not compared.
 - **`dwt_rearm`** counts samples that were thrown away and run again because the DWT
@@ -217,6 +230,7 @@ default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
 | caches off | `-D CONFIG_DCACHE=y -D CONFIG_INIT_ARCH_HW_AT_BOOT=y -D AEN_MICROBENCH_BUF_SRAM0=1`: measured on silicon as `ccr_dc=0 ccr_ic=0`. This is the only option set known to turn the D-cache off, and it turns the I-cache off too, so the row is "caches off", not "D-cache off". It works through a Zephyr/Alif boot-order quirk, tracked under #3205 / #2397: the reset path calls the Alif `soc_reset_hook` first, which enables both caches, and then `z_arm_init_arch_hw_at_boot()`, which cleans, invalidates and disables each cache that is configured, and nothing enables them again. Both steps act on the D-cache only when `CONFIG_DCACHE=y`, so `CONFIG_DCACHE=n` with `CONFIG_INIT_ARCH_HW_AT_BOOT=y` leaves the inherited D-cache state alone. The app still never touches the caches; this is a Kconfig option |
 | hard float | `-D CONFIG_FPU=y`; check `fpu=1` and `cpacr_fpu=1` (`cpacr_cp10_11=0x5`) |
 | SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y`, `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. The size pin is needed because `CONFIG_ALP_SDK=y` switches the default to `-O2` (#3205, `zephyr/Kconfig`). `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
+| SDK memset | `-D CONFIG_ALP_SDK=y -D CONFIG_FPU=y`, with GCC or Clang. The override is on by default here because `CONFIG_ALP_SDK=y` also selects `-O2`; it does not exist at `-Os` or with the FPU off. Control row: the same plus `-D CONFIG_ALP_SDK_FAST_MEMSET=n`. Check `opt=speed fpu=1` in both rows' `BENCH-CFG`, and `fast_memset=1` against `fast_memset=0` |
 | XIP | not wired yet: needs a Flow D variant that links the code into MRAM slot0, like `aen-inference-latency/flowd/` |
 
 For both cache rows: the DTCM is not behind the D-cache, so the memcpy/memset/CRC

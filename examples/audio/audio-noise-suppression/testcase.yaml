@@ -38,14 +38,8 @@ tests:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf
     extra_configs:
       - 'CONFIG_COMPILER_OPT="-DALP_BOARD_E1M_X_EVK"'
-    # Build-only until the alp_e1m_x_evk Zephyr board file lands
-    # in alplabai/alp-zephyr-modules.  Twister rejects unknown
-    # platforms in platform_allow, so we list the upstream Renesas
-    # RZ/V2N EVK as a stand-in target -- the source compiles
-    # cleanly against the V2N supervisor M33 once that board file
-    # is published.
     platform_allow:
-      - rzv2n_evk/r9a09g056n48gbg/cm33
+      - alp_e1m_v2n101_m33_sm/r9a09g056n48gbg/cm33
     tags:
       - alp-sdk
       - example

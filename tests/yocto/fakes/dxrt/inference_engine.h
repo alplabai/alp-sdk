@@ -30,7 +30,8 @@ namespace dxrt_test
 inline dxrt::Tensors    g_declared_inputs;
 inline dxrt::Tensors    g_declared_outputs;
 inline dxrt::TensorPtrs g_run_outputs;
-inline bool             g_run_should_throw = false;
+inline bool             g_run_should_throw     = false;
+inline bool             g_outputs_should_throw = false;
 
 /* boundOption of every engine constructed, in order, and how many engines
  * are alive per boundOption (index 0..6): lets a test prove an engine was
@@ -70,6 +71,9 @@ class InferenceEngine
 	}
 	Tensors GetOutputs()
 	{
+		if (dxrt_test::g_outputs_should_throw) {
+			throw std::runtime_error("fake dxrt GetOutputs() failure");
+		}
 		return dxrt_test::g_declared_outputs;
 	}
 

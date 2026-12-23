@@ -7,9 +7,9 @@
 # What it builds: twister over the whole examples/ tree with the seven
 # Cortex-M board targets below, so every testcase.yaml scenario whose
 # platform_allow names one of them is compiled and linked: AEN801 and AEN803
-# M55-HE + M55-HP, AEN401 M55-HP, and the V2N101 / V2M101 Cortex-M33.  An
-# example app with no such scenario is not built; docs/ci/README.md lists
-# the uncovered AEN and V2N apps.  The
+# M55-HE + M55-HP, AEN401 M55-HP, and the V2N101 / V2M101 Cortex-M33.
+# scripts/check_example_board_coverage.py makes sure every example app has
+# such a scenario (#3256).  The
 # compiler is the Zephyr SDK's own Clang, the `llvm-toolchain` row of
 # metadata/toolchains.json, installed and sha256-checked below beside the
 # GNU toolchain.  The three -x arguments are what a board.yaml
@@ -30,8 +30,8 @@
 # per shard) carries each configuration's used_rom / used_ram.
 #
 # Known failures: scripts/ci/twister-llvm-quarantine.yaml, passed as
-# --quarantine-list, skips the builds that also fail with GCC, each naming
-# its open issue; docs/ci/README.md lists them too.  Any other failure fails
+# --quarantine-list, skips the builds it lists, each naming its open issue;
+# docs/ci/README.md lists them too.  Any other failure fails
 # the shard.  A shard that built nothing also fails, so a broken scenario
 # filter cannot pass as green.
 #
@@ -43,14 +43,14 @@
 # When it runs: nightly on dev, on dispatch, and on a pull request that
 # touches the Clang-specific build glue, the patches, the toolchain pin or
 # this file.  A pull request that only changes examples or drivers does not
-# run it (that would add ~300 Clang builds to every such PR); the nightly run
+# run it (that would add ~370 Clang builds to every such PR); the nightly run
 # catches those the same day.
 #
-# Shards: twister `--subset i/16` over a fixed `--shuffle-tests-seed`, the
+# Shards: twister `--subset i/20` over a fixed `--shuffle-tests-seed`, the
 # pr-twister-aen.yml #2885 recipe, so the heavy TFLM / CMSIS-DSP builds spread
-# across shards.  About 280 configurations, so ~18 per shard.  No ccache: the
+# across shards.  About 370 configurations, so ~18 per shard.  No ccache: the
 # GCC jobs' caches cannot serve a Clang compile, and the repo's 10 GB Actions
-# cache budget is already used by the required gates' caches, which a 16-way
+# cache budget is already used by the required gates' caches, which a 20-way
 # Clang set would evict.  Every run therefore builds cold.
 
 name: pr-twister-llvm
@@ -96,8 +96,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        subset: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    name: twister · zephyr/llvm · ${{ matrix.subset }}/16
+        subset: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    name: twister · zephyr/llvm · ${{ matrix.subset }}/20
     runs-on: ubuntu-latest
     # The twister step's 60 min cap plus ~10 min of setup and the report
     # upload behind it.
@@ -244,7 +244,7 @@ jobs:
           "$HOME/zephyr-sdk/llvm/bin/clang" --version
           echo "ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk" >> "$GITHUB_ENV"
 
-      - name: twister · zephyr/llvm · ${{ matrix.subset }}/16 over examples/
+      - name: twister · zephyr/llvm · ${{ matrix.subset }}/20 over examples/
         id: twister
         working-directory: ${{ github.workspace }}
         env:
@@ -265,7 +265,7 @@ jobs:
             -p alp_e1m_v2m101_m33_sm/r9a09g056n48gbg/cm33 \
             -T alp-sdk/examples \
             --build-only \
-            --subset ${{ matrix.subset }}/16 \
+            --subset ${{ matrix.subset }}/20 \
             --shuffle-tests --shuffle-tests-seed 3200 \
             -x=ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm \
             -x=mcuboot_ZEPHYR_TOOLCHAIN_VARIANT=zephyr \

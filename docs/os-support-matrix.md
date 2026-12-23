@@ -93,13 +93,18 @@ plan in `VERSIONS.md`.
 | **PWM** (`<alp/pwm.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **ADC** (`<alp/adc.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **Counter / QEnc** (`<alp/counter.h>`) | code complete¹  | code complete¹         | code complete¹            |
-| **I²S / SAI** (`<alp/i2s.h>`) | code complete¹ (ALSA)     | code complete¹ (ALSA)  | code complete¹ (ALSA)     |
+| **I²S / SAI** (`<alp/i2s.h>`) | code complete¹ (ALSA)     | code complete¹ (ALSA) [^i2s2] | code complete¹ (ALSA) [^i2s2] |
 | **CAN / CAN-FD** (`<alp/can.h>`) | code complete¹         | code complete¹         | code complete¹            |
 | **RTC** (`<alp/rtc.h>`)   | code complete¹                | code complete¹         | code complete¹            |
 | **Watchdog** (`<alp/wdt.h>`) | code complete¹             | code complete¹         | code complete¹            |
 | **Audio** (`<alp/audio.h>`) | code complete¹              | code complete¹         | code complete¹            |
 | **Camera** (`<alp/camera.h>`) | planned                   | code complete¹ [^cam1]  | code complete¹ [^cam1]     |
 | **IoT** (`<alp/iot.h>`)   | **GA**                        | **GA**                 | **GA**                    |
+
+[^i2s2]: On the E1M-X EVK the device tree offers one playback card (two
+    TAS2563 amplifiers) and no capture.  It plays at the right rate on an
+    E1M-V2M103; a listening test is not recorded
+    ([details](e1m-x-v2n-sdk-integration.md#audio--board_id-gap-3--captured)).
 
 [^cam1]: The Yocto/A55 camera backend (`src/backends/camera/yocto_drv.c`,
     `silicon_ref = "*"`, priority 100) is a real V4L2 + media-controller backend:
@@ -125,7 +130,7 @@ plan in `VERSIONS.md`.
 | **PWM** (`<alp/pwm.h>`)   | **GA** (Zephyr `pwm_*`)  | **GA** (Zephyr `pwm_*`)  | **GA** (Zephyr `pwm_*`)   | **GA** (Zephyr `pwm_*`)   | stub               | stub                 |
 | **ADC** (`<alp/adc.h>`)   | **GA** (Zephyr `adc_*`)  | **GA** (Zephyr `adc_*`)  | **GA** (Zephyr `adc_*`)   | **GA** (Zephyr `adc_*`)   | stub               | stub                 |
 | **Counter / QEnc** (`<alp/counter.h>`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | **GA** (Zephyr `counter_*` + `sensor_*`) | stub | stub |
-| **I²S / SAI** (`<alp/i2s.h>`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`)   | **GA** (Zephyr `i2s_*`)   | stub               | stub                 |
+| **I²S / SAI** (`<alp/i2s.h>`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`)   | **GA** (Zephyr `i2s_*`)   | stub [^i2s1]       | stub [^i2s1]         |
 | **CAN / CAN-FD** (`<alp/can.h>`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | stub               | stub                 |
 | **RTC** (`<alp/rtc.h>`)   | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)   | **GA** (Zephyr `rtc_*`)   | code complete¹     | code complete¹       |
 | **Watchdog** (`<alp/wdt.h>`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`)   | **GA** (Zephyr `wdt_*`)   | code complete¹     | code complete¹       |
@@ -142,6 +147,12 @@ plan in `VERSIONS.md`.
     (E1M-AEN401) M55-HP overlay and `ensemble_e4_camera.dtsi` exist (#2809,
     compile-only, not bench-verified); there is no E4 M55-HE camera overlay, and
     E3 and E5..E7 have no camera DT or shield overlay.
+
+[^i2s1]: There is no Zephyr driver for the RZ/V2N SSIU, so I²S has no real
+    backend on the CM33.  Audio on V2N / V2N-M1 runs on the A55 through ALSA
+    ([current state](e1m-x-v2n-sdk-integration.md#audio--board_id-gap-3--captured)).
+    The CM33 driver waits for a product that needs it
+    ([#2894](https://github.com/alplabai/alp-sdk/issues/2894)).
 
 ¹ **code complete** — migrated to the registry/dispatcher pattern with real Linux
 backends in the v0.8 cycle (issue #33), which also lands the per-class
@@ -249,7 +260,7 @@ hasn't been measured.
 | Surface | Header(s) | Cores / backing | Status |
 |---------|-----------|-----------------|--------|
 | Display class | `display.h` | M (Zephyr `display_*` driver-class wrapper, `alp-display0..3` DT aliases, issue #23); A (Yocto) + baremetal: NOSUPPORT stub | Zephyr backend **code complete; bench-verified on E1M-AEN803 with the RK055HDMIPI4MA0 panel (#2199, #2204)** — native_sim ZTESTs against the upstream dummy display cover open/get_caps/blit/clear/close + degrade paths; a build-only native_sim scenario instantiates Zephyr MIPI DBI Type C (`zephyr,mipi-dbi-spi`) with an ST7789V child panel and proves the DT/Kconfig/backend wiring.  On the MIPI DBI Type C path no panel has been driven on real hardware yet.  AEN (Alif E8): no vendor backend needed -- the `e1m_evk_rk055hdmipi4ma0` shield turns the CDC200 -> DesignWare MIPI-DSI -> D-PHY chain into a Zephyr display device behind `alp-display0` (bench-verified on E1M-AEN803: colour bars and page-flips on glass, #2199/#2204; E1M-AEN801 not re-run).  V2N DSI / parallel-RGB backends still pending |
-| GUI/LVGL bridge | `gui.h` (`alp_gui_lvgl_attach`, issue #23) | M (Zephyr): real LVGL v9 hand-off (`src/gui_lvgl.c`) — creates an `lv_display_t` over any `alp_display_t`, wires LVGL's flush callback to `alp_display_blit()`; `ALP_HAS_LVGL` auto-derives from `CONFIG_LVGL` via `CONFIG_ALP_SDK_HAS_LVGL`. A (Yocto) + baremetal / no-LVGL builds: guard-clause NOSUPPORT | **code complete, native_sim-tested** (`tests/zephyr/gui_lvgl/`) — a priority-255 test-double display backend proves a forced LVGL refresh reaches `alp_display_blit()`, plus NULL/unsupported-pixel-format/no-LVGL-build degrade paths. RGB565/RGB888/ARGB8888 mapped; `ALP_PIXFMT_MONO_VLSB` has no LVGL v9 equivalent and is refused. No real panel driven through this bridge yet — real-silicon bench run still pending |
+| GUI/LVGL bridge | `gui.h` (`alp_gui_lvgl_attach`, issue #23) | M (Zephyr): real LVGL v9 hand-off (`src/gui_lvgl.c`) — creates an `lv_display_t` over any `alp_display_t`, wires LVGL's flush callback to `alp_display_blit()`; `alp_gui_lvgl_detach()` (issue #3251) releases it again; `ALP_HAS_LVGL` auto-derives from `CONFIG_LVGL` via `CONFIG_ALP_SDK_HAS_LVGL`. A (Yocto) + baremetal / no-LVGL builds: guard-clause NOSUPPORT | **code complete, native_sim-tested** (`tests/zephyr/gui_lvgl/`) — a priority-255 test-double display backend proves a forced LVGL refresh reaches `alp_display_blit()`, plus NULL/unsupported-pixel-format/no-LVGL-build degrade paths. RGB565/RGB888/ARGB8888 mapped; `ALP_PIXFMT_MONO_VLSB` has no LVGL v9 equivalent and is refused. No real panel driven through this bridge yet — real-silicon bench run still pending |
 | Inference dispatcher | `inference.h` + `backend.h` | M (Zephyr): registry over `tflm` / `ethos_u`; A (Yocto): dispatcher over `ort` (CPU) / `drpai` / `deepx_dxm1` | surface + registry present; the A55 **DeepX (`dxrt::InferenceEngine`)** + **DRP-AI (`MeraDrpRuntimeWrapper`)** + **CPU (ONNX Runtime, `src/yocto/inference_ort.cpp`)** backend bodies are **real** (all three run on E1M-V2M103 silicon against a CPU reference: DeepX #1262, DRP-AI #1268, ORT #1255 -- ORT with the DEEPX layer's `libonnxruntime` 1.20.1, the own 1.32.0 recipe not yet on silicon; link needs the Yocto sysroot; default-off CMake options — `ALP_SDK_USE_ORT_CPU` off by default in CMake, on by default in the V2M101/V2M102/V2M103/V2N101/V2N102/V2N103 images via `ALP_ENABLE_ORT_CPU` (#1259; V2M with the DEEPX runtime builds against dx-rt's libonnxruntime instead of the layer's)); `resolve_auto()` orders CPU strictly last so an NPU-bearing SoM never silently falls back to it; the former M-class DRP-AI/DEEPX stubs are removed — all three A55 engines are A55-only, M-class runs TFLM (code-complete) — #58/#59; `tflm`/`ethos_u` paths still untested. No `.alpmodel` → ORT route exists yet (`CONFIG_ALP_SDK_MODEL_READER` undefined on Yocto): ORT is reachable only via a hand-built `alp_inference_config_t` |
 | DSP / math offload | `dsp.h` + `tmu.h` | M + A; CMSIS-DSP / libm SW fallback, GD32 FAC/CORDIC HW path on V2N | surface present; **untested** on HW |
 | Storage | `storage.h` | M (LittleFS) + A (filesystem) | surface present; **untested** |
