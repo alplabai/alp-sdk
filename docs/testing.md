@@ -110,7 +110,7 @@ It does **not** prove:
 | `<alp/ble.h>`                     | `tests/zephyr/ble/`                                                                                                    | AEN bench                     |
 | `<alp/mproc.h>` — shmem/mbox/hwsem | `tests/zephyr/mproc/` (`smoke` scenario)                                                                              | AEN bench                     |
 | `<alp/mproc.h>` — IPC framing     | `tests/zephyr/mproc/` (`nanopb_framing` scenario, 9 ZTESTs)                                                            | AEN bench                     |
-| `<alp/inference.h>`               | `tests/zephyr/inference/` + `tests/yocto/inference_dispatcher.c`                                                       | AEN bench + Yocto bench       |
+| `<alp/inference.h>`               | `tests/zephyr/inference/` + `tests/zephyr/inference_marker/` + `tests/yocto/inference_dispatcher.c`                    | AEN bench + Yocto bench       |
 | `<alp/usb.h>`                     | `tests/zephyr/usb/`                                                                                                    | AEN bench                     |
 | `<alp/hw_info.h>`                 | `tests/zephyr/hw_info/`                                                                                                | AEN bench + production-test bench |
 | `<alp/display.h>` / `<alp/gui.h>` / `<alp/camera.h>` / `<alp/storage.h>` | compile-only via `tests/smoke.c` + headers-include test                                              | (real impls pending)                  |

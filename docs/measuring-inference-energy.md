@@ -337,7 +337,8 @@ its GPIO pins together every `--period-us`, with a shared microsecond
 timestamp, so the host needs no on-target instrumentation beyond a marker.
 
 **Wiring.** The target drives a GPIO high for the duration of each inference
-and low otherwise; that GPIO is wired to a probe pin. `--marker` takes the
+and low otherwise; that GPIO is wired to a probe pin. On Zephyr the SDK does
+this for you: see [Inference marker GPIO](#inference-marker-gpio). `--marker` takes the
 probe's name for that pin (`alp_power.py probe-info` lists them). The power
 monitor sits on the probe's I2C bus; today's EVK has the INA236 U30 @ 0x4A on
 the +5V whole-board rail (see "What this is NOT" for what that scope means).
@@ -401,6 +402,55 @@ spanning a dropped-sample gap is excluded from the count, the energy and the
 latency together (info/warning issues `partial_pulse_start`,
 `partial_pulse_end`, `pulse_spans_drop`). Measurement scope
 is whatever rail the monitor sits on; the "NOT" list above applies unchanged.
+
+## Inference marker GPIO
+
+With `CONFIG_ALP_INFERENCE_MARKER=y` a Zephyr app drives a GPIO high while
+`alp_inference_invoke()` runs and low again before it returns, on success and
+on error. The option is off by default, and then no marker code is compiled.
+Linux and bare-metal builds do not have it.
+
+**Turn it on.** Set `CONFIG_GPIO=y` and `CONFIG_ALP_INFERENCE_MARKER=y`, and
+add an `alp-inference-marker` devicetree alias for a node that has `gpios`.
+Without the alias the option stays off. The build then only prints a Kconfig
+warning that `ALP_INFERENCE_MARKER` was assigned the value `y` but got the
+value `n`. This example overlay for an AEN module uses the Alif pad
+P13_5, which is the E1M pad AG6 (`I2S1_SDO`). It has not been tried on
+hardware:
+
+```dts
+/ {
+	aliases {
+		alp-inference-marker = &inference_marker;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		inference_marker: inference_marker {
+			gpios = <&gpio13 5 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+```
+
+Choose a pad that nothing else in the build uses. "High" above means active: with
+`GPIO_ACTIVE_LOW` the pin is inverted, which `alp_power.py` does not expect.
+
+**Boot.** The pin is set low when the app starts. Before that it has its reset
+state, so start the capture after boot.
+
+**Latency.** The pin changes happen outside the latency measurement, so they
+are not part of `alp_inference_last_invoke_latency_us()`. The pulse is a
+little longer than that latency.
+
+**Two handles at the same time.** All handles share the pin. It goes high when
+the first `alp_inference_invoke()` starts and low when the last one ends, so
+calls that overlap give one pulse, and `alp_power.py` counts them as one
+inference. To measure the energy per inference, run one inference at a time.
+
+**The pin cannot be configured.** The app logs one warning at boot and leaves
+the pin alone. Inference works as usual, but the probe sees no pulses.
 
 ## Bench notes that cost time
 

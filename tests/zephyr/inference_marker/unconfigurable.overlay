@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The GPIO emulator refuses open-drain pins with -ENOTSUP, so the marker
+ * cannot be configured at boot. */
+&inference_marker {
+	gpios = <&marker_gpio 5 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+};
