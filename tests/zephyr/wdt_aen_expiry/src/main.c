@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 5u
+#define RECORD_VERSION 6u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -81,6 +81,18 @@ struct sweep_result {
 struct sweep_edge {
 	int32_t last_in_time;  /* highest offset that was in time */
 	int32_t first_expired; /* lowest offset that was not */
+};
+
+/* One try in detail. */
+struct try_detail {
+	uint32_t op; /* enum sweep */
+	uint32_t round;
+	int32_t  offset;    /* asked for */
+	int32_t  ended;     /* reached */
+	uint32_t before;    /* CYCCNT just before the feed or disable, */
+	uint32_t after;     /* and just after it */
+	uint32_t callbacks; /* during the try: about its length in ms */
+	uint32_t counter;   /* at its end: bit 0 = DEMCR.TRCENA, bit 1 = DWT CYCCNTENA */
 };
 
 struct wdt_regs {
@@ -156,9 +168,14 @@ struct wdt_record {
 
 	uint32_t d_fine_gaps[2]; /* cycles left out between the first and the last one reached */
 	uint32_t d_next_ok[4];   /* bad tries after which the next expiry worked */
+
+	uint32_t          d_stalls;      /* tries repeated because the cycle counter stood still */
+	uint32_t          d_outliers[4]; /* tries on the wrong side of the edge, far from it */
+	struct try_detail d_stall;       /* the first stalled try */
+	struct try_detail d_outlier;     /* an outlier of the first sweep that has one */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 190u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 211u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -270,11 +287,21 @@ static void start_cycle_counter(void)
 	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
-static void busy_until(uint32_t start, uint32_t cycles)
+/* Bit 0 = DEMCR.TRCENA, bit 1 = DWT CYCCNTENA; the counter needs both. */
+static uint32_t cycle_counter_bits(void)
 {
-	/* The bound is for a cycle counter that a debugger has stopped. */
-	for (uint32_t n = 0; n < 1000000u && DWT->CYCCNT - start < cycles; n++) {
+	return ((CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0u ? BIT(0) : 0u) |
+	       ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0u ? BIT(1) : 0u);
+}
+
+/* Returns false if the cycle counter stood still.  A debugger that detaches does
+ * that; the bound then ends the wait after about 50 ms, much too late. */
+static bool busy_until(uint32_t start, uint32_t cycles)
+{
+	for (uint32_t n = 0; n < 1000000u; n++) {
+		if (DWT->CYCCNT - start >= cycles) return true;
 	}
+	return false;
 }
 
 /* Wait in the NMI handler until the interrupt status is set or clear. */
@@ -734,12 +761,15 @@ static ALWAYS_INLINE void wait_cycles(uint32_t cycles)
 	}
 }
 
-/* Returns the offset at which the wait really ended.
+/* Returns the offset at which the wait really ended, and in `end` that moment.
  *
  * Some entries of the chain above cost a cycle more, so it cannot reach every
  * offset.  `shift` spends some cycles before the rest is worked out, and so
  * reaches the same offset through another entry. */
-static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine, uint32_t shift)
+static ALWAYS_INLINE int32_t wait_for_offset(int32_t   offset,
+                                             bool      fine,
+                                             uint32_t  shift,
+                                             uint32_t *end)
 {
 	uint32_t left;
 
@@ -760,11 +790,30 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine, uint32_t
 	} else {
 		busy_until(start, wait);
 	}
-	return (int32_t)(DWT->CYCCNT - start - left);
+	*end = DWT->CYCCNT;
+	return (int32_t)(*end - start - left);
 }
 
-/* Which offsets of the fine sweep were really reached. */
-static uint8_t reached[2 * FINE_MAX_OFFSETS];
+/* The results at one offset; the fine sweep counts at the offset reached. */
+struct tally {
+	uint16_t in_time;
+	uint16_t expired;
+	uint16_t bad; /* and `both` */
+};
+static struct tally tallies[2 * FINE_MAX_OFFSETS];
+BUILD_ASSERT((SWEEP_LAST - SWEEP_FIRST) / SWEEP_STEP < ARRAY_SIZE(tallies));
+
+/* The tries of the sweep that is running which can turn out to be outliers. */
+static int32_t           lowest_late_at;     /* the lowest offset that was not in time */
+static int32_t           highest_in_time_at; /* the highest one that was */
+static struct try_detail lowest_late;
+static struct try_detail highest_in_time;
+
+/* Tries further than this on the wrong side of the edge are outliers. */
+#define OUTLIER_MARGIN 10
+
+/* A debugger that detaches costs one try.  With more than this, give up. */
+#define MAX_STALLS 20u
 
 /* Opens after which CTRL did not fit the mode; one is enough to fail the step. */
 static uint32_t wrong_ctrl;
@@ -789,28 +838,35 @@ static bool next_expiry_works(alp_wdt_t **wdt)
 	if (*wdt == NULL) *wdt = open_for_sweep();
 	if (*wdt == NULL) return false;
 
-	const unsigned int key = irq_lock();
+	do {
+		const unsigned int key = irq_lock();
 
-	(void)alp_wdt_feed(*wdt);
-	const uint32_t callbacks = rec.callbacks;
-	const uint32_t zero      = rec.status_zero;
+		start_cycle_counter();
+		(void)alp_wdt_feed(*wdt);
+		const uint32_t callbacks = rec.callbacks;
+		const uint32_t zero      = rec.status_zero;
 
-	busy_until(DWT->CYCCNT, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
-	irq_unlock(key);
-	return rec.callbacks - callbacks == 1u && rec.status_zero == zero;
+		const bool waited = busy_until(DWT->CYCCNT, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
+		irq_unlock(key);
+		if (waited && cycle_counter_bits() == BIT_MASK(2)) {
+			return rec.callbacks - callbacks == 1u && rec.status_zero == zero;
+		}
+	} while (++rec.d_stalls <= MAX_STALLS);
+	return false;
 }
 
-static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t first)
+/* Returns false if the try has to be repeated: the cycle counter stood still, so
+ * the call did not come at the offset asked for. */
+static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t first, int32_t step)
 {
 	volatile struct sweep_result *r    = &rec.d[op];
-	volatile struct sweep_edge   *edge = &rec.d_edge[op];
 	const bool                    fine = op >= SWEEP_FEED_FINE;
 	const bool                    feed = (op == SWEEP_FEED || op == SWEEP_FEED_FINE);
 
 	if (*wdt == NULL) *wdt = open_for_sweep();
 	if (*wdt == NULL) {
 		r->open_failed++;
-		return;
+		return true;
 	}
 
 	rec.d_op     = op;
@@ -822,22 +878,67 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	const uint32_t callbacks = rec.callbacks;
 	const uint32_t zero      = rec.status_zero;
 
-	const int32_t ended = wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS);
+	uint32_t      before;
+	const int32_t ended = wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS, &before);
 
 	if (feed) {
 		(void)alp_wdt_feed(*wdt);
 	} else {
 		(void)alp_wdt_disable(*wdt);
 	}
-	busy_until(DWT->CYCCNT, 1000u); /* let a late NMI arrive */
+	const uint32_t after = DWT->CYCCNT;
+	/* Let a late NMI arrive.  If the counter stopped anywhere before, this wait
+	 * notices it too. */
+	const bool waited = busy_until(after, 1000u);
 	irq_unlock(key);
 
 	const bool called     = rec.callbacks != callbacks;
 	const bool found_zero = rec.status_zero != zero;
 	const bool bad        = found_zero && !called;
 
+	const struct try_detail detail = {
+		.op        = op,
+		.round     = rec.d_round,
+		.offset    = offset,
+		.ended     = ended,
+		.before    = before,
+		.after     = after,
+		.callbacks = rec.callbacks - callbacks,
+		.counter   = cycle_counter_bits(),
+	};
+
+	if (!waited || detail.counter != BIT_MASK(2)) {
+		if (rec.d_stalls++ == 0u) rec.d_stall = detail;
+		if (!feed) {
+			alp_wdt_close(*wdt);
+			*wdt = NULL;
+		}
+		return false;
+	}
+
 	/* The fine sweep reaches one offset in several ways: use the measured one. */
-	const int32_t at = fine ? ended : offset;
+	const int32_t at    = fine ? ended : offset;
+	const int32_t index = (at - first) / step;
+
+	if (at < first || index >= (int32_t)ARRAY_SIZE(tallies)) {
+		if (rec.d_outliers[op]++ == 0u) rec.d_outlier = detail; /* never expected */
+	} else if (called || found_zero) {
+		if (found_zero) {
+			tallies[index].bad++;
+		} else {
+			tallies[index].expired++;
+		}
+		if (at < lowest_late_at) {
+			lowest_late_at = at;
+			lowest_late    = detail;
+		}
+	} else {
+		tallies[index].in_time++;
+		if (at > highest_in_time_at) {
+			highest_in_time_at = at;
+			highest_in_time    = detail;
+		}
+	}
 
 	r->tries++;
 	if (bad) {
@@ -847,15 +948,9 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	} else if (found_zero) {
 		r->both++; /* not this call's doing: the handler ran first */
 	} else if (called) {
-		if (r->expired == 0u || at < edge->first_expired) edge->first_expired = at;
 		r->expired++;
 	} else {
-		if (r->in_time == 0u || at > edge->last_in_time) edge->last_in_time = at;
 		r->in_time++;
-	}
-
-	if (fine && IN_RANGE(ended - first, 0, (int32_t)ARRAY_SIZE(reached) - 1)) {
-		reached[ended - first] = 1u;
 	}
 
 	if (!feed) {
@@ -863,20 +958,91 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 		*wdt = NULL;
 	}
 	if (bad && next_expiry_works(wdt)) rec.d_next_ok[op]++;
+	return true;
 }
 
-/* Returns false if the sweep did not see both sides of the deadline. */
+/* The index in tallies[] from which on the tries were late: the one that leaves
+ * the fewest tries on the wrong side.  So a few outliers cannot move it.  Bad
+ * tries lie between the two sides and count as late or as in time. */
+static uint32_t find_split(bool bad_is_late)
+{
+	int32_t  wrong = 0; /* compared with a split at 0 */
+	int32_t  least = 0;
+	uint32_t split = 0u;
+
+	for (uint32_t i = 0u; i < ARRAY_SIZE(tallies); i++) {
+		const int32_t bad = bad_is_late ? tallies[i].bad : -(int32_t)tallies[i].bad;
+
+		wrong += (int32_t)tallies[i].expired - (int32_t)tallies[i].in_time + bad;
+		if (wrong < least) {
+			least = wrong;
+			split = i + 1u;
+		}
+	}
+	return split;
+}
+
+/* Works out d_edge and the outliers of the sweep that has ended.  Returns false
+ * if the sweep did not see both sides of the deadline. */
+static bool find_edge(enum sweep op, int32_t first, int32_t step)
+{
+	volatile struct sweep_edge *edge    = &rec.d_edge[op];
+	bool                        in_time = false;
+	bool                        expired = false;
+
+	for (uint32_t i = find_split(true); i-- > 0u && !in_time;) {
+		if (tallies[i].in_time == 0u) continue;
+		edge->last_in_time = first + (int32_t)i * step;
+		in_time            = true;
+	}
+	for (uint32_t i = find_split(false); i < ARRAY_SIZE(tallies) && !expired; i++) {
+		if (tallies[i].expired == 0u) continue;
+		edge->first_expired = first + (int32_t)i * step;
+		expired             = true;
+	}
+	if (!in_time || !expired) return false;
+
+	const int32_t too_early = edge->last_in_time - OUTLIER_MARGIN;
+	const int32_t too_late  = edge->first_expired + OUTLIER_MARGIN;
+	const bool    seen      = rec.d_outlier.counter != 0u; /* never 0 in a real one */
+	uint32_t      outliers  = 0u;
+
+	for (uint32_t i = 0u; i < ARRAY_SIZE(tallies); i++) {
+		const int32_t at = first + (int32_t)i * step;
+
+		if (at < too_early) outliers += tallies[i].expired + tallies[i].bad;
+		if (at > too_late) outliers += tallies[i].in_time + tallies[i].bad;
+	}
+	rec.d_outliers[op] += outliers;
+	if (!seen && lowest_late_at < too_early) {
+		rec.d_outlier = lowest_late;
+	} else if (!seen && highest_in_time_at > too_late) {
+		rec.d_outlier = highest_in_time;
+	}
+	return true;
+}
+
+/* Returns false if the sweep did not see both sides of the deadline, or if it
+ * could not be completed. */
 static bool
 sweep(alp_wdt_t **wdt, enum sweep op, int32_t first, int32_t last, int32_t step, uint32_t rounds)
 {
+	for (size_t i = 0; i < ARRAY_SIZE(tallies); i++) {
+		tallies[i] = (struct tally){ 0 };
+	}
+	lowest_late_at     = INT32_MAX;
+	highest_in_time_at = INT32_MIN;
+
 	for (uint32_t round = 0u; round < rounds; round++) {
 		rec.d_round = round;
 		for (int32_t o = first; o <= last; o += step) {
-			one_try(wdt, op, o, first);
+			while (!one_try(wdt, op, o, first, step)) {
+				if (rec.d_stalls > MAX_STALLS) return false;
+			}
 			rec.heartbeat++;
 		}
 	}
-	return rec.d[op].in_time != 0u && rec.d[op].expired != 0u && rec.d[op].open_failed == 0u;
+	return find_edge(op, first, step) && rec.d[op].open_failed == 0u;
 }
 
 /* The fine sweep for `coarse`, around the point where that one switched.
@@ -892,13 +1058,10 @@ static bool fine_sweep(alp_wdt_t **wdt, enum sweep coarse)
 	uint32_t         lowest   = 0u;
 	uint32_t         highest  = 0u;
 
-	for (size_t i = 0; i < ARRAY_SIZE(reached); i++) {
-		reached[i] = 0u;
-	}
 	const bool ok = sweep(wdt, op, first, last, 1, FINE_ROUNDS);
 
-	for (uint32_t i = 0u; i < ARRAY_SIZE(reached); i++) {
-		if (reached[i] == 0u) continue;
+	for (uint32_t i = 0u; i < ARRAY_SIZE(tallies); i++) {
+		if (tallies[i].in_time + tallies[i].expired + tallies[i].bad == 0u) continue;
 		if (distinct == 0u) lowest = i;
 		highest = i;
 		distinct++;
@@ -939,9 +1102,9 @@ static void race(enum step step)
 	for (uint32_t op = 0u; op < ARRAY_SIZE(rec.d); op++) {
 		bad += rec.d[op].bad;
 		both += rec.d[op].both;
-		if (rec.d_next_ok[op] != rec.d[op].bad) ok = false;
+		if (rec.d_next_ok[op] != rec.d[op].bad || rec.d_outliers[op] != 0u) ok = false;
 		printk("[wdt] d %s%s: tries %u in_time %u (to %d) expired %u (from %d) bad %u "
-		       "(offsets %d..%d) next_ok %u both %u open_failed %u\n",
+		       "(offsets %d..%d) next_ok %u both %u open_failed %u outliers %u\n",
 		       ((op % 2u) == 0u) ? "feed" : "disable",
 		       (op >= SWEEP_FEED_FINE) ? " fine" : "",
 		       rec.d[op].tries,
@@ -954,14 +1117,20 @@ static void race(enum step step)
 		       rec.d[op].bad_last,
 		       rec.d_next_ok[op],
 		       rec.d[op].both,
-		       rec.d[op].open_failed);
+		       rec.d[op].open_failed,
+		       rec.d_outliers[op]);
 	}
+	/* Not a failure while the tries could be repeated: a debugger that detaches
+	 * stops the cycle counter, and with it this test's clock, not the watchdog. */
+	printk("[wdt] d tries repeated because the cycle counter stood still: %u\n", rec.d_stalls);
+	if (rec.d_stalls > MAX_STALLS) ok = false;
 	/* A bad try is wanted here: it is what the SDK has to survive.  The step
 	 * passes when each sweep covered both sides of the deadline, both fine ones
 	 * had bad tries, the next expiry worked after each of them, the handler
 	 * never cleared too late, no status of 0 came from outside the bad tries,
-	 * and CTRL fitted the mode after every open.  A cycle the fine sweep could
-	 * not reach is reported in d_fine_gaps and is not a failure. */
+	 * CTRL fitted the mode after every open, and no try far from the edge came
+	 * out on the wrong side.  A cycle the fine sweep could not reach is reported
+	 * in d_fine_gaps and is not a failure. */
 	verdict(step, ok && both == 0u && rec.status_zero == bad);
 }
 

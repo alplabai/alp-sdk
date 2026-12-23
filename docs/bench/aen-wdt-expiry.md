@@ -3,8 +3,10 @@
 These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 (alp-sdk#3273), with the program in `tests/zephyr/wdt_aen_expiry`.
 
-**State: two faults were found on the board and are now fixed in the SDK. The fixes have not
-been run on a board yet.** This page describes the run that has to prove them.
+**State: two faults were found on the board and are now fixed in the SDK. The first fix has
+passed on the M55-HE (control, control2, stopped, fast, slow and driver gave the expected
+values). The second one is not proven yet: race and race_soc have to be run again**, because a
+fault in this program made both fail (see "The runs with the fixes").
 
 Target: E1M-AEN803, M55-HE. The M55-HP board builds too, but has not been run. The program
 runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
@@ -22,7 +24,7 @@ Steps a and b, and `both` in step d, are the proof.
 
 ## Measured so far
 
-E1M-AEN803, M55-HE, 160 MHz, program in RAM. Both runs were made **before** the two fixes.
+E1M-AEN803, M55-HE, 160 MHz, program in RAM. These runs were made **before** the two fixes.
 Offsets are in clock cycles from the deadline to the start of the call.
 
 | Run | Result |
@@ -64,6 +66,34 @@ now ignores such an NMI.
 The fine sweep reached 94 of 110 offsets (feed) and 99 of 113 (disable). The program counted
 that as a failure then; it does not any more.
 
+### The runs with the fixes
+
+The same board and core, with both fixes and the record of version 5.
+
+| Run | Result |
+|---|---|
+| control, control2 | hang, as they must |
+| stopped, fast, slow, driver | all words as expected |
+| race and race_soc, two runs each | fail: word 61 = 0, the fine feed sweep was in the wrong place |
+
+In each race run exactly one feed try of the coarse sweep expired far from the deadline, at
+-1476, -1461, -1482 and -1458. The program took this for the edge, so the fine sweep searched
+400 offsets around it and never reached the deadline.
+
+**The cause is the debugger, not the watchdog or the feed.** When the debugger detaches after
+the start, it clears `DEMCR.TRCENA`, and the core's cycle counter stands still. `tan flash
+--ram` reports this as `flash.ram-debugger-detach-clears-trcena`, about 10 ms after the start.
+The sweep makes one try per ms, so this hits one of its first tries, here the 7th to the 15th.
+The program waits with that counter. Its wait then ended only at a limit of 1000000 loops, and
+it made the feed about 50 ms too late. The record agrees: in the three runs that were read
+after the end, `callbacks` is 14567, which is 106 more than one for each expired try and one for
+each bad one. So one try lasted about 107 periods of 1 ms. A feed that had been lost would have
+given a single callback at most.
+
+Such a try is now repeated and counted in word 190. The edge is the offset that leaves the
+fewest tries on the wrong side, so one odd try cannot move it. Every other try that comes out
+wrong far from the edge is counted in words 191..194 and fails the step.
+
 ## Build
 
 One image per run. From inside the west workspace:
@@ -85,6 +115,10 @@ tan build --sdk-root <alp-sdk> --project "$T" \
 | control | `CONFIG_WDT_BENCH_CONTROL=y` | g | hangs after 1 s |
 | control2 | `CONFIG_WDT_BENCH_CONTROL2=y` | i | hangs after 0.2 s |
 
+Race and race_soc make about 1.15 ms per try. 70 s is for a fine sweep of about 115 offsets; the
+widest possible one, 400 offsets for both feed and disable, takes about 135 s. Wait 100 s before
+the first read.
+
 Fast, race, race_soc, stopped and slow test the SDK. Driver, control and control2 use Zephyr's API
 directly and show what its driver does alone.
 
@@ -103,10 +137,10 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 190 words there **without a halt**:
-   `tan probe read 0x<address> 190 --core m55_he --probe-usb-path <bus-port> --format json`
+   gives the address; read 211 words there **without a halt**:
+   `tan probe read 0x<address> 211 --core m55_he --probe-usb-path <bus-port> --format json`
    (`m55_hp` for the M55-HP). In J-Link Commander send only `connect`,
-   `mem32 0x<address>, BE` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
+   `mem32 0x<address>, D3` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
    Wait for the time in the table above before the first read: if the debugger cannot
    connect, J-Link may reset the chip by itself, and the record is lost. If word 6 (`done`)
    is still 0, wait and read again. The console text is in `ram_console_buf`; `--ram-console`
@@ -145,7 +179,7 @@ Word numbers in decimal, all values 32 bits.
 
 | Word | Name | Meaning |
 |---|---|---|
-| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 5, 760 |
+| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 6, 844 |
 | 3 | `boots` | starts of this image; it must not change during a run |
 | 4 | `step` | step being run: 0 = a, 1 = b, ... 11 = l |
 | 5 | `heartbeat` | rises while `main()` runs |
@@ -177,6 +211,10 @@ Word numbers in decimal, all values 32 bits.
 | 96..183 | `regs` | eleven snapshots of eight words, see steps j and k |
 | 184, 185 | `d_fine_gaps` | cycles left out between the lowest and the highest offset reached, feed and disable |
 | 186..189 | `d_next_ok` | bad tries after which the next expiry worked: feed, disable, feed fine, disable fine |
+| 190 | `d_stalls` | tries repeated because the cycle counter stood still |
+| 191..194 | `d_outliers` | tries more than 10 cycles on the wrong side of the edge: feed, disable, feed fine, disable fine |
+| 195..202 | `d_stall` | the first repeated try: sweep (0 to 3), round, offset asked for, offset reached, CYCCNT before and after the call, callbacks during the try, counter bits at its end (bit 0 = `DEMCR.TRCENA`, bit 1 = `CYCCNTENA`) |
+| 203..210 | `d_outlier` | the same for one outlier; all 0 = none |
 
 ## Expected values
 
@@ -193,7 +231,7 @@ all from the end of step h.
 | fast | e | words 23..25 = -6 (`0xFFFFFFFA`), -1 (`0xFFFFFFFF`), 0. The limit is 26843 ms on the HE, 10737 ms on the HP |
 | fast | h | word 34 at least 200 (about 600), word 35 = 0, word 36 = 200, word 37 = 1, word 38 about 200, word 11 = 200 |
 | slow | f | `passed` = `0x20`; word 26 = 29 or 30, words 27 and 28 about 2000, word 29 at least 9, word 30 = 1, word 31 = 2, word 32 = 0 |
-| race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 58 and 66 = 100 times words 82 and 83; words 61 and 69 above 0 (some hundred); words 186..189 = words 45, 53, 61 and 69; words 49, 57, 65 and 73 = 0; word 11 = 45 + 53 + 61 + 69; words 184 and 185 are only reported, 0 is best |
+| race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 58 and 66 = 100 times words 82 and 83; words 61 and 69 above 0 (some hundred); words 186..189 = words 45, 53, 61 and 69; words 49, 57, 65 and 73 = 0; word 11 = 45 + 53 + 61 + 69; words 184 and 185 are only reported, 0 is best; words 191..194 and 203..210 = 0; word 190 is usually 1 and at most 20, and if it is not 0, bit 0 of word 202 is 0 |
 | race_soc | l | `passed` = `0x800`; all other words as in race |
 | stopped | j | `passed` = `0x200`; word 86 = 2, words 87 and 88 about 200, words 99, 107, 115 and 123 (CTRL) = 1 |
 | driver | k | HE: `passed` = `0x400`, `failed` = 0, `done` = 1; word 86 = 1, word 89 = 0, words 90..93 = 0, 40, `0xFFFFFFFF`, `0xFFFFFFFF`, word 94 = 2, word 95 about 200, word 131 (CTRL) = 3 |
@@ -223,6 +261,10 @@ The step fails if
 - a sweep saw no try in time, or none that expired first: it missed the deadline;
 - a fine sweep had no bad try: it did not test the handler;
 - a next expiry did not work;
+- there was an outlier: a try far from the edge came out on the wrong side although the cycle
+  counter ran. Words 203..210 show one. A feed that expires far before the deadline would be a
+  fault that applications can meet, so do not repeat the run and forget it;
+- more than 20 tries had to be repeated;
 - the watchdog's CTRL bits did not fit the mode after an open: they have to be 1 in step d and
   3 in step l. The console then says `CTRL was wrong`, and no word of the record shows it;
 - `both` is above 0: a try with a callback and a status of 0, so the handler's own clear came
@@ -231,7 +273,9 @@ The step fails if
 
 An offset that the fine sweep did not reach is not a failure. The delay cannot end at every
 cycle, so every round uses one of four slightly different delays. `d_fine_gaps` shows what
-is still left out.
+is still left out. About 80 (race_soc) to 180 (race) there is normal: at the last offsets the
+deadline seems to pass just before the program reads the time, so the handler's run time is
+counted too.
 
 `-D CONFIG_WDT_BENCH_SWALLOW=y` keeps the bad NMIs away from the handler, as in the
 measurement above. The run then says nothing about the SDK's handler, so the step always
