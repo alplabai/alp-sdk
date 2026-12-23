@@ -1,0 +1,7 @@
+### Added — E1M-AEN: `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`, a restart request that works from an NMI (#3273)
+
+**The new option builds `alp_se_soc_reset_try()`, which asks the Secure Enclave to restart the whole chip.** It takes no mutex, uses no kernel time and every wait has a limit, so it can be called from the watchdog's NMI, a fault handler or `sys_arch_reboot()`. The restart includes the other M55 core and Linux on the A32.
+
+The option is off by default and nothing in the SDK uses it yet: the watchdog and `sys_reboot()` behave as before. It has not been tested on a board yet. `tests/zephyr/aen_se_soc_reset` is the board program for that.
+
+`docs/aen-se-services.md` no longer says that `se_service_*` calls never hang. If the Secure Enclave reads requests but does not answer, `se_service_boot_reset_soc()`, `se_service_boot_reset_cpu()` and `se_service_clock_set_divider()` can block for about 17 minutes.

@@ -8,6 +8,9 @@
  * The fakes return at once, so these tests prove the calls, the message and
  * the return values. How long an attempt takes on silicon is measured by
  * tests/zephyr/aen_se_soc_reset.
+ *
+ * NOT covered: the memory barrier and the cache flush before the post. Both do
+ * nothing on native_sim, so removing them does not fail a test here.
  */
 #include <zephyr/ztest.h>
 
@@ -39,7 +42,20 @@ static struct {
 	k_timeout_t      in_timeout;
 	service_header_t msg_at_post;
 	const void      *translated;
+	bool             caller_locked; /* the test itself holds irq_lock() */
 } f;
+
+#define TX_NODE DT_NODELABEL(fake_tx)
+#define RX_NODE DT_NODELABEL(fake_rx)
+
+static bool interrupts_locked(void)
+{
+	unsigned int key    = irq_lock();
+	bool         locked = !arch_irq_unlocked(key);
+
+	irq_unlock(key);
+	return locked;
+}
 
 uint32_t local_to_global(const volatile void *local_addr)
 {
@@ -53,7 +69,8 @@ static int fake_poll_out(const struct device *dev,
                          int                  size,
                          k_timeout_t          timeout)
 {
-	ARG_UNUSED(dev);
+	zassert_equal_ptr(dev, DEVICE_DT_GET(TX_NODE), "posted to the wrong mailbox");
+	zassert_true(interrupts_locked(), "another sender could get in between");
 	zassert_equal(size, (int)sizeof(uint32_t));
 	f.out_calls++;
 	f.out_id      = id;
@@ -70,8 +87,9 @@ static int fake_poll_out(const struct device *dev,
 static int
 fake_poll_in(const struct device *dev, uint32_t id, const void *data, int size, k_timeout_t timeout)
 {
-	ARG_UNUSED(dev);
 	ARG_UNUSED(size);
+	zassert_equal_ptr(dev, DEVICE_DT_GET(RX_NODE), "answer read from the wrong mailbox");
+	zassert_equal(interrupts_locked(), f.caller_locked, "the wait must not hold the lock");
 	zassert_equal(id, 0);
 	/* The request goes out before the attempt spends time on the answer. */
 	zassert_true(f.out_calls > f.in_calls);
@@ -97,8 +115,6 @@ static DEVICE_API(ipm, fake_api) = {
 	.poll_in  = fake_poll_in,
 };
 
-#define TX_NODE DT_NODELABEL(fake_tx)
-#define RX_NODE DT_NODELABEL(fake_rx)
 DEVICE_DT_DEFINE(TX_NODE, NULL, NULL, NULL, NULL, POST_KERNEL, 0, &fake_api);
 DEVICE_DT_DEFINE(RX_NODE, NULL, NULL, NULL, NULL, POST_KERNEL, 0, &fake_api);
 
@@ -216,8 +232,11 @@ ZTEST(alif_se_soc_reset, test_from_an_interrupt_and_with_interrupts_locked)
 	irq_offload(isr_body, NULL);
 	zassert_equal(isr_ret, 0);
 
-	key = irq_lock();
+	key             = irq_lock();
+	f.caller_locked = true;
 	zassert_equal(alp_se_soc_reset_try(), 0);
+	zassert_true(interrupts_locked(), "the caller's lock must survive");
 	irq_unlock(key);
+	zassert_false(interrupts_locked());
 }
 #endif /* ALP_TEST_IPM_POLL_API_MISSING */

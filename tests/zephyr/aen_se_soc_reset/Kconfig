@@ -6,8 +6,14 @@ choice BENCH_MODE
 	prompt "What to run"
 	default BENCH_MODE_SILENT
 
+config BENCH_MODE_SILENT
+	bool "R4: time one attempt against a silent SE (no restart)"
+
 config BENCH_MODE_THREAD
 	bool "R1: request from a thread"
+
+config BENCH_MODE_NMI_CONTROL
+	bool "Control: watchdog NMI without a request (must not restart)"
 
 config BENCH_MODE_NMI_BUSY
 	bool "R2a: request from the watchdog NMI, thread in a busy loop"
@@ -15,16 +21,35 @@ config BENCH_MODE_NMI_BUSY
 config BENCH_MODE_NMI_LOCKED
 	bool "R2b: request from the watchdog NMI, thread holds irq_lock()"
 
-config BENCH_MODE_NMI_SE_TRAFFIC
-	bool "R3: request from the watchdog NMI while a thread makes SE calls"
+config BENCH_MODE_NMI_SE
+	bool "R3: request from the watchdog NMI in a chosen state of an SE call"
 
-config BENCH_MODE_SILENT
-	bool "R4: time one attempt against a silent SE (no restart)"
+config BENCH_MODE_EAGAIN
+	bool "R5: post the request and drop the access request at once"
+
+config BENCH_MODE_SYS_REBOOT
+	bool "R6: request from sys_arch_reboot(), called by sys_reboot()"
 
 endchoice
 
-config BENCH_NMI
-	def_bool BENCH_MODE_NMI_BUSY || BENCH_MODE_NMI_LOCKED || BENCH_MODE_NMI_SE_TRAFFIC
+choice BENCH_SE_STATE
+	prompt "State of the interrupted SE call"
+	default BENCH_SE_STATE_UNREAD
+	depends on BENCH_MODE_NMI_SE
+
+config BENCH_SE_STATE_UNREAD
+	bool "a: the SE has not read the word yet"
+
+config BENCH_SE_STATE_NO_ANSWER
+	bool "b: the SE has read the word and has not answered"
+
+config BENCH_SE_STATE_ANSWER
+	bool "c: the answer waits in the receive mailbox"
+
+config BENCH_SE_STATE_ACCESS_ONLY
+	bool "d: access requested, nothing posted (set up by the program)"
+
+endchoice
 
 config BENCH_START_DELAY_MS
 	int "Wait before the test, in ms"
@@ -32,22 +57,23 @@ config BENCH_START_DELAY_MS
 	help
 	  Time to detach the debugger after loading the image into RAM.
 
+config BENCH_RETRY_WAIT_MS
+	int "Wait between two attempts, in ms"
+	default 5000
+	help
+	  Long enough to tell which attempt caused the restart. 0 repeats at
+	  once, as a watchdog handler would.
+
 config BENCH_WDT_TIMEOUT_MS
-	int "Watchdog timeout, in ms"
+	int "First watchdog timeout, in ms"
 	default 2000
 	range 1 10000
-	depends on BENCH_NMI
 	help
 	  The upper limit keeps the 32-bit reload value from wrapping on the
 	  M55-HP (400 MHz).
 
-config BENCH_DELAY_US
-	int "Delay between arming the watchdog and the first SE call, in us"
-	default 0
-	range 0 1000000
-	depends on BENCH_MODE_NMI_SE_TRAFFIC
-	help
-	  Shifts the SE calls against the watchdog expiry, so that the NMI
-	  arrives in a different part of a call. Build a few values.
+config BENCH_MAX_MISSES
+	int "R3: give up after this many NMIs outside the wanted state"
+	default 20000
 
 source "Kconfig.zephyr"

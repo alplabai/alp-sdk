@@ -84,6 +84,10 @@ NEUTRAL_PREFIXES = ("changelog.d/", "docs/", "tests/scripts/")
 # #2265, #2521, #2885).
 ROOT = "examples"
 
+# What a full run builds: every example, plus board-only programs outside
+# examples/ (#3273).  A change to one of the latter runs the full split.
+FULL_ROOTS = (ROOT, "tests/zephyr/aen_se_soc_reset")
+
 # A PR touching more examples than this runs the full split instead.
 NARROW_MAX = 10
 
@@ -198,13 +202,13 @@ def affected_skus(paths: list[str]) -> list[str]:
 
 def matrix(skus: list[str], roots: list[str] | None = None,
            counts: dict[str, int] | None = None) -> list[dict]:
-    """One leg per group x shard.  None builds all of ROOT in each group's
+    """One leg per group x shard.  None builds FULL_ROOTS in each group's
     full shard count.  `roots` + `counts` narrow to those example directories,
     a group in min(shards, counts[group]) shards (none when 0): never a shard
     with nothing to build, and a many-configuration example keeps its split."""
     if roots and counts is None:
         raise ValueError("narrowed roots need their configuration counts")
-    args = root_args(roots or [ROOT])
+    args = root_args(roots or FULL_ROOTS)
     legs = []
     for sku in skus:
         leg = LEGS[sku]
