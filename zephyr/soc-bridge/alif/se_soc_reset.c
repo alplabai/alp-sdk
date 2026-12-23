@@ -3,7 +3,12 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * ====== ADR 0017 Tier-1.5 (thin glue over hal_alif) -- BENCH-UNVERIFIED ======
+ * ================ ADR 0017 Tier-1.5 (thin glue over hal_alif) ================
+ *
+ * Tested on both M55 cores of an E1M-AEN803: a request from a thread, from the
+ * watchdog NMI over a busy loop and over irq_lock(), and from sys_arch_reboot()
+ * restarted the chip every time. BENCH-UNVERIFIED: the NMI over a running SE
+ * call.
  *
  * Alif Ensemble: whole-chip restart through the Secure Enclave (SE), usable
  * from an NMI (alp-sdk#3273). API and return values: se_soc_reset.h.

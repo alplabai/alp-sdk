@@ -23,16 +23,17 @@
  *   ACK_WAIT_US    100        16000 reads        40000 reads
  *   ANSWER_WAIT_US 1000       160000 reads       400000 reads
  *
- * A read takes many core cycles, so the real time is that many times longer
- * than the name says. A slower kernel tick rounds both up to one tick.
+ * A read takes 11 core cycles (measured on both cores of an E1M-AEN803), so the
+ * real time is 11 times longer than the name says: about 1.1 ms and 11 ms. A
+ * slower kernel tick rounds both up to one tick.
  *
  * On top of these, the driver's access-request loop has its own fixed limit
  * of 0xFFFF00 (16776960) reads, used up only when the SE side never grants
- * access. That loop dominates the worst case of one attempt: seconds, not
- * milliseconds.
+ * access. That loop dominates the worst case of one attempt. Measured with it,
+ * a whole attempt takes 1164 ms on the M55-HE and 472 ms on the M55-HP.
  *
  * PROVISIONAL: the values are not tuned. tests/zephyr/aen_se_soc_reset
- * (mode SILENT) measures the real time of each part on a board.
+ * (mode SILENT) is the measurement.
  */
 #define ALP_SE_SOC_RESET_ACK_WAIT_US    100
 #define ALP_SE_SOC_RESET_ANSWER_WAIT_US 1000
@@ -40,10 +41,10 @@
 /*
  * How long a caller keeps trying at least, before it gives up.
  *
- * TO BE CONFIRMED by the R1/R4 measurement (tests/zephyr/aen_se_soc_reset).
- * It is meant to cover two attempts of the longest kind: 2 x 16.9 million reads
- * on the M55-HE at 160 MHz take 10.6 s if a read takes 50 cycles. The 50 is a
- * guess. Nothing in the SDK uses the value yet.
+ * It is meant to cover two attempts of the longest kind. They take 2.3 s on the
+ * M55-HE (measured, see above), so the value has a wide margin: it was chosen
+ * when a read was thought to take 50 cycles, not 11. Nothing in the SDK uses it
+ * yet.
  *
  * Measure it in steps: the 32-bit cycle counter wraps after 10.7 s at 400 MHz.
  */

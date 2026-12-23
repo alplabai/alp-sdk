@@ -17,7 +17,7 @@
  *   MODE_NMI_LOCKED  (R2b) L  NMI over irq_lock()             yes      0 4
  *   MODE_NMI_SE      (R3)     NMI in one state of an SE call:
  *     SE_STATE_UNREAD      a  SE has not read the word        yes, 5 s S W
- *     SE_STATE_NO_ANSWER   b  SE has read it, not answered    yes      2 6
+ *     SE_STATE_NO_ANSWER   b  SE has read it, not answered    yes      0 2 4 6
  *     SE_STATE_ANSWER      c  the answer waits                yes      8 : < >
  *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
  *   MODE_EAGAIN      (R5)  G  posts and does not wait         in ph. 5 @ D
@@ -42,7 +42,8 @@
  *    phase caused the restart. d is bit 0 of DHCSR: d1 means that a debugger is
  *    still attached, or has left without switching debug off. A pass needs d0
  *    in the last marker.
- *  - R3: '?' when it finds its state, '-' when the state was gone again.
+ *  - R3: "SE3273 <letter>N" when it gives up without having met its state: "not
+ *    tested", neither pass nor fail.
  *  - One character per attempt, directly after the post: '0' + a number.
  *      bit 0  send CH_ST was not 0 (a word was unread)  } read directly
  *      bit 1  ACCESS_REQUEST was up                     } before the post
@@ -57,11 +58,22 @@
  * 'N' for '8' ':' '<' '>'. Not in R5: a '0' or '4' there means that the SE was
  * quicker than the program, so the run tested nothing.
  *
+ * R3 looks at the state directly before the first post and posts only if it is
+ * the wanted one. Otherwise the watchdog runs again, and the next SE call starts
+ * after a random delay of up to 1 ms, so that the deadline falls at another
+ * point of a call each time. So a first character means that the state was met.
  * R3a: the first attempt must return -EBUSY, so the restart comes with the
- * second one, about CONFIG_BENCH_RETRY_WAIT_MS after the '?'.
+ * second one, about CONFIG_BENCH_RETRY_WAIT_MS after the first character. A
+ * first character of '3', '7', 'C' or 'G' in R3a means that the SE read the word
+ * in the last instructions before the post; it does not count.
  *
- * If the chip restarts but the first character is missing in R1 as well, the SE
- * is quicker than the UART (87 us per character). Report that; do not count it.
+ * The same in memory that a restart should keep: struct kept_record, 17 words at
+ * 0x4902CE00 in the backup RAM (BKRAM). Read it after the restart, before the
+ * next image is loaded, through the memory port of either M55, without a halt.
+ * It is written after the post, so it does not move the tested moment. A power
+ * cycle clears it. That it survives this kind of restart is NOT known yet: R1
+ * shows it, if attempt[0] there agrees with the character on the UART. If it
+ * does not survive, the character alone decides.
  *
  * Without UART5 the runs of R3 and R5 prove nothing. So first run SILENT and
  * see "SE3273 S1" arrive. If it does not, look over SWD: bench_rec.magic wrong
@@ -72,8 +84,18 @@
  * Output over SWD, only if the chip did not restart:
  *  - ram_console_buf: the text.
  *  - bench_rec: struct bench_record below. The first word is BENCH_MAGIC.
- *    R3: misses equal to CONFIG_BENCH_MAX_MISSES (20000) means that the state
- *    was never met: "not tested", neither pass nor fail.
+ *    R3 "not tested": misses is CONFIG_BENCH_MAX_MISSES (20000). gone counts
+ *    the misses in which the NMI did find the state, but it had passed before
+ *    the post. gone 0: the deadline never fell into the state. gone above 0: it
+ *    did, but the state is shorter than the way from the NMI to the post.
+ *
+ * Results so far, E1M-AEN803, both cores, 2026-12-23, with the version of this
+ * program before the random delay: R1, R2a, R2b, R5 and R6 passed in every run
+ * (22 per core), R4 and the control did not restart the chip. One mailbox read
+ * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
+ * 472 ms on the M55-HP. R3 is NOT proven: the chip restarted, but the character
+ * was cut off in all but four runs (R3a on the M55-HP), because a '?' was sent
+ * directly before it, and R3a and R3b never met their state on the M55-HE.
  *
  * CONFIG_BENCH_DIRECT=y calls alp_se_soc_reset_try() itself, with the mailboxes
  * from the devicetree and without the characters. One THREAD run per core with
@@ -92,8 +114,10 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/sys/sys_io.h>
 
 #include <cmsis_core.h>
 
@@ -127,6 +151,7 @@ enum bench_phase {
 	PHASE_END           = 8,  /* ran to the end without a restart */
 	PHASE_ERROR         = 9,  /* set-up error, see last_ret */
 	PHASE_STRAY_REBOOT  = 10, /* sys_reboot() was called by something else */
+	PHASE_NOT_TESTED    = 30, /* R3: state never met. '0' + 30 is 'N' */
 };
 
 /* All fields are 32-bit words, in this order. */
@@ -160,9 +185,57 @@ struct bench_record {
 	uint32_t misses;
 	uint32_t se_calls;
 	int32_t  se_last_ret;
+	uint32_t gone; /* R3: state found, but gone before the post */
 };
 
 volatile struct bench_record bench_rec;
+
+/*
+ * The part that should survive the restart, in the 4 KB backup RAM. The SDK
+ * keeps its sleep record at the start of it (som_power_record.c, below 0xE00)
+ * and tests the words from 0xF00 on; this lies in between. Nothing clears it at
+ * boot. All fields are 32-bit words, in this order.
+ */
+#define KEPT_MAGIC   0x4B455054U /* "KEPT" */
+#define MAX_KEPT     5
+#define KEPT_WAITING BIT(4) /* state: the thread waits for the SE inside a call */
+
+struct kept_record {
+	uint32_t magic;
+	uint32_t run;      /* one more at each start of this program */
+	uint32_t mode;     /* the UART letter */
+	uint32_t core_mhz; /* 160: M55-HE, 400: M55-HP */
+	uint32_t phase;    /* of the last marker */
+	uint32_t dhcsr;    /* at the last marker; bit 0: debug on */
+	uint32_t attempts; /* posts that returned */
+	struct {
+		uint32_t state; /* bits 3:0 as in the UART character, KEPT_WAITING */
+		int32_t  ret;
+	} attempt[MAX_KEPT];
+};
+
+#define KEPT ((volatile struct kept_record *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + 0xE00U))
+BUILD_ASSERT(sizeof(struct kept_record) == 68, "the file header says 17 words");
+
+/* BKRAM_CKEN, the clock gate of the backup RAM; see som_power_record.c. */
+#define BKRAM_CLOCK_REG 0x4902F000U
+#define BKRAM_CLOCK_BIT 4
+
+static void kept_start(void)
+{
+	uint32_t run;
+
+	sys_set_bit(BKRAM_CLOCK_REG, BKRAM_CLOCK_BIT);
+	run = KEPT->magic == KEPT_MAGIC ? KEPT->run + 1U : 1U;
+	for (uint32_t i = 0; i < sizeof(*KEPT) / sizeof(uint32_t); i++) {
+		((volatile uint32_t *)KEPT)[i] = 0U;
+	}
+	KEPT->run      = run;
+	KEPT->mode     = bench_rec.mode;
+	KEPT->core_mhz = CYCLES_PER_US;
+	KEPT->magic    = KEPT_MAGIC;
+	barrier_dsync_fence_full();
+}
 
 /* ---- Time, without the kernel ---- */
 
@@ -176,17 +249,23 @@ static uint32_t cycles_start(void)
 }
 
 /* The loop count is a second limit, for the case that the counter stops. */
+static void spin_cycles(uint32_t cycles)
+{
+	uint32_t start = cycles_start();
+
+	for (uint32_t i = 0; i < cycles; i++) {
+		if (DWT->CYCCNT - start >= cycles) {
+			break;
+		}
+	}
+}
+
 static void spin_us(uint32_t us)
 {
 	while (us > 0U) {
-		uint32_t step  = MIN(us, 1000U);
-		uint32_t start = cycles_start();
+		uint32_t step = MIN(us, 1000U);
 
-		for (uint32_t i = 0; i < step * CYCLES_PER_US; i++) {
-			if (DWT->CYCCNT - start >= step * CYCLES_PER_US) {
-				break;
-			}
-		}
+		spin_cycles(step * CYCLES_PER_US);
 		us -= step;
 	}
 }
@@ -212,6 +291,8 @@ static void marker(enum bench_phase phase)
 	static const char prefix[] = "\r\nSE3273 ";
 
 	bench_rec.phase = phase;
+	KEPT->phase     = phase;
+	KEPT->dhcsr     = DCB->DHCSR;
 	for (const char *p = prefix; *p != '\0'; p++) {
 		put_char(*p);
 	}
@@ -230,11 +311,66 @@ static void marker(enum bench_phase phase)
 static bool                       no_ack_wait;
 static volatile service_header_t *message;
 
-/* The character of the file header. */
-static char attempt_char(uint32_t tx, uint32_t request, uint32_t ready, uint32_t rx, int ret)
+/* One look at the mailboxes. */
+struct look {
+	uint32_t tx;
+	uint32_t request;
+	uint32_t ready;
+	uint32_t rx;
+};
+
+static ALWAYS_INLINE struct look look_now(void)
 {
-	uint32_t bits = (tx != 0U ? BIT(0) : 0U) | ((request & MHU_ACC_REQ) != 0U ? BIT(1) : 0U) |
-	                ((ready & MHU_ACC_RDY) != 0U ? BIT(2) : 0U) | (rx != 0U ? BIT(3) : 0U);
+	struct look l;
+
+	l.tx      = TX_REGS->CHANNEL[0].CH_ST;
+	l.request = TX_REGS->ACCESS_REQUEST;
+	l.ready   = TX_REGS->ACCESS_READY;
+	l.rx      = RX_REGS->CHANNEL[0].CH_ST;
+	return l;
+}
+
+/* R3. */
+static k_tid_t caller;      /* the thread that makes the SE calls */
+static bool    seen_unread; /* this NMI has seen the word unread */
+static bool    state_gone;  /* the last attempt posted nothing for that reason */
+
+/* The thread makes no other wait than the two in an SE call after the post: for
+ * the send interrupt and for the answer. The receive interrupt ends the second
+ * one before it empties the mailbox. */
+static ALWAYS_INLINE bool caller_waits(void)
+{
+	return caller != NULL && (caller->base.thread_state & _THREAD_PENDING) != 0U;
+}
+
+/* Is this the wanted state? In state b an empty channel alone could also mean
+ * that the interrupted call has not posted yet. */
+static ALWAYS_INLINE bool wanted(const struct look *l)
+{
+	bool unread   = l->tx != 0U;
+	bool answered = l->rx != 0U;
+
+	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)) {
+		return unread;
+	}
+	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_NO_ANSWER)) {
+		return !unread && !answered && (seen_unread || caller_waits());
+	}
+	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)) {
+		return !unread && answered;
+	}
+	return (l->request & MHU_ACC_REQ) != 0U && !unread && !answered;
+}
+
+/* Bits 3:0 of the character in the file header. */
+static uint32_t state_bits(const struct look *l)
+{
+	return (l->tx != 0U ? BIT(0) : 0U) | ((l->request & MHU_ACC_REQ) != 0U ? BIT(1) : 0U) |
+	       ((l->ready & MHU_ACC_RDY) != 0U ? BIT(2) : 0U) | (l->rx != 0U ? BIT(3) : 0U);
+}
+
+static char attempt_char(uint32_t bits, int ret)
+{
 	uint32_t code = ret == 0 ? 0U : ret == -EAGAIN ? 1U : ret == -EBUSY ? 2U : 3U;
 
 	return (char)('0' + (code << 4 | bits));
@@ -243,11 +379,9 @@ static char attempt_char(uint32_t tx, uint32_t request, uint32_t ready, uint32_t
 static int
 rec_poll_out(const struct device *dev, uint32_t id, const void *data, int size, k_timeout_t timeout)
 {
-	uint32_t tx;
-	uint32_t request;
-	uint32_t ready;
-	uint32_t rx;
-	int      ret;
+	struct look l;
+	uint32_t    n = bench_rec.attempts;
+	int         ret;
 
 	ARG_UNUSED(dev);
 	message = (volatile service_header_t *)global_to_local((void *)*(const uint32_t *)data);
@@ -255,19 +389,30 @@ rec_poll_out(const struct device *dev, uint32_t id, const void *data, int size, 
 		timeout = K_NO_WAIT;
 	}
 
-	/* Nothing between these reads and the post: the SE goes on meanwhile. */
-	tx      = TX_REGS->CHANNEL[0].CH_ST;
-	request = TX_REGS->ACCESS_REQUEST;
-	ready   = TX_REGS->ACCESS_READY;
-	rx      = RX_REGS->CHANNEL[0].CH_ST;
-	ret     = ipm_poll_out(DEVICE_DT_GET(TX_NODE), id, data, size, timeout);
-	put_char(attempt_char(tx, request, ready, rx, ret));
+	/* Nothing slow between these reads and the post, no UART and no backup
+	 * RAM: the SE goes on meanwhile. */
+	l = look_now();
+	if (IS_ENABLED(CONFIG_BENCH_MODE_NMI_SE) && n == 0U && !wanted(&l)) {
+		state_gone = true;
+		return -ECANCELED;
+	}
+	ret = ipm_poll_out(DEVICE_DT_GET(TX_NODE), id, data, size, timeout);
 
-	if (bench_rec.attempts == 0U) {
-		bench_rec.before_tx_ch_st       = tx;
-		bench_rec.before_access_request = request;
-		bench_rec.before_access_ready   = ready;
-		bench_rec.before_rx_ch_st       = rx;
+	/* The SE restarts the chip soon after it has read the word. */
+	if (n < MAX_KEPT) {
+		KEPT->attempt[n].state = state_bits(&l) | (caller_waits() ? KEPT_WAITING : 0U);
+		KEPT->attempt[n].ret   = ret;
+		KEPT->attempts         = n + 1U;
+		barrier_dsync_fence_full();
+	}
+	/* The UART is idle, so the character goes out at once. */
+	put_char(attempt_char(state_bits(&l), ret));
+
+	if (n == 0U) {
+		bench_rec.before_tx_ch_st       = l.tx;
+		bench_rec.before_access_request = l.request;
+		bench_rec.before_access_ready   = l.ready;
+		bench_rec.before_rx_ch_st       = l.rx;
 	}
 	return ret;
 }
@@ -275,9 +420,15 @@ rec_poll_out(const struct device *dev, uint32_t id, const void *data, int size, 
 static int
 rec_poll_in(const struct device *dev, uint32_t id, const void *data, int size, k_timeout_t timeout)
 {
-	int ret = ipm_poll_in(DEVICE_DT_GET(RX_NODE), id, data, size, timeout);
+	int ret;
 
 	ARG_UNUSED(dev);
+	if (state_gone) {
+		/* Nothing was posted. The interrupted call goes on and needs its
+		 * answer. */
+		return -ECANCELED;
+	}
+	ret = ipm_poll_in(DEVICE_DT_GET(RX_NODE), id, data, size, timeout);
 	if (ret == 0) {
 		bench_rec.answers++;
 		bench_rec.answer_word = *(const uint32_t *)data;
@@ -312,6 +463,9 @@ static int attempt(void)
 		ret = alp_se_soc_reset_try_on(&rec_dev, &rec_dev);
 	}
 	bench_rec.last_attempt_cycles = DWT->CYCCNT - start;
+	if (state_gone) {
+		return ret; /* R3 only: not an attempt */
+	}
 
 	if (bench_rec.attempts++ == 0U) {
 		bench_rec.first_ret = ret;
@@ -367,47 +521,42 @@ static int arm_watchdog(uint32_t timeout_ms)
 	return wdt_setup(wdt, 0);
 }
 
-/*
- * Is the mailbox in the wanted state right now? `seen_unread` says that this
- * NMI has already seen the word unread. Without it an empty channel could also
- * mean that the interrupted call has not posted yet.
- */
-static bool state_is_there(bool seen_unread)
-{
-	bool unread   = TX_REGS->CHANNEL[0].CH_ST != 0U;
-	bool access   = (TX_REGS->ACCESS_REQUEST & MHU_ACC_REQ) != 0U;
-	bool answered = RX_REGS->CHANNEL[0].CH_ST != 0U;
+/* How long the thread waits before its next SE call, set by the NMI. */
+static volatile uint32_t call_delay_cycles;
 
-	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)) {
-		return unread;
-	}
-	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_NO_ANSWER)) {
-		return seen_unread && !unread && !answered;
-	}
-	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)) {
-		return !unread && answered;
-	}
-	return access && !unread && !answered;
-}
-
-/* Wait a little for the state: the SE goes on while this core is in the NMI. */
+/* Is the state there, or does it come while this core is in the NMI? */
 static bool find_state(void)
 {
-	bool seen_unread = false;
-
+	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)) {
+		/* It cannot come later: the thread that posts stands still. */
+		return seen_unread;
+	}
 	for (int i = 0; i < 2000; i++) {
-		seen_unread = seen_unread || TX_REGS->CHANNEL[0].CH_ST != 0U;
-		if (state_is_there(seen_unread)) {
-			/* The UART is idle, so this only fills its register. Look
-			 * again after it: the state may be gone. */
-			put_char('?');
-			if (state_is_there(seen_unread)) {
-				return true;
-			}
-			put_char('-');
+		struct look l = look_now();
+
+		seen_unread = seen_unread || l.tx != 0U;
+		if (wanted(&l)) {
+			return true;
 		}
 	}
 	return false;
+}
+
+/*
+ * After an NMI the interrupted call ends first, and the calls that follow take
+ * nearly the same time each. So with fixed delays the next deadline falls at the
+ * same few points of a call for ever, which may miss a short state each time. A
+ * random delay moves it. 1 ms is longer than one call (0.43 ms on the M55-HE,
+ * from se_calls and misses of an earlier run).
+ */
+static uint32_t random_cycles(void)
+{
+	static uint32_t x = 0x32733273U;
+
+	x ^= x << 13; /* xorshift32 */
+	x ^= x >> 17;
+	x ^= x << 5;
+	return x % (1000U * CYCLES_PER_US);
 }
 
 static void on_wdt_nmi(const struct device *dev, int channel_id)
@@ -418,6 +567,7 @@ static void on_wdt_nmi(const struct device *dev, int channel_id)
 
 	/* First: a second expiry must not restart the chip in our place. */
 	(void)wdt_disable(dev);
+	seen_unread = TX_REGS->CHANNEL[0].CH_ST != 0U;
 	bench_rec.nmi_entries++;
 
 	if (IS_ENABLED(CONFIG_BENCH_MODE_NMI_CONTROL)) {
@@ -430,16 +580,23 @@ static void on_wdt_nmi(const struct device *dev, int channel_id)
 	}
 
 	if (find_state()) {
-		request_until_restart();
+		state_gone = false;
+		(void)attempt();
+		if (!state_gone) {
+			spin_us(CONFIG_BENCH_RETRY_WAIT_MS * 1000U);
+			request_until_restart();
+		}
+		bench_rec.gone++;
 	}
 
 	/* Missed. Let the thread go on and come back at another point. */
 	bench_rec.misses++;
 	if (bench_rec.misses >= CONFIG_BENCH_MAX_MISSES) {
-		finish(PHASE_END);
+		marker(PHASE_NOT_TESTED);
+		finish(PHASE_NOT_TESTED);
 	}
-	spin_us((bench_rec.misses * 37U) % 1000U);
-	ret = arm_watchdog(3U + bench_rec.misses % 5U);
+	call_delay_cycles = random_cycles();
+	ret               = arm_watchdog(3U);
 	if (ret != 0) {
 		bench_rec.last_ret = ret;
 		finish(PHASE_ERROR);
@@ -454,6 +611,7 @@ static FUNC_NORETURN void run_nmi(void)
 	if (IS_ENABLED(CONFIG_BENCH_MODE_NMI_SE)) {
 		/* Synchronise with the SE before the watchdog runs. */
 		bench_rec.se_last_ret = se_service_heartbeat();
+		caller                = k_current_get();
 	}
 	if (IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY)) {
 		/* As if a call was interrupted between the driver's access
@@ -475,6 +633,10 @@ static FUNC_NORETURN void run_nmi(void)
 	}
 	if (IS_ENABLED(CONFIG_BENCH_MODE_NMI_SE) && !IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY)) {
 		for (;;) {
+			uint32_t delay = call_delay_cycles;
+
+			call_delay_cycles = 0U;
+			spin_cycles(delay);
 			bench_rec.se_last_ret = se_service_get_rnd_num(rnd, sizeof(rnd));
 			bench_rec.se_calls++;
 		}
@@ -667,6 +829,7 @@ int main(void)
 	bench_rec.magic = BENCH_MAGIC;
 	bench_rec.mode  = (uint32_t)mode_letter();
 	bench_rec.dhcsr = DCB->DHCSR;
+	kept_start();
 	printk("aen_se_soc_reset on %s, mode %c, bench_rec at %p\n",
 	       CONFIG_BOARD_TARGET,
 	       mode_letter(),

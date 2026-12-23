@@ -432,7 +432,9 @@ config ALP_SDK_ALIF_SE_SOC_RESET
 	  as before with this option on (alp-sdk#3273). Needs the main RAM
 	  (chosen zephyr,sram) in the core's DTCM; the build stops otherwise.
 
-	  BENCH-UNVERIFIED: tests/zephyr/aen_se_soc_reset is the board program.
+	  Tested on both M55 cores of an E1M-AEN803, except for one case that is
+	  still BENCH-UNVERIFIED: an NMI that interrupts another Secure Enclave
+	  call. tests/zephyr/aen_se_soc_reset is the board program.
 
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s

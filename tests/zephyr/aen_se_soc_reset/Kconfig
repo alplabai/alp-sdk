@@ -83,6 +83,7 @@ config BENCH_MAX_MISSES
 	int "R3: give up after this many NMIs outside the wanted state"
 	default 20000
 	help
-	  A run that ends this way has tested nothing.
+	  A run that ends this way has tested nothing; its last marker is N. One
+	  try takes 3 ms or a little more, so 20000 take one to two minutes.
 
 source "Kconfig.zephyr"
