@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Alif SE whole-chip restart: board program"
+
+choice BENCH_MODE
+	prompt "What to run"
+	default BENCH_MODE_SILENT
+
+config BENCH_MODE_THREAD
+	bool "R1: request from a thread"
+
+config BENCH_MODE_NMI_BUSY
+	bool "R2a: request from the watchdog NMI, thread in a busy loop"
+
+config BENCH_MODE_NMI_LOCKED
+	bool "R2b: request from the watchdog NMI, thread holds irq_lock()"
+
+config BENCH_MODE_NMI_SE_TRAFFIC
+	bool "R3: request from the watchdog NMI while a thread makes SE calls"
+
+config BENCH_MODE_SILENT
+	bool "R4: time one attempt against a silent SE (no restart)"
+
+endchoice
+
+config BENCH_NMI
+	def_bool BENCH_MODE_NMI_BUSY || BENCH_MODE_NMI_LOCKED || BENCH_MODE_NMI_SE_TRAFFIC
+
+config BENCH_START_DELAY_MS
+	int "Wait before the test, in ms"
+	default 5000
+	help
+	  Time to detach the debugger after loading the image into RAM.
+
+config BENCH_WDT_TIMEOUT_MS
+	int "Watchdog timeout, in ms"
+	default 2000
+	range 1 10000
+	depends on BENCH_NMI
+	help
+	  The upper limit keeps the 32-bit reload value from wrapping on the
+	  M55-HP (400 MHz).
+
+config BENCH_DELAY_US
+	int "Delay between arming the watchdog and the first SE call, in us"
+	default 0
+	range 0 1000000
+	depends on BENCH_MODE_NMI_SE_TRAFFIC
+	help
+	  Shifts the SE calls against the watchdog expiry, so that the NMI
+	  arrives in a different part of a call. Build a few values.
+
+source "Kconfig.zephyr"

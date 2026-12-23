@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Build-only: running any mode but "silent" restarts the whole chip, Linux on
+# the A32 included. The run steps are in src/main.c.
+common:
+  build_only: true
+  platform_allow:
+    - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+    - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+  tags:
+    - alp-sdk
+    - aen
+    - wdt
+tests:
+  alp_sdk.aen.se_soc_reset.thread:
+    extra_configs:
+      - CONFIG_BENCH_MODE_THREAD=y
+  alp_sdk.aen.se_soc_reset.nmi_busy:
+    extra_configs:
+      - CONFIG_BENCH_MODE_NMI_BUSY=y
+  alp_sdk.aen.se_soc_reset.nmi_locked:
+    extra_configs:
+      - CONFIG_BENCH_MODE_NMI_LOCKED=y
+  alp_sdk.aen.se_soc_reset.nmi_se_traffic:
+    extra_configs:
+      - CONFIG_BENCH_MODE_NMI_SE_TRAFFIC=y
+  alp_sdk.aen.se_soc_reset.silent:
+    extra_configs:
+      - CONFIG_BENCH_MODE_SILENT=y
