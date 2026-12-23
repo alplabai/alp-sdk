@@ -85,8 +85,8 @@
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
  * A watchdog handler repeats for ever after 0, -EAGAIN and -EBUSY. A caller
  * that gives up does so after a minimum TIME, not after a number of tries: a try
- * can take anything from microseconds (an old answer was waiting) to seconds.
- * That time is ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
+ * can take anything from microseconds (an old answer was waiting) up to about
+ * 1.2 s. That time is ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
  *
  * It uses no kernel object, no kernel time and no logging.
  *
@@ -98,7 +98,7 @@
  *    success with wrong data: se_service_get_rnd_num() then returns 0 and a
  *    buffer of zeros.
  *  - Interrupts are locked while it posts. That is short when the SE grants
- *    access, and can be seconds when it does not.
+ *    access, and up to about 1.2 s when it does not.
  *  - The restart may still come, at any time.
  */
 int alp_se_soc_reset_try(void);

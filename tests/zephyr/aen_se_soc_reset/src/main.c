@@ -67,13 +67,14 @@
  * first character of '3', '7', 'C' or 'G' in R3a means that the SE read the word
  * in the last instructions before the post; it does not count.
  *
- * The same in memory that a restart should keep: struct kept_record, 17 words at
+ * The same in memory that a restart should keep: struct kept_record, 19 words at
  * 0x4902CE00 in the backup RAM (BKRAM). Read it after the restart, before the
  * next image is loaded, through the memory port of either M55, without a halt.
- * It is written after the post, so it does not move the tested moment. A power
- * cycle clears it. That it survives this kind of restart is NOT known yet: R1
- * shows it, if attempt[0] there agrees with the character on the UART. If it
- * does not survive, the character alone decides.
+ * An attempt is written after its post, and gone and misses when a try is
+ * missed, so neither moves the tested moment. In a power cycle its contents are
+ * lost. That it survives this kind of restart is NOT known yet: R1 shows it, if
+ * attempt[0] there agrees with the character on the UART. If it does not
+ * survive, the character alone decides.
  *
  * Without UART5 the runs of R3 and R5 prove nothing. So first run SILENT and
  * see "SE3273 S1" arrive. If it does not, look over SWD: bench_rec.magic wrong
@@ -87,7 +88,10 @@
  *    R3 "not tested": misses is CONFIG_BENCH_MAX_MISSES (20000). gone counts
  *    the misses in which the NMI did find the state, but it had passed before
  *    the post. gone 0: the deadline never fell into the state. gone above 0: it
- *    did, but the state is shorter than the way from the NMI to the post.
+ *    did, but the state is shorter than the way from the NMI to the post. Both
+ *    counts are in the kept record too, for a run that did restart the chip.
+ *    gone above 0 in R3c is a finding of its own: a waiting answer should not
+ *    go away while this core is in the NMI.
  *
  * Results so far, E1M-AEN803, both cores, 2026-12-23, with the version of this
  * program before the random delay: R1, R2a, R2b, R5 and R6 passed in every run
@@ -193,8 +197,8 @@ volatile struct bench_record bench_rec;
 /*
  * The part that should survive the restart, in the 4 KB backup RAM. The SDK
  * keeps its sleep record at the start of it (som_power_record.c, below 0xE00)
- * and tests the words from 0xF00 on; this lies in between. Nothing clears it at
- * boot. All fields are 32-bit words, in this order.
+ * and tests the words from 0xF00 on; this lies in between. Nothing in the SDK
+ * clears it. All fields are 32-bit words, in this order.
  */
 #define KEPT_MAGIC   0x4B455054U /* "KEPT" */
 #define MAX_KEPT     5
@@ -212,10 +216,12 @@ struct kept_record {
 		uint32_t state; /* bits 3:0 as in the UART character, KEPT_WAITING */
 		int32_t  ret;
 	} attempt[MAX_KEPT];
+	uint32_t gone;   /* R3, as in struct bench_record */
+	uint32_t misses; /* the same */
 };
 
 #define KEPT ((volatile struct kept_record *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + 0xE00U))
-BUILD_ASSERT(sizeof(struct kept_record) == 68, "the file header says 17 words");
+BUILD_ASSERT(sizeof(struct kept_record) == 76, "the file header says 19 words");
 
 /* BKRAM_CKEN, the clock gate of the backup RAM; see som_power_record.c. */
 #define BKRAM_CLOCK_REG 0x4902F000U
@@ -591,6 +597,8 @@ static void on_wdt_nmi(const struct device *dev, int channel_id)
 
 	/* Missed. Let the thread go on and come back at another point. */
 	bench_rec.misses++;
+	KEPT->gone   = bench_rec.gone;
+	KEPT->misses = bench_rec.misses;
 	if (bench_rec.misses >= CONFIG_BENCH_MAX_MISSES) {
 		marker(PHASE_NOT_TESTED);
 		finish(PHASE_NOT_TESTED);

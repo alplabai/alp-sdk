@@ -69,10 +69,11 @@ bounded attempt to ask the SE for a restart, without a mutex or kernel time. It
 restarts the whole chip, including the other M55 core and Linux on the A32. Its
 return value never says that the chip was restarted, only how far the request
 got; repeat the call after `0`, `-EAGAIN` and `-EBUSY`. With an SE that does not
-react at all, one attempt takes about 1.2 s on the M55-HE and 0.5 s on the
-M55-HP. A thread that calls it must not go back to normal work, because it can
-take the answer to another thread's SE request, or give that request a wrong
-one. The watchdog and `sys_reboot()` do not use it yet
+react at all, one attempt should take about 1.2 s on the M55-HE and 0.5 s on the
+M55-HP. These times were measured with an emulated silent mailbox, not with a
+Secure Enclave that had stopped. A thread that calls it must not go back to
+normal work, because it can take the answer to another thread's SE request, or
+give that request a wrong one. The watchdog and `sys_reboot()` do not use it yet
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)).
 
 Measured on an E1M-AEN803 on 2026-12-23 with `tests/zephyr/aen_se_soc_reset`,
@@ -85,11 +86,11 @@ on both M55 cores:
 | the watchdog NMI, over `irq_lock()` | 5 | the chip restarted every time |
 | a thread, posted once without waiting for the SE to read it | 5 | the chip restarted every time |
 | `sys_arch_reboot()`, called by `sys_reboot()` | 3 | the chip restarted every time |
-| none, only the watchdog NMI or a silent SE | 3 | no restart, as wanted |
+| none, only the watchdog NMI or the emulated silent mailbox | 3 | no restart, as wanted |
 
 Not proven yet: the NMI that interrupts another SE call. The chip restarted in
-those runs, but most of them could not show which state the call was in, and on
-the M55-HE two of the four states were never met.
+every run in which the request was sent, but most of them could not show which
+state the call was in, and on the M55-HE two of the four states were never met.
 
 The SE backends for storage key provisioning, peer-core boot, power, power
 profiles, SoC identity and random numbers turn these results into an
