@@ -27,6 +27,8 @@ that will replace this page with per-release tables is #3205.
   upstream (picolibc/picolibc#1521); alp-sdk images do not contain it yet.
   `-O2` M55 images with the FPU on use the SDK's own `memset` instead
   (table 4).
+- Link-time optimisation (LTO) brings little on this benchmark: 3 of 54 results
+  changed by more than 2 % with GCC and 1 of 54 with Clang (table 5).
 
 ## Hardware
 
@@ -39,8 +41,8 @@ that will replace this page with per-release tables is #3205.
 | Code placement | ITCM, RAM-run (table 1; table 2's app links its M55-HE image into ITCM) or TCM (table 3). No XIP from MRAM in any table |
 
 Each table below names its own toolchain, Zephyr revision and method,
-because the measurements were taken separately. Table 4's hardware is in its
-own setup paragraph.
+because the measurements were taken separately. The hardware for tables 4 and 5
+is in their setup paragraphs.
 
 ## Table 1: Clang vs GCC on the same C source (#3200)
 
@@ -205,6 +207,28 @@ GCC with the softfp ABI gave the same `memset` numbers as with hard-float.
 Clang with softfp was not timed. The option adds 220 B of text to this image
 with GCC and 160 B with Clang.
 
+## Table 5: link-time optimisation (#3205)
+
+**Setup.** `aen-core-microbench` at commit `99a06f2f` on an E1M-AEN803 M55-HE,
+Zephyr v4.5.0, `-O2`, FPU off, code in ITCM, data in DTCM. GCC 14.3.0 and
+Clang 19.1.7. DWT cycles, minimum of 20 runs, identical in five separate
+captures; every checksum matched. The LTO rows add `CONFIG_LTO=y` and
+`CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, so they show both options together.
+
+Of 54 results, only these changed by more than 2 %:
+
+| Compiler | Workload | `-O2` | `-O2` + LTO | Change |
+|---|---|---|---|---|
+| GCC | `k_sem` give/take round trip | 2000 | 1903 | -4.8 % |
+| GCC | bitwise CRC-32, 64 KiB | 2818072 | 2752536 | -2.3 % |
+| GCC | empty call (`overhead`) | 11 | 12 | +1 cycle |
+| Clang | `k_sem` give/take round trip | 2098 | 1906 | -9.2 % |
+
+`memcpy` and `memset` do not gain: they come from the toolchain's prebuilt C
+library. The image file shrinks from 29272 to 28136 bytes with GCC and grows
+from 41256 to 41668 bytes with Clang; RAM use does not grow. Compare the image
+file and not `.text`: with LTO, `size` counts read-only data as `.data`.
+
 ## What this means for your build
 
 - **Optimisation level.** SDK images (`CONFIG_ALP_SDK=y`) build at `-O2`
@@ -297,7 +321,7 @@ table 1), and the run used for table 2 is not published as a capture file.
 ## References
 
 - [#3200](https://github.com/alplabai/alp-sdk/issues/3200): build Cortex-M C with LLVM; table 1 and the rollout plan.
-- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; table 2.
+- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; tables 2 and 5.
 - [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
 - [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.
