@@ -37,13 +37,18 @@
 #define WDT_BASE     DT_REG_ADDR(WDT_NODE)
 #define WDOGVALUE    (WDT_BASE + 0x04u)
 #define MASKINTSTAT  (WDT_BASE + 0x14u)
+#define WDOGLOAD     (WDT_BASE + 0x00u)
+#define WDOGCTRL     (WDT_BASE + 0x08u) /* bit 0 = counter and interrupt, bit 1 = reset */
+#define WDOGINTCLR   (WDT_BASE + 0x0cu)
+#define RAWINTSTAT   (WDT_BASE + 0x10u)
+#define WDOGLOCK     (WDT_BASE + 0xc00u)
 #define WDT_CLOCK_HZ DT_PROP_BY_PHANDLE(WDT_NODE, clocks, clock_frequency)
 
 /* Written out, not computed: this is what the SDK's formula is checked against. */
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 2u
+#define RECORD_VERSION 3u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -56,6 +61,7 @@ enum step {
 	STEP_G,     /* control: nobody clears the interrupt */
 	STEP_H,     /* callback longer than the period, then disable and feed */
 	STEP_I,     /* second control: a late callback that feeds the driver itself */
+	STEP_J,     /* why the watchdog stops after a very long callback (step h) */
 };
 
 struct sweep_result {
@@ -68,6 +74,37 @@ struct sweep_result {
 	uint32_t open_failed;
 	uint32_t both; /* a callback and a status of 0: the handler cleared too late */
 };
+
+/* Where a sweep switches from "in time" to "expired". */
+struct sweep_edge {
+	int32_t last_in_time;  /* highest offset that was in time */
+	int32_t first_expired; /* lowest offset that was not */
+};
+
+struct wdt_regs {
+	uint32_t load;
+	uint32_t value;
+	uint32_t value_later; /* 1000 cycles later; the same = the counter stands still */
+	uint32_t ctrl;
+	uint32_t rawintstat;
+	uint32_t maskintstat;
+	uint32_t lock;
+	uint32_t icsr; /* of the core: bit 31 = NMI pending, bits 0..8 = active exception */
+};
+
+/* Index of j_regs[]. */
+enum snapshot {
+	SNAP_NO_RESET_CALL = 0, /* reset request off: at the end of the long call */
+	SNAP_NO_RESET_AFTER,    /* ... and 1000 ms after it */
+	SNAP_RESET_BEFORE,      /* reset request on, as the driver sets it: before the long call */
+	SNAP_RESET_CALL,        /* ... at its end */
+	SNAP_RESET_AFTER,       /* ... and 1000 ms after it */
+	SNAP_REVIVE,            /* after each of the attempts to start it again */
+};
+
+#define REVIVE_ATTEMPTS 4u
+#define SNAPSHOTS       (SNAP_REVIVE + REVIVE_ATTEMPTS)
+#define NOT_TRIED       UINT32_MAX
 
 /* All members are 32 bits wide, so that a word dump over SWD is readable. */
 struct wdt_record {
@@ -94,13 +131,24 @@ struct wdt_record {
 	uint32_t f_frozen, f_reopened, f_after_disable;
 	uint32_t h_callbacks, h_late, h_feed_failed, h_refused, h_long, h_after_long;
 
-	uint32_t            d_op; /* 0 = feed, 1 = disable; written before each try */
+	uint32_t            d_op; /* enum sweep; written before each try */
 	uint32_t            d_round;
 	int32_t             d_offset;
-	struct sweep_result d[2];
+	struct sweep_result d[4]; /* by enum sweep */
+	struct sweep_edge   d_edge[4];
+	uint32_t            d_fine_offsets[2];  /* offsets asked for */
+	uint32_t            d_fine_distinct[2]; /* different ones measured */
+
+	uint32_t        j_long;           /* long calls that ended */
+	uint32_t        j_after_no_reset; /* callbacks in the 1000 ms after the long call */
+	uint32_t        j_after_reset;
+	uint32_t        j_revive[REVIVE_ATTEMPTS]; /* callbacks in the 200 ms after an attempt */
+	uint32_t        j_revived_by;              /* 1.. = the attempt that worked, 0 = none */
+	uint32_t        j_after_revive;            /* callbacks in the 1000 ms after that */
+	struct wdt_regs j_regs[SNAPSHOTS];
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 58u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 167u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -341,6 +389,14 @@ static void steps_a_b_c(void)
 
 static volatile bool long_call;
 
+static void wait_periods(uint32_t periods)
+{
+	start_cycle_counter();
+	for (uint32_t ms = 0u; ms < periods * FAST_MS; ms++) {
+		busy_until(DWT->CYCCNT, WDT_CLOCK_HZ / 1000u);
+	}
+}
+
 /* Every second call waits until the next deadline has passed, then tries to
  * disable, which must be refused, and feeds, which must do nothing. */
 static void late_callback(alp_wdt_t *wdt, void *user)
@@ -352,10 +408,7 @@ static void late_callback(alp_wdt_t *wdt, void *user)
 	rec.h_late++;
 	if (long_call) {
 		long_call = false;
-		start_cycle_counter();
-		for (uint32_t ms = 0u; ms < LONG_PERIODS * FAST_MS; ms++) {
-			busy_until(DWT->CYCCNT, WDT_CLOCK_HZ / 1000u);
-		}
+		wait_periods(LONG_PERIODS);
 		rec.h_long++;
 	}
 	if (alp_wdt_disable(wdt) == ALP_ERR_BUSY) rec.h_refused++;
@@ -394,8 +447,169 @@ static void step_h(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* Step j                                                             */
+/* ------------------------------------------------------------------ */
+
+static void snapshot(enum snapshot index)
+{
+	volatile struct wdt_regs *r = &rec.j_regs[index];
+
+	start_cycle_counter();
+	r->load  = sys_read32(WDOGLOAD);
+	r->value = sys_read32(WDOGVALUE);
+	busy_until(DWT->CYCCNT, 1000u);
+	r->value_later = sys_read32(WDOGVALUE);
+	r->ctrl        = sys_read32(WDOGCTRL);
+	r->rawintstat  = sys_read32(RAWINTSTAT);
+	r->maskintstat = sys_read32(MASKINTSTAT);
+	r->lock        = sys_read32(WDOGLOCK);
+	r->icsr        = SCB->ICSR;
+}
+
+/* `user` is the snapshot to take at the end of the long call. */
+static void very_late_callback(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(wdt);
+	rec.callbacks++;
+	if (!long_call) return;
+	long_call = false;
+	wait_periods(LONG_PERIODS + 1u);
+	snapshot((enum snapshot)(uintptr_t)user);
+	rec.j_long++;
+}
+
+static alp_wdt_t *open_very_late(enum snapshot index)
+{
+	alp_wdt_t *wdt = alp_wdt_open(&(alp_wdt_config_t){
+	    .wdt_id     = 0u,
+	    .timeout_ms = FAST_MS,
+	    .on_timeout = ALP_WDT_INTERRUPT_ONLY,
+	    .on_expire  = very_late_callback,
+	    .user       = (void *)(uintptr_t)index,
+	});
+
+	if (wdt == NULL) rec.open_error = (int32_t)alp_last_error();
+	return wdt;
+}
+
+static uint32_t callbacks_in(uint32_t ms)
+{
+	const uint32_t before = rec.callbacks;
+
+	(void)run_for(ms);
+	return rec.callbacks - before;
+}
+
+/* Make one long call and count the callbacks once it is over. */
+static uint32_t callbacks_after_long_call(void)
+{
+	long_call = true;
+	(void)run_for(200u);
+	return callbacks_in(1000u);
+}
+
+/* From the least to the most invasive one.  They run only while the watchdog
+ * stands still, so none of them can meet a deadline. */
+static alp_wdt_t *try_to_revive(alp_wdt_t *wdt, uint32_t attempt)
+{
+	const uint32_t ctrl = sys_read32(WDOGCTRL);
+
+	switch (attempt) {
+	case 0: /* clear and reload */
+		(void)alp_wdt_feed(wdt);
+		break;
+	case 1: /* the same with the reset request off meanwhile */
+		sys_write32(BIT(0), WDOGCTRL);
+		(void)alp_wdt_feed(wdt);
+		sys_write32(ctrl, WDOGCTRL);
+		break;
+	case 2: /* the counter off and on */
+		sys_write32(0u, WDOGCTRL);
+		sys_write32(1u, WDOGINTCLR);
+		sys_write32(FAST_MS * (WDT_CLOCK_HZ / 1000u), WDOGLOAD);
+		sys_write32(ctrl, WDOGCTRL);
+		break;
+	default: /* what an application can do */
+		(void)alp_wdt_disable(wdt);
+		alp_wdt_close(wdt);
+		wdt = open_very_late(SNAP_RESET_CALL);
+		break;
+	}
+	return wdt;
+}
+
+static void step_j(void)
+{
+	begin(STEP_J);
+	for (uint32_t i = 0u; i < REVIVE_ATTEMPTS; i++) {
+		rec.j_revive[i] = NOT_TRIED;
+	}
+
+	/* First with the reset request off: if that watchdog survives, its reset
+	 * request is what stops it, and there is a way to avoid it. */
+	alp_wdt_t *wdt = open_very_late(SNAP_NO_RESET_CALL);
+
+	if (wdt == NULL) {
+		verdict(STEP_J, false);
+		return;
+	}
+	sys_write32(BIT(0), WDOGCTRL);
+	if ((sys_read32(WDOGCTRL) & BIT_MASK(2)) != BIT(0)) {
+		printk("[wdt] j: the reset request cannot be switched off\n");
+		(void)alp_wdt_disable(wdt);
+		alp_wdt_close(wdt);
+		verdict(STEP_J, false);
+		return;
+	}
+	rec.j_after_no_reset = callbacks_after_long_call();
+	snapshot(SNAP_NO_RESET_AFTER);
+	(void)alp_wdt_feed(wdt);
+	(void)alp_wdt_disable(wdt);
+	alp_wdt_close(wdt);
+
+	if (!IS_ENABLED(CONFIG_WDT_BENCH_LONG_OVERRUN)) {
+		verdict(STEP_J, rec.j_long == 1u);
+		return;
+	}
+
+	wdt = open_very_late(SNAP_RESET_CALL);
+	if (wdt == NULL) {
+		verdict(STEP_J, false);
+		return;
+	}
+	(void)run_for(100u);
+	snapshot(SNAP_RESET_BEFORE);
+	rec.j_after_reset = callbacks_after_long_call();
+	snapshot(SNAP_RESET_AFTER);
+
+	for (uint32_t i = 0u; rec.j_after_reset == 0u && i < REVIVE_ATTEMPTS && wdt != NULL; i++) {
+		wdt             = try_to_revive(wdt, i);
+		rec.j_revive[i] = callbacks_in(200u);
+		snapshot((enum snapshot)(SNAP_REVIVE + i));
+		if (rec.j_revive[i] != 0u) {
+			rec.j_revived_by   = i + 1u;
+			rec.j_after_revive = callbacks_in(1000u);
+			break;
+		}
+	}
+	(void)alp_wdt_feed(wdt);
+	(void)alp_wdt_disable(wdt);
+	alp_wdt_close(wdt);
+	/* A pass means that the measurement is complete, not that the watchdog
+	 * survived.  Step h is the one that demands that. */
+	verdict(STEP_J, rec.j_long == 2u && wdt != NULL);
+}
+
+/* ------------------------------------------------------------------ */
 /* Step d                                                             */
 /* ------------------------------------------------------------------ */
+
+enum sweep {
+	SWEEP_FEED = 0,
+	SWEEP_DISABLE,
+	SWEEP_FEED_FINE,
+	SWEEP_DISABLE_FINE,
+};
 
 /* The offset is where the call starts, counted from the deadline; the write
  * comes some hundred cycles later, so most of the sweep is before it. */
@@ -405,7 +619,32 @@ static void step_h(void)
 #define SWEEP_ROUNDS 30u
 #define SWEEP_MS     1u
 
-static void wait_for_offset(int32_t offset)
+/* The fine sweep: every cycle around the point where the coarse one switched. */
+#define FINE_MARGIN      50
+#define FINE_MAX_OFFSETS 400
+#define FINE_ROUNDS      100u
+
+/* Waits 0 to 31 cycles.  A polling loop cannot do that: it ends only at every
+ * few cycles.  Each addition needs the result of the one before, so the core
+ * cannot run two of them in one cycle. */
+#define WAIT_CASE(i, _) \
+	case (31 - (i)): \
+		__asm__ volatile("adds %0, #1" : "+r"(x) : : "cc"); \
+		__fallthrough
+
+static ALWAYS_INLINE void wait_cycles(uint32_t cycles)
+{
+	uint32_t x = 0u;
+
+	switch (cycles) {
+		LISTIFY(31, WAIT_CASE, (;), _);
+	default:
+		break;
+	}
+}
+
+/* Returns the offset at which the wait really ended. */
+static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine)
 {
 	uint32_t left;
 
@@ -413,12 +652,30 @@ static void wait_for_offset(int32_t offset)
 	do {
 		left = sys_read32(WDOGVALUE);
 	} while (left > 4000u);
-	busy_until(DWT->CYCCNT, (uint32_t)((int32_t)left + offset));
+
+	const uint32_t start = DWT->CYCCNT;
+	const uint32_t wait  = (uint32_t)((int32_t)left + offset);
+
+	if (fine) {
+		busy_until(start, wait - 31u);
+		const uint32_t passed = DWT->CYCCNT - start;
+
+		wait_cycles((passed < wait) ? wait - passed : 0u);
+	} else {
+		busy_until(start, wait);
+	}
+	return (int32_t)(DWT->CYCCNT - start - left);
 }
 
-static void one_try(alp_wdt_t **wdt, uint32_t op, int32_t offset)
+/* Which offsets of the fine sweep were really reached. */
+static uint8_t reached[2 * FINE_MAX_OFFSETS];
+
+static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t first)
 {
-	volatile struct sweep_result *r = &rec.d[op];
+	volatile struct sweep_result *r    = &rec.d[op];
+	volatile struct sweep_edge   *edge = &rec.d_edge[op];
+	const bool                    fine = op >= SWEEP_FEED_FINE;
+	const bool                    feed = (op == SWEEP_FEED || op == SWEEP_FEED_FINE);
 
 	if (*wdt == NULL) *wdt = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
 	if (*wdt == NULL) {
@@ -435,8 +692,9 @@ static void one_try(alp_wdt_t **wdt, uint32_t op, int32_t offset)
 	const uint32_t callbacks = rec.callbacks;
 	const uint32_t zero      = rec.status_zero;
 
-	wait_for_offset(offset);
-	if (op == 0u) {
+	const int32_t ended = wait_for_offset(offset, fine);
+
+	if (feed) {
 		(void)alp_wdt_feed(*wdt);
 	} else {
 		(void)alp_wdt_disable(*wdt);
@@ -455,52 +713,96 @@ static void one_try(alp_wdt_t **wdt, uint32_t op, int32_t offset)
 		if (r->bad == 0u || offset > r->bad_last) r->bad_last = offset;
 		r->bad++;
 	} else if (called) {
+		if (r->expired == 0u || offset < edge->first_expired) edge->first_expired = offset;
 		r->expired++;
 	} else {
+		if (r->in_time == 0u || offset > edge->last_in_time) edge->last_in_time = offset;
 		r->in_time++;
 	}
 
-	if (op == 1u) {
+	if (fine && IN_RANGE(ended - first, 0, (int32_t)ARRAY_SIZE(reached) - 1)) {
+		reached[ended - first] = 1u;
+	}
+
+	if (!feed) {
 		alp_wdt_close(*wdt);
 		*wdt = NULL;
 	}
 }
 
+/* Returns false if the sweep did not see both sides of the deadline. */
+static bool
+sweep(alp_wdt_t **wdt, enum sweep op, int32_t first, int32_t last, int32_t step, uint32_t rounds)
+{
+	for (uint32_t round = 0u; round < rounds; round++) {
+		rec.d_round = round;
+		for (int32_t o = first; o <= last; o += step) {
+			one_try(wdt, op, o, first);
+			rec.heartbeat++;
+		}
+	}
+	return rec.d[op].in_time != 0u && rec.d[op].expired != 0u && rec.d[op].open_failed == 0u;
+}
+
+/* The fine sweep for `coarse`, around the point where that one switched. */
+static bool fine_sweep(alp_wdt_t **wdt, enum sweep coarse)
+{
+	const int32_t in_time  = rec.d_edge[coarse].last_in_time;
+	const int32_t expired  = rec.d_edge[coarse].first_expired;
+	const int32_t first    = MIN(in_time, expired) - FINE_MARGIN;
+	const int32_t last     = MIN(MAX(in_time, expired) + FINE_MARGIN, first + FINE_MAX_OFFSETS - 1);
+	uint32_t      distinct = 0u;
+
+	for (size_t i = 0; i < ARRAY_SIZE(reached); i++) {
+		reached[i] = 0u;
+	}
+	const bool ok = sweep(wdt, (enum sweep)(coarse + SWEEP_FEED_FINE), first, last, 1, FINE_ROUNDS);
+
+	for (size_t i = 0; i < ARRAY_SIZE(reached); i++) {
+		distinct += reached[i];
+	}
+	rec.d_fine_offsets[coarse]  = (uint32_t)(last - first + 1);
+	rec.d_fine_distinct[coarse] = distinct;
+	return ok && distinct >= rec.d_fine_offsets[coarse];
+}
+
 static void step_d(void)
 {
-	alp_wdt_t *wdt = NULL;
+	alp_wdt_t *wdt  = NULL;
+	bool       ok   = true;
+	uint32_t   bad  = 0u;
+	uint32_t   both = 0u;
 
 	begin(STEP_D);
-	for (uint32_t op = 0u; op < 2u; op++) {
-		for (uint32_t round = 0u; round < SWEEP_ROUNDS; round++) {
-			rec.d_round = round;
-			for (int32_t o = SWEEP_FIRST; o <= SWEEP_LAST; o += SWEEP_STEP) {
-				one_try(&wdt, op, o);
-				rec.heartbeat++;
-			}
+	for (uint32_t op = SWEEP_FEED; op <= SWEEP_DISABLE; op++) {
+		if (!sweep(&wdt, (enum sweep)op, SWEEP_FIRST, SWEEP_LAST, SWEEP_STEP, SWEEP_ROUNDS) ||
+		    !fine_sweep(&wdt, (enum sweep)op)) {
+			ok = false;
 		}
-		printk("[wdt] d %s: tries %u in_time %u expired %u bad %u (offsets %d..%d) both %u "
-		       "open_failed %u\n",
-		       (op == 0u) ? "feed" : "disable",
+	}
+	for (uint32_t op = 0u; op < ARRAY_SIZE(rec.d); op++) {
+		bad += rec.d[op].bad;
+		both += rec.d[op].both;
+		printk("[wdt] d %s%s: tries %u in_time %u (to %d) expired %u (from %d) bad %u "
+		       "(offsets %d..%d) both %u open_failed %u\n",
+		       ((op % 2u) == 0u) ? "feed" : "disable",
+		       (op >= SWEEP_FEED_FINE) ? " fine" : "",
 		       rec.d[op].tries,
 		       rec.d[op].in_time,
+		       rec.d_edge[op].last_in_time,
 		       rec.d[op].expired,
+		       rec.d_edge[op].first_expired,
 		       rec.d[op].bad,
 		       rec.d[op].bad_first,
 		       rec.d[op].bad_last,
 		       rec.d[op].both,
 		       rec.d[op].open_failed);
 	}
-	/* `bad` is a measurement.  The step itself passes when the sweep covered
-	 * both sides of the deadline, the handler never cleared too late, and no
-	 * status of 0 came from outside the bad tries. */
-	const bool accounted = rec.d[0].both == 0u && rec.d[1].both == 0u &&
-	                       rec.status_zero == rec.d[0].bad + rec.d[1].bad;
-
-	verdict(STEP_D,
-	        accounted && rec.d[0].in_time != 0u && rec.d[0].expired != 0u &&
-	            rec.d[1].in_time != 0u && rec.d[1].expired != 0u && rec.d[0].open_failed == 0u &&
-	            rec.d[1].open_failed == 0u);
+	/* `bad` is a measurement.  The step itself passes when each sweep covered
+	 * both sides of the deadline, the fine ones reached every cycle, the
+	 * handler never cleared too late, and no status of 0 came from outside the
+	 * bad tries. */
+	verdict(STEP_D, ok && both == 0u && rec.status_zero == bad);
 }
 
 /* ------------------------------------------------------------------ */
@@ -641,6 +943,8 @@ int main(void)
 		step_d();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_SLOW)) {
 		step_f();
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_STOPPED)) {
+		step_j();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_CONTROL)) {
 		run_control(STEP_G, 1000u, raw_callback);
 	} else {

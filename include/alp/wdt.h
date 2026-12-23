@@ -97,6 +97,12 @@ typedef struct alp_wdt alp_wdt_t;
  * next deadline; after that it returns @ref ALP_ERR_BUSY and the watchdog
  * keeps running.
  *
+ * @warning On E1M-AEN a callback that runs past two deadlines, so for longer
+ *          than twice @c timeout_ms, can stop the watchdog without any error:
+ *          this callback is not called again, and the application runs on
+ *          without a watchdog.  Measured on the M55-HE with a callback four
+ *          times as long as @c timeout_ms (alp-sdk#3273).
+ *
  * Do not close the handle inside @c on_expire; set a flag and close it from
  * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
  * and the thread that made one cannot run until the callback returns.

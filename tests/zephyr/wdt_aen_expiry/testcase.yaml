@@ -22,6 +22,9 @@ tests:
   alp_sdk.wdt.aen_expiry.slow:
     extra_configs:
       - CONFIG_WDT_BENCH_SLOW=y
+  alp_sdk.wdt.aen_expiry.stopped:
+    extra_configs:
+      - CONFIG_WDT_BENCH_STOPPED=y
   alp_sdk.wdt.aen_expiry.control:
     extra_configs:
       - CONFIG_WDT_BENCH_CONTROL=y

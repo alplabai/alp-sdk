@@ -15,6 +15,9 @@ config WDT_BENCH_RACE
 config WDT_BENCH_SLOW
 	bool "Step f: 2000 ms period for 60 s, close, reopen"
 
+config WDT_BENCH_STOPPED
+	bool "Step j: why the watchdog stops after a very long callback"
+
 config WDT_BENCH_CONTROL
 	bool "Step g: nobody clears the interrupt; the core must hang"
 
@@ -24,8 +27,8 @@ config WDT_BENCH_CONTROL2
 endchoice
 
 config WDT_BENCH_LONG_OVERRUN
-	bool "Step h: one callback that misses several deadlines"
-	depends on WDT_BENCH_FAST
+	bool "Steps h and j: a callback that misses several deadlines"
+	depends on WDT_BENCH_FAST || WDT_BENCH_STOPPED
 	default y if !SOC_AE822FA0E5597LS0_RTSS_HP
 	help
 	  The second missed deadline makes the watchdog request a reset.  That
