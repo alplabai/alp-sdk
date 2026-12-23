@@ -6,4 +6,6 @@ The option is off by default and nothing in the SDK uses it yet: the watchdog an
 
 The mailbox driver behind it changes in one point, with or without the option: when `ipm_poll_out()` times out and the word is still unread, `ACCESS_REQUEST` now stays raised, so the Secure Enclave can still read the word. The next call that succeeds clears it.
 
+`scripts/bench/aen/openocd-ram-run.sh` has a new option, `--debug-off`, that switches debug off on both M55 cores once the image runs. Without it nothing changes.
+
 `docs/aen-se-services.md` no longer says that `se_service_*` calls never hang. If the Secure Enclave reads requests but does not answer, `se_service_boot_reset_soc()`, `se_service_boot_reset_cpu()` and `se_service_clock_set_divider()` can block for about 17 minutes.

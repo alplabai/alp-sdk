@@ -20,15 +20,21 @@
  *     SE_STATE_NO_ANSWER   b  SE has read it, not answered    yes      2 6
  *     SE_STATE_ANSWER      c  the answer waits                yes      8 : < >
  *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
- *   MODE_EAGAIN      (R5)  G  posts and does not wait         yes      @ D
+ *   MODE_EAGAIN      (R5)  G  posts and does not wait         in ph. 5 @ D
  *   MODE_SYS_REBOOT  (R6)  R  sys_reboot(), sys_arch_reboot() yes      0 4
  *
  * PASS for "yes": the WHOLE chip restarts. The other M55 AND the A32 boot again;
  * a restart of this core alone is a fail. Control: watch it for 60 s; nothing
  * may restart.
  *
- * Load the image into RAM and detach the debugger within
- * CONFIG_BENCH_START_DELAY_MS.
+ * R5 passes only with a restart in phase 5, before "SE3273 G6" is printed. After
+ * G6 it is not a pass: the request was down, or the SE took longer than
+ * CONFIG_BENCH_RETRY_WAIT_MS; repeat with a longer wait. After G4 it is a fail.
+ *
+ * Load every run into RAM with debug switched off again, which has to happen
+ * within CONFIG_BENCH_START_DELAY_MS:
+ *   scripts/bench/aen/openocd-ram-run.sh --debug-off <build-dir> he|hp
+ * Without --debug-off OpenOCD leaves debug on, and no marker can show d0.
  *
  * Output on UART5, 115200 8N1:
  *  - "SE3273 <letter><phase> d<0|1>" before each phase, the last one just before
@@ -505,8 +511,10 @@ K_THREAD_DEFINE(spinner_tid,
  * ACCESS_REQUEST raised, so that the SE still reads the word. With no wait at
  * all the timeout comes directly after the post. The phase in which the chip
  * restarts gives the result:
- *   5 or 6  pass: the SE read the word that was posted once
- *   4       fail: it took normal attempts
+ *   5  pass: the SE read the word that was posted once
+ *   6  not a pass: the request was down, or the SE took longer than
+ *      CONFIG_BENCH_RETRY_WAIT_MS; repeat with a longer wait
+ *   4  fail: it took normal attempts
  * A run counts only with '@' or 'D' as its first character: the driver returned
  * -EAGAIN. If it returned 0, the SE had read the word before the driver looked.
  */
