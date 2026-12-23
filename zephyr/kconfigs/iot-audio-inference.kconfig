@@ -239,6 +239,23 @@ config ALP_SDK_INFERENCE_AUTO_ORDER
 	  the same define the Yocto and baremetal builds use.  Empty: no SoM
 	  order reaches the tiebreak.
 
+config ALP_INFERENCE_MARKER
+	bool "Drive a GPIO high while alp_inference_invoke() runs"
+	default n
+	depends on GPIO && $(dt_alias_enabled,alp-inference-marker)
+	help
+	  Lets an external probe see when an inference runs, for example
+	  to measure the energy per inference with scripts/alp_power.py.
+	  The pin is the `gpios` of the node behind the
+	  `alp-inference-marker` devicetree alias.  It is high while at
+	  least one alp_inference_invoke() runs and low otherwise.  The
+	  pin changes are not part of the measured latency.  If the pin
+	  cannot be configured, a warning is logged at boot and inference
+	  works as usual.
+
+	  See "Inference marker GPIO" in
+	  docs/measuring-inference-energy.md.
+
 config ALP_SDK_INFERENCE_BACKEND_ETHOS_U_AEN
 	bool "Ethos-U on Alif Ensemble (priority 100 on alif:ensemble:e*)"
 	default n

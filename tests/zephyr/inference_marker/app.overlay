@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	aliases {
+		alp-inference-marker = &inference_marker;
+	};
+
+	marker_gpio: marker_gpio {
+		compatible = "zephyr,gpio-emul";
+		status = "okay";
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		inference_marker: inference_marker {
+			gpios = <&marker_gpio 5 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};

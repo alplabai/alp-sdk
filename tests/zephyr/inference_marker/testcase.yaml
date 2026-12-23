@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp-sdk
+    - inference
+
+tests:
+  alp_sdk.inference.marker: {}
+
+  # Option off: the same calls must leave the pin alone.
+  alp_sdk.inference.marker.off:
+    extra_configs:
+      - CONFIG_ALP_INFERENCE_MARKER=n
+
+  # Option on, but the GPIO driver refuses the pin: inference must still work.
+  alp_sdk.inference.marker.unconfigurable:
+    extra_dtc_overlay_files:
+      - app.overlay
+      - unconfigurable.overlay
