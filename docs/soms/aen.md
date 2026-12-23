@@ -279,7 +279,9 @@ real; the inference drawn from it was about the wrong revision.
 
 ## I2C bus speed
 
-This applies to SoC I2C0 to I2C3 on all E1M-AEN modules. The I2C blocks run
+This applies to SoC I2C0 to I2C3 on E1M-AEN401, AEN601, AEN801 and AEN803
+(Ensemble E4, E6 and E8). A board file of your own must set the same three
+values, or the bus runs too fast. The I2C blocks run
 from the 100 MHz peripheral clock. The board files set the driver's clock
 (`CONFIG_I2C_DW_CLOCK_SPEED`) and the `hcnt-offset` / `lcnt-offset` of each bus
 so that SCL is never faster than requested:
