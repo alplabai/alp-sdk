@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 3u
+#define RECORD_VERSION 4u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -61,7 +61,8 @@ enum step {
 	STEP_G,     /* control: nobody clears the interrupt */
 	STEP_H,     /* callback longer than the period, then disable and feed */
 	STEP_I,     /* second control: a late callback that feeds the driver itself */
-	STEP_J,     /* why the watchdog stops after a very long callback (step h) */
+	STEP_J,     /* a very long callback, also after a reopen */
+	STEP_K,     /* the same with the driver alone: the watchdog stops */
 };
 
 struct sweep_result {
@@ -92,18 +93,21 @@ struct wdt_regs {
 	uint32_t icsr; /* of the core: bit 31 = NMI pending, bits 0..8 = active exception */
 };
 
-/* Index of j_regs[]. */
+/* Index of regs[]. */
 enum snapshot {
-	SNAP_NO_RESET_CALL = 0, /* reset request off: at the end of the long call */
-	SNAP_NO_RESET_AFTER,    /* ... and 1000 ms after it */
-	SNAP_RESET_BEFORE,      /* reset request on, as the driver sets it: before the long call */
-	SNAP_RESET_CALL,        /* ... at its end */
-	SNAP_RESET_AFTER,       /* ... and 1000 ms after it */
-	SNAP_REVIVE,            /* after each of the attempts to start it again */
+	SNAP_J_CALL = 0,     /* step j: at the end of the long call */
+	SNAP_J_AFTER,        /* ... and 1000 ms after it */
+	SNAP_J_REOPEN_CALL,  /* the same two after the reopen */
+	SNAP_J_REOPEN_AFTER, /* ... */
+	SNAP_K_BEFORE,       /* step k: before the long call */
+	SNAP_K_CALL,         /* ... at its end */
+	SNAP_K_AFTER,        /* ... and 1000 ms after it */
+	SNAP_K_REVIVE,       /* after each of the attempts to start it again */
 };
 
+#define J_OPENS         2u
 #define REVIVE_ATTEMPTS 4u
-#define SNAPSHOTS       (SNAP_REVIVE + REVIVE_ATTEMPTS)
+#define SNAPSHOTS       (SNAP_K_REVIVE + REVIVE_ATTEMPTS)
 #define NOT_TRIED       UINT32_MAX
 
 /* All members are 32 bits wide, so that a word dump over SWD is readable. */
@@ -139,16 +143,16 @@ struct wdt_record {
 	uint32_t            d_fine_offsets[2];  /* offsets asked for */
 	uint32_t            d_fine_distinct[2]; /* different ones measured */
 
-	uint32_t        j_long;           /* long calls that ended */
-	uint32_t        j_after_no_reset; /* callbacks in the 1000 ms after the long call */
-	uint32_t        j_after_reset;
-	uint32_t        j_revive[REVIVE_ATTEMPTS]; /* callbacks in the 200 ms after an attempt */
-	uint32_t        j_revived_by;              /* 1.. = the attempt that worked, 0 = none */
-	uint32_t        j_after_revive;            /* callbacks in the 1000 ms after that */
-	struct wdt_regs j_regs[SNAPSHOTS];
+	uint32_t        jk_long;                   /* steps j and k: long calls that ended */
+	uint32_t        j_after[J_OPENS];          /* callbacks in the 1000 ms after the long call */
+	uint32_t        k_after;                   /* the same in step k */
+	uint32_t        k_revive[REVIVE_ATTEMPTS]; /* callbacks in the 200 ms after an attempt */
+	uint32_t        k_revived_by;              /* 1.. = the attempt that worked, 0 = none */
+	uint32_t        k_after_revive;            /* callbacks in the 1000 ms after that */
+	struct wdt_regs regs[SNAPSHOTS];
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 167u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 184u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -263,6 +267,13 @@ static bool wait_for_status(bool set)
 		if ((sys_read32(MASKINTSTAT) != 0u) == set) return true;
 	}
 	return false;
+}
+
+/* The SDK switches it off for ALP_WDT_INTERRUPT_ONLY.  With it on, a long call
+ * would stop the watchdog, and it might restart the chip, so check first. */
+static bool reset_request_is_off(void)
+{
+	return (sys_read32(WDOGCTRL) & BIT_MASK(2)) == BIT(0);
 }
 
 /* Not more than one expiry per period, with 0.1 % for the clocks. */
@@ -426,11 +437,11 @@ static void step_h(void)
 	}
 	(void)run_for(5000u);
 
-	bool ok = true;
+	bool ok = reset_request_is_off();
 
-	if (IS_ENABLED(CONFIG_WDT_BENCH_LONG_OVERRUN)) {
-		/* One call misses several deadlines, which also makes the watchdog
-		 * request a reset.  It has to go on calling back afterwards. */
+	if (ok) {
+		/* One call misses several deadlines.  The watchdog has to go on
+		 * calling back afterwards. */
 		long_call = true;
 		(void)run_for(200u);
 		const uint32_t before = rec.h_callbacks;
@@ -447,12 +458,12 @@ static void step_h(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Step j                                                             */
+/* Steps j and k                                                      */
 /* ------------------------------------------------------------------ */
 
 static void snapshot(enum snapshot index)
 {
-	volatile struct wdt_regs *r = &rec.j_regs[index];
+	volatile struct wdt_regs *r = &rec.regs[index];
 
 	start_cycle_counter();
 	r->load  = sys_read32(WDOGLOAD);
@@ -466,16 +477,21 @@ static void snapshot(enum snapshot index)
 	r->icsr        = SCB->ICSR;
 }
 
-/* `user` is the snapshot to take at the end of the long call. */
-static void very_late_callback(alp_wdt_t *wdt, void *user)
+/* If a long call is due, make it and take the snapshot at its end. */
+static void long_call_if_due(enum snapshot index)
 {
-	ARG_UNUSED(wdt);
 	rec.callbacks++;
 	if (!long_call) return;
 	long_call = false;
 	wait_periods(LONG_PERIODS + 1u);
-	snapshot((enum snapshot)(uintptr_t)user);
-	rec.j_long++;
+	snapshot(index);
+	rec.jk_long++;
+}
+
+static void very_late_callback(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(wdt);
+	long_call_if_due((enum snapshot)(uintptr_t)user);
 }
 
 static alp_wdt_t *open_very_late(enum snapshot index)
@@ -508,96 +524,114 @@ static uint32_t callbacks_after_long_call(void)
 	return callbacks_in(1000u);
 }
 
+/* The public API alone; this only reads registers. */
+static void step_j(void)
+{
+	bool ok = true;
+
+	begin(STEP_J);
+	for (uint32_t i = 0u; ok && i < J_OPENS; i++) { /* the second is a reopen */
+		alp_wdt_t *wdt = open_very_late((enum snapshot)(SNAP_J_CALL + 2u * i));
+
+		if (wdt == NULL) {
+			ok = false;
+			break;
+		}
+		(void)alp_wdt_feed(wdt);
+		ok = reset_request_is_off();
+		if (ok) {
+			rec.j_after[i] = callbacks_after_long_call();
+			snapshot((enum snapshot)(SNAP_J_AFTER + 2u * i));
+			ok = IN_RANGE(rec.j_after[i], 150u, 250u) && reset_request_is_off();
+		} else {
+			printk("[wdt] j: the reset request is on\n");
+		}
+		(void)alp_wdt_feed(wdt);
+		(void)alp_wdt_disable(wdt);
+		alp_wdt_close(wdt);
+	}
+	verdict(STEP_J, ok && rec.jk_long == J_OPENS);
+}
+
+/* Step k uses Zephyr's API directly, to show what the driver does alone. */
+static void raw_very_late_callback(const struct device *dev, int channel_id)
+{
+	(void)wdt_feed(dev, channel_id);
+	(void)wait_for_status(false);
+	long_call_if_due(SNAP_K_CALL);
+}
+
+static bool raw_start(const struct device *dev, uint32_t period_ms, wdt_callback_t callback)
+{
+	const struct wdt_timeout_cfg cfg = {
+		.window   = { .max = period_ms },
+		.callback = callback,
+		.flags    = WDT_FLAG_RESET_NONE,
+	};
+
+	return wdt_install_timeout(dev, &cfg) >= 0 && wdt_setup(dev, 0) == 0;
+}
+
 /* From the least to the most invasive one.  They run only while the watchdog
  * stands still, so none of them can meet a deadline. */
-static alp_wdt_t *try_to_revive(alp_wdt_t *wdt, uint32_t attempt)
+static bool try_to_revive(const struct device *dev, uint32_t attempt)
 {
 	const uint32_t ctrl = sys_read32(WDOGCTRL);
 
 	switch (attempt) {
 	case 0: /* clear and reload */
-		(void)alp_wdt_feed(wdt);
-		break;
+		return wdt_feed(dev, 0) == 0;
 	case 1: /* the same with the reset request off meanwhile */
 		sys_write32(BIT(0), WDOGCTRL);
-		(void)alp_wdt_feed(wdt);
+		(void)wdt_feed(dev, 0);
 		sys_write32(ctrl, WDOGCTRL);
-		break;
+		return true;
 	case 2: /* the counter off and on */
 		sys_write32(0u, WDOGCTRL);
 		sys_write32(1u, WDOGINTCLR);
 		sys_write32(FAST_MS * (WDT_CLOCK_HZ / 1000u), WDOGLOAD);
 		sys_write32(ctrl, WDOGCTRL);
-		break;
-	default: /* what an application can do */
-		(void)alp_wdt_disable(wdt);
-		alp_wdt_close(wdt);
-		wdt = open_very_late(SNAP_RESET_CALL);
-		break;
+		return true;
+	default: /* stop and start through the driver */
+		(void)wdt_disable(dev);
+		return raw_start(dev, FAST_MS, raw_very_late_callback);
 	}
-	return wdt;
 }
 
-static void step_j(void)
+static void step_k(void)
 {
-	begin(STEP_J);
+	const struct device *dev = DEVICE_DT_GET(WDT_NODE);
+
+	begin(STEP_K);
 	for (uint32_t i = 0u; i < REVIVE_ATTEMPTS; i++) {
-		rec.j_revive[i] = NOT_TRIED;
+		rec.k_revive[i] = NOT_TRIED;
 	}
+	bool ok = raw_start(dev, FAST_MS, raw_very_late_callback);
 
-	/* First with the reset request off: if that watchdog survives, its reset
-	 * request is what stops it, and there is a way to avoid it. */
-	alp_wdt_t *wdt = open_very_late(SNAP_NO_RESET_CALL);
-
-	if (wdt == NULL) {
-		verdict(STEP_J, false);
-		return;
-	}
-	sys_write32(BIT(0), WDOGCTRL);
-	if ((sys_read32(WDOGCTRL) & BIT_MASK(2)) != BIT(0)) {
-		printk("[wdt] j: the reset request cannot be switched off\n");
-		(void)alp_wdt_disable(wdt);
-		alp_wdt_close(wdt);
-		verdict(STEP_J, false);
-		return;
-	}
-	rec.j_after_no_reset = callbacks_after_long_call();
-	snapshot(SNAP_NO_RESET_AFTER);
-	(void)alp_wdt_feed(wdt);
-	(void)alp_wdt_disable(wdt);
-	alp_wdt_close(wdt);
-
-	if (!IS_ENABLED(CONFIG_WDT_BENCH_LONG_OVERRUN)) {
-		verdict(STEP_J, rec.j_long == 1u);
-		return;
-	}
-
-	wdt = open_very_late(SNAP_RESET_CALL);
-	if (wdt == NULL) {
-		verdict(STEP_J, false);
+	if (!ok) {
+		verdict(STEP_K, false);
 		return;
 	}
 	(void)run_for(100u);
-	snapshot(SNAP_RESET_BEFORE);
-	rec.j_after_reset = callbacks_after_long_call();
-	snapshot(SNAP_RESET_AFTER);
+	snapshot(SNAP_K_BEFORE);
+	rec.k_after = callbacks_after_long_call();
+	snapshot(SNAP_K_AFTER);
 
-	for (uint32_t i = 0u; rec.j_after_reset == 0u && i < REVIVE_ATTEMPTS && wdt != NULL; i++) {
-		wdt             = try_to_revive(wdt, i);
-		rec.j_revive[i] = callbacks_in(200u);
-		snapshot((enum snapshot)(SNAP_REVIVE + i));
-		if (rec.j_revive[i] != 0u) {
-			rec.j_revived_by   = i + 1u;
-			rec.j_after_revive = callbacks_in(1000u);
+	for (uint32_t i = 0u; rec.k_after == 0u && i < REVIVE_ATTEMPTS && ok; i++) {
+		ok              = try_to_revive(dev, i);
+		rec.k_revive[i] = callbacks_in(200u);
+		snapshot((enum snapshot)(SNAP_K_REVIVE + i));
+		if (rec.k_revive[i] != 0u) {
+			rec.k_revived_by   = i + 1u;
+			rec.k_after_revive = callbacks_in(1000u);
 			break;
 		}
 	}
-	(void)alp_wdt_feed(wdt);
-	(void)alp_wdt_disable(wdt);
-	alp_wdt_close(wdt);
+	(void)wdt_feed(dev, 0);
+	(void)wdt_disable(dev);
 	/* A pass means that the measurement is complete, not that the watchdog
-	 * survived.  Step h is the one that demands that. */
-	verdict(STEP_J, rec.j_long == 2u && wdt != NULL);
+	 * survived: with the driver alone it does not. */
+	verdict(STEP_K, ok && rec.jk_long == 1u);
 }
 
 /* ------------------------------------------------------------------ */
@@ -877,15 +911,10 @@ static void step_f(void)
 /* Both use Zephyr's API directly, so the SDK needs no switch for them. */
 static void run_control(enum step step, uint32_t period_ms, wdt_callback_t callback)
 {
-	const struct device         *dev = DEVICE_DT_GET(WDT_NODE);
-	const struct wdt_timeout_cfg cfg = {
-		.window   = { .max = period_ms },
-		.callback = callback,
-		.flags    = WDT_FLAG_RESET_NONE,
-	};
+	const struct device *dev = DEVICE_DT_GET(WDT_NODE);
 
 	begin(step);
-	if (wdt_install_timeout(dev, &cfg) < 0 || wdt_setup(dev, 0) != 0) {
+	if (!raw_start(dev, period_ms, callback)) {
 		verdict(step, false);
 		return;
 	}
@@ -945,6 +974,8 @@ int main(void)
 		step_f();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_STOPPED)) {
 		step_j();
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_DRIVER)) {
+		step_k();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_CONTROL)) {
 		run_control(STEP_G, 1000u, raw_callback);
 	} else {
