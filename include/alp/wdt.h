@@ -85,7 +85,7 @@ typedef struct alp_wdt alp_wdt_t;
  * Fires when the deadline is missed under @ref ALP_WDT_INTERRUPT_ONLY,
  * IF the underlying driver actually delivers it -- keep the body short
  * regardless; do not block, allocate, or take a mutex.  Never fires
- * under @ref ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU: the SDK does
+ * under @ref ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU, because the SDK does
  * not register it for those modes.
  *
  * On E1M-AEN the SDK clears the interrupt and restarts the period just
