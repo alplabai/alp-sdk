@@ -75,9 +75,12 @@ a power of two, because the kernel rounds the flash size down to one.
 Linux uses `0x02000000` to `0x027dcfff` (SRAM0 and most of SRAM1) as RAM. Its
 page tables and data start at the bottom of that range.
 
-- **Stop Linux before you load an M55 program that uses SRAM0.** Loading it
-  while Linux runs overwrites the kernel. A crashing kernel has damaged the
-  boot package in this way, and after that no M55 core started any more.
+- **Stop Linux before you load an M55 program that uses SRAM0 or SRAM1.**
+  Loading it while Linux runs overwrites the kernel. The M55 cores see SRAM1 at
+  `0x08000000`; Linux uses it from `0x02400000`. After such a crash on one
+  board, saved kernel registers were found inside the boot package, and no M55
+  core started any more. The exact way they got there is not proven, and 32 of
+  the changed bytes were just past the old flash window.
 - **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
   `board.yaml` only leaves the A32 out of your build. A Linux that is already
   in MRAM still starts at every reset, until a boot package that does not list
@@ -91,8 +94,8 @@ page tables and data start at the bottom of that range.
   ```
 
   The camera is disabled in this device tree, so Linux itself does not need
-  the buffer. Do not run an M55 camera program with its buffer in this SRAM
-  next to this Linux.
+  the buffer. Do not run an M55 camera program with its buffer in SRAM0 or
+  SRAM1 next to this Linux.
 
 ## Where each part comes from
 
