@@ -3,10 +3,10 @@
 These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 (alp-sdk#3273), with the program in `tests/zephyr/wdt_aen_expiry`.
 
-**State: two faults were found on the board and are now fixed in the SDK. The first fix has
-passed on the M55-HE (control, control2, stopped, fast, slow and driver gave the expected
-values). The second one is not proven yet: race and race_soc have to be run again**, because a
-fault in this program made both fail (see "The runs with the fixes").
+**State: two faults were found on the board and are fixed in the SDK. Both fixes have passed on
+the M55-HE of an E1M-AEN803** (2026-12-23): every run gave the expected values, race and
+race_soc three times each, after a fault in this program was corrected. Nothing else has been run: not the M55-HP, and no other module.
+The watchdog still does not reset the chip; that is not part of these fixes.
 
 Target: E1M-AEN803, M55-HE. The M55-HP board builds too, but has not been run. The program
 runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
@@ -68,7 +68,24 @@ that as a failure then; it does not any more.
 
 ### The runs with the fixes
 
-The same board and core, with both fixes and the record of version 5.
+The same module type and core, with both fixes. The last runs of race and race_soc, with the
+record of version 7, all passed:
+
+| Words | race, 3 runs | race_soc, 3 runs |
+|---|---|---|
+| 1, 2 | 7, 852 | 7, 852 |
+| 7, 8 (`passed`, `failed`) | `0x08`, 0 | `0x800`, 0 |
+| 61, 69 (bad tries, feed fine and disable fine) | 600, 600 | 600, 600 |
+| 190 (repeated tries) | 1 | 1 |
+| 191..194, 204..212 (outliers) | 0 | 0 |
+| 202 (counter bits in the repeated try) | 6 | 6 |
+
+So in each run the fine sweeps alone made 1200 NMIs with a status of 0. The SDK's handler
+ignored every one, and the next expiry came as it should. No feed or disable was lost, and the
+chip did not restart. In race_soc the program itself clears a missed deadline, so this says
+nothing about a reset.
+
+The runs before these, with the record of version 5:
 
 | Run | Result |
 |---|---|
@@ -76,12 +93,11 @@ The same board and core, with both fixes and the record of version 5.
 | stopped, fast, slow, driver | all words as expected |
 | race and race_soc, two runs each | fail: word 61 = 0, the fine feed sweep was in the wrong place |
 
-In each race run exactly one feed try of the coarse sweep expired far from the deadline, at
+In each of those race runs exactly one feed try of the coarse sweep expired far from the deadline, at
 -1476, -1461, -1482 and -1458. The program took this for the edge, so the fine sweep searched
 400 offsets around it and never reached the deadline.
 
-**The cause is very probably the debugger, not the watchdog or the feed.** This is inferred;
-word 202 of the next run confirms it if its bit 2 is 1 and its bit 0 is 0. When the debugger
+**The cause was a stopped cycle counter, not the watchdog or the feed.** When the debugger
 detaches after the start, it clears `DEMCR.TRCENA`, and the core's cycle counter stands still.
 `tan flash --ram` reports this as `flash.ram-debugger-detach-clears-trcena`, about 10 ms after
 the start. The sweep makes one try per ms, so this hits one of its first tries, here the 7th to
@@ -90,6 +106,14 @@ loops, so it made the feed some 50 ms too late. The record agrees: in the three 
 read after the end, `callbacks` is 14567, which is 106 more than one for each expired try and
 one for each bad one. So one try lasted about 107 periods of 1 ms. A feed that had been lost
 would have given a single callback at most.
+
+The six later runs confirm it. Each repeated one try, the 8th to the 14th of the first sweep
+(asked for -1479 to -1461). At its end word 202 was 6, so `DEMCR.TRCENA` was off. Words 199,
+200 and 203 were equal, so the counter stood still from before the call until after the first
+NMI. The try had 94 callbacks. Word 198 was -3996 in five runs: the counter had stopped before
+the wait began. In one race_soc run it was -2577: the counter stopped during the wait. That
+the debugger cleared the bit follows from the time and from tan's message; the record shows
+only that it was off.
 
 A second event points the same way. The first race run was read while it was still running. It
 has a disable try at exactly -4000 (word 81 = `0xFFFFF060`), and 192 surplus callbacks instead
@@ -275,8 +299,9 @@ The step fails if
   counter ran. Words 204..212 show one. Compare its first NMI (word 212) with the two times
   around the call (words 208 and 209), as a signed difference, because the counter wraps. An
   NMI before the call means that the test was late, for example because a debugger halted the
-  core for a moment. An NMI after the call, far before the deadline, means that the feed or
-  disable was lost. Applications can meet that fault, so do not repeat the run and forget it;
+  core for a moment. If the call was far before the deadline and the NMI came after it, the
+  feed or disable was lost. Applications can meet that fault, so do not repeat the run and
+  forget it. Word 212 = 0 means that the deadline passed without an NMI;
 - more than 20 tries had to be repeated. Each detach of a debugger costs one, so more than 3
   is something to explain, even if the step passes;
 - the watchdog's CTRL bits did not fit the mode after an open: they have to be 1 in step d and
