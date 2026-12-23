@@ -441,7 +441,11 @@ static int mhuv2_poll_out(const struct device *dev, uint32_t ch_id,
 	 * If nobody calls again, the request stays raised, also while this core
 	 * is suspended: this driver has no suspend hook that clears it. The
 	 * receiver side is then asked to stay accessible, which can cost power.
-	 * Not measured. */
+	 * Not measured.
+	 *
+	 * Limits: ACCESS_REQUEST is shared by all channels, but only this one is
+	 * checked (only channel 0 is used); and a sender that preempts between
+	 * the check and the clear loses the request for its own word. */
 	if (ack) {
 		SND->ACCESS_REQUEST = !MHU_ACC_REQ;
 	}

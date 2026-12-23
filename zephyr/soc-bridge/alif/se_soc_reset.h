@@ -75,10 +75,11 @@
  *   -ENOSYS   the IPM driver has no polling functions
  *
  * A watchdog handler that gets one stops asking, but does not return to the
- * application: it stays in a loop and leaves the rest to the hardware watchdog,
- * if that still runs. sys_reboot() is no way out, it does not restart the chip
- * here. Better to find these errors early: check at start-up, before the
- * watchdog is armed, that both mailbox devices are ready.
+ * application: it puts the outputs in a safe state and then stays in a loop.
+ * Nothing rescues the core from there, not the watchdog and not sys_reboot():
+ * it stands still until an external reset or a power cycle. The real protection
+ * is a check at start-up, before the watchdog is armed, that both mailbox
+ * devices are ready.
  *
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
  * A watchdog handler repeats for ever after 0, -EAGAIN and -EBUSY. A caller
