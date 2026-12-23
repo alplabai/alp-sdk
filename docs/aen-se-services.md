@@ -68,8 +68,11 @@ These calls take a mutex and wait on semaphores: use them from a thread only.
 bounded attempt to ask the SE for a restart, without a mutex or kernel time. It
 restarts the whole chip, including the other M55 core and Linux on the A32. Its
 return value never says that the chip was restarted, only how far the request
-got; repeat the call. With an SE that does not react at all, one attempt can
-take seconds. The watchdog and `sys_reboot()` do not use it yet
+got; repeat the call after `0`, `-EAGAIN` and `-EBUSY`. With an SE that does not
+react at all, one attempt can take seconds. A thread that calls it must not go
+back to normal work, because it can take the answer to another thread's SE
+request, or give that request a wrong one. The watchdog and `sys_reboot()` do
+not use it yet
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)), and it has not been
 tested on a board yet. The board program is `tests/zephyr/aen_se_soc_reset`.
 

@@ -43,24 +43,42 @@
  * It restarts everything: this core, the other M55 and Linux on the A32.
  *
  * No return value means that the chip was reset. A reset ends the program, so
- * a return only says how far the request got:
+ * a return only says how far the request got.
+ *
+ * Try again after these:
  *
  *   0        the SE has read the request; the chip was still running after the
  *            answer wait. The restart can follow at any moment.
- *   -EAGAIN  the request is posted, the SE has not read it yet. It still acts
- *            on it once it does.
+ *   -EAGAIN  the request is posted, the SE has not read it in time. It may
+ *            still act on it later.
  *   -EBUSY   not posted: an earlier word is still unread, or the SE side did
  *            not grant access.
- *   -ENODEV  a mailbox device is not ready; no attempt was made.
  *
- * On anything but -ENODEV call it again: for ever (watchdog), or a few times
- * before giving up (sys_arch_reboot()). Each attempt ends with a bounded wait,
- * so a caller needs no delay of its own.
+ * Set-up errors. Trying again does not help, so do not loop on them:
  *
- * It uses no kernel object, no kernel time and no logging. It holds interrupts
- * locked while it posts. Call it only when the chip is meant to go down: it
- * throws away whatever the SE has answered, so an SE service call running in
- * another thread can time out.
+ *   -ENODEV   a mailbox device is not ready; no attempt was made
+ *   -EINVAL   the send mailbox has no channel 0
+ *   -ENOTSUP  the send device is a receive mailbox
+ *   -ENOSYS   the IPM driver has no polling functions
+ *
+ * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
+ * A watchdog handler repeats for ever. A caller that gives up does so after a
+ * minimum TIME, counted in core cycles or register reads, not after a number of
+ * tries: a try can take anything from microseconds (an old answer was waiting)
+ * to seconds.
+ *
+ * It uses no kernel object, no kernel time and no logging.
+ *
+ * From a THREAD, call it only when the chip is meant to go down, and do not go
+ * back to normal work afterwards, even if it seems to have failed:
+ *
+ *  - It takes the SE's answers. An SE service call in another thread can time
+ *    out, or can take the answer to this request for its own and return
+ *    success with wrong data: se_service_get_rnd_num() then returns 0 and a
+ *    buffer of zeros.
+ *  - Interrupts are locked while it posts. That is short when the SE grants
+ *    access, and can be seconds when it does not.
+ *  - The restart may still come, at any time.
  */
 int alp_se_soc_reset_try(void);
 

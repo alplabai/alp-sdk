@@ -13,9 +13,9 @@
  * (zephyr/drivers/ipm/ipm_arm_mhuv2.c). There is no register access here.
  *
  * Why not hal_alif's se_service_boot_reset_soc(): it takes a mutex, waits on
- * semaphores and, if the SE does not answer, can retry for about 17 minutes. In an NMI that has
- * interrupted another SE call it could never get the mutex, and it would
- * overwrite the message buffer that call shares with the SE.
+ * semaphores and, if the SE does not answer, can retry for about 17 minutes.
+ * In an NMI that has interrupted another SE call it could never get the mutex,
+ * and it would overwrite the message buffer that call shares with the SE.
  *
  * What makes this one safe there:
  *
@@ -28,8 +28,11 @@
  *    while a later attempt writes it again.
  *  - Interrupts are locked around the post. The MHU ORs a new word into the
  *    channel, so a second sender between the driver's "channel free" check and
- *    its write would give the SE a mixed address. Against an NMI the lock does
- *    nothing, which is fine for a caller that repeats until the chip restarts.
+ *    its write would give the SE a mixed address. The lock covers one direction
+ *    only: nobody gets between OUR check and OUR write. If this call has itself
+ *    interrupted another sender between its check and its write, that sender
+ *    still writes when it goes on. So the caller must not let it go on: an NMI
+ *    repeats until the chip restarts, a thread does not return to normal work.
  *  - A channel that is still busy is left alone, for the same reason.
  *  - The answer wait at the end of every attempt also empties the receive
  *    mailbox. The answer to an interrupted SE call would otherwise stay there,
@@ -68,6 +71,9 @@
  */
 BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_sram), DT_NODELABEL(dtcm)),
 	     "the SE reset request must be in the core's own DTCM (chosen zephyr,sram)");
+
+/* The SE reads this layout from memory. */
+BUILD_ASSERT(sizeof(service_header_t) == 8, "unexpected SE request header size");
 
 /* Whole cache lines of its own, so that the flush touches nothing else. */
 static union {

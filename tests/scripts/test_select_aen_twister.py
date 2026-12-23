@@ -12,6 +12,7 @@ B801 = "zephyr/boards/alp/e1m_aen801_m55_hp/board.yml"
 BV2N = "zephyr/boards/alp/e1m_v2n101_m33_sm/board.yml"
 ALL = list(s.LEGS)
 FULL = sum(leg.shards for leg in s.LEGS.values())
+FULL_ARGS = "--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/zephyr/aen_se_soc_reset"
 
 
 def test_no_paths_runs_both():
@@ -39,7 +40,17 @@ def test_matrix_shape():
     assert [(x["sku"], x["subset"]) for x in legs] == [("aen803", i) for i in range(1, s.LEGS["aen803"].shards + 1)]
     assert {x["subsets"] for x in legs} == {s.LEGS["aen803"].shards}
     assert "alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp" in legs[0]["platform_flags"]
-    assert legs[0]["roots"] == "--testsuite-root alp-sdk/examples"
+    assert legs[0]["roots"] == FULL_ARGS
+
+
+def test_full_roots_exist_and_are_in_the_path_filter():
+    """#3273: a board-only program outside examples/ must also trigger the
+    workflow, for pull requests and pushes."""
+    wf = (REPO / ".github" / "workflows" / "pr-twister-aen.yml").read_text(encoding="utf-8")
+    for root in s.FULL_ROOTS:
+        assert (REPO / root).is_dir()
+        assert wf.count(f"- '{root}/**'") == 2, root
+    assert s.narrowed_roots([f"{s.FULL_ROOTS[1]}/src/main.c"], REPO) is None
 
 
 def test_md_and_tests_scripts_neutral():
@@ -191,7 +202,7 @@ def test_main_narrows_an_examples_only_diff(monkeypatch, tmp_path):
 
 def test_main_runs_full_split_on_shared_code(monkeypatch, tmp_path):
     legs = _run_main(monkeypatch, tmp_path, [f"{EX}/src/main.c", "src/alp.c"])
-    assert len(legs) == FULL and legs[0]["roots"] == "--testsuite-root alp-sdk/examples"
+    assert len(legs) == FULL and legs[0]["roots"] == FULL_ARGS
 
 
 def test_nested_testcase_dir_is_its_own_root():
@@ -273,7 +284,7 @@ def test_main_runs_full_split_when_configurations_cannot_be_counted(monkeypatch,
     repo, _ = _repo_with_testcase(tmp_path, "tests:\n  demo.any:\n    build_only: true\n")
     monkeypatch.setattr(s, "REPO", repo)
     legs = _run_main(monkeypatch, tmp_path, ["examples/aen/demo/src/main.c"])
-    assert len(legs) == FULL and legs[0]["roots"] == "--testsuite-root alp-sdk/examples"
+    assert len(legs) == FULL and legs[0]["roots"] == FULL_ARGS
 
 
 def test_common_and_test_platform_allow_are_concatenated(tmp_path):
