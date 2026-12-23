@@ -225,6 +225,74 @@ ZTEST(alp_wdt_cmsdk, test_reopen_in_a_late_callback_is_refused)
 	zassert_equal(f->reboots, 0);
 }
 
+/* Open with the mode, feed, disable and close; note the control bits. */
+static void _control_bits(alp_wdt_action_t mode, uint32_t *opened, uint32_t *fed)
+{
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = mode;
+	cfg.on_expire  = _on_expire;
+	cfg.user       = &_expiries;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	*opened = fake_wdt_ctrl(fake_wdts[0]);
+	(void)alp_wdt_feed(w);
+	*fed = fake_wdt_ctrl(fake_wdts[0]);
+	(void)alp_wdt_disable(w);
+	alp_wdt_close(w);
+}
+
+ZTEST(alp_wdt_cmsdk, test_only_interrupt_only_drops_the_reset_request)
+{
+	uint32_t opened;
+	uint32_t fed;
+
+	for (int i = 0; i < 2; i++) { /* the second time it is a reopen */
+		_control_bits(ALP_WDT_INTERRUPT_ONLY, &opened, &fed);
+		zassert_equal(opened, 1u);
+		zassert_equal(fed, 1u);
+		_control_bits(ALP_WDT_RESET_SOC, &opened, &fed);
+		zassert_equal(opened, 3u);
+		zassert_equal(fed, 3u);
+	}
+}
+
+/* The first call misses three deadlines. */
+static void _overrun_three(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(wdt);
+	ARG_UNUSED(user);
+	if (_expiries++ != 0) return;
+	for (int i = 0; i < 3; i++) {
+		fake_wdt_expire(fake_wdts[0]);
+	}
+}
+
+ZTEST(alp_wdt_cmsdk, test_a_very_late_callback_does_not_stop_the_watchdog)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire  = _overrun_three;
+	_expiries      = 0;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	fake_wdt_expire(f);
+	const int after_long_call = _expiries;
+
+	fake_wdt_expire(f);
+	(void)alp_wdt_disable(w);
+	alp_wdt_close(w);
+	zassert_equal(after_long_call, 2, "the missed deadlines count as one expiry");
+	zassert_false(f->stopped);
+	zassert_equal(_expiries, 3, "the watchdog must go on");
+	zassert_equal(f->reboots, 0);
+}
+
 ZTEST(alp_wdt_cmsdk, test_wait_for_the_clear_is_bounded)
 {
 	struct fake_wdt *f   = fake_wdts[0];

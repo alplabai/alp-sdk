@@ -47,7 +47,9 @@ static const struct device *const _devs[] = {
  *   - ignores the reset flags: the hardware always raises an NMI at the first
  *     expiry and requests a reset at the second.  On E1M-AEN that request
  *     resets nothing, and a core that is reset alone does not start again, so
- *     RESET_CPU is refused.  RESET_SOC is still accepted (#3273);
+ *     RESET_CPU is refused.  RESET_SOC is still accepted (#3273).  The request
+ *     also stops the counter for good, so INTERRUPT_ONLY switches it off, see
+ *     _reset_request_off();
  *   - never clears the NMI.  Without a wdt_feed() in the callback the core
  *     enters the handler again and again (#3273);
  *   - computes timeout_ms * clock_khz in 32 bits, so a long timeout wraps
@@ -59,8 +61,18 @@ static const struct device *const _devs[] = {
 	(UINT32_MAX / \
 	 (DT_PROP_BY_PHANDLE(DT_ALIAS(_CONCAT(alp_wdt, idx)), clocks, clock_frequency) / 1000u))
 
-/* MASKINTSTAT, the register the driver's ISR checks. */
-#define ALP_WDT_CMSDK_STATUS(idx) (DT_REG_ADDR(DT_ALIAS(_CONCAT(alp_wdt, idx))) + 0x14u)
+/* The registers of that watchdog the backend uses itself, and only where the
+ * driver has no call for it.  Everything else stays with the driver. */
+#define CMSDK_CTRL        0x08u
+#define CMSDK_CTRL_INTEN  BIT(0) /* counter and interrupt on; without BIT(1), no reset request */
+#define CMSDK_MASKINTSTAT 0x14u  /* the status the driver's ISR checks */
+
+#define ALP_WDT_IS_CMSDK(idx) \
+	DT_NODE_HAS_COMPAT_STATUS(DT_ALIAS(_CONCAT(alp_wdt, idx)), arm_cmsdk_watchdog, okay)
+
+BUILD_ASSERT(!(ALP_WDT_IS_CMSDK(0) || ALP_WDT_IS_CMSDK(1)) || IS_ENABLED(CONFIG_WDOG_CMSDK_APB),
+             "alp-wdt0/1 is an arm,cmsdk-watchdog: this backend relies on Zephyr's "
+             "wdt_cmsdk_apb driver for it, so set CONFIG_RUNTIME_NMI=y");
 
 #define ALP_WDT_TRAITS(idx) \
 	{ \
@@ -68,8 +80,8 @@ static const struct device *const _devs[] = {
 		.setup_failure_frees = ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt), \
 		.ignores_window      = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
 		.no_cpu_reset        = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
-		.expiry_status       = COND_CODE_1( \
-		    ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), (ALP_WDT_CMSDK_STATUS(idx)), (0u)), \
+		.cmsdk_base          = COND_CODE_1( \
+		    ALP_WDT_IS_CMSDK(idx), (DT_REG_ADDR(DT_ALIAS(_CONCAT(alp_wdt, idx)))), (0u)), \
 		.max_timeout_ms = COND_CODE_1(ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
 		                              (ALP_WDT_CMSDK_MAX_MS(idx)), \
 		                              (UINT32_MAX)), \
@@ -86,8 +98,8 @@ static const struct {
 	bool      no_cpu_reset;        /* WDT_FLAG_RESET_CPU_CORE is accepted but does not work */
 	uint8_t   refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
 	uint32_t  max_timeout_ms;      /* a longer window.max is accepted but wraps around */
-	uintptr_t expiry_status;       /* only wdt_feed() clears the expiry interrupt, and this
-	                                * register shows it; 0 = the driver clears it itself */
+	uintptr_t cmsdk_base;          /* registers of wdt_cmsdk_apb; 0 = another driver, which
+	                                * clears its expiry interrupt itself */
 } _traits[ARRAY_SIZE(_devs)] = {
 	ALP_WDT_TRAITS(0),
 	ALP_WDT_TRAITS(1),
@@ -179,13 +191,31 @@ static struct {
 static void _clear_expiry(const struct device *dev, int channel_id)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
-		if (_devs[i] != dev || _traits[i].expiry_status == 0u) continue;
+		if (_devs[i] != dev || _traits[i].cmsdk_base == 0u) continue;
 		(void)wdt_feed(dev, channel_id);
 		for (uint32_t n = 0; n < ALP_WDT_CLEAR_POLLS; ++n) {
-			if (sys_read32(_traits[i].expiry_status) == 0u) break;
+			if (sys_read32(_traits[i].cmsdk_base + CMSDK_MASKINTSTAT) == 0u) break;
 		}
 		return;
 	}
+}
+
+/* Switch off the reset request that wdt_cmsdk_apb always switches on, whatever
+ * the flags say.
+ *
+ * The watchdog makes that request when a deadline passes with the interrupt
+ * still pending, so in an on_expire that runs past two deadlines.  Its counter
+ * then stands still, and wdt_feed() does not start it again: the application
+ * would run on without a watchdog.  Without the request the counter goes on
+ * (both measured on E1M-AEN, #3273).
+ *
+ * The driver writes this register only in wdt_setup() and wdt_disable(), so one
+ * write after each wdt_setup() is enough. */
+static void _reset_request_off(uint32_t wdt_id)
+{
+	const uintptr_t base = _traits[wdt_id].cmsdk_base;
+
+	if (base != 0u) sys_write32(CMSDK_CTRL_INTEN, base + CMSDK_CTRL);
 }
 
 /* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
@@ -197,13 +227,12 @@ static volatile bool _in_callback[ARRAY_SIZE(_devs)];
 
 static bool _in_late_callback(uint32_t wdt_id)
 {
-	return _in_callback[wdt_id] && sys_read32(_traits[wdt_id].expiry_status) != 0u;
+	return _in_callback[wdt_id] && sys_read32(_traits[wdt_id].cmsdk_base + CMSDK_MASKINTSTAT) != 0u;
 }
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
 {
-	/* Before the callback: the next period starts here, so a slow callback
-	 * does not run into the second expiry, which requests a reset. */
+	/* Before the callback, so that the next period starts here. */
 	_clear_expiry(dev, channel_id);
 	for (size_t i = 0; i < ARRAY_SIZE(_expiry); ++i) {
 		struct alp_wdt *owner =
@@ -212,7 +241,7 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
 			continue;
 		}
 		if (owner->state.cfg.on_expire != NULL) {
-			_in_callback[i] = (_traits[i].expiry_status != 0u);
+			_in_callback[i] = (_traits[i].cmsdk_base != 0u);
 			owner->state.cfg.on_expire((alp_wdt_t *)owner, owner->state.cfg.user);
 			_in_callback[i] = false;
 		}
@@ -341,6 +370,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	}
 	_kept[wdt_id].held = false;
 	if (interrupt_only) {
+		_reset_request_off(wdt_id);
 		/* Publish AFTER wdt_setup succeeds: on any earlier return the
 		 * dispatcher frees this slot without calling close(), so a
 		 * registration written before a failure path would leak a

@@ -27,6 +27,7 @@ struct fake_wdt {
 
 	/* The interrupt of the CMSDK fake. */
 	bool clear_fails; /* set by the test: wdt_feed() does not clear the status */
+	bool stopped;     /* two deadlines missed with the reset request on */
 	bool nmi_latched;
 	bool in_isr;
 	int  isr_entries;
@@ -50,5 +51,9 @@ void fake_wdt_expire(struct fake_wdt *f);
 
 /* The status the CMSDK driver's ISR checks; false for the other fakes. */
 bool fake_wdt_irq_pending(const struct fake_wdt *f);
+
+/* The two control bits of the CMSDK one: bit 0 = interrupt, bit 1 = reset
+ * request; 0 for the other fakes. */
+uint32_t fake_wdt_ctrl(const struct fake_wdt *f);
 
 #endif /* FAKE_WDT_H */

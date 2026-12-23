@@ -34,6 +34,7 @@ struct fake_wdt *const fake_wdts[2] = { &_keeps, &_frees };
 /* host_regs.c, built for the host side of native_sim. */
 int host_map_regs(unsigned long addr, unsigned long size);
 
+static volatile uint32_t *const _ctrl        = (volatile uint32_t *)(uintptr_t)(CMSDK_BASE + 0x08u);
 static volatile uint32_t *const _maskintstat = (volatile uint32_t *)(uintptr_t)(CMSDK_BASE + 0x14u);
 
 static int _map_regs(void)
@@ -44,8 +45,19 @@ SYS_INIT(_map_regs, PRE_KERNEL_1, 0);
 #else
 #define HAS_STATUS(f) false
 static uint32_t        _no_register;
+static uint32_t *const _ctrl        = &_no_register;
 static uint32_t *const _maskintstat = &_no_register;
 #endif
+
+static void _set_ctrl(struct fake_wdt *f, uint32_t value)
+{
+	if (HAS_STATUS(f)) *_ctrl = value;
+}
+
+uint32_t fake_wdt_ctrl(const struct fake_wdt *f)
+{
+	return HAS_STATUS(f) ? (*_ctrl & 3u) : 0u;
+}
 
 static void _set_status(struct fake_wdt *f, uint32_t value)
 {
@@ -61,6 +73,7 @@ void fake_wdt_reset(struct fake_wdt *f)
 {
 	*f = (struct fake_wdt){ .frees_on_failure = f->frees_on_failure, .last_fed = -1 };
 	_set_status(f, 0u);
+	_set_ctrl(f, 0u);
 }
 
 static int fake_install(const struct device *dev, const struct wdt_timeout_cfg *cfg)
@@ -98,6 +111,11 @@ void fake_wdt_expire(struct fake_wdt *f)
 		return;
 	}
 
+	if (f->stopped) return;
+	if (fake_wdt_irq_pending(f) && fake_wdt_ctrl(f) == 3u) {
+		f->stopped = true; /* the reset request; wdt_feed() does not undo it */
+		return;
+	}
 	_set_status(f, 1u);
 	f->nmi_latched = true;
 	if (f->in_isr) return; /* an NMI cannot interrupt its own handler */
@@ -125,6 +143,7 @@ static int fake_setup(const struct device *dev, uint8_t options)
 		return f->setup_err;
 	}
 	f->armed = true;
+	_set_ctrl(f, 3u); /* the interrupt and the reset request, whatever the flags say */
 	return 0;
 }
 
@@ -136,6 +155,7 @@ static int fake_disable(const struct device *dev)
 	if (!f->armed) return -EFAULT;
 	f->armed     = false;
 	f->installed = 0;
+	_set_ctrl(f, ~3u);
 	_set_status(f, 0u); /* masked */
 	return 0;
 }
