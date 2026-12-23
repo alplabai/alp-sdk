@@ -75,6 +75,11 @@
 	 * left unmodelled/unwired for the same reason the main-domain i2c0/1/2
 	 * gates are: the driver never asks for one.  Left undone, same class
 	 * as the LPSPI0/LPSPI1 `HE_CLK_ENA[SPI_MODE]` gap noted below.
+	 *
+	 * SCL RATE UNCONFIRMED (#3274): i2c_dw uses one input clock for every
+	 * instance, CONFIG_I2C_DW_CLOCK_SPEED = 100 (SYST_PCLK, for i2c0..i2c3).
+	 * No source here gives the input clock of LPI2C1.  Measure SCL before
+	 * connecting a device; a faster input clock makes the bus too fast.
 	 */
 	lpi2c1: i2c@43005000 {
 		compatible = "snps,designware-i2c";

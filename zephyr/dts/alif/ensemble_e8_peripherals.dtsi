@@ -1777,3 +1777,5 @@
 	status = "okay";
 	/delete-property/ clocks;
 };
+
+#include <alif/ensemble_i2c_timing.dtsi>

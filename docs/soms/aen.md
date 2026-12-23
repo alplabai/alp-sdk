@@ -277,6 +277,23 @@ nothing could have ACKed on those pads whatever the biasing, so the run
 measured two floating pins rather than a populated bus. The measurement was
 real; the inference drawn from it was about the wrong revision.
 
+## I2C bus speed
+
+This applies to SoC I2C0 to I2C3 on all E1M-AEN modules. The I2C blocks run
+from the 100 MHz peripheral clock. The board files set the driver's clock
+(`CONFIG_I2C_DW_CLOCK_SPEED`) and the `hcnt-offset` / `lcnt-offset` of each bus
+so that SCL is never faster than requested:
+
+| Requested | SCL, calculated |
+|---|---|
+| 100 kHz | 100 kHz |
+| 400 kHz | 382 kHz |
+| 1 MHz | 667 kHz |
+
+The rise time of the lines makes the real rate a little lower. At 100 kHz one
+message can carry about 5 KiB before the driver's 500 ms timeout ends it.
+Split longer transfers or raise `CONFIG_I2C_TRANSFER_TIMEOUT_MS` (#3274).
+
 ## Carrier requirement: an external brownout supervisor on POR_N
 
 **The module carries no reset or brownout supervisor, and omitting one on the
