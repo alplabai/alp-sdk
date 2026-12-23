@@ -414,11 +414,29 @@ Linux and bare-metal builds do not have it.
 add an `alp-inference-marker` devicetree alias for a node that has `gpios`.
 Without the alias the option stays off. The build then only prints a Kconfig
 warning that `ALP_INFERENCE_MARKER` was assigned the value `y` but got the
-value `n`. This example overlay for an AEN module uses the Alif pad
-P13_5, which is the E1M pad AG6 (`I2S1_SDO`). It has not been tried on
+value `n`. The GPIO controller of the pin must have `status = "okay"`, and the
+pad must be switched to GPIO. A pad that is still switched to another function
+gives no pulses and no warning.
+
+This example overlay for an E1M-AEN801 or E1M-AEN803 uses the Alif pad P13_5,
+which is the E1M pad AG6 (`I2S1_SDO`). It builds, but has not been tried on
 hardware:
 
 ```dts
+&pinctrl {
+	pinctrl_marker: pinctrl_marker {
+		group0 {
+			pinmux = <PIN_P13_5__GPIO>;
+		};
+	};
+};
+
+&gpio13 {
+	pinctrl-0 = <&pinctrl_marker>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 / {
 	aliases {
 		alp-inference-marker = &inference_marker;
