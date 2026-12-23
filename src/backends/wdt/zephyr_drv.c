@@ -218,14 +218,10 @@ static void _clear_expiry(const struct device *dev, int channel_id)
 /* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
  * that runs longer than the period has the next expiry pending already, and
  * clearing its status would lose that expiry.  Left alone, it is handled as a
- * normal one.  So z_feed() does nothing in a callback, and wdt_disable() is not
- * called in one that is late. */
+ * normal one.  So z_feed() does nothing in a callback.  A disable or a reopen
+ * works there, also in a late one: it means to end that expiry, and _cmsdk_nmi()
+ * ignores the NMI that is left over. */
 static volatile bool _in_callback[ARRAY_SIZE(_devs)];
-
-static bool _in_late_callback(uint32_t wdt_id)
-{
-	return _in_callback[wdt_id] && sys_read32(_traits[wdt_id].cmsdk_base + CMSDK_MASKINTSTAT) != 0u;
-}
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
 {
@@ -390,7 +386,6 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		 * for whom that residual gap matters should not depend on the
 		 * post-close armed state surviving a later open() attempt on
 		 * the same wdt_id. */
-		if (_in_late_callback(wdt_id)) return ALP_ERR_BUSY;
 		_take_nmi(wdt_id); /* this disable may meet the deadline */
 		int disable_rc = wdt_disable(dev);
 		if (disable_rc != 0) {
@@ -449,7 +444,6 @@ static alp_status_t z_feed(alp_wdt_backend_state_t *st)
 static alp_status_t z_disable(alp_wdt_backend_state_t *st)
 {
 	const struct device *dev = (const struct device *)st->dev;
-	if (_in_late_callback(st->wdt_id)) return ALP_ERR_BUSY;
 	return _errno_to_alp(wdt_disable(dev));
 }
 

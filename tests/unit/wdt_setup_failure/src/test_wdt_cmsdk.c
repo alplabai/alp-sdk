@@ -141,25 +141,21 @@ ZTEST(alp_wdt_cmsdk, test_feed_in_a_late_callback_does_not_reboot)
 	alp_wdt_close(w);
 }
 
-/* Both callbacks below overrun on their first call and are on time on the
- * second.  They only note what they saw: a failed check inside one would leave
- * the handle open and fail the other tests. */
-static alp_status_t _answer[2];
-static int          _disables_after_first;
+/* Both callbacks below run past the next deadline.  They only note what they
+ * saw: a failed check inside one would leave the handle open and fail the other
+ * tests. */
+static alp_status_t _answer;
 static alp_wdt_t   *_reopened;
 
 static void _overrun_then_disable(alp_wdt_t *wdt, void *user)
 {
-	const int call = _expiries++;
-
 	ARG_UNUSED(user);
-	if (call >= 2) return;
-	if (call == 0) fake_wdt_expire(fake_wdts[0]);
-	_answer[call] = alp_wdt_disable(wdt);
-	if (call == 0) _disables_after_first = fake_wdts[0]->disable_calls;
+	_expiries++;
+	fake_wdt_expire(fake_wdts[0]);
+	_answer = alp_wdt_disable(wdt);
 }
 
-ZTEST(alp_wdt_cmsdk, test_disable_in_a_late_callback_is_refused)
+ZTEST(alp_wdt_cmsdk, test_disable_in_a_late_callback_works)
 {
 	struct fake_wdt *f   = fake_wdts[0];
 	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
@@ -173,56 +169,57 @@ ZTEST(alp_wdt_cmsdk, test_disable_in_a_late_callback_is_refused)
 	zassert_not_null(w, "open failed: %d", alp_last_error());
 	fake_wdt_expire(f);
 	alp_wdt_close(w);
-	zassert_equal(f->reboots, 0, "the second NMI found the status already 0");
-	zassert_equal(_answer[0], ALP_ERR_BUSY);
-	zassert_equal(_disables_after_first, 0, "the watchdog must be left alone");
-	zassert_equal(_expiries, 2, "the second expiry is handled like any other");
-	zassert_equal(_answer[1], ALP_OK, "a callback on time can disable");
-	zassert_false(f->armed);
+	zassert_equal(_answer, ALP_OK);
+	zassert_false(f->armed, "the watchdog must be off");
+	zassert_equal(fake_wdt_ctrl(f), 0u);
+	zassert_equal(f->isr_entries, 2, "the NMI of the missed deadline is left over");
+	zassert_equal(f->reboots, 0, "it finds the status 0");
+	zassert_equal(_expiries, 1, "and must not call back");
 }
 
 static void _overrun_then_reopen(alp_wdt_t *wdt, void *user)
 {
-	const int        call = _expiries++;
-	alp_wdt_config_t cfg  = ALP_WDT_CONFIG_DEFAULT(0u);
-
-	ARG_UNUSED(user);
-	if (call == 0) fake_wdt_expire(fake_wdts[0]);
-	alp_wdt_close(wdt);
-	_reopened         = alp_wdt_open(&cfg);
-	_answer[call & 1] = (_reopened == NULL) ? alp_last_error() : ALP_OK;
-	if (call == 0) _disables_after_first = fake_wdts[0]->disable_calls;
-}
-
-ZTEST(alp_wdt_cmsdk, test_reopen_in_a_late_callback_is_refused)
-{
-	struct fake_wdt *f   = fake_wdts[0];
 	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
 
-	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
-	cfg.on_expire  = _overrun_then_reopen;
-	_expiries      = 0;
-	_reopened      = NULL;
+	_expiries++;
+	fake_wdt_expire(fake_wdts[0]);
+	alp_wdt_close(wdt);
+	cfg.on_timeout = *(const alp_wdt_action_t *)user;
+	cfg.on_expire  = _on_expire;
+	cfg.user       = &_expiries;
+	_reopened      = alp_wdt_open(&cfg);
+	_answer        = (_reopened == NULL) ? alp_last_error() : ALP_OK;
+}
 
-	zassert_not_null(alp_wdt_open(&cfg), "open failed: %d", alp_last_error());
-	fake_wdt_expire(f); /* the callback closes the handle */
-	alp_wdt_close(_reopened);
-	zassert_equal(f->reboots, 0, "the second NMI found the status already 0");
-	zassert_equal(_answer[0], ALP_ERR_BUSY);
-	zassert_equal(_disables_after_first, 0, "the watchdog must be left alone");
-	zassert_equal(_expiries, 1, "the handle was closed by then");
-	zassert_equal(f->isr_entries, 2, "the second expiry is still cleared");
-	zassert_true(f->armed);
+ZTEST(alp_wdt_cmsdk, test_reopen_in_a_late_callback_works)
+{
+	static const alp_wdt_action_t modes[] = { ALP_WDT_INTERRUPT_ONLY, ALP_WDT_RESET_SOC };
+	struct fake_wdt              *f       = fake_wdts[0];
 
-	/* Outside the callback the reopen works, and so it does in one on time. */
-	alp_wdt_t *w = alp_wdt_open(&cfg);
+	for (size_t i = 0; i < ARRAY_SIZE(modes); i++) {
+		alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
 
-	zassert_not_null(w, "open failed: %d", alp_last_error());
-	fake_wdt_expire(f);
-	alp_wdt_close(_reopened);
-	zassert_equal(_expiries, 2);
-	zassert_equal(_answer[1], ALP_OK, "a callback on time can reopen");
-	zassert_equal(f->reboots, 0);
+		cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+		cfg.on_expire  = _overrun_then_reopen;
+		cfg.user       = (void *)&modes[i];
+		_expiries      = 0;
+		_reopened      = NULL;
+		f->isr_entries = 0;
+		zassert_not_null(alp_wdt_open(&cfg), "open failed: %d", alp_last_error());
+		fake_wdt_expire(f); /* the callback closes the handle */
+
+		const bool     armed = f->armed;
+		const uint32_t ctrl  = fake_wdt_ctrl(f);
+
+		(void)alp_wdt_disable(_reopened);
+		alp_wdt_close(_reopened);
+		zassert_equal(_answer, ALP_OK);
+		zassert_true(armed);
+		zassert_equal(ctrl, (modes[i] == ALP_WDT_INTERRUPT_ONLY) ? 1u : 3u);
+		zassert_equal(f->isr_entries, 2, "the NMI of the missed deadline is left over");
+		zassert_equal(f->reboots, 0, "it finds the status 0");
+		zassert_equal(_expiries, 1, "and must not reach the new handle");
+	}
 }
 
 /* Open with the mode, feed, disable and close; note the control bits. */

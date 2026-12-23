@@ -95,8 +95,8 @@ typedef struct alp_wdt alp_wdt_t;
  * application no time to run.  However many deadlines it runs past, it is
  * called again once for all of them, and the watchdog keeps running.  It need
  * not feed, and @ref alp_wdt_feed does nothing inside it.
- * @ref alp_wdt_disable works inside it only until the next deadline; after
- * that it returns @ref ALP_ERR_BUSY and the watchdog keeps running.
+ * @ref alp_wdt_disable works inside it, also when it is late: the watchdog is
+ * off then, and the deadlines it ran past cause no further call.
  *
  * The first call can come before @ref alp_wdt_open has returned, if the thread
  * is held up for @c timeout_ms in the open.  The handle passed in is not open
@@ -248,8 +248,7 @@ typedef struct {
  *             different @c timeout_ms, @c window_min_ms or
  *             @c on_timeout.  Zephyr cannot remove that timeout, so
  *             retry with the first values; @c flags, @c on_expire and
- *             @c user may change.  On E1M-AEN also a reopen inside an
- *             @c on_expire that has run past the next deadline);
+ *             @c user may change);
  *           @ref ALP_ERR_NOT_READY (the underlying device isn't
  *             ready);
  *           @ref ALP_ERR_NOSUPPORT (the backend cannot honour
@@ -289,13 +288,9 @@ alp_status_t alp_wdt_feed(alp_wdt_t *wdt);
  * without a reset.  @ref ALP_ERR_NOSUPPORT is the expected return on
  * such hardware; the caller can treat it as informational.
  *
- * On E1M-AEN a call inside an @c on_expire that has run past the next deadline
- * returns ALP_ERR_BUSY and leaves the watchdog running.
- *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK on success;
  *         ALP_ERR_NOSUPPORT if the SoC's WDT is one-shot;
- *         ALP_ERR_BUSY in a late @c on_expire on E1M-AEN, see above;
  *         ALP_ERR_NOT_READY if @p wdt is closed.
  */
 alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
