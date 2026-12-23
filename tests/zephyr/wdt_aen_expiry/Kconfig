@@ -18,7 +18,19 @@ config WDT_BENCH_SLOW
 config WDT_BENCH_CONTROL
 	bool "Step g: nobody clears the interrupt; the core must hang"
 
+config WDT_BENCH_CONTROL2
+	bool "Step i: a late callback feeds the driver itself; the core must hang"
+
 endchoice
+
+config WDT_BENCH_LONG_OVERRUN
+	bool "Step h: one callback that misses several deadlines"
+	depends on WDT_BENCH_FAST
+	default y if !SOC_AE822FA0E5597LS0_RTSS_HP
+	help
+	  The second missed deadline makes the watchdog request a reset.  That
+	  does nothing on the M55-HE, but it may restart the core or the whole
+	  chip on the M55-HP, and the results of the run would be lost.
 
 config WDT_BENCH_SWALLOW
 	bool "Survive an NMI that finds the status already 0"

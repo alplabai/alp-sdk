@@ -166,8 +166,10 @@ static struct {
  * The danger is a second NMI that finds the status already 0.  The driver's
  * ISR checks the status before it calls back, takes 0 for a foreign NMI and
  * calls sys_reboot(), which hangs an E1M-AEN core for good.  So the clear has
- * to be complete before the handler returns; reading the status back until it
- * is 0 proves that, a barrier would only prove that the bus took the write.
+ * to be complete before the handler returns.  Reading the status back until it
+ * is 0 proves that the watchdog has cleared, which a barrier would not.  It
+ * does not prove that the core's NMI input has dropped too; only the board
+ * test can show that (docs/bench/aen-wdt-expiry.md).
  *
  * One case is left, in the driver itself: a thread that feeds or disables
  * (also through a reopen) within a few cycles of the expiry clears the status
@@ -186,11 +188,17 @@ static void _clear_expiry(const struct device *dev, int channel_id)
 	}
 }
 
-/* Set while on_expire runs on a driver that needs _clear_expiry(); z_feed()
- * then does nothing.  A callback that runs longer than the period has the next
- * expiry pending already, and clearing its status would end in the hang
- * described above.  Left alone, that expiry is handled as a normal one. */
+/* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
+ * that runs longer than the period has the next expiry pending already, and
+ * clearing its status would end in the hang described above.  Left alone, that
+ * expiry is handled as a normal one.  So z_feed() does nothing in a callback,
+ * and wdt_disable() is not called in one that is late. */
 static volatile bool _in_callback[ARRAY_SIZE(_devs)];
+
+static bool _in_late_callback(uint32_t wdt_id)
+{
+	return _in_callback[wdt_id] && sys_read32(_traits[wdt_id].expiry_status) != 0u;
+}
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
 {
@@ -304,6 +312,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		 * for whom that residual gap matters should not depend on the
 		 * post-close armed state surviving a later open() attempt on
 		 * the same wdt_id. */
+		if (_in_late_callback(wdt_id)) return ALP_ERR_BUSY;
 		int disable_rc = wdt_disable(dev);
 		if (disable_rc != 0) {
 			return _errno_to_alp(disable_rc);
@@ -353,6 +362,7 @@ static alp_status_t z_feed(alp_wdt_backend_state_t *st)
 static alp_status_t z_disable(alp_wdt_backend_state_t *st)
 {
 	const struct device *dev = (const struct device *)st->dev;
+	if (_in_late_callback(st->wdt_id)) return ALP_ERR_BUSY;
 	return _errno_to_alp(wdt_disable(dev));
 }
 

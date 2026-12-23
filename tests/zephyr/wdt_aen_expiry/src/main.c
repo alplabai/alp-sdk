@@ -43,7 +43,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 1u
+#define RECORD_VERSION 2u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -53,18 +53,20 @@ enum step {
 	STEP_D,     /* feed and disable around the deadline */
 	STEP_E,     /* refusals */
 	STEP_F,     /* 2000 ms period */
-	STEP_G,     /* control */
-	STEP_H,     /* callback longer than the period, then a feed */
+	STEP_G,     /* control: nobody clears the interrupt */
+	STEP_H,     /* callback longer than the period, then disable and feed */
+	STEP_I,     /* second control: a late callback that feeds the driver itself */
 };
 
 struct sweep_result {
 	uint32_t tries;
 	uint32_t in_time;   /* the deadline was not missed */
 	uint32_t expired;   /* a normal expiry came first */
-	uint32_t bad;       /* an NMI found the status already 0 */
+	uint32_t bad;       /* an NMI found the status already 0, no callback */
 	int32_t  bad_first; /* lowest and highest offset with a bad try, */
 	int32_t  bad_last;  /* in clock cycles from the deadline */
 	uint32_t open_failed;
+	uint32_t both; /* a callback and a status of 0: the handler cleared too late */
 };
 
 /* All members are 32 bits wide, so that a word dump over SWD is readable. */
@@ -85,12 +87,12 @@ struct wdt_record {
 	int32_t  open_error;  /* alp_last_error() of the last failed open */
 
 	uint32_t a_callbacks, a_ms, a_longest_gap_ms;
-	uint32_t b_entries, b_callbacks;
+	uint32_t b_entries, b_callbacks, b_ms;
 	uint32_t c_callbacks, c_feeds, c_entries;
 	int32_t  e_reset_cpu, e_too_long, e_longest;
 	uint32_t f_callbacks, f_shortest_ms, f_longest_ms, f_closed_entries;
 	uint32_t f_frozen, f_reopened, f_after_disable;
-	uint32_t h_callbacks, h_late, h_feed_failed;
+	uint32_t h_callbacks, h_late, h_feed_failed, h_refused, h_long, h_after_long;
 
 	uint32_t            d_op; /* 0 = feed, 1 = disable; written before each try */
 	uint32_t            d_round;
@@ -98,7 +100,7 @@ struct wdt_record {
 	struct sweep_result d[2];
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 52u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 58u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -131,12 +133,15 @@ void __wrap_z_arm_nmi_set_handler(nmi_handler_t handler)
 	__real_z_arm_nmi_set_handler(nmi_entry);
 }
 
-/* Replaces the weak one, which requests a reset that does nothing here.
- * sys_reboot() spins after this returns, as it does with the weak one. */
+/* Replaces the weak one, which requests a system reset.  sys_reboot() would
+ * go idle after this returns; spin here instead, because an idle core may lose
+ * the debug port. */
 void sys_arch_reboot(int type)
 {
 	ARG_UNUSED(type);
 	rec.reboots++;
+	for (;;) {
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -171,8 +176,8 @@ static void begin(enum step step)
 
 static void verdict(enum step step, bool ok)
 {
-	/* Whatever the step was about, these two must never happen, except in
-	 * step d, which looks for the first. */
+	/* Whatever the step was about, these two must never happen.  Only step d
+	 * expects a status of 0; it accounts for each one itself. */
 	if (rec.reboots != 0u || (step != STEP_D && rec.status_zero != 0u)) ok = false;
 	if (ok) {
 		rec.passed |= BIT(step);
@@ -187,6 +192,35 @@ static void verdict(enum step step, bool ok)
 static void pause_ms(uint32_t ms)
 {
 	k_busy_wait(ms * 1000u);
+}
+
+static void start_cycle_counter(void)
+{
+	/* Every time: a debugger that detaches can switch it off. */
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+static void busy_until(uint32_t start, uint32_t cycles)
+{
+	/* The bound is for a cycle counter that a debugger has stopped. */
+	for (uint32_t n = 0; n < 1000000u && DWT->CYCCNT - start < cycles; n++) {
+	}
+}
+
+/* Wait in the NMI handler until the interrupt status is set or clear. */
+static bool wait_for_status(bool set)
+{
+	for (uint32_t n = 0; n < 10000000u; n++) {
+		if ((sys_read32(MASKINTSTAT) != 0u) == set) return true;
+	}
+	return false;
+}
+
+/* Not more than one expiry per period, with 0.1 % for the clocks. */
+static bool not_too_many(uint32_t count, uint32_t ms, uint32_t period_ms)
+{
+	return count <= ms / period_ms + ms / 1000u + 2u;
 }
 
 /* Keep main() counting while the watchdog expires. */
@@ -244,23 +278,26 @@ static void steps_a_b_c(void)
 		verdict(STEP_A, false);
 		return;
 	}
-	const int64_t start  = k_uptime_get();
+	int64_t start        = k_uptime_get();
 	rec.a_longest_gap_ms = run_for(FAST_RUN_MS);
 	rec.a_ms             = (uint32_t)(k_uptime_get() - start);
 	rec.a_callbacks      = rec.callbacks;
 	verdict(STEP_A,
-	        rec.a_callbacks >= FAST_EXPIRIES &&
-	            rec.a_callbacks <= rec.a_ms / FAST_MS + rec.a_ms / 1000u + 2u);
+	        rec.a_callbacks >= FAST_EXPIRIES && not_too_many(rec.a_callbacks, rec.a_ms, FAST_MS));
 
 	begin(STEP_B);
 	alp_wdt_close(wdt); /* no disable: the watchdog keeps running */
 	uint32_t callbacks = rec.callbacks;
 	uint32_t entries   = rec.nmi_entries;
 
+	start = k_uptime_get();
 	(void)run_for(FAST_RUN_MS);
+	rec.b_ms        = (uint32_t)(k_uptime_get() - start);
 	rec.b_entries   = rec.nmi_entries - entries;
 	rec.b_callbacks = rec.callbacks - callbacks;
-	verdict(STEP_B, rec.b_entries >= FAST_EXPIRIES && rec.b_callbacks == 0u);
+	verdict(STEP_B,
+	        rec.b_entries >= FAST_EXPIRIES && not_too_many(rec.b_entries, rec.b_ms, FAST_MS) &&
+	            rec.b_callbacks == 0u);
 
 	/* The first reopen has to disable the running watchdog.  Wait for an
 	 * expiry, so that this does not happen near the next deadline. */
@@ -299,17 +336,29 @@ static void steps_a_b_c(void)
 	            stop == ALP_OK);
 }
 
-/* Every second call waits until the next deadline has passed, then feeds. */
+/* Periods the long call still waits after it has missed the next deadline. */
+#define LONG_PERIODS 3u
+
+static volatile bool long_call;
+
+/* Every second call waits until the next deadline has passed, then tries to
+ * disable, which must be refused, and feeds, which must do nothing. */
 static void late_callback(alp_wdt_t *wdt, void *user)
 {
 	ARG_UNUSED(user);
-	if ((++rec.h_callbacks % 2u) == 0u) return;
-	for (uint32_t n = 0; n < 10000000u; n++) {
-		if (sys_read32(MASKINTSTAT) != 0u) {
-			rec.h_late++;
-			break;
+	rec.h_callbacks++;
+	if (!long_call && (rec.h_callbacks % 2u) == 0u) return;
+	if (!wait_for_status(true)) return;
+	rec.h_late++;
+	if (long_call) {
+		long_call = false;
+		start_cycle_counter();
+		for (uint32_t ms = 0u; ms < LONG_PERIODS * FAST_MS; ms++) {
+			busy_until(DWT->CYCCNT, WDT_CLOCK_HZ / 1000u);
 		}
+		rec.h_long++;
 	}
+	if (alp_wdt_disable(wdt) == ALP_ERR_BUSY) rec.h_refused++;
 	if (alp_wdt_feed(wdt) != ALP_OK) rec.h_feed_failed++;
 }
 
@@ -323,10 +372,25 @@ static void step_h(void)
 		return;
 	}
 	(void)run_for(5000u);
+
+	bool ok = true;
+
+	if (IS_ENABLED(CONFIG_WDT_BENCH_LONG_OVERRUN)) {
+		/* One call misses several deadlines, which also makes the watchdog
+		 * request a reset.  It has to go on calling back afterwards. */
+		long_call = true;
+		(void)run_for(200u);
+		const uint32_t before = rec.h_callbacks;
+
+		(void)run_for(1000u);
+		rec.h_after_long = rec.h_callbacks - before;
+		ok               = rec.h_long == 1u && IN_RANGE(rec.h_after_long, 150u, 250u);
+	}
 	(void)alp_wdt_feed(wdt);
 	(void)alp_wdt_disable(wdt);
 	alp_wdt_close(wdt);
-	verdict(STEP_H, rec.h_late >= 200u && rec.h_feed_failed == 0u);
+	verdict(STEP_H,
+	        ok && rec.h_late >= 200u && rec.h_refused == rec.h_late && rec.h_feed_failed == 0u);
 }
 
 /* ------------------------------------------------------------------ */
@@ -341,19 +405,11 @@ static void step_h(void)
 #define SWEEP_ROUNDS 30u
 #define SWEEP_MS     1u
 
-static void busy_until(uint32_t start, uint32_t cycles)
-{
-	/* The bound is for a cycle counter that a debugger has stopped. */
-	for (uint32_t n = 0; n < 1000000u && DWT->CYCCNT - start < cycles; n++) {
-	}
-}
-
 static void wait_for_offset(int32_t offset)
 {
 	uint32_t left;
 
-	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+	start_cycle_counter();
 	do {
 		left = sys_read32(WDOGVALUE);
 	} while (left > 4000u);
@@ -388,12 +444,17 @@ static void one_try(alp_wdt_t **wdt, uint32_t op, int32_t offset)
 	busy_until(DWT->CYCCNT, 1000u); /* let a late NMI arrive */
 	irq_unlock(key);
 
+	const bool called     = rec.callbacks != callbacks;
+	const bool found_zero = rec.status_zero != zero;
+
 	r->tries++;
-	if (rec.status_zero != zero) {
+	if (called && found_zero) {
+		r->both++; /* not this call's doing: the handler ran first */
+	} else if (found_zero) {
 		if (r->bad == 0u || offset < r->bad_first) r->bad_first = offset;
 		if (r->bad == 0u || offset > r->bad_last) r->bad_last = offset;
 		r->bad++;
-	} else if (rec.callbacks != callbacks) {
+	} else if (called) {
 		r->expired++;
 	} else {
 		r->in_time++;
@@ -418,22 +479,28 @@ static void step_d(void)
 				rec.heartbeat++;
 			}
 		}
-		printk(
-		    "[wdt] d %s: tries %u in_time %u expired %u bad %u (offsets %d..%d) open_failed %u\n",
-		    (op == 0u) ? "feed" : "disable",
-		    rec.d[op].tries,
-		    rec.d[op].in_time,
-		    rec.d[op].expired,
-		    rec.d[op].bad,
-		    rec.d[op].bad_first,
-		    rec.d[op].bad_last,
-		    rec.d[op].open_failed);
+		printk("[wdt] d %s: tries %u in_time %u expired %u bad %u (offsets %d..%d) both %u "
+		       "open_failed %u\n",
+		       (op == 0u) ? "feed" : "disable",
+		       rec.d[op].tries,
+		       rec.d[op].in_time,
+		       rec.d[op].expired,
+		       rec.d[op].bad,
+		       rec.d[op].bad_first,
+		       rec.d[op].bad_last,
+		       rec.d[op].both,
+		       rec.d[op].open_failed);
 	}
 	/* `bad` is a measurement.  The step itself passes when the sweep covered
-	 * both sides of the deadline. */
+	 * both sides of the deadline, the handler never cleared too late, and no
+	 * status of 0 came from outside the bad tries. */
+	const bool accounted = rec.d[0].both == 0u && rec.d[1].both == 0u &&
+	                       rec.status_zero == rec.d[0].bad + rec.d[1].bad;
+
 	verdict(STEP_D,
-	        rec.d[0].in_time != 0u && rec.d[0].expired != 0u && rec.d[1].in_time != 0u &&
-	            rec.d[1].expired != 0u && rec.d[0].open_failed == 0u && rec.d[1].open_failed == 0u);
+	        accounted && rec.d[0].in_time != 0u && rec.d[0].expired != 0u &&
+	            rec.d[1].in_time != 0u && rec.d[1].expired != 0u && rec.d[0].open_failed == 0u &&
+	            rec.d[1].open_failed == 0u);
 }
 
 /* ------------------------------------------------------------------ */
@@ -502,9 +569,33 @@ static void step_f(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Step g                                                             */
+/* Steps g and i, the controls                                        */
 /* ------------------------------------------------------------------ */
 
+/* Both use Zephyr's API directly, so the SDK needs no switch for them. */
+static void run_control(enum step step, uint32_t period_ms, wdt_callback_t callback)
+{
+	const struct device         *dev = DEVICE_DT_GET(WDT_NODE);
+	const struct wdt_timeout_cfg cfg = {
+		.window   = { .max = period_ms },
+		.callback = callback,
+		.flags    = WDT_FLAG_RESET_NONE,
+	};
+
+	begin(step);
+	if (wdt_install_timeout(dev, &cfg) < 0 || wdt_setup(dev, 0) != 0) {
+		verdict(step, false);
+		return;
+	}
+	printk("[wdt] the core should hang within 1 s\n");
+	(void)run_for(5000u);
+
+	(void)wdt_disable(dev);
+	printk("[wdt] still running, so the control is not valid\n");
+	verdict(step, false);
+}
+
+/* What the SDK did before #3273: a callback that does not clear the interrupt. */
 static void raw_callback(const struct device *dev, int channel_id)
 {
 	ARG_UNUSED(dev);
@@ -512,28 +603,15 @@ static void raw_callback(const struct device *dev, int channel_id)
 	rec.callbacks++;
 }
 
-/* What the SDK did before #3273: a callback that does not clear the interrupt.
- * It uses Zephyr's API directly, so the SDK needs no switch for it. */
-static void step_g(void)
+/* Clears its own expiry, stays past the next one, and clears that too.  The
+ * core has latched the second NMI by then, and it finds a status of 0. */
+static void raw_late_callback(const struct device *dev, int channel_id)
 {
-	const struct device         *dev = DEVICE_DT_GET(WDT_NODE);
-	const struct wdt_timeout_cfg cfg = {
-		.window   = { .max = 1000u },
-		.callback = raw_callback,
-		.flags    = WDT_FLAG_RESET_NONE,
-	};
-
-	begin(STEP_G);
-	if (wdt_install_timeout(dev, &cfg) < 0 || wdt_setup(dev, 0) != 0) {
-		verdict(STEP_G, false);
-		return;
-	}
-	printk("[wdt] g: the core should hang in 1 s\n");
-	(void)run_for(5000u);
-
-	(void)wdt_disable(dev);
-	printk("[wdt] g: still running, so the control is not valid\n");
-	verdict(STEP_G, false);
+	rec.callbacks++;
+	(void)wdt_feed(dev, channel_id);
+	if (!wait_for_status(false) || !wait_for_status(true)) return;
+	(void)wdt_feed(dev, channel_id);
+	(void)wait_for_status(false);
 }
 
 int main(void)
@@ -563,8 +641,10 @@ int main(void)
 		step_d();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_SLOW)) {
 		step_f();
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_CONTROL)) {
+		run_control(STEP_G, 1000u, raw_callback);
 	} else {
-		step_g();
+		run_control(STEP_I, 100u, raw_late_callback);
 	}
 
 	rec.done = 1u;

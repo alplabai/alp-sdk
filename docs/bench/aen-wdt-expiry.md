@@ -12,6 +12,11 @@ checks the interrupt status first. If the status is already 0, it calls `sys_reb
 which hangs the core. The program puts its own NMI entry in front of that handler and
 counts every entry with a status of 0.
 
+**What only the board can show.** The SDK clears the interrupt and reads the status back
+until it is 0. That proves that the watchdog has cleared, not that the core's NMI input has
+dropped. The unit test uses a fake watchdog that clears at once, so it proves neither.
+Steps a and b, and `both` in step d, are the proof.
+
 ## Build
 
 One image per run. From inside the west workspace:
@@ -28,6 +33,7 @@ tan build --sdk-root <alp-sdk> --project "$T" \
 | race | `CONFIG_WDT_BENCH_RACE=y` | d | about 40 s |
 | slow | `CONFIG_WDT_BENCH_SLOW=y` | f | about 95 s |
 | control | `CONFIG_WDT_BENCH_CONTROL=y` | g | hangs after 1 s |
+| control2 | `CONFIG_WDT_BENCH_CONTROL2=y` | i | hangs after 0.2 s |
 
 For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Delete
 `$T/build` before you change the option or the board. `<build-dir>` below is
@@ -43,12 +49,20 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 52 words there (J-Link: `mem32 <address>, 34`, the count is
+   gives the address; read 58 words there (J-Link: `mem32 <address>, 3A`, the count is
    hexadecimal). Reading does not need a halt. The console text is in `ram_console_buf`.
-5. After a hang (always after the control run), pulse nRESET or power-cycle before the next
-   image: the core is still inside the NMI handler.
+5. After a hang (always after control and control2), pulse nRESET or power-cycle before the
+   next image: the core is still inside the NMI handler. **Both restart the whole chip**,
+   Linux on the A32 cores included, so shut Linux down first if it is running.
 
-Order: control first. If it does not hang, the other runs prove nothing.
+Order: control and control2 first. If they do not hang, the other runs prove nothing.
+
+**M55-HP: a hang may turn into a restart.** The watchdog requests a reset at the second
+missed deadline. On the M55-HE that does nothing. On the M55-HP it may restart the core or
+the whole chip, Linux included. This concerns control, control2, and the race run with
+`CONFIG_WDT_BENCH_SWALLOW=n`. If the image or its record is gone after such a run, or Linux
+has restarted, write that down as the result. It does not mean "did not hang". For the same
+reason the long call in step h is left out on the M55-HP (`CONFIG_WDT_BENCH_LONG_OVERRUN`).
 
 ## The record
 
@@ -56,9 +70,9 @@ Word numbers in decimal, all values 32 bits.
 
 | Word | Name | Meaning |
 |---|---|---|
-| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 1, 208 |
+| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 2, 232 |
 | 3 | `boots` | starts of this image; it must not change during a run |
-| 4 | `step` | step being run: 0 = a, 1 = b, ... 7 = h |
+| 4 | `step` | step being run: 0 = a, 1 = b, ... 8 = i |
 | 5 | `heartbeat` | rises while `main()` runs |
 | 6 | `done` | 1 = finished |
 | 7, 8 | `passed`, `failed` | one bit per step, bit 0 = a |
@@ -68,46 +82,54 @@ Word numbers in decimal, all values 32 bits.
 | 12 | `reboots` | `sys_reboot()` was called: the core hangs |
 | 13 | `open_error` | code of the last failed `alp_wdt_open()` |
 | 14..16 | `a_*` | callbacks, run time in ms, longest gap of `main()` in ms |
-| 17, 18 | `b_*` | NMI entries, callbacks |
-| 19..21 | `c_*` | callbacks after the reopen, good feeds, NMI entries while feeding |
-| 22..24 | `e_*` | codes for `RESET_CPU`, limit + 1 ms, limit |
-| 25..31 | `f_*` | callbacks in 60 s, shortest and longest period in ms, NMI entries after close, 1 = no callback after close, callbacks after the reopen, callbacks after disable |
-| 32..34 | `h_*` | callbacks, late callbacks, failed feeds |
-| 35..37 | `d_op`, `d_round`, `d_offset` | the try being made (0 = feed, 1 = disable), written before it starts |
-| 38..44 | `d[0]` (feed) | tries, in time, expired first, bad, first and last bad offset, failed opens |
-| 45..51 | `d[1]` (disable) | the same |
+| 17..19 | `b_*` | NMI entries, callbacks, run time in ms |
+| 20..22 | `c_*` | callbacks after the reopen, good feeds, NMI entries while feeding |
+| 23..25 | `e_*` | codes for `RESET_CPU`, limit + 1 ms, limit |
+| 26..32 | `f_*` | callbacks in 60 s, shortest and longest period in ms, NMI entries after close, 1 = no callback after close, callbacks after the reopen, callbacks after disable |
+| 33..38 | `h_*` | callbacks, late callbacks, failed feeds, disables refused with `ALP_ERR_BUSY`, long calls, callbacks in the 1000 ms after the long call |
+| 39..41 | `d_op`, `d_round`, `d_offset` | the try being made (0 = feed, 1 = disable), written before it starts |
+| 42..49 | `d[0]` (feed) | tries, in time, expired first, bad, first and last bad offset, failed opens, `both` |
+| 50..57 | `d[1]` (disable) | the same |
 
 ## Expected values
 
-**Every run except control:** `done` = 1, `failed` = 0, `reboots` = 0, `boots` unchanged.
-**Every run except race:** `status_zero` = 0.
+**fast, slow and race:** `done` = 1, `failed` = 0, `reboots` = 0, `boots` unchanged.
+**fast and slow:** `status_zero` = 0.
 
 | Run | Step | Expected |
 |---|---|---|
 | fast | all | `passed` = `0x97` |
 | fast | a | word 14 at least 5000 (about 5100 in 25500 ms), word 16 about 10 to 11 ms |
-| fast | b | word 17 at least 5000, word 18 = 0 |
-| fast | c | word 19 about 200, word 20 = 500, word 21 = 0 |
-| fast | e | words 22..24 = -6 (`0xFFFFFFFA`), -1 (`0xFFFFFFFF`), 0. The limit is 26843 ms on the HE, 10737 ms on the HP |
-| fast | h | word 33 at least 200 (about 500), word 34 = 0 |
-| slow | f | `passed` = `0x20`; word 25 = 29 or 30, words 26 and 27 about 2000, word 28 at least 9, word 29 = 1, word 30 = 2, word 31 = 0 |
-| race | d | `passed` = `0x08`; words 38 and 45 = 18030; words 41 and 48 are the measurement |
-| control | g | `heartbeat` stops after about 1 s, `callbacks` keeps rising quickly between two reads, `done` = 0 |
+| fast | b | word 17 at least 5000 (about 5100), word 18 = 0 |
+| fast | c | word 20 about 200, word 21 = 500, word 22 = 0 |
+| fast | e | words 23..25 = -6 (`0xFFFFFFFA`), -1 (`0xFFFFFFFF`), 0. The limit is 26843 ms on the HE, 10737 ms on the HP |
+| fast | h | word 34 at least 200 (about 600; 500 on the HP), word 35 = 0, word 36 = word 34. HE: word 37 = 1, word 38 about 200. HP: words 37 and 38 = 0 |
+| slow | f | `passed` = `0x20`; word 26 = 29 or 30, words 27 and 28 about 2000, word 29 at least 9, word 30 = 1, word 31 = 2, word 32 = 0 |
+| race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 45 and 53 are the measurement; words 49 and 57 = 0; word 11 = word 45 + word 53 |
+| control | g | HE: `heartbeat` stops after about 1 s, `callbacks` keeps rising quickly between two reads, `status_zero` = 0, `reboots` = 0, `done` = 0 |
+| control2 | i | HE: `callbacks` = 1, `nmi_entries` = 2, `status_zero` = 1, `reboots` = 1, `heartbeat` stops after about 0.1 s, `done` = 0 |
+
+**The two controls.** Control is the old behaviour: nobody clears the interrupt. In control2
+a late callback clears the second expiry itself, which the SDK now prevents. It proves that
+the core keeps the second NMI and that the program sees a status of 0.
 
 **Race run.** It feeds or disables at offsets from -1500 to +300 clock cycles around the
 deadline, 30 times each. `bad` counts the tries where the call cleared the status after the
 NMI was raised and before the handler read it. A `bad` above 0 is expected: this case is not
 fixed yet (step 3 of #3273). The window is about `bad` / 10 clock cycles wide (30 rounds,
 one offset every 3 cycles). If `in time` or `expired first` is 0, the sweep missed the
-deadline and the step fails.
+deadline and the step fails. It also fails if `both` is above 0, or if `status_zero` is not
+the sum of the two `bad` counts. `both` counts the tries with a callback and a status of 0:
+there the handler's own clear came too late, which would be a fault in the fix.
 
 By default the race run survives a bad try, so that it can count them. To see the hang
 itself, add `-D CONFIG_WDT_BENCH_SWALLOW=n`. Then `reboots` = 1, `heartbeat` stops, and words
-35..37 name the try.
+39..41 name the try.
 
 ## If it fails
 
 - `reboots` = 1 in fast or slow: the core hung in the case this fix is about. `step` names it.
-- `status_zero` above 0 in step a or b: the interrupt clear did not arrive before the handler
-  returned, although the status read back as 0.
+- `status_zero` above 0 in step a or b, or `both` above 0 in step d: the core's NMI input had
+  not dropped when the handler returned, although the status read back as 0.
+- Word 38 far below 200 in step h on the HE: the watchdog stops after its reset request.
 - `boots` rose, or the record is gone: the chip restarted.

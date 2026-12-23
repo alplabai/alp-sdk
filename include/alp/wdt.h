@@ -93,8 +93,11 @@ typedef struct alp_wdt alp_wdt_t;
  * per @c timeout_ms and no reset.  There the callback must finish well
  * within @c timeout_ms: a longer one is called again at once and leaves the
  * application no time to run.  It need not feed, and @ref alp_wdt_feed does
- * nothing inside it.  Do not call @ref alp_wdt_disable from it: if the next
- * deadline has passed by then, the core hangs (alp-sdk#3273).
+ * nothing inside it.  @ref alp_wdt_disable, and an @ref alp_wdt_open after a
+ * close, work inside it only until the next deadline; after that they return
+ * @ref ALP_ERR_BUSY and the watchdog keeps running.  @ref alp_wdt_close is
+ * safe inside it only if no thread can be in a call on the same handle,
+ * because close waits for that call to end.
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back
@@ -231,7 +234,8 @@ typedef struct {
  *             different @c timeout_ms, @c window_min_ms or
  *             @c on_timeout.  Zephyr cannot remove that timeout, so
  *             retry with the first values; @c flags, @c on_expire and
- *             @c user may change);
+ *             @c user may change.  On E1M-AEN also a reopen inside an
+ *             @c on_expire that has run past the next deadline);
  *           @ref ALP_ERR_NOT_READY (the underlying device isn't
  *             ready);
  *           @ref ALP_ERR_NOSUPPORT (the backend cannot honour
@@ -254,6 +258,12 @@ alp_wdt_t *alp_wdt_open(const alp_wdt_config_t *cfg);
  * Apps must feed faster than @c timeout_ms or the configured action
  * triggers.  Cheap call — typically a single MMIO write.
  *
+ * On E1M-AEN a call inside @c on_expire does nothing and returns ALP_OK.
+ *
+ * @warning On E1M-AEN, for now, a thread that feeds within a few clock cycles
+ *          of the deadline can stop the core (alp-sdk#3273).  Feed well before
+ *          the deadline.
+ *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
  */
@@ -266,9 +276,17 @@ alp_status_t alp_wdt_feed(alp_wdt_t *wdt);
  * without a reset.  @ref ALP_ERR_NOSUPPORT is the expected return on
  * such hardware; the caller can treat it as informational.
  *
+ * On E1M-AEN a call inside an @c on_expire that has run past the next deadline
+ * returns ALP_ERR_BUSY and leaves the watchdog running.
+ *
+ * @warning On E1M-AEN, for now, a thread that disables the watchdog within a
+ *          few clock cycles of the deadline can stop the core (alp-sdk#3273).
+ *          Feed first, then disable.
+ *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK on success;
  *         ALP_ERR_NOSUPPORT if the SoC's WDT is one-shot;
+ *         ALP_ERR_BUSY in a late @c on_expire on E1M-AEN, see above;
  *         ALP_ERR_NOT_READY if @p wdt is closed.
  */
 alp_status_t alp_wdt_disable(alp_wdt_t *wdt);

@@ -25,3 +25,6 @@ tests:
   alp_sdk.wdt.aen_expiry.control:
     extra_configs:
       - CONFIG_WDT_BENCH_CONTROL=y
+  alp_sdk.wdt.aen_expiry.control2:
+    extra_configs:
+      - CONFIG_WDT_BENCH_CONTROL2=y
