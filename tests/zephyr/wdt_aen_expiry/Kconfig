@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "E1M-AEN watchdog expiry board test"
+
+choice WDT_BENCH_RUN
+	prompt "Which run to build"
+	default WDT_BENCH_FAST
+
+config WDT_BENCH_FAST
+	bool "Steps a, b, c, e, h: 5 ms period, reopen, refusals, late callback"
+
+config WDT_BENCH_RACE
+	bool "Step d: feed and disable around the deadline"
+
+config WDT_BENCH_SLOW
+	bool "Step f: 2000 ms period for 60 s, close, reopen"
+
+config WDT_BENCH_CONTROL
+	bool "Step g: nobody clears the interrupt; the core must hang"
+
+endchoice
+
+config WDT_BENCH_SWALLOW
+	bool "Survive an NMI that finds the status already 0"
+	default y if WDT_BENCH_RACE
+	help
+	  Count such an NMI and return, instead of passing it to the driver,
+	  which would call sys_reboot() and hang the core.  Needed to count how
+	  often step d hits it.  Say n to see the hang itself.
+
+source "Kconfig.zephyr"

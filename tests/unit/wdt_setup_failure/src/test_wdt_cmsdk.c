@@ -104,7 +104,62 @@ static void _on_expire(alp_wdt_t *wdt, void *user)
 	ARG_UNUSED(wdt);
 	zassert_equal_ptr(user, &_expiries);
 	_expiries++;
-	_pending_in_callback |= fake_wdts[0]->irq_pending;
+	_pending_in_callback |= fake_wdt_irq_pending(fake_wdts[0]);
+}
+
+/* The first call takes longer than the period, then feeds. */
+static void _overrun_then_feed(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(user);
+	if (_expiries++ == 0) fake_wdt_expire(fake_wdts[0]);
+	zassert_equal(alp_wdt_feed(wdt), ALP_OK);
+}
+
+ZTEST(alp_wdt_cmsdk, test_feed_in_a_late_callback_does_not_reboot)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire  = _overrun_then_feed;
+	_expiries      = 0;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	fake_wdt_expire(f);
+	zassert_equal(f->reboots, 0, "the second NMI found the status already 0");
+	zassert_equal(_expiries, 2, "the second expiry is handled like any other");
+	zassert_equal(f->isr_entries, 2);
+	zassert_false(fake_wdt_irq_pending(f));
+
+	/* Outside the callback a feed reaches the driver again. */
+	f->last_fed = -1;
+	zassert_equal(alp_wdt_feed(w), ALP_OK);
+	zassert_equal(f->last_fed, 0);
+	zassert_equal(alp_wdt_disable(w), ALP_OK);
+	alp_wdt_close(w);
+}
+
+ZTEST(alp_wdt_cmsdk, test_wait_for_the_clear_is_bounded)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire  = _on_expire;
+	cfg.user       = &_expiries;
+	_expiries      = 0;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	f->clear_fails = true;
+	fake_wdt_expire(f); /* must return */
+	zassert_equal(_expiries, FAKE_WDT_MAX_ENTRIES);
+	f->clear_fails = false;
+	zassert_equal(alp_wdt_disable(w), ALP_OK);
+	alp_wdt_close(w);
 }
 
 ZTEST(alp_wdt_cmsdk, test_interrupt_only_clears_the_interrupt)
@@ -124,7 +179,7 @@ ZTEST(alp_wdt_cmsdk, test_interrupt_only_clears_the_interrupt)
 	for (int i = 1; i <= 3; i++) {
 		fake_wdt_expire(f);
 		zassert_equal(_expiries, i, "one callback per expiry");
-		zassert_false(f->irq_pending, "the handler would run for ever");
+		zassert_equal(f->isr_entries, i, "the handler would run for ever");
 	}
 	zassert_false(_pending_in_callback, "clear it before the callback, which may take long");
 
@@ -134,5 +189,6 @@ ZTEST(alp_wdt_cmsdk, test_interrupt_only_clears_the_interrupt)
 	zassert_true(f->armed);
 	fake_wdt_expire(f);
 	zassert_equal(_expiries, 3);
-	zassert_false(f->irq_pending, "the handler would run for ever after close");
+	zassert_equal(f->isr_entries, 4, "the handler would run for ever after close");
+	zassert_equal(f->reboots, 0);
 }

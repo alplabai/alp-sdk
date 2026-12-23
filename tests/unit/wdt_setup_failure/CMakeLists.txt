@@ -12,3 +12,7 @@ project(test_wdt_setup_failure)
 target_sources(app PRIVATE
     src/fake_wdt.c
     ${test_source})
+if(WDT_TEST_CMSDK)
+    target_compile_definitions(app PRIVATE FAKE_WDT_CMSDK)
+    target_sources(native_simulator INTERFACE src/host_regs.c)
+endif()

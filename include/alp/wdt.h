@@ -90,7 +90,11 @@ typedef struct alp_wdt alp_wdt_t;
  *
  * On E1M-AEN the SDK clears the interrupt and restarts the period just
  * before it calls this, so an application that stays stuck gets one call
- * per @c timeout_ms and no reset.
+ * per @c timeout_ms and no reset.  There the callback must finish well
+ * within @c timeout_ms: a longer one is called again at once and leaves the
+ * application no time to run.  It need not feed, and @ref alp_wdt_feed does
+ * nothing inside it.  Do not call @ref alp_wdt_disable from it: if the next
+ * deadline has passed by then, the core hangs (alp-sdk#3273).
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back

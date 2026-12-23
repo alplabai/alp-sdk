@@ -18,17 +18,18 @@
  * or loads it at boot, so the contents of the previous cycle are still there on
  * the cold-boot wake.  The base address is bench-verified on the E8
  * (E1M-AEN803, 2026-10-09: 4 KiB read/write at 0x4902C000, lost on a cold power
- * cycle; a SYSRESETREQ does not test retention, it resets nothing here) and matches the Alif DFP SVDs of the E1C / E3 / E5 /
- * E7 (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8
- * SVD omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
+ * cycle; a SYSRESETREQ does not test retention, it resets nothing here) and
+ * matches the Alif DFP SVDs of the E1C / E3 / E5 / E7
+ * (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8 SVD
+ * omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
  * 0x4902F000 bit 4, set at cold boot), which this file asserts before every access;
- * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.  Only a build with the
- * STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the record there, so BKRAM is
- * untouched unless the backend that needs it is enabled.  Every other build, and
- * targets without the node (native_sim, E4/E6), keep the record in a plain
- * `__noinit` cell: that survives a warm reset but not a STOP, so a STOP cycle
- * there never finds a valid record and the wake path touches nothing, which is
- * the safe direction.
+ * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.
+ * Only a build with the STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the
+ * record there, so BKRAM is untouched unless the backend that needs it is
+ * enabled.  Every other build, and targets without the node (native_sim, E4/E6),
+ * keep the record in a plain `__noinit` cell: that survives a warm reset but not
+ * a STOP, so a STOP cycle there never finds a valid record and the wake path
+ * touches nothing, which is the safe direction.
  *
  * A bench scratch cell (CONFIG_ALP_SDK_SOM_POWER_BKRAM_BENCH_SCRATCH, off by
  * default) shares the section so a bench image can prove retention with a

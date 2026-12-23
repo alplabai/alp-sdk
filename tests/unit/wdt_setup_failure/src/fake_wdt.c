@@ -7,12 +7,17 @@
  * with -EFAULT until wdt_setup() has succeeded.  The RZ/V2N one has a single
  * channel, which it releases itself when setup fails, like
  * zephyr/drivers/watchdog/wdt_renesas_rzv.c.
+ *
+ * In the .cmsdk scenario the first one also has the interrupt of Zephyr's
+ * wdt_cmsdk_apb.c: its status is in a register that the backend reads, so that
+ * register is mapped at its devicetree address.
  */
 
 #include <errno.h>
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/watchdog.h>
+#include <zephyr/init.h>
 
 #include "fake_wdt.h"
 
@@ -21,9 +26,41 @@ static struct fake_wdt _frees = { .frees_on_failure = true };
 
 struct fake_wdt *const fake_wdts[2] = { &_keeps, &_frees };
 
+#ifdef FAKE_WDT_CMSDK
+#define CMSDK_BASE    DT_REG_ADDR(DT_NODELABEL(test_wdt0))
+#define CMSDK_SIZE    DT_REG_SIZE(DT_NODELABEL(test_wdt0))
+#define HAS_STATUS(f) ((f) == &_keeps)
+
+/* host_regs.c, built for the host side of native_sim. */
+int host_map_regs(unsigned long addr, unsigned long size);
+
+static volatile uint32_t *const _maskintstat = (volatile uint32_t *)(uintptr_t)(CMSDK_BASE + 0x14u);
+
+static int _map_regs(void)
+{
+	return host_map_regs(CMSDK_BASE, CMSDK_SIZE);
+}
+SYS_INIT(_map_regs, PRE_KERNEL_1, 0);
+#else
+#define HAS_STATUS(f) false
+static uint32_t        _no_register;
+static uint32_t *const _maskintstat = &_no_register;
+#endif
+
+static void _set_status(struct fake_wdt *f, uint32_t value)
+{
+	if (HAS_STATUS(f)) *_maskintstat = value;
+}
+
+bool fake_wdt_irq_pending(const struct fake_wdt *f)
+{
+	return HAS_STATUS(f) && *_maskintstat != 0u;
+}
+
 void fake_wdt_reset(struct fake_wdt *f)
 {
 	*f = (struct fake_wdt){ .frees_on_failure = f->frees_on_failure, .last_fed = -1 };
+	_set_status(f, 0u);
 }
 
 static int fake_install(const struct device *dev, const struct wdt_timeout_cfg *cfg)
@@ -38,10 +75,41 @@ static int fake_install(const struct device *dev, const struct wdt_timeout_cfg *
 	return f->installed++;
 }
 
+static void _call_back(struct fake_wdt *f)
+{
+	if (f->timeout.callback != NULL) f->timeout.callback(f->dev, f->installed - 1);
+}
+
+/* wdog_cmsdk_apb_isr() */
+static void _cmsdk_isr(struct fake_wdt *f)
+{
+	f->isr_entries++;
+	if (!fake_wdt_irq_pending(f)) {
+		f->reboots++; /* "NMI received! Rebooting...", sys_reboot(0) */
+	} else {
+		_call_back(f);
+	}
+}
+
 void fake_wdt_expire(struct fake_wdt *f)
 {
-	f->irq_pending = true;
-	if (f->timeout.callback != NULL) f->timeout.callback(f->dev, f->installed - 1);
+	if (!HAS_STATUS(f)) {
+		_call_back(f);
+		return;
+	}
+
+	_set_status(f, 1u);
+	f->nmi_latched = true;
+	if (f->in_isr) return; /* an NMI cannot interrupt its own handler */
+
+	f->in_isr = true;
+	for (int n = 0; f->nmi_latched && n < FAKE_WDT_MAX_ENTRIES; n++) {
+		f->nmi_latched = false;
+		_cmsdk_isr(f);
+		/* The line is still high: the core takes the NMI again. */
+		if (fake_wdt_irq_pending(f)) f->nmi_latched = true;
+	}
+	f->in_isr = false;
 }
 
 static int fake_setup(const struct device *dev, uint8_t options)
@@ -68,6 +136,7 @@ static int fake_disable(const struct device *dev)
 	if (!f->armed) return -EFAULT;
 	f->armed     = false;
 	f->installed = 0;
+	_set_status(f, 0u); /* masked */
 	return 0;
 }
 
@@ -76,8 +145,8 @@ static int fake_feed(const struct device *dev, int channel_id)
 	struct fake_wdt *f = dev->data;
 
 	if (!f->armed || channel_id < 0 || channel_id >= f->installed) return -EINVAL;
-	f->last_fed    = channel_id;
-	f->irq_pending = false;
+	f->last_fed = channel_id;
+	if (!f->clear_fails) _set_status(f, 0u);
 	return 0;
 }
 

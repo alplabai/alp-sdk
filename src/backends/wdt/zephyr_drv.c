@@ -12,8 +12,9 @@
 #include <stdint.h>
 
 #include <zephyr/device.h>
+#include <zephyr/arch/cpu.h>
 #include <zephyr/drivers/watchdog.h>
-#include <zephyr/sys/barrier.h>
+#include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 
 #include <alp/backend.h>
@@ -58,16 +59,20 @@ static const struct device *const _devs[] = {
 	(UINT32_MAX / \
 	 (DT_PROP_BY_PHANDLE(DT_ALIAS(_CONCAT(alp_wdt, idx)), clocks, clock_frequency) / 1000u))
 
+/* MASKINTSTAT, the register the driver's ISR checks. */
+#define ALP_WDT_CMSDK_STATUS(idx) (DT_REG_ADDR(DT_ALIAS(_CONCAT(alp_wdt, idx))) + 0x14u)
+
 #define ALP_WDT_TRAITS(idx) \
 	{ \
 		/* The SDK's RZ/V2N driver drops the timeout when setup fails. */ \
 		.setup_failure_frees = ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt), \
 		.ignores_window      = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
 		.no_cpu_reset        = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
-		.expiry_needs_feed   = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
-		.max_timeout_ms      = COND_CODE_1(ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
-		                                   (ALP_WDT_CMSDK_MAX_MS(idx)), \
-		                                   (UINT32_MAX)), \
+		.expiry_status       = COND_CODE_1( \
+		    ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), (ALP_WDT_CMSDK_STATUS(idx)), (0u)), \
+		.max_timeout_ms = COND_CODE_1(ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
+		                              (ALP_WDT_CMSDK_MAX_MS(idx)), \
+		                              (UINT32_MAX)), \
 		.refused_opts = \
 		    (ALP_WDT_HAS_COMPAT(idx, zephyr_counter_watchdog) || \
 		     ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog)) \
@@ -76,12 +81,13 @@ static const struct device *const _devs[] = {
 	}
 
 static const struct {
-	bool     setup_failure_frees; /* a failed wdt_setup() removes the timeout */
-	bool     ignores_window;      /* window.min is accepted but has no effect */
-	bool     no_cpu_reset;        /* WDT_FLAG_RESET_CPU_CORE is accepted but does not work */
-	bool     expiry_needs_feed;   /* only wdt_feed() clears the expiry interrupt */
-	uint32_t max_timeout_ms;      /* a longer window.max is accepted but wraps around */
-	uint8_t  refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
+	bool      setup_failure_frees; /* a failed wdt_setup() removes the timeout */
+	bool      ignores_window;      /* window.min is accepted but has no effect */
+	bool      no_cpu_reset;        /* WDT_FLAG_RESET_CPU_CORE is accepted but does not work */
+	uint8_t   refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
+	uint32_t  max_timeout_ms;      /* a longer window.max is accepted but wraps around */
+	uintptr_t expiry_status;       /* only wdt_feed() clears the expiry interrupt, and this
+	                                * register shows it; 0 = the driver clears it itself */
 } _traits[ARRAY_SIZE(_devs)] = {
 	ALP_WDT_TRAITS(0),
 	ALP_WDT_TRAITS(1),
@@ -148,22 +154,43 @@ static struct {
                                     * or none at all. */
 } _expiry[ARRAY_SIZE(_devs)];
 
-/* Runs in an NMI on E1M-AEN, so it must not lock, wait or log.  wdt_feed() of
- * wdt_cmsdk_apb is safe there: it writes the interrupt-clear and the load
- * register and nothing else, and an interrupted thread that was doing the
- * same just repeats its writes. */
+/* Reads of the status register before _clear_expiry() gives up.  One or two are
+ * expected; the bound only keeps a broken watchdog from holding the NMI. */
+#define ALP_WDT_CLEAR_POLLS 1000u
+
+/* Clear the expiry interrupt of wdt_cmsdk_apb; other drivers do it themselves.
+ *
+ * This runs in an NMI, so it must not lock or log.  wdt_feed() of that driver
+ * is safe there: it only writes the interrupt-clear and the load register.
+ *
+ * The danger is a second NMI that finds the status already 0.  The driver's
+ * ISR checks the status before it calls back, takes 0 for a foreign NMI and
+ * calls sys_reboot(), which hangs an E1M-AEN core for good.  So the clear has
+ * to be complete before the handler returns; reading the status back until it
+ * is 0 proves that, a barrier would only prove that the bus took the write.
+ *
+ * One case is left, in the driver itself: a thread that feeds or disables
+ * (also through a reopen) within a few cycles of the expiry clears the status
+ * after the NMI was raised and before the ISR reads it.  Every mode has it,
+ * ALP_WDT_RESET_SOC too.  It needs a handler that ignores a status of 0
+ * (#3273, step 3). */
 static void _clear_expiry(const struct device *dev, int channel_id)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
-		if (_devs[i] == dev && _traits[i].expiry_needs_feed) {
-			(void)wdt_feed(dev, channel_id);
-			/* The clear must reach the watchdog before the handler
-			 * returns, or the core takes the same NMI again. */
-			barrier_dsync_fence_full();
-			return;
+		if (_devs[i] != dev || _traits[i].expiry_status == 0u) continue;
+		(void)wdt_feed(dev, channel_id);
+		for (uint32_t n = 0; n < ALP_WDT_CLEAR_POLLS; ++n) {
+			if (sys_read32(_traits[i].expiry_status) == 0u) break;
 		}
+		return;
 	}
 }
+
+/* Set while on_expire runs on a driver that needs _clear_expiry(); z_feed()
+ * then does nothing.  A callback that runs longer than the period has the next
+ * expiry pending already, and clearing its status would end in the hang
+ * described above.  Left alone, that expiry is handled as a normal one. */
+static volatile bool _in_callback[ARRAY_SIZE(_devs)];
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
 {
@@ -177,7 +204,9 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
 			continue;
 		}
 		if (owner->state.cfg.on_expire != NULL) {
+			_in_callback[i] = (_traits[i].expiry_status != 0u);
 			owner->state.cfg.on_expire((alp_wdt_t *)owner, owner->state.cfg.user);
+			_in_callback[i] = false;
 		}
 		return;
 	}
@@ -317,6 +346,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 static alp_status_t z_feed(alp_wdt_backend_state_t *st)
 {
 	const struct device *dev = (const struct device *)st->dev;
+	if (_in_callback[st->wdt_id]) return ALP_OK; /* the period was just restarted */
 	return _errno_to_alp(wdt_feed(dev, st->channel_id));
 }
 

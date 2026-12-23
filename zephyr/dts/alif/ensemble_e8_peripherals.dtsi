@@ -291,8 +291,9 @@
 	 * Base and size: BENCH-VERIFIED on the E8 (E1M-AEN803 on an E1M-EVK, RAM-run,
 	 * 2026-10-09): 0x4902C000..0x4902CFFF is 4 KiB read/write (1024-word pattern,
 	 * 0 mismatches), does not alias at +0x800, PDM at 0x4902D000 is unaffected,
-	 * the contents survive AIRCR.SYSRESETREQ and are lost on a cold power cycle
-	 * (no backup supply).  Clock gate: BKRAM_CKEN = CLKCTL_PER_SLV (0x4902F000)
+	 * the contents are lost on a cold power cycle (no backup supply).  A
+	 * SYSRESETREQ does not test retention, it resets nothing here (#3273).
+	 * Clock gate: BKRAM_CKEN = CLKCTL_PER_SLV (0x4902F000)
 	 * bit 4, reset value 0x00000010.  Retention: VBAT.RET_CTRL (0x1A60900C)
 	 * BKRAM_RET_MASK bit 0, BKRAM_RET_FORCE bit 1.
 	 * Also in the Alif DFP Debug/SVD/<part>_CM55_HE_View.svd as <memory

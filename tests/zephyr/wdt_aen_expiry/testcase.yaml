@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Board test of the E1M-AEN watchdog's expiry through <alp/wdt.h> (#3273).
+# Build-only here: a run can hang the core on purpose.  The bench steps and the
+# expected values are in docs/bench/aen-wdt-expiry.md.
+common:
+  build_only: true
+  platform_allow:
+    - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+  tags:
+    - alp-sdk
+    - wdt
+    - aen
+tests:
+  alp_sdk.wdt.aen_expiry.fast:
+    extra_configs:
+      - CONFIG_WDT_BENCH_FAST=y
+  alp_sdk.wdt.aen_expiry.race:
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE=y
+  alp_sdk.wdt.aen_expiry.slow:
+    extra_configs:
+      - CONFIG_WDT_BENCH_SLOW=y
+  alp_sdk.wdt.aen_expiry.control:
+    extra_configs:
+      - CONFIG_WDT_BENCH_CONTROL=y
