@@ -258,7 +258,7 @@ PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit build-pl
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit system-manifest
 ```
 
-Building a plan emitted this way with `tan build --plan-from` needs tan
+Building a plan emitted this way with `tan build --plan-from FILE` needs tan
 0.9.0-rc4 or later when the plan uses the `${BUILD_ROOT}` token (#3223), as
 every plan with a Zephyr or baremetal build command does. An older tan refuses
 it and builds nothing; see
