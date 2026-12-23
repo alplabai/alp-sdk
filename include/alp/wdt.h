@@ -93,11 +93,13 @@ typedef struct alp_wdt alp_wdt_t;
  * per @c timeout_ms and no reset.  There the callback must finish well
  * within @c timeout_ms: a longer one is called again at once and leaves the
  * application no time to run.  It need not feed, and @ref alp_wdt_feed does
- * nothing inside it.  @ref alp_wdt_disable, and an @ref alp_wdt_open after a
- * close, work inside it only until the next deadline; after that they return
- * @ref ALP_ERR_BUSY and the watchdog keeps running.  @ref alp_wdt_close is
- * safe inside it only if no thread can be in a call on the same handle,
- * because close waits for that call to end.
+ * nothing inside it.  @ref alp_wdt_disable works inside it only until the
+ * next deadline; after that it returns @ref ALP_ERR_BUSY and the watchdog
+ * keeps running.
+ *
+ * Do not close the handle inside @c on_expire; set a flag and close it from
+ * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
+ * and the thread that made one cannot run until the callback returns.
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back
@@ -281,7 +283,8 @@ alp_status_t alp_wdt_feed(alp_wdt_t *wdt);
  *
  * @warning On E1M-AEN, for now, a thread that disables the watchdog within a
  *          few clock cycles of the deadline can stop the core (alp-sdk#3273).
- *          Feed first, then disable.
+ *          Disable well before the deadline, for example right after a feed
+ *          that was itself on time.
  *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK on success;

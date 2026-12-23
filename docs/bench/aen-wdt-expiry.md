@@ -41,7 +41,8 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
 
 ## Run
 
-1. Hold the reservation for the bench place.
+1. Hold the reservation for the bench place. If Linux is running on the A32 cores, **shut it
+   down before the first run**: a run or an nRESET pulse may restart the whole chip.
 2. Load and start the image from RAM. M55-HE:
    `tan flash --sdk-root <alp-sdk> --project "$T" --ram --core m55_he --confirm --probe-usb-path <bus-port> --ram-console --wait <seconds>`,
    or `scripts/bench/aen/openocd-ram-run.sh <build-dir> he`. M55-HP:
@@ -53,12 +54,17 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    hexadecimal). Reading does not need a halt. The console text is in `ram_console_buf`.
 5. After a hang (always after control and control2), pulse nRESET or power-cycle before the
    next image: the core is still inside the NMI handler. **Both restart the whole chip**,
-   Linux on the A32 cores included, so shut Linux down first if it is running.
+   Linux included. If Linux starts again, shut it down again before the next run.
 
 Order: control and control2 first. If they do not hang, the other runs prove nothing.
 
-**M55-HP: a hang may turn into a restart.** The watchdog requests a reset at the second
-missed deadline. On the M55-HE that does nothing. On the M55-HP it may restart the core or
+**If control did anything other than hang, do not run fast.** The watchdog requests a reset
+at the second missed deadline, in control and also in the long call of step h, on the M55-HE
+too. A control run that hangs shows that this request does nothing on that core. If the core
+or the chip restarted instead, step h would do the same.
+
+**M55-HP: a hang may turn into a restart.** On the M55-HE the reset request did nothing when
+this was measured with a program in RAM. On the M55-HP it may restart the core or
 the whole chip, Linux included. This concerns control, control2, and the race run with
 `CONFIG_WDT_BENCH_SWALLOW=n`. If the image or its record is gone after such a run, or Linux
 has restarted, write that down as the result. It does not mean "did not hang". For the same
