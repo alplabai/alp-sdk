@@ -95,7 +95,8 @@ br_open(const alp_pwm_config_t *cfg, alp_pwm_backend_state_t *st, alp_capabiliti
      * STATUS_OUT_OF_RANGE (wire 0x08, see gd32g553.c:status_from_wire()),
      * not from this channel_id check.  With the 1 us prescaled tick and
      * the 16-bit ARR the limits are:
-     *   - edge-aligned:   1 us to 65.536 ms
+     *   - edge-aligned:   1 us to 65.536 ms (65.535 ms if the duty must
+     *     reach 100 %: at 65.536 ms that needs a compare value of 65536)
      *   - center-aligned: 2 us to 131.070 ms (the counter runs up and
      *     down, so the period is twice the ARR)
      * Firmware v0.3.0 and later refuses a longer period; older firmware
