@@ -26,8 +26,9 @@ struct fake_wdt {
 	bool armed;
 
 	/* The interrupt of the CMSDK fake. */
-	bool clear_fails; /* set by the test: wdt_feed() does not clear the status */
-	bool stopped;     /* two deadlines missed with the reset request on */
+	bool clear_fails;     /* set by the test: wdt_feed() does not clear the status */
+	bool expire_in_setup; /* set by the test: the deadline passes in wdt_setup() */
+	bool stopped;         /* two deadlines missed with the reset request on */
 	bool nmi_latched;
 	bool in_isr;
 	int  isr_entries;

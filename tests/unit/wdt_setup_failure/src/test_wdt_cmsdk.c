@@ -391,6 +391,63 @@ ZTEST(alp_wdt_cmsdk, test_reset_mode_does_not_clear_the_interrupt)
 	zassert_equal(f->reboots, 0);
 }
 
+/* Between the start of the watchdog and the end of the open: first on a fresh
+ * device, then on a reopen. */
+ZTEST(alp_wdt_cmsdk, test_an_expiry_during_the_open_is_reported)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout     = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire      = _overrun_three;
+	f->expire_in_setup = true;
+	for (int i = 0; i < 2; i++) {
+		_expiries = 0;
+
+		alp_wdt_t *w = alp_wdt_open(&cfg);
+
+		zassert_not_null(w, "open failed: %d", alp_last_error());
+		const int in_open = _expiries;
+
+		fake_wdt_expire(f);
+		alp_wdt_close(w); /* no disable: the second open has to reclaim */
+		zassert_equal(in_open, 2, "one call, and one for the deadlines it missed");
+		zassert_false(f->stopped, "the reset request was on during the long call");
+		zassert_equal(_expiries, 3);
+		zassert_equal(fake_wdt_ctrl(f), 1u);
+	}
+	zassert_equal(f->disable_calls, 1);
+	zassert_equal(f->reboots, 0);
+}
+
+/* The slot is free again after a failed open: nobody may be called back. */
+ZTEST(alp_wdt_cmsdk, test_a_failed_setup_leaves_no_callback)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire  = _on_expire;
+	cfg.user       = &_expiries;
+	_expiries      = 0;
+	f->setup_err   = -EIO;
+	zassert_is_null(alp_wdt_open(&cfg));
+	fake_wdt_expire(f);
+	const int after_failure = _expiries;
+
+	/* The backend keeps the timeout it could not start; use it up. */
+	f->setup_err = 0;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	fake_wdt_expire(f);
+	(void)alp_wdt_disable(w);
+	alp_wdt_close(w);
+	zassert_not_null(w);
+	zassert_equal(after_failure, 0, "the owner of a failed open was called");
+	zassert_equal(_expiries, 1);
+}
+
 ZTEST(alp_wdt_cmsdk, test_wait_for_the_clear_is_bounded)
 {
 	struct fake_wdt *f   = fake_wdts[0];

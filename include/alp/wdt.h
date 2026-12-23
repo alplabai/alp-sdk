@@ -98,6 +98,11 @@ typedef struct alp_wdt alp_wdt_t;
  * @ref alp_wdt_disable works inside it only until the next deadline; after
  * that it returns @ref ALP_ERR_BUSY and the watchdog keeps running.
  *
+ * The first call can come before @ref alp_wdt_open has returned, if the thread
+ * is held up for @c timeout_ms in the open.  The handle passed in is not open
+ * yet then: @ref alp_wdt_feed and @ref alp_wdt_disable return
+ * @ref ALP_ERR_NOT_READY.
+ *
  * Do not close the handle inside @c on_expire; set a flag and close it from
  * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
  * and the thread that made one cannot run until the callback returns.

@@ -174,6 +174,7 @@ static int fake_setup(const struct device *dev, uint8_t options)
 	}
 	f->armed = true;
 	_set_ctrl(f, 3u); /* the interrupt and the reset request, whatever the flags say */
+	if (f->expire_in_setup) fake_wdt_expire(f);
 	return 0;
 }
 

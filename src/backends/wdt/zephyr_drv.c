@@ -173,6 +173,25 @@ static struct {
  * expected; the bound only keeps a broken watchdog from holding the NMI. */
 #define ALP_WDT_CLEAR_POLLS 1000u
 
+/* Switch off the reset request that wdt_cmsdk_apb always switches on, whatever
+ * the flags say.
+ *
+ * The watchdog makes that request when a deadline passes with the interrupt
+ * still pending, so in an on_expire that runs past two deadlines.  Its counter
+ * then stands still, and wdt_feed() does not start it again: the application
+ * would run on without a watchdog.  Without the request the counter goes on
+ * (both measured on E1M-AEN, #3273).
+ *
+ * The driver writes this register only in wdt_setup() and wdt_disable(), so one
+ * write after each wdt_setup() is enough.  An expiry can come before that one,
+ * so _clear_expiry() writes it too. */
+static void _reset_request_off(uint32_t wdt_id)
+{
+	const uintptr_t base = _traits[wdt_id].cmsdk_base;
+
+	if (base != 0u) sys_write32(CMSDK_CTRL_INTEN, base + CMSDK_CTRL);
+}
+
 /* Clear the expiry interrupt of wdt_cmsdk_apb; other drivers do it themselves.
  *
  * This runs in an NMI, so it must not lock or log.  wdt_feed() of that driver
@@ -187,30 +206,13 @@ static void _clear_expiry(const struct device *dev, int channel_id)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
 		if (_devs[i] != dev || _traits[i].cmsdk_base == 0u) continue;
+		_reset_request_off(i);
 		(void)wdt_feed(dev, channel_id);
 		for (uint32_t n = 0; n < ALP_WDT_CLEAR_POLLS; ++n) {
 			if (sys_read32(_traits[i].cmsdk_base + CMSDK_MASKINTSTAT) == 0u) break;
 		}
 		return;
 	}
-}
-
-/* Switch off the reset request that wdt_cmsdk_apb always switches on, whatever
- * the flags say.
- *
- * The watchdog makes that request when a deadline passes with the interrupt
- * still pending, so in an on_expire that runs past two deadlines.  Its counter
- * then stands still, and wdt_feed() does not start it again: the application
- * would run on without a watchdog.  Without the request the counter goes on
- * (both measured on E1M-AEN, #3273).
- *
- * The driver writes this register only in wdt_setup() and wdt_disable(), so one
- * write after each wdt_setup() is enough. */
-static void _reset_request_off(uint32_t wdt_id)
-{
-	const uintptr_t base = _traits[wdt_id].cmsdk_base;
-
-	if (base != 0u) sys_write32(CMSDK_CTRL_INTEN, base + CMSDK_CTRL);
 }
 
 /* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
@@ -407,8 +409,19 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	st->channel_id = channel_id;
 	_take_nmi(wdt_id);
 	_set_nmi_mode(wdt_id, interrupt_only);
+	if (interrupt_only) {
+		/* Before wdt_setup(): an expiry may come before this function goes on,
+		 * and without an owner nobody would hear of it (#3273).  No earlier
+		 * handle is registered here, because z_close() has removed it. */
+		_expiry[wdt_id].dev        = dev;
+		_expiry[wdt_id].channel_id = channel_id;
+		__atomic_store_n(&_expiry[wdt_id].owner, owner, __ATOMIC_RELEASE);
+	}
 	int err = wdt_setup(dev, opts);
 	if (err != 0) {
+		/* The dispatcher now frees this slot without calling close().  Nothing
+		 * between the registration above and here may return. */
+		__atomic_store_n(&_expiry[wdt_id].owner, NULL, __ATOMIC_RELEASE);
 		/* The channel is still installed.  Keep it for the next open()
 		 * instead of leaking it -- see _kept[] (#3250). */
 		if (!_traits[wdt_id].setup_failure_frees) {
@@ -419,16 +432,10 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		return _errno_to_alp(err);
 	}
 	_kept[wdt_id].held = false;
-	if (interrupt_only) {
-		_reset_request_off(wdt_id);
-		/* Publish AFTER wdt_setup succeeds: on any earlier return the
-		 * dispatcher frees this slot without calling close(), so a
-		 * registration written before a failure path would leak a
-		 * dangling owner. */
-		_expiry[wdt_id].dev        = dev;
-		_expiry[wdt_id].channel_id = channel_id;
-		__atomic_store_n(&_expiry[wdt_id].owner, owner, __ATOMIC_RELEASE);
-	}
+	/* on_expire may have run by now, but it cannot have disabled the watchdog:
+	 * the handle works only once alp_wdt_open() is through.  So this write does
+	 * not start a disabled one. */
+	if (interrupt_only) _reset_request_off(wdt_id);
 	return ALP_OK;
 }
 
