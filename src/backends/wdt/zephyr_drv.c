@@ -39,6 +39,14 @@ static const struct device *const _devs[] = {
 	ALP_WDT_DEV_OR_NULL(1),
 };
 
+/* Everything below is kept per wdt_id.  Two of them on one device would disable
+ * each other's watchdog and take each other's callbacks. */
+#define ALP_WDT_BOTH_EXIST \
+	UTIL_AND(DT_NODE_EXISTS(DT_ALIAS(alp_wdt0)), DT_NODE_EXISTS(DT_ALIAS(alp_wdt1)))
+#define ALP_WDT_SAME_NODE \
+	COND_CODE_1(ALP_WDT_BOTH_EXIST, (DT_SAME_NODE(DT_ALIAS(alp_wdt0), DT_ALIAS(alp_wdt1))), (0))
+BUILD_ASSERT(!ALP_WDT_SAME_NODE, "alp-wdt0 and alp-wdt1 point to the same watchdog");
+
 /* What the wdt API cannot be asked at run time: how the driver behind each
  * alias treats a failed wdt_setup(), an option or a window.  A driver not
  * named here keeps the timeout after a failure and itself refuses an option,

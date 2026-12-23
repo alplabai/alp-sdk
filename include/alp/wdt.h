@@ -111,14 +111,14 @@ typedef struct alp_wdt alp_wdt_t;
  *          Zephyr `wdt_*` driver class only promises to call back
  *          "when the watchdog expires" -- how, and whether at all, is
  *          per-driver.  On the CMSDK APB watchdog (the E1M-AEN801's
- *          `alp-wdt0`), the callback is wired from the SoC's NMI
- *          handler and reached only under `CONFIG_RUNTIME_NMI`, which
- *          defaults `n` and is NOT emitted by the SDK's own
- *          `board.yaml` -> Kconfig mapping -- an app that wants
- *          @c on_expire to fire on that target must select
+ *          `alp-wdt0`), the callback is wired from the core's NMI and
+ *          needs `CONFIG_RUNTIME_NMI`, which defaults `n` and is NOT
+ *          emitted by the SDK's own `board.yaml` -> Kconfig mapping.
+ *          An app that uses this watchdog, in any mode, must set
  *          `CONFIG_RUNTIME_NMI=y` itself (see
- *          `examples/aen/aen-wdt-feed/prj.conf`).  When it does fire
- *          there, it runs from the NMI handler, not a plain ISR --
+ *          `examples/aen/aen-wdt-feed/prj.conf`); without it the
+ *          image does not build, and the error names the option.
+ *          The callback runs from the NMI handler, not a plain ISR --
  *          treat it as at least as restrictive as ISR context (no
  *          `k_sem_give` / `k_msgq_put` / `LOG_*` assumptions beyond
  *          what the target's NMI entry actually permits).  A driver
