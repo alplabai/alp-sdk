@@ -335,6 +335,26 @@ ZTEST(alp_wdt_cmsdk, test_an_nmi_without_a_status_is_ignored_in_reset_mode)
 	zassert_equal(f->reboots, 0, "the core would hang");
 }
 
+/* Somebody else has started the watchdog.  The open takes it over, and its
+ * disable meets the deadline before any earlier open could install the handler. */
+ZTEST(alp_wdt_cmsdk, test_the_disable_of_a_takeover_does_not_reboot)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	f->installed      = 1;
+	f->armed          = true;
+	f->nmi_in_disable = true;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	(void)alp_wdt_disable(w);
+	alp_wdt_close(w);
+	zassert_equal(f->isr_entries, 2);
+	zassert_equal(f->reboots, 0, "the core would hang");
+}
+
 /* Somebody else has installed a timeout and not started it yet. */
 ZTEST(alp_wdt_cmsdk, test_a_failed_open_leaves_the_nmi_alone)
 {

@@ -188,6 +188,7 @@ static int fake_disable(const struct device *dev)
 	f->installed = 0;
 	_set_ctrl(f, ~3u);
 	_set_status(f, 0u); /* masked */
+	if (f->nmi_in_disable) fake_wdt_nmi_after_clear(f);
 	return 0;
 }
 
