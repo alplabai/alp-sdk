@@ -5,7 +5,7 @@
   "generatedBy": "scripts/alp_orchestrate.py",
   "sdkVersion": "0.19.0-rc2",
   "sdkCommit": "<SDK_COMMIT>",
-  "boardYaml": "tests/fixtures/cameras-select/board.yaml",
+  "boardYaml": "${PROJECT_ROOT}/board.yaml",
   "sku": "E1M-AEN803",
   "buildRoot": "build",
   "executionPolicy": {
@@ -69,7 +69,7 @@
           "${SDK_ROOT}/examples/aen/aen-camera-firstlight",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_he-zephyr/alp.conf",
+          "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m55_he-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
           "-DALP_PSA_KEY_SLOTS=",
           "-DSHIELD=e1m_evk_rpi_csi innomaker_cam_ov9281"
@@ -144,7 +144,7 @@
           "${SDK_ROOT}/firmware/alp-stock-shim",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DEXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_hp-zephyr/alp.conf",
+          "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m55_hp-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
           "-DALP_PSA_KEY_SLOTS="
         ],

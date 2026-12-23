@@ -7,7 +7,7 @@
   "generatedBy": "scripts/alp_orchestrate.py",
   "sdkVersion": "0.19.0-rc2",
   "sdkCommit": "<SDK_COMMIT>",
-  "boardYaml": "examples/connectivity/iot-fleet-ota/board.yaml",
+  "boardYaml": "${PROJECT_ROOT}/board.yaml",
   "sku": "E1M-AEN801",
   "buildRoot": "build",
   "executionPolicy": {
@@ -72,9 +72,9 @@
           "--sysbuild",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DSB_CONF_FILE=${SDK_ROOT}/zephyr/sysbuild/aen/sysbuild.conf;${PROJECT_ROOT}/build/alp_sysbuild.conf",
+          "-DSB_CONF_FILE=${SDK_ROOT}/zephyr/sysbuild/aen/sysbuild.conf;${BUILD_ROOT}/alp_sysbuild.conf",
           "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=\"${SDK_ROOT}/keys/mcuboot_shared_dev_ecdsa_p256.pem\"",
-          "-Dalp-stock-shim_EXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_he-zephyr/alp.conf",
+          "-Dalp-stock-shim_EXTRA_CONF_FILE=${BUILD_ROOT}/m55_he-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
           "-DALP_PSA_KEY_SLOTS="
         ],
@@ -149,9 +149,9 @@
           "--sysbuild",
           "--",
           "-DPython3_EXECUTABLE=${PYTHON}",
-          "-DSB_CONF_FILE=${SDK_ROOT}/zephyr/sysbuild/aen/sysbuild.conf;${PROJECT_ROOT}/build/alp_sysbuild.conf",
+          "-DSB_CONF_FILE=${SDK_ROOT}/zephyr/sysbuild/aen/sysbuild.conf;${BUILD_ROOT}/alp_sysbuild.conf",
           "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=\"${SDK_ROOT}/keys/mcuboot_shared_dev_ecdsa_p256.pem\"",
-          "-Diot-fleet-ota_EXTRA_CONF_FILE=${PROJECT_ROOT}/build/m55_hp-zephyr/alp.conf",
+          "-Diot-fleet-ota_EXTRA_CONF_FILE=${BUILD_ROOT}/m55_hp-zephyr/alp.conf",
           "-DALP_REQUESTED_COMPILER=gnu",
           "-DALP_PSA_KEY_SLOTS="
         ],

@@ -726,10 +726,10 @@ With `gnu` (or no request), native_sim's host compiler is not checked, and
 a compiler other than GCC or Clang (armclang, IAR) only gets a CMake
 warning that alp-sdk's check does not cover it.
 `toolchain: llvm` is refused: `toolchain` names the target
-(`arm-zephyr-eabi`), not the compiler.  A tan release that reads
-`build.compiler` follows (#3200 step 4); until then build the plan with
-`tan build --plan-from <plan.json> --execute`, where the plan comes from
-`python -m alp_orchestrate --emit build-plan`.
+(`arm-zephyr-eabi`), not the compiler.  `build.compiler` needs tan
+0.9.0-rc4 or later: an older `tan build` ignores it and builds with GCC,
+and refuses a plan from `python -m alp_orchestrate --emit build-plan`
+passed with `--plan-from` (`build.plan-token-unresolved`, #3223).
 
 Setting `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment moves
 every image to Clang, so a sysbuild build with MCUboot now fails its

@@ -57,8 +57,9 @@ a parity diff -- normalize them before comparing:
 
 Issue #865 flips a LIVE plan's emit from those baked-in absolute paths to
 literal ``${SDK_ROOT}``/``${PROJECT_ROOT}``/``${PYTHON}`` tokens (tan-cli,
-PR #24, substitutes them at materialise time). The frozen 97ad481b oracle
-predates that and stays absolute -- `normalize_plan` reconciles the two
+PR #24, substitutes them at materialise time), and issue #3223 adds
+``${BUILD_ROOT}`` and a ``${PROJECT_ROOT}``-anchored ``boardYaml``. The frozen
+97ad481b oracle predates both and stays absolute -- `normalize_plan` reconciles the two
 shapes onto the same normalized form; see its docstring for the mapping.
 
 Four hand-reviewed deltas are allowed to pass without failing the gate.
@@ -211,7 +212,8 @@ def _discover_sdk_root(plan: dict) -> str | None:
 
 
 def _normalize_strings(node: Any, sdk_root: str | None,
-                        project_token: str | None = None) -> Any:
+                        project_token: str | None = None,
+                        build_token: str = "") -> Any:
     """Deep-copy `node`, replacing every checkout-root occurrence in any
     string, and tokenizing any `-DPython3_EXECUTABLE=<path>` command arg.
 
@@ -230,37 +232,41 @@ def _normalize_strings(node: Any, sdk_root: str | None,
     regardless of what follows.
 
     `project_token`, when set (a #865 tokened plan -- see `normalize_plan`),
-    substitutes `${PROJECT_ROOT}`/`${SDK_ROOT}` literal tokens; a `;`-joined
-    value (e.g. `SB_CONF_FILE`) can legitimately carry one of each, so both
-    substitutions always run rather than branching on which is present.
+    substitutes the `${PROJECT_ROOT}`/`${BUILD_ROOT}`/`${SDK_ROOT}` literal
+    tokens; a `;`-joined value (e.g. `SB_CONF_FILE`) can legitimately carry
+    more than one, so every substitution always runs rather than branching on
+    which is present.
     """
     if isinstance(node, dict):
-        return {k: _normalize_strings(v, sdk_root, project_token)
+        return {k: _normalize_strings(v, sdk_root, project_token, build_token)
                 for k, v in node.items()}
     if isinstance(node, list):
-        return [_normalize_strings(v, sdk_root, project_token)
+        return [_normalize_strings(v, sdk_root, project_token, build_token)
                 for v in node]
     if isinstance(node, str):
         if _PYEXE_ARG_RE.match(node):
             return f"-DPython3_EXECUTABLE={_PYEXE_TOKEN}"
         if project_token is not None:
             return (node.replace("${PROJECT_ROOT}", project_token)
+                        .replace("${BUILD_ROOT}", build_token)
                         .replace("${SDK_ROOT}", _SDKROOT_TOKEN))
         if sdk_root:
             return node.replace(sdk_root, _SDKROOT_TOKEN)
     return node
 
 
-def _project_relpath(plan: dict) -> str:
-    """Directory holding `boardYaml`, e.g. `examples/audio/i2s-tone` for a
-    `boardYaml` of `examples/audio/i2s-tone/board.yaml`.
+def _project_relpath(plan: dict, board_yaml: str | None) -> str:
+    """The project directory relative to the SDK root, e.g.
+    `examples/audio/i2s-tone`.
 
-    `boardYaml` is deliberately NOT tokenized by the #865 planner change
-    (it stays repo-relative, as-passed) precisely so it can anchor this:
-    every harness fixture lives UNDER the SDK root, so once `${SDK_ROOT}`
-    is substituted in, `${PROJECT_ROOT}` == `__SDKROOT__/<this relpath>`.
+    `board_yaml` is the repo-relative path the plan was emitted for. A live
+    plan's own `boardYaml` cannot give it: since #3223 it is
+    `${PROJECT_ROOT}/<file>`. Without `board_yaml` the plan's own value is
+    used, which only a pre-#3223 (as-passed) plan carries usefully. Every
+    harness fixture lives UNDER the SDK root, so once `${SDK_ROOT}` is
+    substituted in, `${PROJECT_ROOT}` == `__SDKROOT__/<this relpath>`.
     """
-    return os.path.dirname(plan.get("boardYaml") or "")
+    return os.path.dirname(board_yaml or plan.get("boardYaml") or "")
 
 
 # The #863/#871 planner change adds a `-DEXTRA_CONF_FILE=<per-core alp.conf>`
@@ -379,9 +385,10 @@ def _drop_artefact_contents(plan):
     return plan
 
 
-def normalize_plan(plan: dict) -> dict:
+def normalize_plan(plan: dict, board_yaml: str | None = None) -> dict:
     """Return a checkout/host-independent, content-free copy of a build-plan
-    dict, ready for the seam-1 SHAPE diff.
+    dict, ready for the seam-1 SHAPE diff. `board_yaml` is the repo-relative
+    path a live plan was emitted for (see `_project_relpath`).
 
     Replaces the embedded checkout-root absolute path with ``__SDKROOT__``,
     ``sdkCommit`` with ``__SHA__``, and any ``-DPython3_EXECUTABLE=<path>``
@@ -403,10 +410,14 @@ def normalize_plan(plan: dict) -> dict:
       * ``${SDK_ROOT}``     -> ``__SDKROOT__`` (the oracle's own absolute
         checkout root also collapses here, via ``_discover_sdk_root``).
       * ``${PROJECT_ROOT}`` -> ``__SDKROOT__/<project relpath>``, where
-        ``<project relpath>`` is ``boardYaml``'s own directory (see
+        ``<project relpath>`` is the board.yaml's own directory (see
         ``_project_relpath``) -- the harness fixtures live under the SDK
         root, so this lands on the identical string the oracle's absolute
         ``sdk_root/<project relpath>/...`` prefix collapses to.
+      * ``${BUILD_ROOT}``   -> ``__SDKROOT__/<project relpath>/<buildRoot>``
+        (#3223), the oracle's spelling of the same generated files.
+      * ``boardYaml``       -> repo-relative again: the oracle records it as
+        passed (#3223 anchors the live one on ``${PROJECT_ROOT}``).
       * ``${PYTHON}``       -> already handled by the existing
         ``-DPython3_EXECUTABLE=`` regex match in `_normalize_strings`
         (it matches on the prefix alone, regardless of what follows).
@@ -415,9 +426,14 @@ def normalize_plan(plan: dict) -> dict:
     keeps the pre-#865 absolute-path normalization untouched.
     """
     if plan.get("planPathMode") == "tokened":
-        project_token = f"{_SDKROOT_TOKEN}/{_project_relpath(plan)}".rstrip("/")
-        normalized = _normalize_strings(plan, sdk_root=None,
-                                         project_token=project_token)
+        relpath = _project_relpath(plan, board_yaml)
+        project_token = f"{_SDKROOT_TOKEN}/{relpath}".rstrip("/")
+        normalized = _normalize_strings(
+            plan, sdk_root=None, project_token=project_token,
+            build_token=f"{project_token}/{plan.get('buildRoot')}")
+        if (plan.get("boardYaml") or "").startswith("${PROJECT_ROOT}/"):
+            normalized["boardYaml"] = normalized["boardYaml"].removeprefix(
+                f"{_SDKROOT_TOKEN}/")
     else:
         sdk_root = _discover_sdk_root(plan)
         normalized = _normalize_strings(plan, sdk_root)
@@ -620,7 +636,7 @@ def run(sdk: Path, oracle_dir: Path, boards: list[str]) -> bool:
             continue
 
         allowed, failing = diff_plans(normalize_plan(oracle_plan),
-                                       normalize_plan(live_plan))
+                                       normalize_plan(live_plan, board_yaml))
 
         if failing:
             print(f"FAIL {board}: {len(failing)} disallowed diff(s)")
