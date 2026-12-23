@@ -70,11 +70,12 @@
  * The same in memory that a restart should keep: struct kept_record, 19 words at
  * 0x4902CE00 in the backup RAM (BKRAM). Read it after the restart, before the
  * next image is loaded, through the memory port of either M55, without a halt.
+ * Its clock is off after the restart and the words read as 0 then: first set
+ * bit 4 of 0x4902F000.
  * An attempt is written after its post, and gone and misses when a try is
  * missed, so neither moves the tested moment. In a power cycle its contents are
- * lost. That it survives this kind of restart is NOT known yet: R1 shows it, if
- * attempt[0] there agrees with the character on the UART. If it does not
- * survive, the character alone decides.
+ * lost. It survived this kind of restart in all 26 runs in which it was read,
+ * and agreed with the character on the UART.
  *
  * Without UART5 the runs of R3 and R5 prove nothing. So first run SILENT and
  * see "SE3273 S1" arrive. If it does not, look over SWD: bench_rec.magic wrong
@@ -97,9 +98,9 @@
  * program before the random delay: R1, R2a, R2b, R5 and R6 passed in every run
  * (22 per core), R4 and the control did not restart the chip. One mailbox read
  * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
- * 472 ms on the M55-HP. R3 is NOT proven: the chip restarted, but the character
- * was cut off in all but four runs (R3a on the M55-HP), because a '?' was sent
- * directly before it, and R3a and R3b never met their state on the M55-HE.
+ * 472 ms on the M55-HP. 2026-12-24, with the random delay: all four states of R3
+ * passed 3 of 3 runs on each core. The characters were 'W' then '6' (R3a), '4'
+ * (R3b), '<' (R3c) and '6' (R3d).
  *
  * CONFIG_BENCH_DIRECT=y calls alp_se_soc_reset_try() itself, with the mailboxes
  * from the devicetree and without the characters. One THREAD run per core with

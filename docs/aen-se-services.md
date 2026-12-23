@@ -76,21 +76,22 @@ normal work, because it can take the answer to another thread's SE request, or
 give that request a wrong one. The watchdog and `sys_reboot()` do not use it yet
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)).
 
-Measured on an E1M-AEN803 on 2026-12-23 with `tests/zephyr/aen_se_soc_reset`,
+Measured on an E1M-AEN803 on 2026-12-23 and 2026-12-24 with `tests/zephyr/aen_se_soc_reset`,
 on both M55 cores:
 
 | Request from | Runs per core | Result |
 |---|---|---|
-| a thread | 4 | the chip restarted every time |
+| a thread | 6 (M55-HE), 5 (M55-HP) | the chip restarted every time |
 | the watchdog NMI, over a busy loop | 5 | the chip restarted every time |
 | the watchdog NMI, over `irq_lock()` | 5 | the chip restarted every time |
+| the watchdog NMI, during another SE call, in each of 4 states of the call | 12 | the chip restarted every time |
 | a thread, posted once without waiting for the SE to read it | 5 | the chip restarted every time |
 | `sys_arch_reboot()`, called by `sys_reboot()` | 3 | the chip restarted every time |
 | none, only the watchdog NMI or the emulated silent mailbox | 3 | no restart, as wanted |
 
-Not proven yet: the NMI that interrupts another SE call. The chip restarted in
-every run in which the request was sent, but most of them could not show which
-state the call was in, and on the M55-HE two of the four states were never met.
+If the interrupted call has posted a request that the SE has not read yet, the
+first attempt returns `-EBUSY` and the restart comes with the next one, 5 s later
+in this test.
 
 The SE backends for storage key provisioning, peer-core boot, power, power
 profiles, SoC identity and random numbers turn these results into an
