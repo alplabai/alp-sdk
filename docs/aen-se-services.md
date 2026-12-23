@@ -84,7 +84,7 @@ on both M55 cores:
 | a thread | 6 (M55-HE), 5 (M55-HP) | the chip restarted every time |
 | the watchdog NMI, over a busy loop | 5 | the chip restarted every time |
 | the watchdog NMI, over `irq_lock()` | 5 | the chip restarted every time |
-| the watchdog NMI, during another SE call, in each of 4 states of the call | 12 | the chip restarted every time |
+| the watchdog NMI, during another SE call (3 runs in each of its 4 states) | 12 | the chip restarted every time |
 | a thread, posted once without waiting for the SE to read it | 5 | the chip restarted every time |
 | `sys_arch_reboot()`, called by `sys_reboot()` | 3 | the chip restarted every time |
 | none, only the watchdog NMI or the emulated silent mailbox | 3 | no restart, as wanted |
