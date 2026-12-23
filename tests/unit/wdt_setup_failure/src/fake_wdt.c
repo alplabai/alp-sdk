@@ -30,11 +30,18 @@ static int fake_install(const struct device *dev, const struct wdt_timeout_cfg *
 {
 	struct fake_wdt *f = dev->data;
 
-	ARG_UNUSED(cfg);
 	f->install_calls++;
 	if (f->armed) return -EBUSY;
 	if (f->installed == (f->frees_on_failure ? 1 : FAKE_WDT_CHANNELS)) return -ENOMEM;
+	f->dev     = dev;
+	f->timeout = *cfg;
 	return f->installed++;
+}
+
+void fake_wdt_expire(struct fake_wdt *f)
+{
+	f->irq_pending = true;
+	if (f->timeout.callback != NULL) f->timeout.callback(f->dev, f->installed - 1);
 }
 
 static int fake_setup(const struct device *dev, uint8_t options)
@@ -69,7 +76,8 @@ static int fake_feed(const struct device *dev, int channel_id)
 	struct fake_wdt *f = dev->data;
 
 	if (!f->armed || channel_id < 0 || channel_id >= f->installed) return -EINVAL;
-	f->last_fed = channel_id;
+	f->last_fed    = channel_id;
+	f->irq_pending = false;
 	return 0;
 }
 

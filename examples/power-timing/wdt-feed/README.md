@@ -8,7 +8,8 @@ watchdog timeout and feeds it from a background loop.
 - Installing a WDT timeout via `alp_wdt_open` (the watchdog instance
   is selected by `wdt_id` inside `alp_wdt_config_t`) with the
   `ALP_WDT_RESET_SOC` action.
-- The "feed before timeout or the chip resets" contract.
+- The "feed before timeout or the chip resets" contract. On E1M-AEN the
+  reset does not work yet: the core stops instead (alp-sdk#3273).
 - Graceful close (where the SoC supports it) -- and reopening the same
   `wdt_id` right after, this time with `ALP_WDT_INTERRUPT_ONLY` and a
   required `on_expire` callback.

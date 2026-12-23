@@ -12,6 +12,10 @@
  * their data; production firmware combines WDT with a clean
  * boot-time fault log so the post-mortem is actionable.
  *
+ * E1M-AEN is the exception for now: a missed deadline does not reset
+ * the SoC there, the core stops in the watchdog's interrupt handler
+ * (alp-sdk#3273).  Do not rely on it for recovery on that module yet.
+ *
  * In CI we exercise the install + feed loop only -- never the
  * timeout -- because letting the WDT actually reset the runner
  * would terminate the test harness uncleanly.  Real product
@@ -69,7 +73,8 @@ int main(void)
 
 	/* on_timeout = ALP_WDT_RESET_SOC asks for a full SoC reset on
      * miss-feed.  Alternatives are RESET_CPU (core reset only,
-     * peripherals retain state -- useful for soft-fault recovery)
+     * peripherals retain state -- useful for soft-fault recovery;
+     * E1M-AEN refuses it with ALP_ERR_NOSUPPORT)
      * and INTERRUPT_ONLY (fires an IRQ; you'd capture state in the
      * handler before manually triggering a reset).  wdt_id selects
      * the watchdog instance (ALP_E1M_WDT0 = 0 on every E1M SoM). */

@@ -9,9 +9,11 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/watchdog.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
 
 #include <alp/backend.h>
@@ -35,17 +37,37 @@ static const struct device *const _devs[] = {
 
 /* What the wdt API cannot be asked at run time: how the driver behind each
  * alias treats a failed wdt_setup(), an option or a window.  A driver not
- * named here keeps the timeout after a failure and itself refuses an option
- * or a window it cannot do.  The CMSDK driver accepts and ignores a window
- * and both options (#3271); it also ignores the reset flags, which is not
- * handled here. */
+ * named here keeps the timeout after a failure and itself refuses an option,
+ * a window or a timeout it cannot do.
+ *
+ * The CMSDK driver (wdt_cmsdk_apb, the E1M-AEN watchdog) refuses none of
+ * them.  In Zephyr v4.5.0 it:
+ *   - ignores a window and both options (#3271);
+ *   - ignores the reset flags: the hardware always raises an NMI at the first
+ *     expiry and requests a reset at the second.  On E1M-AEN that request
+ *     resets nothing, and a core that is reset alone does not start again, so
+ *     RESET_CPU is refused.  RESET_SOC is still accepted (#3273);
+ *   - never clears the NMI.  Without a wdt_feed() in the callback the core
+ *     enters the handler again and again (#3273);
+ *   - computes timeout_ms * clock_khz in 32 bits, so a long timeout wraps
+ *     around to a short one (#3273). */
 #define ALP_WDT_HAS_COMPAT(idx, compat) DT_NODE_HAS_COMPAT(DT_ALIAS(_CONCAT(alp_wdt, idx)), compat)
+
+/* The kHz value is rounded down first, exactly as the driver does it. */
+#define ALP_WDT_CMSDK_MAX_MS(idx) \
+	(UINT32_MAX / \
+	 (DT_PROP_BY_PHANDLE(DT_ALIAS(_CONCAT(alp_wdt, idx)), clocks, clock_frequency) / 1000u))
 
 #define ALP_WDT_TRAITS(idx) \
 	{ \
 		/* The SDK's RZ/V2N driver drops the timeout when setup fails. */ \
 		.setup_failure_frees = ALP_WDT_HAS_COMPAT(idx, renesas_rzv_wdt), \
 		.ignores_window      = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
+		.no_cpu_reset        = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
+		.expiry_needs_feed   = ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
+		.max_timeout_ms      = COND_CODE_1(ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog), \
+		                                   (ALP_WDT_CMSDK_MAX_MS(idx)), \
+		                                   (UINT32_MAX)), \
 		.refused_opts = \
 		    (ALP_WDT_HAS_COMPAT(idx, zephyr_counter_watchdog) || \
 		     ALP_WDT_HAS_COMPAT(idx, arm_cmsdk_watchdog)) \
@@ -54,9 +76,12 @@ static const struct device *const _devs[] = {
 	}
 
 static const struct {
-	bool    setup_failure_frees; /* a failed wdt_setup() removes the timeout */
-	bool    ignores_window;      /* window.min is accepted but has no effect */
-	uint8_t refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
+	bool     setup_failure_frees; /* a failed wdt_setup() removes the timeout */
+	bool     ignores_window;      /* window.min is accepted but has no effect */
+	bool     no_cpu_reset;        /* WDT_FLAG_RESET_CPU_CORE is accepted but does not work */
+	bool     expiry_needs_feed;   /* only wdt_feed() clears the expiry interrupt */
+	uint32_t max_timeout_ms;      /* a longer window.max is accepted but wraps around */
+	uint8_t  refused_opts;        /* WDT_OPT_* bits wdt_setup() refuses or ignores */
 } _traits[ARRAY_SIZE(_devs)] = {
 	ALP_WDT_TRAITS(0),
 	ALP_WDT_TRAITS(1),
@@ -108,7 +133,10 @@ static alp_status_t _errno_to_alp(int err)
  * can still fire after that, same as the counter backend's z_close()
  * comment on #1627 describes for its channel.  The owner==NULL check
  * in the trampoline turns that into a silent no-op instead of touching
- * freed/reused state; it cannot make the interrupt not fire.  Bounding
+ * freed/reused state; it cannot make the interrupt not fire.  On a driver
+ * that leaves its interrupt pending, the trampoline clears it first, owner
+ * or not: after close() the watchdog keeps running, and an expiry nobody
+ * clears would keep the core in the handler for ever (#3273).  Bounding
  * that window needs a bench measurement on real silicon -- needs-
  * silicon, not verifiable from native_sim. */
 static struct {
@@ -120,8 +148,28 @@ static struct {
                                     * or none at all. */
 } _expiry[ARRAY_SIZE(_devs)];
 
+/* Runs in an NMI on E1M-AEN, so it must not lock, wait or log.  wdt_feed() of
+ * wdt_cmsdk_apb is safe there: it writes the interrupt-clear and the load
+ * register and nothing else, and an interrupted thread that was doing the
+ * same just repeats its writes. */
+static void _clear_expiry(const struct device *dev, int channel_id)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
+		if (_devs[i] == dev && _traits[i].expiry_needs_feed) {
+			(void)wdt_feed(dev, channel_id);
+			/* The clear must reach the watchdog before the handler
+			 * returns, or the core takes the same NMI again. */
+			barrier_dsync_fence_full();
+			return;
+		}
+	}
+}
+
 static void _expiry_trampoline(const struct device *dev, int channel_id)
 {
+	/* Before the callback: the next period starts here, so a slow callback
+	 * does not run into the second expiry, which requests a reset. */
+	_clear_expiry(dev, channel_id);
 	for (size_t i = 0; i < ARRAY_SIZE(_expiry); ++i) {
 		struct alp_wdt *owner =
 		    (struct alp_wdt *)__atomic_load_n(&_expiry[i].owner, __ATOMIC_ACQUIRE);
@@ -166,6 +214,9 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		                                                                   : WDT_FLAG_RESET_SOC),
 	};
 	if (cfg->window_min_ms != 0u && _traits[wdt_id].ignores_window) return ALP_ERR_NOSUPPORT;
+	if (cfg->on_timeout == ALP_WDT_RESET_CPU && _traits[wdt_id].no_cpu_reset)
+		return ALP_ERR_NOSUPPORT;
+	if (cfg->timeout_ms > _traits[wdt_id].max_timeout_ms) return ALP_ERR_INVAL;
 	/* Sleep / debug pause (#1637).  Options the driver is known to refuse
 	 * or ignore are answered here, before a channel is installed (#3250).
 	 * Any other driver answers -ENOTSUP from wdt_setup() below, which

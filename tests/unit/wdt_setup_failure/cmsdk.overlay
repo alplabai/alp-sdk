@@ -4,13 +4,14 @@
  *
  * Added on top of boards/native_sim*.overlay for the .cmsdk scenario.  The
  * upstream driver for this compatible needs CONFIG_RUNTIME_NMI, which
- * native_sim does not have, so only the fake uses the node.
+ * native_sim does not have, so only the fake uses the node.  The clock is the
+ * one of the E1M-AEN M55-HE; the longest timeout depends on it.
  */
 / {
 	test_clk: test-clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <1000000>;
+		clock-frequency = <160000000>;
 	};
 };
 

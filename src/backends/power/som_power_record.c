@@ -17,8 +17,8 @@
  * emit a NOLOAD output section of that name at that address -- nothing zeroes
  * or loads it at boot, so the contents of the previous cycle are still there on
  * the cold-boot wake.  The base address is bench-verified on the E8
- * (E1M-AEN803, 2026-10-09: 4 KiB read/write at 0x4902C000, survives SYSRESETREQ,
- * lost on a cold power cycle) and matches the Alif DFP SVDs of the E1C / E3 / E5 /
+ * (E1M-AEN803, 2026-10-09: 4 KiB read/write at 0x4902C000, lost on a cold power
+ * cycle; a SYSRESETREQ does not test retention, it resets nothing here) and matches the Alif DFP SVDs of the E1C / E3 / E5 /
  * E7 (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8
  * SVD omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
  * 0x4902F000 bit 4, set at cold boot), which this file asserts before every access;

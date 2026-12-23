@@ -169,7 +169,7 @@ Each needs a display panel wired per its `board.yaml`.
 | `rtc-clock`                | Set + read the wall clock.                                                  |
 | `counter-alarm`            | Free-running counter + alarm callback at a configured value.                |
 | `timer-periodic-interrupt` | Re-arming periodic alarm + ISR-safe coordination pattern (flag + drain).    |
-| `wdt-feed`                 | Watchdog open + feed cadence; demonstrates reset-on-stall.                  |
+| `wdt-feed`                 | Watchdog open + feed cadence. It never stalls, so it shows no reset.        |
 | `power-managed-sensor`     | Low-power node -- the `cores.<id>.power:` declarative sleep + multi-source-wakeup reference (a `board.yaml` reference: its `main.c` drives no sensor). **(AEN)** |
 
 ### Third-party libraries
