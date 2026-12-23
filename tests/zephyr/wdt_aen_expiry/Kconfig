@@ -34,11 +34,10 @@ config WDT_BENCH_CONTROL2
 endchoice
 
 config WDT_BENCH_SWALLOW
-	bool "Survive an NMI that finds the status already 0"
-	default y if WDT_BENCH_RACE
+	bool "Do not pass on an NMI that finds the status already 0"
 	help
-	  Count such an NMI and return, instead of passing it to the driver,
-	  which would call sys_reboot() and hang the core.  Needed to count how
-	  often step d hits it.  Say n to see the hang itself.
+	  Count such an NMI and return, before the handler sees it.  Say n to
+	  test the SDK's handler, which has to ignore it.  Say y to make step d
+	  complete with a handler that does not, for example the driver's.
 
 source "Kconfig.zephyr"

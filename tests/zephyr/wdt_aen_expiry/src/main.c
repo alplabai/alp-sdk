@@ -150,9 +150,12 @@ struct wdt_record {
 	uint32_t        k_revived_by;              /* 1.. = the attempt that worked, 0 = none */
 	uint32_t        k_after_revive;            /* callbacks in the 1000 ms after that */
 	struct wdt_regs regs[SNAPSHOTS];
+
+	uint32_t d_fine_gaps[2]; /* cycles left out between the first and the last one reached */
+	uint32_t d_next_ok[4];   /* bad tries after which the next expiry worked */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 184u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 190u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -657,6 +660,7 @@ enum sweep {
 #define FINE_MARGIN      50
 #define FINE_MAX_OFFSETS 400
 #define FINE_ROUNDS      100u
+#define FINE_SHIFTS      4u
 
 /* Waits 0 to 31 cycles.  A polling loop cannot do that: it ends only at every
  * few cycles.  Each addition needs the result of the one before, so the core
@@ -677,8 +681,12 @@ static ALWAYS_INLINE void wait_cycles(uint32_t cycles)
 	}
 }
 
-/* Returns the offset at which the wait really ended. */
-static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine)
+/* Returns the offset at which the wait really ended.
+ *
+ * Some entries of the chain above cost a cycle more, so it cannot reach every
+ * offset.  `shift` spends some cycles before the rest is worked out, and so
+ * reaches the same offset through another entry. */
+static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine, uint32_t shift)
 {
 	uint32_t left;
 
@@ -692,6 +700,7 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine)
 
 	if (fine) {
 		busy_until(start, wait - 31u);
+		wait_cycles(shift);
 		const uint32_t passed = DWT->CYCCNT - start;
 
 		wait_cycles((passed < wait) ? wait - passed : 0u);
@@ -703,6 +712,24 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine)
 
 /* Which offsets of the fine sweep were really reached. */
 static uint8_t reached[2 * FINE_MAX_OFFSETS];
+
+/* After a bad try: the watchdog, started again if the try has disabled it, has
+ * to give exactly one callback in one and a half periods. */
+static bool next_expiry_works(alp_wdt_t **wdt)
+{
+	if (*wdt == NULL) *wdt = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+	if (*wdt == NULL) return false;
+
+	const unsigned int key = irq_lock();
+
+	(void)alp_wdt_feed(*wdt);
+	const uint32_t callbacks = rec.callbacks;
+	const uint32_t zero      = rec.status_zero;
+
+	busy_until(DWT->CYCCNT, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
+	irq_unlock(key);
+	return rec.callbacks - callbacks == 1u && rec.status_zero == zero;
+}
 
 static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t first)
 {
@@ -726,7 +753,7 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	const uint32_t callbacks = rec.callbacks;
 	const uint32_t zero      = rec.status_zero;
 
-	const int32_t ended = wait_for_offset(offset, fine);
+	const int32_t ended = wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS);
 
 	if (feed) {
 		(void)alp_wdt_feed(*wdt);
@@ -738,19 +765,23 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 
 	const bool called     = rec.callbacks != callbacks;
 	const bool found_zero = rec.status_zero != zero;
+	const bool bad        = found_zero && !called;
+
+	/* The fine sweep reaches one offset in several ways: use the measured one. */
+	const int32_t at = fine ? ended : offset;
 
 	r->tries++;
-	if (called && found_zero) {
-		r->both++; /* not this call's doing: the handler ran first */
-	} else if (found_zero) {
-		if (r->bad == 0u || offset < r->bad_first) r->bad_first = offset;
-		if (r->bad == 0u || offset > r->bad_last) r->bad_last = offset;
+	if (bad) {
+		if (r->bad == 0u || at < r->bad_first) r->bad_first = at;
+		if (r->bad == 0u || at > r->bad_last) r->bad_last = at;
 		r->bad++;
+	} else if (found_zero) {
+		r->both++; /* not this call's doing: the handler ran first */
 	} else if (called) {
-		if (r->expired == 0u || offset < edge->first_expired) edge->first_expired = offset;
+		if (r->expired == 0u || at < edge->first_expired) edge->first_expired = at;
 		r->expired++;
 	} else {
-		if (r->in_time == 0u || offset > edge->last_in_time) edge->last_in_time = offset;
+		if (r->in_time == 0u || at > edge->last_in_time) edge->last_in_time = at;
 		r->in_time++;
 	}
 
@@ -762,6 +793,7 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 		alp_wdt_close(*wdt);
 		*wdt = NULL;
 	}
+	if (bad && next_expiry_works(wdt)) rec.d_next_ok[op]++;
 }
 
 /* Returns false if the sweep did not see both sides of the deadline. */
@@ -778,26 +810,34 @@ sweep(alp_wdt_t **wdt, enum sweep op, int32_t first, int32_t last, int32_t step,
 	return rec.d[op].in_time != 0u && rec.d[op].expired != 0u && rec.d[op].open_failed == 0u;
 }
 
-/* The fine sweep for `coarse`, around the point where that one switched. */
+/* The fine sweep for `coarse`, around the point where that one switched.
+ * Returns false if it did not hit the moment it is looking for. */
 static bool fine_sweep(alp_wdt_t **wdt, enum sweep coarse)
 {
-	const int32_t in_time  = rec.d_edge[coarse].last_in_time;
-	const int32_t expired  = rec.d_edge[coarse].first_expired;
-	const int32_t first    = MIN(in_time, expired) - FINE_MARGIN;
-	const int32_t last     = MIN(MAX(in_time, expired) + FINE_MARGIN, first + FINE_MAX_OFFSETS - 1);
-	uint32_t      distinct = 0u;
+	const int32_t    in_time = rec.d_edge[coarse].last_in_time;
+	const int32_t    expired = rec.d_edge[coarse].first_expired;
+	const int32_t    first   = MIN(in_time, expired) - FINE_MARGIN;
+	const int32_t    last = MIN(MAX(in_time, expired) + FINE_MARGIN, first + FINE_MAX_OFFSETS - 1);
+	const enum sweep op   = (enum sweep)(coarse + SWEEP_FEED_FINE);
+	uint32_t         distinct = 0u;
+	uint32_t         lowest   = 0u;
+	uint32_t         highest  = 0u;
 
 	for (size_t i = 0; i < ARRAY_SIZE(reached); i++) {
 		reached[i] = 0u;
 	}
-	const bool ok = sweep(wdt, (enum sweep)(coarse + SWEEP_FEED_FINE), first, last, 1, FINE_ROUNDS);
+	const bool ok = sweep(wdt, op, first, last, 1, FINE_ROUNDS);
 
-	for (size_t i = 0; i < ARRAY_SIZE(reached); i++) {
-		distinct += reached[i];
+	for (uint32_t i = 0u; i < ARRAY_SIZE(reached); i++) {
+		if (reached[i] == 0u) continue;
+		if (distinct == 0u) lowest = i;
+		highest = i;
+		distinct++;
 	}
 	rec.d_fine_offsets[coarse]  = (uint32_t)(last - first + 1);
 	rec.d_fine_distinct[coarse] = distinct;
-	return ok && distinct >= rec.d_fine_offsets[coarse];
+	rec.d_fine_gaps[coarse]     = (distinct == 0u) ? 0u : highest - lowest + 1u - distinct;
+	return ok && rec.d[op].bad != 0u;
 }
 
 static void step_d(void)
@@ -817,8 +857,9 @@ static void step_d(void)
 	for (uint32_t op = 0u; op < ARRAY_SIZE(rec.d); op++) {
 		bad += rec.d[op].bad;
 		both += rec.d[op].both;
+		if (rec.d_next_ok[op] != rec.d[op].bad) ok = false;
 		printk("[wdt] d %s%s: tries %u in_time %u (to %d) expired %u (from %d) bad %u "
-		       "(offsets %d..%d) both %u open_failed %u\n",
+		       "(offsets %d..%d) next_ok %u both %u open_failed %u\n",
 		       ((op % 2u) == 0u) ? "feed" : "disable",
 		       (op >= SWEEP_FEED_FINE) ? " fine" : "",
 		       rec.d[op].tries,
@@ -829,13 +870,16 @@ static void step_d(void)
 		       rec.d[op].bad,
 		       rec.d[op].bad_first,
 		       rec.d[op].bad_last,
+		       rec.d_next_ok[op],
 		       rec.d[op].both,
 		       rec.d[op].open_failed);
 	}
-	/* `bad` is a measurement.  The step itself passes when each sweep covered
-	 * both sides of the deadline, the fine ones reached every cycle, the
-	 * handler never cleared too late, and no status of 0 came from outside the
-	 * bad tries. */
+	/* A bad try is wanted here: it is what the SDK has to survive.  The step
+	 * passes when each sweep covered both sides of the deadline, both fine ones
+	 * had bad tries, the next expiry worked after each of them, the handler
+	 * never cleared too late, and no status of 0 came from outside the bad
+	 * tries.  A cycle the fine sweep could not reach is reported in d_fine_gaps
+	 * and is not a failure. */
 	verdict(STEP_D, ok && both == 0u && rec.status_zero == bad);
 }
 
