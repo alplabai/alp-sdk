@@ -232,6 +232,10 @@ static void kept_start(void)
 	uint32_t run;
 
 	sys_set_bit(BKRAM_CLOCK_REG, BKRAM_CLOCK_BIT);
+	/* The clock is off after a chip restart. Wait until the write has arrived,
+	 * or the first read of the memory can be too early. */
+	(void)sys_read32(BKRAM_CLOCK_REG);
+	barrier_dsync_fence_full();
 	run = KEPT->magic == KEPT_MAGIC ? KEPT->run + 1U : 1U;
 	for (uint32_t i = 0; i < sizeof(*KEPT) / sizeof(uint32_t); i++) {
 		((volatile uint32_t *)KEPT)[i] = 0U;
