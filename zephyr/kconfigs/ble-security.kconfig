@@ -164,6 +164,15 @@ config ALP_SDK_SECURITY_SE_CRYPTOCELL
 	  the SE); with it OFF they return ALP_ERR_NOSUPPORT and the dispatcher
 	  falls through to the PSA backend.
 
+config ALP_SDK_SECURITY_SE_HASH_BUF
+	int "Largest input hashed in the SE CryptoCell, in bytes"
+	depends on ALP_SDK_SECURITY_SE_CRYPTOCELL
+	default 512
+	help
+	  The secure enclave hashes one contiguous buffer.  Each alp_hash_t
+	  handle collects its input in a buffer of this size; an input that
+	  does not fit is hashed by the PSA backend on the CPU instead.
+
 config ALP_SDK_SECURITY_SE_CRYPTOCELL_SEND_SEAM
 	bool "SE CryptoCell generic send-request transport seam is available"
 	depends on ALP_SDK_SECURITY_SE_CRYPTOCELL

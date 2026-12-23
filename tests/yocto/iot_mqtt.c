@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "alp/iot.h"
@@ -284,18 +285,48 @@ static int broker_read_packet(int sock, uint8_t type, uint8_t *body, size_t cap)
 	return hdr[1];
 }
 
+/* How the scripted broker answers CONNECT. */
+enum connack_mode {
+	CONNACK_ACCEPT,
+	CONNACK_IN_TWO_PARTS, /* accepts, the second half 200 ms after the first */
+	CONNACK_REFUSE,       /* "not authorised" */
+	CONNACK_NEVER,
+};
+
+struct broker {
+	enum connack_mode mode;
+	int               listen_sock;
+	pthread_t         thread;
+	char              uri[40];
+};
+
+static void broker_send_connack(int sock, enum connack_mode mode)
+{
+	const uint8_t connack[] = { 0x20, 0x02, 0x00, (mode == CONNACK_REFUSE) ? 0x05 : 0x00 };
+
+	if (mode == CONNACK_NEVER) return;
+	if (mode == CONNACK_IN_TWO_PARTS) {
+		const struct timespec pause = { .tv_nsec = 200 * 1000 * 1000 };
+
+		(void)send(sock, connack, 2, MSG_NOSIGNAL);
+		(void)nanosleep(&pause, NULL);
+		(void)send(sock, &connack[2], 2, MSG_NOSIGNAL);
+		return;
+	}
+	(void)send(sock, connack, sizeof(connack), MSG_NOSIGNAL);
+}
+
 /* Scripted broker: CONNECT -> CONNACK, SUBSCRIBE -> SUBACK plus the two
  * messages, then hold the connection until the client closes it. */
 static void *broker_thread(void *arg)
 {
-	int     listen_sock = *(int *)arg;
-	uint8_t buf[128];
-	int     sock = accept(listen_sock, NULL, NULL);
+	const struct broker *b = (const struct broker *)arg;
+	uint8_t              buf[128];
+	int                  sock = accept(b->listen_sock, NULL, NULL);
 
 	if (sock < 0) return NULL;
 	if (broker_read_packet(sock, 0x10, buf, sizeof(buf)) > 0) {
-		const uint8_t connack[] = { 0x20, 0x02, 0x00, 0x00 };
-		(void)send(sock, connack, sizeof(connack), MSG_NOSIGNAL);
+		broker_send_connack(sock, b->mode);
 	}
 	if (broker_read_packet(sock, 0x80, buf, sizeof(buf)) >= 2) {
 		/* The SUBSCRIBE body starts with the packet identifier. */
@@ -308,6 +339,92 @@ static void *broker_thread(void *arg)
 	}
 	close(sock);
 	return NULL;
+}
+
+/* Returns 0, or -1 after reporting the failure. */
+static int broker_start(struct broker *b, enum connack_mode mode)
+{
+	struct sockaddr_in addr     = { .sin_family = AF_INET };
+	socklen_t          addr_len = sizeof(addr);
+	int                sock     = socket(AF_INET, SOCK_STREAM, 0);
+
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	b->mode              = mode;
+	b->listen_sock       = sock;
+	if (sock < 0 || bind(sock, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+	    listen(sock, 1) != 0 || getsockname(sock, (struct sockaddr *)&addr, &addr_len) != 0 ||
+	    pthread_create(&b->thread, NULL, broker_thread, b) != 0) {
+		ALP_TEST_FAIL("could not start the test broker");
+		if (sock >= 0) close(sock);
+		return -1;
+	}
+	(void)snprintf(b->uri, sizeof(b->uri), "mqtt://127.0.0.1:%u", (unsigned)ntohs(addr.sin_port));
+	return 0;
+}
+
+/* Call it after alp_mqtt_close(). */
+static void broker_stop(struct broker *b)
+{
+	/* Unblocks accept() if the client never connected. */
+	(void)shutdown(b->listen_sock, SHUT_RDWR);
+	(void)pthread_join(b->thread, NULL);
+	close(b->listen_sock);
+}
+
+static long elapsed_ms(const struct timespec *start)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (now.tv_sec - start->tv_sec) * 1000L + (now.tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+/* Connects to a broker that answers as mode says (#3267). */
+static void
+check_connect(enum connack_mode mode, uint16_t keepalive_s, uint32_t timeout_ms, alp_status_t want)
+{
+	struct broker b;
+
+	if (broker_start(&b, mode) != 0) return;
+	alp_mqtt_config_t cfg = {
+		.broker_uri    = b.uri,
+		.client_id     = "alp-test",
+		.keepalive_s   = keepalive_s,
+		.clean_session = true,
+	};
+	alp_mqtt_t     *m = alp_mqtt_open(&cfg);
+	struct timespec start;
+
+	ALP_ASSERT_TRUE(m != NULL);
+	(void)clock_gettime(CLOCK_MONOTONIC, &start);
+	ALP_ASSERT_EQ_INT(alp_mqtt_connect(m, timeout_ms), want);
+
+	const long took = elapsed_ms(&start);
+
+	if (want == ALP_ERR_TIMEOUT && timeout_ms < keepalive_s * 1000u) {
+		/* 2 ms for the rounding of both clock readings. */
+		ALP_ASSERT_TRUE(took + 2 >= (long)timeout_ms);
+	}
+	ALP_ASSERT_TRUE(took < (long)timeout_ms + 2000);
+	alp_mqtt_close(m);
+	broker_stop(&b);
+}
+
+static void test_connect_waits_for_the_whole_connack(void)
+{
+	check_connect(CONNACK_IN_TWO_PARTS, 30, 5000, ALP_OK);
+}
+
+static void test_connect_times_out_without_a_connack(void)
+{
+	check_connect(CONNACK_NEVER, 30, 300, ALP_ERR_TIMEOUT);
+	/* libmosquitto itself gives up after the keepalive time. */
+	check_connect(CONNACK_NEVER, 5, 8000, ALP_ERR_TIMEOUT);
+}
+
+static void test_connect_reports_a_refusal(void)
+{
+	check_connect(CONNACK_REFUSE, 30, 5000, ALP_ERR_NOT_READY);
 }
 
 struct size_capture {
@@ -332,29 +449,11 @@ static void on_msg_size(const char *topic, const uint8_t *payload, size_t len, v
 
 static void test_message_size_matches_delivered_length(void)
 {
-	struct sockaddr_in addr     = { .sin_family = AF_INET };
-	socklen_t          addr_len = sizeof(addr);
-	int                sock     = socket(AF_INET, SOCK_STREAM, 0);
+	struct broker b;
 
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	if (sock < 0 || bind(sock, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-	    listen(sock, 1) != 0 || getsockname(sock, (struct sockaddr *)&addr, &addr_len) != 0) {
-		ALP_TEST_FAIL("could not start the test broker");
-		if (sock >= 0) close(sock);
-		return;
-	}
-
-	pthread_t broker;
-	if (pthread_create(&broker, NULL, broker_thread, &sock) != 0) {
-		ALP_TEST_FAIL("could not start the broker thread");
-		close(sock);
-		return;
-	}
-
-	char uri[40];
-	(void)snprintf(uri, sizeof(uri), "mqtt://127.0.0.1:%u", (unsigned)ntohs(addr.sin_port));
+	if (broker_start(&b, CONNACK_ACCEPT) != 0) return;
 	alp_mqtt_config_t cfg = {
-		.broker_uri    = uri,
+		.broker_uri    = b.uri,
 		.client_id     = "alp-test",
 		.keepalive_s   = 30,
 		.clean_session = true,
@@ -362,11 +461,7 @@ static void test_message_size_matches_delivered_length(void)
 	struct size_capture cap = { .client = alp_mqtt_open(&cfg) };
 
 	ALP_ASSERT_TRUE(cap.client != NULL);
-	/* The Linux backend runs a single mosquitto_loop() pass in connect(),
-	 * which can return before the CONNACK is read.  The connection is up
-	 * either way and the loop() calls below read the CONNACK. */
-	alp_status_t rc = alp_mqtt_connect(cap.client, 3000);
-	ALP_ASSERT_TRUE(rc == ALP_OK || rc == ALP_ERR_NOT_READY);
+	ALP_ASSERT_EQ_INT(alp_mqtt_connect(cap.client, 3000), ALP_OK);
 	ALP_ASSERT_EQ_INT(alp_mqtt_subscribe(cap.client, "t", ALP_MQTT_QOS_0, on_msg_size, &cap),
 	                  ALP_OK);
 	for (int i = 0; i < 20 && cap.count < 2; ++i) {
@@ -383,10 +478,7 @@ static void test_message_size_matches_delivered_length(void)
 	ALP_ASSERT_EQ_INT(alp_mqtt_message_size(cap.client), 0);
 
 	alp_mqtt_close(cap.client);
-	/* Unblocks accept() if the client never connected. */
-	(void)shutdown(sock, SHUT_RDWR);
-	(void)pthread_join(broker, NULL);
-	close(sock);
+	broker_stop(&b);
 }
 
 int main(void)
@@ -407,6 +499,9 @@ int main(void)
 	test_loop_on_null_returns_not_ready();
 	test_close_null_is_safe();
 	test_message_size_on_null_returns_zero();
+	test_connect_waits_for_the_whole_connack();
+	test_connect_times_out_without_a_connack();
+	test_connect_reports_a_refusal();
 	test_message_size_matches_delivered_length();
 
 	ALP_TEST_SUMMARY();

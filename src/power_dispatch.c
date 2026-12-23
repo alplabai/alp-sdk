@@ -5,12 +5,8 @@
  * surface and routes through the backend registry mechanism
  * shipped in Slice 0 (PR #17).
  *
- * Handle pool sized to 1 by default -- the legacy
- * src/zephyr/power_zephyr.c returned a single static global; the
- * registry-pattern equivalent is a one-slot static pool so the
- * documented "only one open() active at a time" contract stays
- * intact.  Customers needing per-core handles bump
- * CONFIG_ALP_SDK_MAX_POWER_HANDLES.
+ * The pool holds one handle, as <alp/power.h> documents: sleep is a
+ * system-wide request, and the backends keep one wake state.
  *
  * The handle struct layout (struct alp_power) lives in
  * src/backends/power/power_ops.h so per-backend .c files can reach
@@ -46,15 +42,11 @@ ALP_BACKEND_ANCHOR(power);
  * peripheral pool declarations the dispatcher does not touch). */
 #include "alp_z_last_error.h"
 
-#ifndef CONFIG_ALP_SDK_MAX_POWER_HANDLES
-#define CONFIG_ALP_SDK_MAX_POWER_HANDLES 1
-#endif
-
-static struct alp_power _pool[CONFIG_ALP_SDK_MAX_POWER_HANDLES];
+static struct alp_power _pool[ALP_POWER_HANDLES];
 
 static struct alp_power *_alloc(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_POWER_HANDLES; ++i) {
+	for (size_t i = 0; i < ALP_POWER_HANDLES; ++i) {
 		/* Atomic claim: only the winner of the flag flip may touch
 		 * the slot's other fields (in_use is the struct's last
 		 * member, so zero everything before it -- including

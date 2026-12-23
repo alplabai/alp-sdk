@@ -115,8 +115,8 @@ constexpr const char *kTflmKernelVariant = "scalar-ref-default";
 struct TflmState {
 	const tflite::Model *model = nullptr;
 	/* Op resolver -- 32 ops covers MobileNetV2-style models with
-     * room for a couple of custom Ethos-U ops.  Bigger models can
-     * raise the bound via CONFIG_ALP_SDK_INFERENCE_TFLM_MAX_OPS. */
+     * room for a couple of custom Ethos-U ops.  The
+     * bound is fixed: register_default_ops() chooses the ops. */
 	tflite::MicroMutableOpResolver<32> resolver;
 	tflite::MicroInterpreter          *interp = nullptr;
 	/* Tensor arena -- caller-supplied via cfg.arena, or a built-in

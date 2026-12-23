@@ -396,6 +396,25 @@ config ALP_SDK_BLE_MAX_CONNS
 	  ALP_SDK_MAX_BLE_CONN_HANDLES which sizes the dispatcher's
 	  per-handle pool.
 
+config ALP_SDK_BLE_GATT_MAX_SERVICES
+	int "Maximum GATT services an app can register"
+	default 4
+	help
+	  Services stay registered until reset, so this counts every
+	  alp_ble_gatt_register_service() call that succeeds.
+
+config ALP_SDK_BLE_GATT_MAX_CHARS
+	int "Maximum GATT characteristics in all registered services"
+	default 16
+
+config ALP_SDK_BLE_GATT_MAX_VALUE_LEN
+	int "Maximum length of a GATT characteristic value, in bytes"
+	default 64
+	range 1 512
+	help
+	  Every characteristic slot (ALP_SDK_BLE_GATT_MAX_CHARS) holds a
+	  buffer of this size.  Bluetooth limits a value to 512 bytes.
+
 config ALP_SDK_MAX_BLE_HANDLES
 	int "Maximum concurrent alp_ble_t handles (dispatcher pool)"
 	default 1

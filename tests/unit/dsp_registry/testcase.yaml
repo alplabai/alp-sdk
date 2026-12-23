@@ -11,3 +11,19 @@ tests:
       - dsp
       - backend
       - unit
+
+  # Same suite with a bigger handle pool (issue #3266).
+  alp.unit.dsp_registry.three_handles:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ALP_SDK_MAX_DSP_HANDLES=3
+    tags:
+      - alp
+      - dsp
+      - backend
+      - unit

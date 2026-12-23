@@ -52,9 +52,9 @@ int main(void)
 		return 0;
 	}
 
-	/* PAUSE_HALTED_BY_DBG so the SWD halt used to read the console doesn't
-	 * trip the watchdog mid-debug. */
-	int rc = wdt_setup(wdt, WDT_OPT_PAUSE_HALTED_BY_DBG);
+	/* No pause options: this driver accepts them but ignores them (#3271).
+	 * The watchdog keeps counting while a debugger halts the CPU. */
+	int rc = wdt_setup(wdt, 0);
 	printf("[wdt] wdt_setup -> %d\n", rc);
 	if (rc != 0) {
 		printf("[wdt] RESULT FAIL: setup rc=%d\n[wdt] done\n", rc);

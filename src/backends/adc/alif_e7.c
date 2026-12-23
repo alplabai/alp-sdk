@@ -91,11 +91,11 @@ typedef struct alif_e7_adc_state {
 	bool                      in_use;
 } alif_e7_adc_state_t;
 
-#ifndef CONFIG_ALP_SDK_ADC_HANDLE_POOL
-#define CONFIG_ALP_SDK_ADC_HANDLE_POOL 8
+#ifndef CONFIG_ALP_SDK_MAX_ADC_HANDLES
+#define CONFIG_ALP_SDK_MAX_ADC_HANDLES 8
 #endif
 
-static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
+static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_MAX_ADC_HANDLES];
 
 /* issue #1115 round-2 dev review: this used to be a plain check-then-set
  * scan (`if (!in_use) { memset(...); in_use = true; }`) -- two threads
@@ -105,7 +105,7 @@ static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
  * dsp/sw_fallback.c's acquire_be_slot()). */
 static alif_e7_adc_state_t *_alloc_state(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_ADC_HANDLE_POOL; ++i) {
+	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_ADC_HANDLES; ++i) {
 		if (alp_slot_try_claim(&_state_pool[i].in_use)) {
 			memset(&_state_pool[i], 0, offsetof(alif_e7_adc_state_t, in_use));
 			_state_pool[i].oversample_ratio = 1u;

@@ -754,6 +754,20 @@
       "ci": "pr-metadata-validate.yml:validate"
     },
     {
+      "id": "kconfig-symbols-defined",
+      "description": "Every CONFIG_ALP_SDK_* option named in src/, include/ and chips/ has a Kconfig definition under zephyr/, so prj.conf can set it (#3266).",
+      "runner": "check-script",
+      "script": "scripts/check_kconfig_symbols_defined.py",
+      "gate": true,
+      "profiles": [
+        "pr",
+        "full",
+        "release"
+      ],
+      "output": "none",
+      "ci": "pr-metadata-validate.yml:validate"
+    },
+    {
       "id": "library-pin-parity",
       "description": "A meta-alp-sdk recipe's SRCREV/tag must match its metadata/libraries version and, when west.yml resolves one, its west grounding (#1281).",
       "runner": "check-script",

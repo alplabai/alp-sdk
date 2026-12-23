@@ -3600,6 +3600,10 @@
       "script": "scripts/check_issue_citations.py"
     },
     {
+      "purpose": "Every `CONFIG_ALP_SDK_*` option named in the C sources has a Kconfig definition.",
+      "script": "scripts/check_kconfig_symbols_defined.py"
+    },
+    {
       "purpose": "Recipe-vs-west pin-parity gate (issue #1281).",
       "script": "scripts/check_library_pin_parity.py"
     },

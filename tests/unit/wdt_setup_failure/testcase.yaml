@@ -12,3 +12,18 @@ tests:
       - wdt
       - backend
       - unit
+
+  # The driver that ignores a window and the pause flags (issue #3271).
+  alp.unit.wdt_setup_failure.cmsdk:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    extra_args: WDT_TEST_CMSDK=y
+    tags:
+      - alp
+      - wdt
+      - backend
+      - unit
