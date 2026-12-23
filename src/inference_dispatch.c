@@ -78,11 +78,11 @@ static struct alp_inference _pool[CONFIG_ALP_SDK_MAX_INFERENCE_HANDLES];
 LOG_MODULE_REGISTER(alp_inference_marker, CONFIG_LOG_DEFAULT_LEVEL);
 
 #define MARKER_NODE DT_ALIAS(alp_inference_marker)
-#if !DT_NODE_HAS_PROP(MARKER_NODE, gpios)
-#error "The alp-inference-marker node has no gpios property. Add gpios to that node."
-#elif !DT_NODE_HAS_STATUS_OKAY(DT_GPIO_CTLR(MARKER_NODE, gpios))
-#error "The GPIO controller of the alp-inference-marker pin is disabled. Set its status to okay."
-#endif
+BUILD_ASSERT(DT_NODE_HAS_PROP(MARKER_NODE, gpios),
+             "The alp-inference-marker node has no gpios property. Add gpios to that node.");
+BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DT_GPIO_CTLR(MARKER_NODE, gpios)),
+             "The GPIO controller of the alp-inference-marker pin is disabled. "
+             "Set its status to okay.");
 
 static const struct gpio_dt_spec _marker = GPIO_DT_SPEC_GET(MARKER_NODE, gpios);
 
