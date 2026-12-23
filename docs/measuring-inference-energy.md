@@ -338,7 +338,7 @@ timestamp, so the host needs no on-target instrumentation beyond a marker.
 
 **Wiring.** The target drives a GPIO high for the duration of each inference
 and low otherwise; that GPIO is wired to a probe pin. On Zephyr the SDK does
-this for you: see [Inference marker GPIO](#inference-marker-gpio). `--marker` takes the
+this for you: see "Inference marker GPIO" below. `--marker` takes the
 probe's name for that pin (`alp_power.py probe-info` lists them). The power
 monitor sits on the probe's I2C bus; today's EVK has the INA236 U30 @ 0x4A on
 the +5V whole-board rail (see "What this is NOT" for what that scope means).
