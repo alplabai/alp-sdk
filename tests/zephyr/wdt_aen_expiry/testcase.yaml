@@ -19,6 +19,9 @@ tests:
   alp_sdk.wdt.aen_expiry.race:
     extra_configs:
       - CONFIG_WDT_BENCH_RACE=y
+  alp_sdk.wdt.aen_expiry.race_soc:
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE_SOC=y
   alp_sdk.wdt.aen_expiry.slow:
     extra_configs:
       - CONFIG_WDT_BENCH_SLOW=y

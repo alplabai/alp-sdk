@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 4u
+#define RECORD_VERSION 5u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -59,10 +59,11 @@ enum step {
 	STEP_E,     /* refusals */
 	STEP_F,     /* 2000 ms period */
 	STEP_G,     /* control: nobody clears the interrupt */
-	STEP_H,     /* callback longer than the period, then disable and feed */
+	STEP_H,     /* callback longer than the period that feeds, then one that disables */
 	STEP_I,     /* second control: a late callback that feeds the driver itself */
 	STEP_J,     /* a very long callback, also after a reopen */
 	STEP_K,     /* the same with the driver alone: the watchdog stops */
+	STEP_L,     /* step d with ALP_WDT_RESET_SOC */
 };
 
 struct sweep_result {
@@ -133,7 +134,9 @@ struct wdt_record {
 	int32_t  e_reset_cpu, e_too_long, e_longest;
 	uint32_t f_callbacks, f_shortest_ms, f_longest_ms, f_closed_entries;
 	uint32_t f_frozen, f_reopened, f_after_disable;
-	uint32_t h_callbacks, h_late, h_feed_failed, h_refused, h_long, h_after_long;
+	uint32_t h_callbacks, h_late, h_feed_failed;
+	uint32_t h_off; /* rounds in which a late callback switched the watchdog off */
+	uint32_t h_long, h_after_long;
 
 	uint32_t            d_op; /* enum sweep; written before each try */
 	uint32_t            d_round;
@@ -169,12 +172,21 @@ typedef void (*nmi_handler_t)(void);
 
 static nmi_handler_t driver_isr;
 
+static bool wait_for_status(bool set);
+
 static void nmi_entry(void)
 {
 	rec.nmi_entries++;
 	if (sys_read32(MASKINTSTAT) == 0u) {
 		rec.status_zero++;
 		if (IS_ENABLED(CONFIG_WDT_BENCH_SWALLOW)) return;
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC)) {
+		/* A deadline that was really missed.  In this mode nobody else clears
+		 * it, and the core would never leave the handler. */
+		rec.callbacks++;
+		sys_write32(1u, WDOGINTCLR);
+		(void)wait_for_status(false);
+		return;
 	}
 	driver_isr();
 }
@@ -231,9 +243,11 @@ static void begin(enum step step)
 
 static void verdict(enum step step, bool ok)
 {
-	/* Whatever the step was about, these two must never happen.  Only step d
-	 * expects a status of 0; it accounts for each one itself. */
-	if (rec.reboots != 0u || (step != STEP_D && rec.status_zero != 0u)) ok = false;
+	/* Steps d, h and l expect a status of 0 and account for each one
+	 * themselves.  In the others it must never happen. */
+	const bool zero_expected = (step == STEP_D || step == STEP_H || step == STEP_L);
+
+	if (rec.reboots != 0u || (!zero_expected && rec.status_zero != 0u)) ok = false;
 	if (ok) {
 		rec.passed |= BIT(step);
 	} else {
@@ -411,8 +425,8 @@ static void wait_periods(uint32_t periods)
 	}
 }
 
-/* Every second call waits until the next deadline has passed, then tries to
- * disable, which must be refused, and feeds, which must do nothing. */
+/* Every second call waits until the next deadline has passed, then feeds, which
+ * must do nothing: the missed deadline is still reported by the next call. */
 static void late_callback(alp_wdt_t *wdt, void *user)
 {
 	ARG_UNUSED(user);
@@ -425,8 +439,41 @@ static void late_callback(alp_wdt_t *wdt, void *user)
 		wait_periods(LONG_PERIODS);
 		rec.h_long++;
 	}
-	if (alp_wdt_disable(wdt) == ALP_ERR_BUSY) rec.h_refused++;
 	if (alp_wdt_feed(wdt) != ALP_OK) rec.h_feed_failed++;
+}
+
+#define OFF_ROUNDS 200u
+
+static volatile bool disabled_late;
+
+/* Waits until the next deadline has passed, then switches the watchdog off.
+ * The core has latched the second NMI by then. */
+static void disable_late_callback(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(user);
+	rec.callbacks++;
+	if (wait_for_status(true)) disabled_late = (alp_wdt_disable(wdt) == ALP_OK);
+}
+
+/* True if the late callback has switched the watchdog off for good, and the NMI
+ * that was left over found the status 0 and did no harm. */
+static bool switch_off_late(void)
+{
+	const uint32_t callbacks = rec.callbacks;
+	const uint32_t zero      = rec.status_zero;
+
+	disabled_late  = false;
+	alp_wdt_t *wdt = open_wdt(ALP_WDT_INTERRUPT_ONLY, FAST_MS, disable_late_callback);
+
+	if (wdt == NULL) return false;
+	pause_ms(6u * FAST_MS); /* two periods until it is off, and four more */
+
+	const bool off = (sys_read32(WDOGCTRL) & BIT_MASK(2)) == 0u;
+
+	(void)alp_wdt_disable(wdt); /* if it is still on */
+	alp_wdt_close(wdt);
+	rec.heartbeat++;
+	return disabled_late && off && rec.callbacks - callbacks == 1u && rec.status_zero - zero == 1u;
 }
 
 static void step_h(void)
@@ -456,8 +503,14 @@ static void step_h(void)
 	(void)alp_wdt_feed(wdt);
 	(void)alp_wdt_disable(wdt);
 	alp_wdt_close(wdt);
+	if (rec.status_zero != 0u) ok = false; /* none until here */
+
+	for (uint32_t i = 0u; i < OFF_ROUNDS; i++) {
+		if (switch_off_late()) rec.h_off++;
+	}
 	verdict(STEP_H,
-	        ok && rec.h_late >= 200u && rec.h_refused == rec.h_late && rec.h_feed_failed == 0u);
+	        ok && rec.h_late >= 200u && rec.h_feed_failed == 0u && rec.h_off == OFF_ROUNDS &&
+	            rec.status_zero == OFF_ROUNDS);
 }
 
 /* ------------------------------------------------------------------ */
@@ -638,7 +691,7 @@ static void step_k(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Step d                                                             */
+/* Steps d and l                                                      */
 /* ------------------------------------------------------------------ */
 
 enum sweep {
@@ -713,11 +766,21 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t offset, bool fine, uint32_t
 /* Which offsets of the fine sweep were really reached. */
 static uint8_t reached[2 * FINE_MAX_OFFSETS];
 
+/* Step d or l.  With ALP_WDT_RESET_SOC there is no on_expire; nmi_entry() counts
+ * and clears the expiries in its place. */
+static alp_wdt_t *open_for_sweep(void)
+{
+	return open_wdt(IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC) ? ALP_WDT_RESET_SOC
+	                                                      : ALP_WDT_INTERRUPT_ONLY,
+	                SWEEP_MS,
+	                on_expire);
+}
+
 /* After a bad try: the watchdog, started again if the try has disabled it, has
  * to give exactly one callback in one and a half periods. */
 static bool next_expiry_works(alp_wdt_t **wdt)
 {
-	if (*wdt == NULL) *wdt = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+	if (*wdt == NULL) *wdt = open_for_sweep();
 	if (*wdt == NULL) return false;
 
 	const unsigned int key = irq_lock();
@@ -738,7 +801,7 @@ static void one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	const bool                    fine = op >= SWEEP_FEED_FINE;
 	const bool                    feed = (op == SWEEP_FEED || op == SWEEP_FEED_FINE);
 
-	if (*wdt == NULL) *wdt = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+	if (*wdt == NULL) *wdt = open_for_sweep();
 	if (*wdt == NULL) {
 		r->open_failed++;
 		return;
@@ -840,14 +903,15 @@ static bool fine_sweep(alp_wdt_t **wdt, enum sweep coarse)
 	return ok && rec.d[op].bad != 0u;
 }
 
-static void step_d(void)
+static void race(enum step step)
 {
+	/* With the option on, the SDK's handler never sees the NMI in question. */
+	bool       ok   = !IS_ENABLED(CONFIG_WDT_BENCH_SWALLOW);
 	alp_wdt_t *wdt  = NULL;
-	bool       ok   = true;
 	uint32_t   bad  = 0u;
 	uint32_t   both = 0u;
 
-	begin(STEP_D);
+	begin(step);
 	for (uint32_t op = SWEEP_FEED; op <= SWEEP_DISABLE; op++) {
 		if (!sweep(&wdt, (enum sweep)op, SWEEP_FIRST, SWEEP_LAST, SWEEP_STEP, SWEEP_ROUNDS) ||
 		    !fine_sweep(&wdt, (enum sweep)op)) {
@@ -880,7 +944,7 @@ static void step_d(void)
 	 * never cleared too late, and no status of 0 came from outside the bad
 	 * tries.  A cycle the fine sweep could not reach is reported in d_fine_gaps
 	 * and is not a failure. */
-	verdict(STEP_D, ok && both == 0u && rec.status_zero == bad);
+	verdict(step, ok && both == 0u && rec.status_zero == bad);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1013,7 +1077,9 @@ int main(void)
 		steps_a_b_c();
 		step_h();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE)) {
-		step_d();
+		race(STEP_D);
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC)) {
+		race(STEP_L);
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_SLOW)) {
 		step_f();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_STOPPED)) {
