@@ -49,9 +49,29 @@ and sets the `itcm`/`dtcm` `global_base` props `local_to_global()` needs. Copy
 the overlay from `examples/aen/aen-se-service-info/boards/`. The SE answers even
 on a J-Link RAM-run, so these examples validate without a flashed image.
 
-Every `se_service_*` call bounds its wait internally (returns `0` / `-EAGAIN`
-(timeout, retry) / `-EBUSY` (SE busy) / a positive SE error code), so a call
-never hangs — if the SE is unreachable you get a bounded error, not a lockup.
+Every `se_service_*` call has a limit on its wait and returns `0`, `-EAGAIN`
+(timeout, retry), `-EBUSY` (SE busy) or a positive SE error code. The limit can
+be long. Most requests wait up to 10 s for an answer. If the SE reads requests but
+does not answer them, the calls that try again take much longer:
+
+- The first call of a program synchronises with the SE first, up to 100 tries of
+  500 ms: about 50 s.
+- `se_service_boot_reset_soc()`, `se_service_boot_reset_cpu()` and
+  `se_service_clock_set_divider()` try up to 100 times with 10 s each, so they
+  can block for about 17 minutes.
+
+These calls take a mutex and wait on semaphores: use them from a thread only.
+
+**Restarting the chip from an NMI or a fault handler.** With
+`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` (default off),
+`alp_se_soc_reset_try()` in `zephyr/soc-bridge/alif/se_soc_reset.h` makes one
+bounded attempt to ask the SE for a restart, without a mutex or kernel time. It
+restarts the whole chip, including the other M55 core and Linux on the A32. Its
+return value never says that the chip was restarted, only how far the request
+got; repeat the call. With an SE that does not react at all, one attempt can
+take seconds. The watchdog and `sys_reboot()` do not use it yet
+([#3273](https://github.com/alplabai/alp-sdk/issues/3273)), and it has not been
+tested on a board yet. The board program is `tests/zephyr/aen_se_soc_reset`.
 
 The SE backends for storage key provisioning, peer-core boot, power, power
 profiles, SoC identity and random numbers turn these results into an
