@@ -38,6 +38,18 @@
 #define ALP_SE_SOC_RESET_ANSWER_WAIT_US 1000
 
 /*
+ * How long a caller keeps trying at least, before it gives up.
+ *
+ * TO BE CONFIRMED by the R1/R4 measurement (tests/zephyr/aen_se_soc_reset).
+ * It is meant to cover two attempts of the longest kind: 2 x 16.9 million reads
+ * on the M55-HE at 160 MHz take 10.6 s if a read takes 50 cycles. The 50 is a
+ * guess. Nothing in the SDK uses the value yet.
+ *
+ * Measure it in steps: the 32-bit cycle counter wraps after 10.7 s at 400 MHz.
+ */
+#define ALP_SE_SOC_RESET_GIVE_UP_MIN_MS 15000
+
+/*
  * Make ONE attempt to hand the "reset the SoC" request to the SE.
  *
  * It restarts everything: this core, the other M55 and Linux on the A32.
@@ -52,7 +64,8 @@
  *   -EAGAIN  the request is posted, the SE has not read it in time. It may
  *            still act on it later.
  *   -EBUSY   not posted: an earlier word is still unread, or the SE side did
- *            not grant access.
+ *            not grant access. After -EAGAIN the earlier word is this request
+ *            itself, and the SE can still read it.
  *
  * Set-up errors. Trying again does not help, so do not loop on them:
  *
@@ -61,11 +74,17 @@
  *   -ENOTSUP  the send device is a receive mailbox
  *   -ENOSYS   the IPM driver has no polling functions
  *
+ * A watchdog handler that gets one stops asking, but does not return to the
+ * application: it stays in a loop and leaves the rest to the hardware watchdog,
+ * if that still runs. sys_reboot() is no way out, it does not restart the chip
+ * here. Better to find these errors early: check at start-up, before the
+ * watchdog is armed, that both mailbox devices are ready.
+ *
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
- * A watchdog handler repeats for ever. A caller that gives up does so after a
- * minimum TIME, counted in core cycles or register reads, not after a number of
- * tries: a try can take anything from microseconds (an old answer was waiting)
- * to seconds.
+ * A watchdog handler repeats for ever after 0, -EAGAIN and -EBUSY. A caller
+ * that gives up does so after a minimum TIME, not after a number of tries: a try
+ * can take anything from microseconds (an old answer was waiting) to seconds.
+ * That time is ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
  *
  * It uses no kernel object, no kernel time and no logging.
  *

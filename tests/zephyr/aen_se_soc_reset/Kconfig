@@ -25,7 +25,7 @@ config BENCH_MODE_NMI_SE
 	bool "R3: request from the watchdog NMI in a chosen state of an SE call"
 
 config BENCH_MODE_EAGAIN
-	bool "R5: post the request and drop the access request at once"
+	bool "R5: post the request once, without waiting for the ack"
 
 config BENCH_MODE_SYS_REBOOT
 	bool "R6: request from sys_arch_reboot(), called by sys_reboot()"
@@ -51,6 +51,13 @@ config BENCH_SE_STATE_ACCESS_ONLY
 
 endchoice
 
+config BENCH_DIRECT
+	bool "Call alp_se_soc_reset_try() itself"
+	depends on BENCH_MODE_THREAD || BENCH_MODE_SYS_REBOOT
+	help
+	  Takes the mailboxes from the devicetree instead of going through the
+	  recording ones, so there is no character per attempt on the UART.
+
 config BENCH_START_DELAY_MS
 	int "Wait before the test, in ms"
 	default 5000
@@ -75,5 +82,7 @@ config BENCH_WDT_TIMEOUT_MS
 config BENCH_MAX_MISSES
 	int "R3: give up after this many NMIs outside the wanted state"
 	default 20000
+	help
+	  A run that ends this way has tested nothing.
 
 source "Kconfig.zephyr"

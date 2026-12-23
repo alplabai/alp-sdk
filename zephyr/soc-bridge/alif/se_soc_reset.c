@@ -33,7 +33,10 @@
  *    interrupted another sender between its check and its write, that sender
  *    still writes when it goes on. So the caller must not let it go on: an NMI
  *    repeats until the chip restarts, a thread does not return to normal work.
- *  - A channel that is still busy is left alone, for the same reason.
+ *  - A channel that is still busy is left alone, for the same reason. The word
+ *    in it can be our own from the attempt before. The driver keeps the access
+ *    request raised as long as a word is unread, so the SE can still read it,
+ *    and the buffer behind it still holds the request.
  *  - The answer wait at the end of every attempt also empties the receive
  *    mailbox. The answer to an interrupted SE call would otherwise stay there,
  *    since its interrupt cannot run, and could keep the SE from going on.
