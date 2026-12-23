@@ -20,8 +20,11 @@
  * time at every speed (4.7 / 1.3 / 0.5 us).  1 MHz ends up slower than it could
  * be.  A board that uses one speed only can set its own offsets.
  *
- * Calculated, not yet measured.  lpi2c1 is not covered: its input clock is not
- * confirmed.
+ * Measured on an E8 (E1M-AEN803, i2c2): input clock 99.96 MHz; 97 kHz at
+ * 100 kHz and 341 kHz at 400 kHz, because the rise time and the clock
+ * synchronisation add about 31 cycles instead of 8.  The other buses, the E4
+ * and E6, and 1 MHz are calculated only.  lpi2c1 is not covered: its input
+ * clock is not confirmed.
  */
 
 &i2c0 {

@@ -286,13 +286,13 @@ from the 100 MHz peripheral clock. The board files set the driver's clock
 (`CONFIG_I2C_DW_CLOCK_SPEED`) and the `hcnt-offset` / `lcnt-offset` of each bus
 so that SCL is never faster than requested:
 
-| Requested | SCL, calculated |
-|---|---|
-| 100 kHz | 100 kHz |
-| 400 kHz | 382 kHz |
-| 1 MHz | 667 kHz |
+| Requested | SCL, calculated | Measured on E1M-AEN803, I2C2 |
+|---|---|---|
+| 100 kHz | 100 kHz | 96 to 97 kHz |
+| 400 kHz | 382 kHz | 338 to 341 kHz |
+| 1 MHz | 667 kHz | not measured |
 
-The rise time of the lines makes the real rate a little lower. At 100 kHz one
+The rise time of the lines makes the real rate lower. At 100 kHz one
 message can carry about 5 KiB before the driver's 500 ms timeout ends it.
 Split longer transfers or raise `CONFIG_I2C_TRANSFER_TIMEOUT_MS` (#3274).
 
