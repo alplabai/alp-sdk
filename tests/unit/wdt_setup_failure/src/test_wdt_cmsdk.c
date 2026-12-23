@@ -293,6 +293,69 @@ ZTEST(alp_wdt_cmsdk, test_a_very_late_callback_does_not_stop_the_watchdog)
 	zassert_equal(f->reboots, 0);
 }
 
+ZTEST(alp_wdt_cmsdk, test_an_nmi_without_a_status_is_ignored)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+	cfg.on_expire  = _on_expire;
+	cfg.user       = &_expiries;
+	_expiries      = 0;
+
+	alp_wdt_t *w = alp_wdt_open(&cfg);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	(void)alp_wdt_feed(w);
+	fake_wdt_nmi_after_clear(f);
+	const int after_feed = _expiries;
+
+	fake_wdt_expire(f);
+	const int after_expiry = _expiries;
+
+	(void)alp_wdt_disable(w);
+	fake_wdt_nmi_after_clear(f);
+	alp_wdt_close(w);
+	zassert_equal(f->reboots, 0, "the core would hang");
+	zassert_equal(after_feed, 0, "the feed was in time");
+	zassert_equal(after_expiry, 1, "the next expiry works");
+	zassert_equal(_expiries, 1);
+}
+
+/* A reset mode must not get the clearing of ALP_WDT_INTERRUPT_ONLY, also when
+ * the SDK's handler is still installed from an earlier open. */
+ZTEST(alp_wdt_cmsdk, test_reset_mode_does_not_clear_the_interrupt)
+{
+	struct fake_wdt *f   = fake_wdts[0];
+	alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(0u);
+
+	cfg.on_expire = _on_expire;
+	cfg.user      = &_expiries;
+	_expiries     = 0;
+	for (int i = 0; i < 2; i++) {
+		cfg.on_timeout = ALP_WDT_RESET_SOC;
+		f->isr_entries = 0;
+
+		alp_wdt_t *w = alp_wdt_open(&cfg);
+
+		fake_wdt_expire(f);
+		const int  entries = f->isr_entries;
+		const bool pending = fake_wdt_irq_pending(f);
+
+		(void)alp_wdt_disable(w);
+		alp_wdt_close(w);
+		zassert_equal(entries, FAKE_WDT_MAX_ENTRIES);
+		zassert_true(pending);
+
+		cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY; /* installs the handler */
+		w              = alp_wdt_open(&cfg);
+		(void)alp_wdt_disable(w);
+		alp_wdt_close(w);
+	}
+	zassert_equal(_expiries, 0);
+	zassert_equal(f->reboots, 0);
+}
+
 ZTEST(alp_wdt_cmsdk, test_wait_for_the_clear_is_bounded)
 {
 	struct fake_wdt *f   = fake_wdts[0];

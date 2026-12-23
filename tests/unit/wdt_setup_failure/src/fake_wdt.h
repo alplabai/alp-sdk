@@ -49,6 +49,10 @@ void fake_wdt_reset(struct fake_wdt *f);
  * FAKE_WDT_MAX_ENTRIES, where real hardware would never leave the handler. */
 void fake_wdt_expire(struct fake_wdt *f);
 
+/* The NMI of an expiry whose status a feed or a disable has cleared in the last
+ * moment: the handler runs and finds 0. */
+void fake_wdt_nmi_after_clear(struct fake_wdt *f);
+
 /* The status the CMSDK driver's ISR checks; false for the other fakes. */
 bool fake_wdt_irq_pending(const struct fake_wdt *f);
 

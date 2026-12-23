@@ -16,6 +16,9 @@
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+#if defined(CONFIG_WDOG_CMSDK_APB)
+#include <zephyr/arch/arm/nmi.h>
+#endif
 
 #include <alp/backend.h>
 #include <alp/cap_instance.h>
@@ -175,19 +178,11 @@ static struct {
  * This runs in an NMI, so it must not lock or log.  wdt_feed() of that driver
  * is safe there: it only writes the interrupt-clear and the load register.
  *
- * The danger is a second NMI that finds the status already 0.  The driver's
- * ISR checks the status before it calls back, takes 0 for a foreign NMI and
- * calls sys_reboot(), which hangs an E1M-AEN core for good.  So the clear has
- * to be complete before the handler returns.  Reading the status back until it
- * is 0 proves that the watchdog has cleared, which a barrier would not.  It
- * does not prove that the core's NMI input has dropped too; only the board
- * test can show that (docs/bench/aen-wdt-expiry.md).
- *
- * One case is left, in the driver itself: a thread that feeds or disables
- * (also through a reopen) within a few cycles of the expiry clears the status
- * after the NMI was raised and before the ISR reads it.  Every mode has it,
- * ALP_WDT_RESET_SOC too.  It needs a handler that ignores a status of 0
- * (#3273, step 3). */
+ * The clear has to be complete before the handler returns, or the core enters
+ * it again for the same expiry.  Reading the status back until it is 0 proves
+ * that the watchdog has cleared, which a barrier would not.  It does not prove
+ * that the core's NMI input has dropped too; only the board test can show that
+ * (docs/bench/aen-wdt-expiry.md). */
 static void _clear_expiry(const struct device *dev, int channel_id)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
@@ -220,9 +215,9 @@ static void _reset_request_off(uint32_t wdt_id)
 
 /* Set while on_expire runs on a driver that needs _clear_expiry().  A callback
  * that runs longer than the period has the next expiry pending already, and
- * clearing its status would end in the hang described above.  Left alone, that
- * expiry is handled as a normal one.  So z_feed() does nothing in a callback,
- * and wdt_disable() is not called in one that is late. */
+ * clearing its status would lose that expiry.  Left alone, it is handled as a
+ * normal one.  So z_feed() does nothing in a callback, and wdt_disable() is not
+ * called in one that is late. */
 static volatile bool _in_callback[ARRAY_SIZE(_devs)];
 
 static bool _in_late_callback(uint32_t wdt_id)
@@ -247,6 +242,59 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
 		}
 		return;
 	}
+}
+
+/* The SDK's own NMI handler for wdt_cmsdk_apb, in place of the driver's.
+ *
+ * A thread that feeds or disables (also through a reopen) within a few cycles
+ * of the expiry clears the status after the NMI was raised and before the
+ * handler reads it.  The driver's handler takes the status 0 for a foreign NMI
+ * and calls sys_reboot(), which hangs an E1M-AEN core for good.  This one
+ * ignores it: the call was as good as on time (#3273).
+ *
+ * The first ALP_WDT_INTERRUPT_ONLY open installs it, and it stays, because
+ * nothing can put the driver's static handler back.  Two limits follow:
+ *   - a watchdog only ever opened with ALP_WDT_RESET_SOC keeps the driver's
+ *     handler and its hang;
+ *   - it replaces an NMI handler of the application, and a later direct user of
+ *     the Zephyr device gets no callback.  The driver has one instance and also
+ *     takes the NMI for itself, so neither was ever shared safely. */
+#if defined(CONFIG_WDOG_CMSDK_APB)
+static volatile bool _cmsdk_interrupt_only; /* the mode of the last open */
+
+static void _cmsdk_nmi(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(_devs); ++i) {
+		const uintptr_t base = _traits[i].cmsdk_base;
+
+		if (base == 0u || sys_read32(base + CMSDK_MASKINTSTAT) == 0u) continue;
+		/* The driver has a single channel, 0.  In a reset mode it has no
+		 * callback and leaves the interrupt pending; so does this. */
+		if (_cmsdk_interrupt_only) _expiry_trampoline(_devs[i], 0);
+		return;
+	}
+}
+#endif
+
+/* Before anything that can disable or start the watchdog. */
+static void _take_nmi(uint32_t wdt_id)
+{
+#if defined(CONFIG_WDOG_CMSDK_APB)
+	if (_traits[wdt_id].cmsdk_base != 0u) z_arm_nmi_set_handler(_cmsdk_nmi);
+#else
+	ARG_UNUSED(wdt_id);
+#endif
+}
+
+/* While the watchdog is stopped, just before it starts in the new mode. */
+static void _set_nmi_mode(uint32_t wdt_id, bool interrupt_only)
+{
+#if defined(CONFIG_WDOG_CMSDK_APB)
+	if (_traits[wdt_id].cmsdk_base != 0u) _cmsdk_interrupt_only = interrupt_only;
+#else
+	ARG_UNUSED(wdt_id);
+	ARG_UNUSED(interrupt_only);
+#endif
 }
 
 static alp_status_t
@@ -291,6 +339,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	if ((cfg->flags & ALP_WDT_PAUSE_IN_SLEEP) != 0u) opts |= WDT_OPT_PAUSE_IN_SLEEP;
 	if ((cfg->flags & ALP_WDT_PAUSE_HALTED_BY_DEBUG) != 0u) opts |= WDT_OPT_PAUSE_HALTED_BY_DBG;
 	if ((opts & _traits[wdt_id].refused_opts) != 0u) return ALP_ERR_NOSUPPORT;
+	if (interrupt_only) _take_nmi(wdt_id);
 	int channel_id;
 	if (_kept[wdt_id].held) {
 		/* A second channel would be started together with the kept one,
@@ -357,7 +406,8 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 		return _errno_to_alp(channel_id);
 	}
 	st->channel_id = channel_id;
-	int err        = wdt_setup(dev, opts);
+	_set_nmi_mode(wdt_id, interrupt_only);
+	int err = wdt_setup(dev, opts);
 	if (err != 0) {
 		/* The channel is still installed.  Keep it for the next open()
 		 * instead of leaking it -- see _kept[] (#3250). */

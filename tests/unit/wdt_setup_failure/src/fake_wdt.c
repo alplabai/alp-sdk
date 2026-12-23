@@ -69,8 +69,19 @@ bool fake_wdt_irq_pending(const struct fake_wdt *f)
 	return HAS_STATUS(f) && *_maskintstat != 0u;
 }
 
+/* What runs at an NMI.  NULL = the driver's own handler, _cmsdk_isr(). */
+static void (*_nmi_handler)(void);
+
+#ifdef FAKE_WDT_CMSDK
+void z_arm_nmi_set_handler(void (*handler)(void))
+{
+	_nmi_handler = handler;
+}
+#endif
+
 void fake_wdt_reset(struct fake_wdt *f)
 {
+	if (HAS_STATUS(f)) _nmi_handler = NULL;
 	*f = (struct fake_wdt){ .frees_on_failure = f->frees_on_failure, .last_fed = -1 };
 	_set_status(f, 0u);
 	_set_ctrl(f, 0u);
@@ -96,12 +107,26 @@ static void _call_back(struct fake_wdt *f)
 /* wdog_cmsdk_apb_isr() */
 static void _cmsdk_isr(struct fake_wdt *f)
 {
-	f->isr_entries++;
 	if (!fake_wdt_irq_pending(f)) {
 		f->reboots++; /* "NMI received! Rebooting...", sys_reboot(0) */
 	} else {
 		_call_back(f);
 	}
+}
+
+static void _nmi(struct fake_wdt *f)
+{
+	f->isr_entries++;
+	if (_nmi_handler != NULL) {
+		_nmi_handler();
+	} else {
+		_cmsdk_isr(f);
+	}
+}
+
+void fake_wdt_nmi_after_clear(struct fake_wdt *f)
+{
+	_nmi(f);
 }
 
 void fake_wdt_expire(struct fake_wdt *f)
@@ -123,7 +148,7 @@ void fake_wdt_expire(struct fake_wdt *f)
 	f->in_isr = true;
 	for (int n = 0; f->nmi_latched && n < FAKE_WDT_MAX_ENTRIES; n++) {
 		f->nmi_latched = false;
-		_cmsdk_isr(f);
+		_nmi(f);
 		/* The line is still high: the core takes the NMI again. */
 		if (fake_wdt_irq_pending(f)) f->nmi_latched = true;
 	}
