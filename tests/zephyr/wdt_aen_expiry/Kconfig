@@ -44,4 +44,14 @@ config WDT_BENCH_SWALLOW
 	  and l complete with a handler that does not; both fail then, because
 	  they did not test the handler.
 
+config WDT_BENCH_PADDING
+	int "Extra NOP instructions that move the code in steps d and l"
+	default 0
+	range 0 4096
+	help
+	  The fine sweep may miss the moment it looks for, and the same image
+	  then misses it every time.  Another number here places the code after
+	  the NOPs, the SDK's among it, at other addresses, which changes the
+	  timing.  Each NOP takes 2 bytes.
+
 source "Kconfig.zephyr"

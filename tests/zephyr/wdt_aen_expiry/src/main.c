@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 6u
+#define RECORD_VERSION 7u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -85,15 +85,22 @@ struct sweep_edge {
 
 /* One try in detail. */
 struct try_detail {
-	uint32_t op; /* enum sweep */
+	uint32_t op; /* enum sweep; + CHECK_AFTER_BAD for the check after a bad try */
 	uint32_t round;
 	int32_t  offset;    /* asked for */
 	int32_t  ended;     /* reached */
 	uint32_t before;    /* CYCCNT just before the feed or disable, */
 	uint32_t after;     /* and just after it */
 	uint32_t callbacks; /* during the try: about its length in ms */
-	uint32_t counter;   /* at its end: bit 0 = DEMCR.TRCENA, bit 1 = DWT CYCCNTENA */
+	uint32_t counter;   /* at its end: bit 0 = DEMCR.TRCENA, bit 1 = DWT CYCCNTENA; */
+	                    /* bit 2 is always 1: this entry was filled in */
+	uint32_t nmi;       /* CYCCNT at the first NMI of the try, 0 = none.  Earlier than */
+	                    /* `before`: the test was late.  Later than `after`: the feed */
+	                    /* or disable was lost. */
 };
+
+#define CHECK_AFTER_BAD 4u
+#define DETAIL_FILLED   BIT(2)
 
 struct wdt_regs {
 	uint32_t load;
@@ -175,7 +182,7 @@ struct wdt_record {
 	struct try_detail d_outlier;     /* an outlier of the first sweep that has one */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 211u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 213u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -191,10 +198,18 @@ static nmi_handler_t driver_isr;
 
 static bool wait_for_status(bool set);
 
+/* CYCCNT at the first NMI since somebody wrote 0 here. */
+static volatile uint32_t first_nmi;
+
 static void nmi_entry(void)
 {
 	rec.nmi_entries++;
-	if (sys_read32(MASKINTSTAT) == 0u) {
+	/* Read the status first: anything before it would widen the moment in which
+	 * a feed can clear it. */
+	const uint32_t status = sys_read32(MASKINTSTAT);
+
+	if (first_nmi == 0u) first_nmi = DWT->CYCCNT;
+	if (status == 0u) {
 		rec.status_zero++;
 		if (IS_ENABLED(CONFIG_WDT_BENCH_SWALLOW)) return;
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC)) {
@@ -761,15 +776,14 @@ static ALWAYS_INLINE void wait_cycles(uint32_t cycles)
 	}
 }
 
-/* Returns the offset at which the wait really ended, and in `end` that moment.
+/* Returns the offset at which the wait really ended, in `end` that moment, and in
+ * `deadline` the moment at which the watchdog expires if nobody feeds it.
  *
  * Some entries of the chain above cost a cycle more, so it cannot reach every
  * offset.  `shift` spends some cycles before the rest is worked out, and so
  * reaches the same offset through another entry. */
-static ALWAYS_INLINE int32_t wait_for_offset(int32_t   offset,
-                                             bool      fine,
-                                             uint32_t  shift,
-                                             uint32_t *end)
+static ALWAYS_INLINE int32_t
+wait_for_offset(int32_t offset, bool fine, uint32_t shift, uint32_t *end, uint32_t *deadline)
 {
 	uint32_t left;
 
@@ -790,8 +804,9 @@ static ALWAYS_INLINE int32_t wait_for_offset(int32_t   offset,
 	} else {
 		busy_until(start, wait);
 	}
-	*end = DWT->CYCCNT;
-	return (int32_t)(*end - start - left);
+	*end      = DWT->CYCCNT;
+	*deadline = start + left;
+	return (int32_t)(*end - *deadline);
 }
 
 /* The results at one offset; the fine sweep counts at the offset reached. */
@@ -842,14 +857,33 @@ static bool next_expiry_works(alp_wdt_t **wdt)
 		const unsigned int key = irq_lock();
 
 		start_cycle_counter();
+		const uint32_t before = DWT->CYCCNT;
+
 		(void)alp_wdt_feed(*wdt);
+		const uint32_t after     = DWT->CYCCNT;
 		const uint32_t callbacks = rec.callbacks;
 		const uint32_t zero      = rec.status_zero;
 
-		const bool waited = busy_until(DWT->CYCCNT, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
+		first_nmi         = 0u;
+		const bool waited = busy_until(after, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
 		irq_unlock(key);
-		if (waited && cycle_counter_bits() == BIT_MASK(2)) {
+
+		const uint32_t counter = cycle_counter_bits();
+
+		if (waited && counter == BIT_MASK(2)) {
 			return rec.callbacks - callbacks == 1u && rec.status_zero == zero;
+		}
+		if (rec.d_stalls == 0u) {
+			rec.d_stall = (struct try_detail){
+				.op        = rec.d_op + CHECK_AFTER_BAD,
+				.round     = rec.d_round,
+				.offset    = rec.d_offset,
+				.before    = before,
+				.after     = after,
+				.callbacks = rec.callbacks - callbacks,
+				.counter   = counter | DETAIL_FILLED,
+				.nmi       = first_nmi,
+			};
 		}
 	} while (++rec.d_stalls <= MAX_STALLS);
 	return false;
@@ -878,8 +912,12 @@ static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	const uint32_t callbacks = rec.callbacks;
 	const uint32_t zero      = rec.status_zero;
 
-	uint32_t      before;
-	const int32_t ended = wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS, &before);
+	uint32_t before;
+	uint32_t deadline;
+
+	first_nmi = 0u;
+	const int32_t ended =
+	    wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS, &before, &deadline);
 
 	if (feed) {
 		(void)alp_wdt_feed(*wdt);
@@ -887,9 +925,11 @@ static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 		(void)alp_wdt_disable(*wdt);
 	}
 	const uint32_t after = DWT->CYCCNT;
-	/* Let a late NMI arrive.  If the counter stopped anywhere before, this wait
-	 * notices it too. */
-	const bool waited = busy_until(after, 1000u);
+	/* Let a late NMI arrive.  Go on until 1000 cycles after the deadline too: if
+	 * an early feed or disable was lost, the watchdog still expires there.  If
+	 * the counter stopped anywhere before, this wait notices that as well. */
+	const int32_t early  = (int32_t)(deadline - after);
+	const bool    waited = busy_until(after, 1000u + (uint32_t)MAX(early, 0));
 	irq_unlock(key);
 
 	const bool called     = rec.callbacks != callbacks;
@@ -904,10 +944,11 @@ static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 		.before    = before,
 		.after     = after,
 		.callbacks = rec.callbacks - callbacks,
-		.counter   = cycle_counter_bits(),
+		.counter   = cycle_counter_bits() | DETAIL_FILLED,
+		.nmi       = first_nmi,
 	};
 
-	if (!waited || detail.counter != BIT_MASK(2)) {
+	if (!waited || detail.counter != (BIT_MASK(2) | DETAIL_FILLED)) {
 		if (rec.d_stalls++ == 0u) rec.d_stall = detail;
 		if (!feed) {
 			alp_wdt_close(*wdt);
@@ -1072,6 +1113,13 @@ static bool fine_sweep(alp_wdt_t **wdt, enum sweep coarse)
 	return ok && rec.d[op].bad != 0u;
 }
 
+/* Moves the code that comes after it, see the option's help.  Never called with
+ * an effect; the call in race() only keeps the linker from dropping it. */
+static __noinline void padding(void)
+{
+	__asm__ volatile(".rept %c0\n\tnop.n\n\t.endr" : : "i"(CONFIG_WDT_BENCH_PADDING));
+}
+
 static void race(enum step step)
 {
 	/* With the option on, the SDK's handler never sees the NMI in question. */
@@ -1080,6 +1128,7 @@ static void race(enum step step)
 	uint32_t   bad  = 0u;
 	uint32_t   both = 0u;
 
+	padding();
 	begin(step);
 	for (uint32_t op = SWEEP_FEED; op <= SWEEP_DISABLE; op++) {
 		if (!sweep(&wdt, (enum sweep)op, SWEEP_FIRST, SWEEP_LAST, SWEEP_STEP, SWEEP_ROUNDS) ||
