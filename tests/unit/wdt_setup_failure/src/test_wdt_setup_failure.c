@@ -157,3 +157,43 @@ ZTEST(alp_wdt_setup_failure, test_known_refused_flag_never_reaches_the_driver)
 	cfg.flags = ALP_WDT_PAUSE_IN_SLEEP;
 	_open_feed_release(&cfg, 0);
 }
+
+static int _expiries;
+
+static void _count_cb(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(wdt);
+	ARG_UNUSED(user);
+	_expiries++;
+}
+
+/* What the backend does for the CMSDK driver only (issue #3273): refuse a
+ * core reset and a long timeout, and feed when the deadline is missed. */
+ZTEST(alp_wdt_setup_failure, test_cmsdk_rules_do_not_apply_to_other_drivers)
+{
+	for (uint32_t id = 0; id < ARRAY_SIZE(fake_wdts); ++id) {
+		struct fake_wdt *f   = fake_wdts[id];
+		alp_wdt_config_t cfg = ALP_WDT_CONFIG_DEFAULT(id);
+
+		cfg.on_timeout = ALP_WDT_RESET_CPU;
+		cfg.timeout_ms = UINT32_MAX;
+		_open_feed_release(&cfg, 0);
+		zassert_equal(f->timeout.flags, WDT_FLAG_RESET_CPU_CORE);
+		zassert_equal(f->timeout.window.max, UINT32_MAX);
+
+		cfg.on_timeout = ALP_WDT_INTERRUPT_ONLY;
+		cfg.on_expire  = _count_cb;
+		f->last_fed    = -1;
+		_expiries      = 0;
+
+		alp_wdt_t *w = alp_wdt_open(&cfg);
+
+		zassert_not_null(w, "open failed: %d", alp_last_error());
+		fake_wdt_expire(f);
+		zassert_equal(_expiries, 1);
+		alp_wdt_close(w);
+		fake_wdt_expire(f);
+		zassert_equal(_expiries, 1);
+		zassert_equal(f->last_fed, -1, "the application feeds, not the backend");
+	}
+}

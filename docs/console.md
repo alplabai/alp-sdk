@@ -284,6 +284,11 @@ uart:~$ alp reboot
 rebooting...
 ```
 
+> **On E1M-AEN this does not reboot; it hangs the core.** `sys_reboot()` has no
+> effect there and does not return, so the console stops after `rebooting...`
+> until the board is reset or power-cycled (alp-sdk#3273, measured on the M55-HE
+> of an E1M-AEN803).
+
 ---
 
 ## Companion binding {#companion-binding}

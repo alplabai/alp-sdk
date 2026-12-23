@@ -75,7 +75,9 @@ at that address that nothing zeroes at boot. Builds without that node (native_si
 E4/E6) keep it in a `__noinit` cell, which does not survive STOP. The base address is
 bench-verified on the E8 (E1M-AEN803 on an E1M-EVK, RAM-run, 2026-10-09): 4 KiB
 read/write at `0x4902C000..0x4902CFFF`, no alias at +0x800, PDM at `0x4902D000`
-unaffected, contents survive `AIRCR.SYSRESETREQ` and are lost on a cold power cycle.
+unaffected, contents lost on a cold power cycle. (That they were still there after an
+`AIRCR.SYSRESETREQ` says nothing about retention: the request resets nothing on this
+chip, see alp-sdk#3273.)
 It also matches the `Backup_SRAM` memory entry of the E1C, E3, E5 and E7 DFP SVDs
 (the E8 SVD omits its `<memory>` list). The clock gate is `BKRAM_CKEN`
 (`CLKCTL_PER_SLV` `0x4902F000` bit 4, set at cold boot; asserted before every

@@ -12,3 +12,10 @@ project(test_wdt_setup_failure)
 target_sources(app PRIVATE
     src/fake_wdt.c
     ${test_source})
+if(WDT_TEST_CMSDK)
+    target_compile_definitions(app PRIVATE FAKE_WDT_CMSDK)
+    # The fake stands in for this driver and for the NMI it uses, which Kconfig
+    # offers only on Arm.
+    zephyr_compile_definitions(CONFIG_WDOG_CMSDK_APB=1 CONFIG_RUNTIME_NMI=1)
+    target_sources(native_simulator INTERFACE src/host_regs.c)
+endif()
