@@ -74,8 +74,8 @@
  * bit 4 of 0x4902F000.
  * An attempt is written after its post, and gone and misses when a try is
  * missed, so neither moves the tested moment. In a power cycle its contents are
- * lost. It survived this kind of restart in all 26 runs in which it was read,
- * and agreed with the character on the UART.
+ * lost. It survived this kind of restart in all 26 runs in which it was read
+ * with its clock on, and agreed with the character on the UART.
  *
  * Without UART5 the runs of R3 and R5 prove nothing. So first run SILENT and
  * see "SE3273 S1" arrive. If it does not, look over SWD: bench_rec.magic wrong

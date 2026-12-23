@@ -90,8 +90,8 @@ on both M55 cores:
 | none, only the watchdog NMI or the emulated silent mailbox | 3 | no restart, as wanted |
 
 If the interrupted call has posted a request that the SE has not read yet, the
-first attempt returns `-EBUSY` and the restart comes with the next one, 5 s later
-in this test.
+first attempt returns `-EBUSY` and the restart comes with the next one. That was
+5 s later here, because the test waits that long between two attempts.
 
 The SE backends for storage key provisioning, peer-core boot, power, power
 profiles, SoC identity and random numbers turn these results into an
