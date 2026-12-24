@@ -465,8 +465,9 @@ config ALP_SDK_CONSOLE_CMD_REBOOT
 	default y
 	help
 	  Compile the `alp reboot` sub-command (warm reset, UNSAFE only).
-	  On E1M-AEN it does not reboot yet: sys_reboot() hangs the core
-	  there (alp-sdk#3273).
+	  On E1M-AEN it restarts the whole chip, Linux on the A32 included,
+	  with ALP_SDK_ALIF_SE_SYS_REBOOT; without that option it hangs the
+	  core.
 
 config ALP_SDK_CONSOLE_CMD_COMPANION
 	bool "alp companion command (GD32 on V2N / CC3501E on Alif)"

@@ -17,8 +17,9 @@ Target: E1M-AEN803, M55-HE. The M55-HP board builds too; only race_soc_restart h
 there. The program runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
 
 **What it looks for.** At a missed deadline the watchdog raises an NMI. Zephyr's handler
-checks the interrupt status first. If the status is already 0, it calls `sys_reboot()`,
-which hangs the core. Every open through the SDK replaces that handler with one that ignores
+checks the interrupt status first. If the status is already 0, it calls `sys_reboot()`.
+In this program that hangs the core, because it has its own `sys_arch_reboot()`; in a product
+it can restart the whole chip (`CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`). Every open through the SDK replaces that handler with one that ignores
 a status of 0. The program puts its own NMI entry in front of either handler and counts
 every entry with a status of 0.
 

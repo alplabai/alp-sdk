@@ -467,8 +467,22 @@ zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
 
 # Alif Ensemble whole-chip restart request to the Secure Enclave, usable in an
 # NMI (#3273) -- Tier 1.5 glue over hal_alif's protocol headers + ipm_arm_mhuv2.c.
-zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET
-    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+# The watchdog and sys_reboot() use it, each with its own option.
+if(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET OR CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    zephyr_library_sources(
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+endif()
+zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_sys_reboot.c)
+if((CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
+   AND CONFIG_REBOOT AND NOT CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    message(WARNING "sys_reboot() hangs the core in this build, because "
+        "CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT is off. It needs the Secure Enclave "
+        "services (CONFIG_HAS_ALIF_SE_SERVICES) and the main RAM in DTCM (chosen "
+        "zephyr,sram). Ignore this if the program never calls sys_reboot() or has "
+        "its own sys_arch_reboot(). CONFIG_RUNTIME_NMI, which the watchdog needs, "
+        "also switches CONFIG_REBOOT on. See alp-sdk#3273.")
+endif()
 
 # GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
 # the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.

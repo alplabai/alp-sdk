@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * This core's watchdog, under the name it has on E1M-AEN. The test defines the
+ * device; nothing reads the address.
+ */
+/ {
+	test_clk: test-clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <160000000>;
+	};
+
+	test-bus {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		wdog0: watchdog@22220000 {
+			compatible = "arm,cmsdk-watchdog";
+			reg = <0x22220000 0x1000>;
+			clocks = <&test_clk>;
+			status = "okay";
+		};
+	};
+};
