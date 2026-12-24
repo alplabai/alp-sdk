@@ -73,8 +73,32 @@ react at all, one attempt should take about 1.2 s on the M55-HE and 0.5 s on the
 M55-HP. These times were measured with an emulated silent mailbox, not with a
 Secure Enclave that had stopped. A thread that calls it must not go back to
 normal work, because it can take the answer to another thread's SE request, or
-give that request a wrong one. The watchdog and `sys_reboot()` do not use it yet
+give that request a wrong one. `sys_reboot()` does not use it yet
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)).
+
+**The watchdog uses it.** With the same option, a missed deadline of
+`alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
+
+- The watchdog raises an NMI, and the SDK's handler makes the request. It comes
+  through locked interrupts, an endless loop at any thread priority and a fault
+  handler. The interrupted code never runs again.
+- The handler repeats the request until the chip restarts. **This is not a
+  hardware reset.** If the SE does not answer, the chip does not restart: the
+  core stays in the handler until the board is reset or power-cycled.
+- The other M55 core and Linux on the A32 restart too, without a clean shutdown.
+  Data that Linux has not written yet is lost.
+- A feed or a disable that meets the deadline within a few clock cycles counts as
+  in time: the handler returns, and nothing restarts.
+- `alp_wdt_open()` returns `ALP_ERR_NOT_READY` if the mailboxes to the SE are not
+  ready.
+- After `alp_wdt_close()` without `alp_wdt_disable()` the watchdog runs on, and
+  the next missed deadline restarts the chip.
+- The watchdog also counts while a debugger halts the core, so a halt longer than
+  the timeout ends in a restart when the core goes on.
+
+Without the option the core stops in the handler, as before. The watchdog path
+has not been run on a board yet; mode R7 of `tests/zephyr/aen_se_soc_reset` is
+the test. The table below is for the request itself.
 
 Measured on an E1M-AEN803 on 2026-12-23 and 2026-12-24 with `tests/zephyr/aen_se_soc_reset`,
 on both M55 cores:

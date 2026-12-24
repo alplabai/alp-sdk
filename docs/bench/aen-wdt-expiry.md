@@ -6,7 +6,10 @@ These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 **State: two faults were found on the board and are fixed in the SDK. Both fixes have passed on
 the M55-HE of an E1M-AEN803** (2026-12-23): every run gave the expected values, race and
 race_soc three times each, after a fault in this program was corrected. Nothing else has been run: not the M55-HP, and no other module.
-The watchdog still does not reset the chip; that is not part of these fixes.
+The watchdog hardware does not reset the chip; that is not part of these fixes. The restart
+through the Secure Enclave (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`) is tested by mode R7 of
+`tests/zephyr/aen_se_soc_reset`, and here only by the run race_soc_restart, which has not been
+run yet.
 
 Target: E1M-AEN803, M55-HE. The M55-HP board builds too, but has not been run. The program
 runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
@@ -143,6 +146,7 @@ tan build --sdk-root <alp-sdk> --project "$T" \
 | fast | `CONFIG_WDT_BENCH_FAST=y` (default) | a, b, c, e, h | about 80 s |
 | race | `CONFIG_WDT_BENCH_RACE=y` | d | about 70 s |
 | race_soc | `CONFIG_WDT_BENCH_RACE_SOC=y` | l | about 70 s |
+| race_soc_restart | race_soc and `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` | l | about 70 s |
 | stopped | `CONFIG_WDT_BENCH_STOPPED=y` | j | about 3 s |
 | slow | `CONFIG_WDT_BENCH_SLOW=y` | f | about 95 s |
 | driver | `CONFIG_WDT_BENCH_DRIVER=y` | k | about 3 s |
@@ -326,6 +330,12 @@ clears each one and counts it as a callback. Only the NMIs with a status of 0 re
 SDK's handler. What the SDK does at a deadline that is really missed in this mode is not
 tested here: it leaves the interrupt pending, as Zephyr's driver does, and the core stays in
 the handler as in control. The unit test covers that.
+
+**Race_soc_restart run.** The same with the restart through the Secure Enclave built in, and
+the same expected values. A feed or a disable at the moment of the deadline was in time, so
+the chip must not restart. If it does restart, or the record is gone, the handler took one of
+those NMIs for a missed deadline: a fail. **Shut Linux down first.** A deadline that is really
+missed is again cleared by the program, so this run never asks for a restart on purpose.
 
 **Steps j and k.** Step j makes one callback that lasts four periods, and counts the
 callbacks after it. It does that after an open, and again after a disable, a close and a

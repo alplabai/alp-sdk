@@ -22,6 +22,22 @@
  *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
  *   MODE_EAGAIN      (R5)  G  posts and does not wait         in ph. 5 @ D
  *   MODE_SYS_REBOOT  (R6)  R  sys_reboot(), sys_arch_reboot() yes      0 4
+ *   MODE_ALP_WDT     (R7)     alp_wdt_open(), ALP_WDT_RESET_SOC, feeds stop:
+ *     WDT_CASE_LOOP        l  endless loop                    yes      !
+ *     WDT_CASE_LOCKED      i  the same over irq_lock()        yes      !
+ *     WDT_CASE_PRIORITY    p  thread with higher priority     yes      !
+ *     WDT_CASE_SE_CALL     s  another thread makes SE calls   yes      !
+ *     WDT_CASE_FAULT       f  core in the fault handler       yes      !
+ *
+ * R7 is the whole path of a product: only the public API, and the SDK's own NMI
+ * handler makes the request. It feeds for five periods, then prints
+ * "SE3273 <letter>2 d0" and stops. '!' is printed as the NMI starts, so it has
+ * to come CONFIG_BENCH_WDT_TIMEOUT_MS after that line. The time from '!' to the
+ * first boot message is the time from the deadline to the restart, boot code
+ * included. FAIL: a restart before the line, or none within 10 s after '!'. The
+ * kept record has phase 3 and no attempts: the SDK's handler does not go through
+ * the recording mailboxes. A feed exactly at the deadline is tested by
+ * tests/zephyr/wdt_aen_expiry (race_soc_restart).
  *
  * PASS for "yes": the WHOLE chip restarts. The other M55 AND the A32 boot again;
  * a restart of this core alone is a fail. Control: watch it for 60 s; nothing
@@ -125,6 +141,9 @@
 #include <zephyr/sys/sys_io.h>
 
 #include <cmsis_core.h>
+
+#include <alp/peripheral.h>
+#include <alp/wdt.h>
 
 #include <ipm_arm_mhuv2.h>
 #include <se_service.h>
@@ -735,6 +754,131 @@ void sys_arch_reboot(int type)
 	request_until_restart();
 }
 
+/* ---- R7: the public watchdog API ---- */
+
+/* Set by run_alp_wdt(): mark the missed deadline before the SDK handles it. */
+static bool alp_wdt_opened;
+
+static void (*sdk_nmi_handler)(void);
+
+static void nmi_entry(void)
+{
+	/* The status register wdt_cmsdk_apb checks; 0 is not a missed deadline. */
+	if (alp_wdt_opened && sys_read32(DT_REG_ADDR(DT_NODELABEL(wdog0)) + 0x14U) != 0U) {
+		KEPT->phase = PHASE_NMI;
+		barrier_dsync_fence_full();
+		put_char('!');
+	}
+	sdk_nmi_handler();
+}
+
+void __real_z_arm_nmi_set_handler(void (*handler)(void));
+void __wrap_z_arm_nmi_set_handler(void (*handler)(void));
+
+void __wrap_z_arm_nmi_set_handler(void (*handler)(void))
+{
+	sdk_nmi_handler = handler;
+	__real_z_arm_nmi_set_handler(nmi_entry);
+}
+
+/* Case f: stay in the fault handler, as a product without its own handler does. */
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+	ARG_UNUSED(reason);
+	ARG_UNUSED(esf);
+	for (;;) {
+	}
+}
+
+static void hog(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	marker(PHASE_ARMED);
+	for (;;) {
+	}
+}
+
+static void se_caller(void *a, void *b, void *c)
+{
+	static uint8_t rnd[256];
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	for (;;) {
+		bench_rec.se_last_ret = se_service_get_rnd_num(rnd, sizeof(rnd));
+		bench_rec.se_calls++;
+	}
+}
+
+static K_THREAD_STACK_DEFINE(other_stack, 2048);
+static struct k_thread other_thread;
+
+static void start_other(k_thread_entry_t entry, int prio)
+{
+	(void)k_thread_create(&other_thread,
+	                      other_stack,
+	                      K_THREAD_STACK_SIZEOF(other_stack),
+	                      entry,
+	                      NULL,
+	                      NULL,
+	                      NULL,
+	                      prio,
+	                      0,
+	                      K_NO_WAIT);
+}
+
+static FUNC_NORETURN void run_alp_wdt(void)
+{
+	const uint32_t pause_ms = CONFIG_BENCH_WDT_TIMEOUT_MS / 4;
+	alp_wdt_t     *wdt      = alp_wdt_open(&(alp_wdt_config_t){
+	    .wdt_id     = 0U,
+	    .timeout_ms = CONFIG_BENCH_WDT_TIMEOUT_MS,
+	    .on_timeout = ALP_WDT_RESET_SOC,
+	});
+
+	if (wdt == NULL) {
+		bench_rec.last_ret = (int32_t)alp_last_error();
+		printk("R7: FAIL, the open failed: %d\n", bench_rec.last_ret);
+		marker(PHASE_ERROR);
+		finish(PHASE_ERROR);
+	}
+	alp_wdt_opened = true;
+
+	/* Five periods with feeds: no restart. */
+	for (int i = 0; i < 20; i++) {
+		(void)alp_wdt_feed(wdt);
+		k_msleep(pause_ms);
+	}
+
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_PRIORITY)) {
+		/* Preempts this thread at once. */
+		(void)alp_wdt_feed(wdt);
+		start_other(hog, K_HIGHEST_APPLICATION_THREAD_PRIO);
+		for (;;) {
+			(void)alp_wdt_feed(wdt);
+			k_msleep(pause_ms);
+		}
+	}
+
+	marker(PHASE_ARMED);
+	(void)alp_wdt_feed(wdt); /* the last one */
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_SE_CALL)) {
+		start_other(se_caller, K_LOWEST_APPLICATION_THREAD_PRIO - 1);
+		k_sleep(K_FOREVER);
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_FAULT)) {
+		__builtin_trap();
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)) {
+		(void)irq_lock();
+	}
+	for (;;) {
+	}
+}
+
 /* ---- R4 ---- */
 
 /*
@@ -834,6 +978,11 @@ static char mode_letter(void)
 	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY) ? 'd'
 	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)          ? 'G'
 	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)      ? 'R'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOOP)        ? 'l'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)      ? 'i'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_PRIORITY)    ? 'p'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_SE_CALL)     ? 's'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_FAULT)       ? 'f'
 	                                                       : 'S';
 }
 
@@ -862,6 +1011,8 @@ int main(void)
 	} else if (IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)) {
 		marker(PHASE_SYS_REBOOT);
 		sys_reboot(SYS_REBOOT_COLD);
+	} else if (IS_ENABLED(CONFIG_BENCH_MODE_ALP_WDT)) {
+		run_alp_wdt();
 	} else {
 		run_nmi();
 	}

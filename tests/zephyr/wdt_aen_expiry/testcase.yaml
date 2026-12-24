@@ -22,6 +22,11 @@ tests:
   alp_sdk.wdt.aen_expiry.race_soc:
     extra_configs:
       - CONFIG_WDT_BENCH_RACE_SOC=y
+  # The same with the restart built in: a feed in time must not restart the chip.
+  alp_sdk.wdt.aen_expiry.race_soc_restart:
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE_SOC=y
+      - CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y
   alp_sdk.wdt.aen_expiry.slow:
     extra_configs:
       - CONFIG_WDT_BENCH_SLOW=y

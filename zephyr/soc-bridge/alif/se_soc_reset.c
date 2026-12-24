@@ -47,6 +47,7 @@
  *    since its interrupt cannot run, and could keep the SE from going on.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/cache.h>
@@ -121,9 +122,15 @@ int alp_se_soc_reset_try_on(const struct device *send_dev, const struct device *
 	return ret;
 }
 
+#define SEND_DEV DEVICE_DT_GET(DT_PHANDLE(DT_NODELABEL(se_service), mhuv2_send_node))
+#define RECV_DEV DEVICE_DT_GET(DT_PHANDLE(DT_NODELABEL(se_service), mhuv2_recv_node))
+
 int alp_se_soc_reset_try(void)
 {
-	return alp_se_soc_reset_try_on(
-		DEVICE_DT_GET(DT_PHANDLE(DT_NODELABEL(se_service), mhuv2_send_node)),
-		DEVICE_DT_GET(DT_PHANDLE(DT_NODELABEL(se_service), mhuv2_recv_node)));
+	return alp_se_soc_reset_try_on(SEND_DEV, RECV_DEV);
+}
+
+bool alp_se_soc_reset_ready(void)
+{
+	return device_is_ready(SEND_DEV) && device_is_ready(RECV_DEV);
 }

@@ -377,6 +377,7 @@ ZTEST(alp_wdt_cmsdk, test_a_failed_open_leaves_the_nmi_alone)
 	}
 }
 
+#ifndef CONFIG_ALP_SDK_ALIF_SE_SOC_RESET /* with it: test_wdt_se_reset.c */
 /* A reset mode must not get the clearing of ALP_WDT_INTERRUPT_ONLY, also when
  * the SDK's handler is still installed from an earlier open. */
 ZTEST(alp_wdt_cmsdk, test_reset_mode_does_not_clear_the_interrupt)
@@ -410,6 +411,7 @@ ZTEST(alp_wdt_cmsdk, test_reset_mode_does_not_clear_the_interrupt)
 	zassert_equal(_expiries, 0);
 	zassert_equal(f->reboots, 0);
 }
+#endif
 
 /* Between the start of the watchdog and the end of the open: first on a fresh
  * device, then on a reopen. */

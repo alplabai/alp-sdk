@@ -65,13 +65,23 @@ extern "C" {
 
 /** What happens when the watchdog fires.
  *
- *  @warning On E1M-AEN the watchdog does not reset anything yet
- *           (alp-sdk#3273).  With @ref ALP_WDT_RESET_SOC a missed deadline
- *           stops the core in the watchdog's interrupt handler, where it
- *           stays until the board is reset or power-cycled.  Do not rely on
- *           it for recovery.  @ref ALP_WDT_RESET_CPU is refused there. */
+ *  @warning On E1M-AEN the watchdog hardware does not reset anything.  What
+ *           @ref ALP_WDT_RESET_SOC does at a missed deadline depends on
+ *           `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET` (default `n`, alp-sdk#3273):
+ *             - `y`: the watchdog's interrupt handler asks the Secure Enclave
+ *               to restart the chip, and repeats that until it does.  The
+ *               WHOLE chip restarts, without a clean shutdown: this core, the
+ *               other M55 core and Linux on the A32.  The interrupted code
+ *               never runs again.  This is not a hardware reset: if the Secure
+ *               Enclave does not answer, the chip does not restart, and the
+ *               core stays in the handler until the board is reset or
+ *               power-cycled.
+ *             - `n`: the core stops in the handler, until the board is reset
+ *               or power-cycled.  Do not rely on it for recovery.
+ *           The watchdog also counts while a debugger halts the core.
+ *           @ref ALP_WDT_RESET_CPU is refused there. */
 typedef enum {
-	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default); no reset yet on E1M-AEN. */
+	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default); see the warning for E1M-AEN. */
 	ALP_WDT_RESET_CPU      = 1, /**< Core reset only — peripherals keep state. */
 	ALP_WDT_INTERRUPT_ONLY = 2  /**< Generate an IRQ; no reset. */
 } alp_wdt_action_t;
@@ -250,7 +260,10 @@ typedef struct {
  *             retry with the first values; @c flags, @c on_expire and
  *             @c user may change);
  *           @ref ALP_ERR_NOT_READY (the underlying device isn't
- *             ready);
+ *             ready; or, on E1M-AEN with
+ *             `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` and
+ *             @ref ALP_WDT_RESET_SOC, the mailboxes to the Secure Enclave
+ *             are not, so a missed deadline could not restart the chip);
  *           @ref ALP_ERR_NOSUPPORT (the backend cannot honour
  *             @c on_timeout -- e.g. the Yocto backend rejects
  *             INTERRUPT_ONLY, which the Linux watchdog ABI has no way
@@ -315,8 +328,8 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  *   - Zephyr: Zephyr also has no per-channel *uninstall*, so a
  *     caller that stops feeding after close() still gets @ref
  *     ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU (the hardware reset
- *     needs no live handle to fire; on E1M-AEN the core stops instead,
- *     see @ref alp_wdt_action_t).  @ref ALP_WDT_INTERRUPT_ONLY asks
+ *     needs no live handle to fire; on E1M-AEN the SDK's interrupt
+ *     handler acts instead, see @ref alp_wdt_action_t).  @ref ALP_WDT_INTERRUPT_ONLY asks
  *     the driver for no reset at all (`WDT_FLAG_RESET_NONE`); close()
  *     additionally unregisters the ISR trampoline's owner before
  *     returning, so a deadline that fires after close() no longer

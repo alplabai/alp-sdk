@@ -30,6 +30,31 @@ config BENCH_MODE_EAGAIN
 config BENCH_MODE_SYS_REBOOT
 	bool "R6: request from sys_arch_reboot(), called by sys_reboot()"
 
+config BENCH_MODE_ALP_WDT
+	bool "R7: missed deadline of alp_wdt_open() with ALP_WDT_RESET_SOC"
+
+endchoice
+
+choice BENCH_WDT_CASE
+	prompt "Why the watchdog is not fed any more"
+	default BENCH_WDT_CASE_LOOP
+	depends on BENCH_MODE_ALP_WDT
+
+config BENCH_WDT_CASE_LOOP
+	bool "l: the feeding thread is in an endless loop"
+
+config BENCH_WDT_CASE_LOCKED
+	bool "i: the same with interrupts locked"
+
+config BENCH_WDT_CASE_PRIORITY
+	bool "p: a thread with a higher priority is in an endless loop"
+
+config BENCH_WDT_CASE_SE_CALL
+	bool "s: another thread makes SE calls all the time"
+
+config BENCH_WDT_CASE_FAULT
+	bool "f: a fault; the core stays in the fault handler"
+
 endchoice
 
 choice BENCH_SE_STATE
