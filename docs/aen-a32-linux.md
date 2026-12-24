@@ -88,7 +88,7 @@ page tables and data start at the bottom of that range.
 - **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
   `board.yaml` only leaves the A32 out of your build. A Linux that is already
   in MRAM still starts at every reset, until a boot package that does not list
-  it replaces the current one (see [Flash](#flash)).
+  it replaces the current one (see the section "Flash" below).
 - **No memory is set aside for an M55 camera.** The vendor device tree asks
   for a 3 MiB camera buffer at `0x02000000`, where the kernel lives. Linux
   prints this at boot and keeps using the memory:
