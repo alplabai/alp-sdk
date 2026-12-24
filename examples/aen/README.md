@@ -95,6 +95,9 @@ tan flash --project examples/aen/aen-npu-inference-alp-u55 --core m55_hp \
   --setools-dir <setools> --confirm --atoc-unqueryable
 ```
 
+For the M55-HE (`aen-npu-inference-alp` runs only there), use the board
+`alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `--core m55_he` in all commands.
+
 **This write replaces the whole boot table (ATOC):** entries for Linux or the other M55 core are
 removed. The output, with one `RESULT` line, is not on a serial port. It is in RAM, in
 `ram_console_buf` (2048 bytes): get its address from `zephyr/zephyr.elf` with `arm-zephyr-eabi-nm`,

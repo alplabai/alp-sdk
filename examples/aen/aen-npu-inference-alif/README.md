@@ -109,9 +109,10 @@ ethosu_wait(): Inference finished successfully
 RESULT PASS
 ```
 
-If Linux runs on the Cortex-A32, stop it first and use tan 0.9.0 or later: this
-example writes to SRAM0, which Linux uses too, and an older tan resets the target
-when it loads the image. See
+Linux must not be in the board's boot list: this example uses SRAM0, which Linux
+uses too, and `tan flash --ram` (tan 0.9.0 or later) refuses the image as long as
+Linux is in the list, also when Linux is stopped. Flash a boot package without
+Linux, restart the board and try again. See
 [On-chip SRAM belongs to Linux](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-linux).
 
 The other way: without `EXTRA_CONF_FILE`, the same text goes to UART5

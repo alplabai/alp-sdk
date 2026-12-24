@@ -112,7 +112,9 @@ tan build --project examples/aen/aen-npu-inference-person-mram \
 
 The text is then in `ram_console_buf` (16384 bytes), and not on UART5. The image
 still runs from MRAM, so flash it in the same way; `tan flash --ram` refuses it.
-`scripts/bench/aen/reread.sh <build-dir>` reads the buffer. Expected:
+To read it, get the address of `ram_console_buf` from `zephyr/zephyr.elf` with
+`arm-zephyr-eabi-nm`, then run `tan probe read <address> 256 --core m55_he`. That
+gives the first 1024 bytes as 32-bit words. Expected:
 
 ```
 === aen-npu-inference-person-mram (matched runtime, MRAM slot0) ===

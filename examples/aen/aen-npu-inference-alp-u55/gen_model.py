@@ -1,11 +1,12 @@
 # Copyright (c) 2026 Alp Lab AB
 # SPDX-License-Identifier: Apache-2.0
 #
-# Model-gen step for aen-npu-inference-alif -- the MATCHED-RUNTIME variant of
-# aen-npu-inference.
+# Model-gen step for aen-npu-inference-alp-u55 -- the Ethos-U55 variant of
+# aen-npu-inference-alp.
 #
-# Vela-compiles an int8 .tflite for the AEN801's Ethos-U85 (256-MAC) USING THE
-# ALIF SYSTEM-CONFIG, and emits a C header (model.h) that embeds the
+# Vela-compiles an int8 .tflite for the Ethos-U55 of the core that runs the app
+# (128-MAC on the M55-HE, 256-MAC on the M55-HP), with the Alif system-config
+# when AEN_NPU_VELA_CONFIG is supplied, and emits a C header (model.h) that embeds the
 # *_vela.tflite as a byte array plus the tensor-arena placement attributes.
 #
 # WHAT ACTUALLY FIXES ethosu_invoke=1 (measured 2026-07-28 on the U85 siblings):
