@@ -50,6 +50,42 @@ tan build --project examples/aen/aen-power-stop \
 `aen-mcuboot-smoke` is the exception: it needs sysbuild, which `tan build --board <target>` cannot
 start, so it builds with `west build --sysbuild`.
 
+### Alif Vela config for the NPU examples
+
+The NPU examples compile their model with Arm's Vela
+(`pip install ethos-u-vela==5.2.0`, the version alp-sdk pins). Vela needs a description of the chip's
+memory to do that well. Alif publishes one for the Ensemble chips: `ensemble_vela.ini`, in
+[`alifsemi/sdk-alif`](https://github.com/alifsemi/sdk-alif/blob/fd265af626cee512b12780981407c25763a3bf76/samples/modules/executorch/ensemble_vela.ini).
+alp-sdk does not copy the file; its terms are in that repository. Download it from the root of
+your alp-sdk checkout (git ignores it there):
+
+```sh
+curl -fLo ensemble_vela.ini https://raw.githubusercontent.com/alifsemi/sdk-alif/fd265af626cee512b12780981407c25763a3bf76/samples/modules/executorch/ensemble_vela.ini
+```
+
+The command is the same on Linux and Windows; in PowerShell, write `curl.exe` instead of `curl`.
+Then add the file to the build with its absolute path:
+
+```sh
+tan build --project examples/aen/aen-npu-inference \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+```
+
+Each example selects its own sections of the file, so you do not have to set them:
+
+| Example | System config | Memory mode |
+|---|---|---|
+| `aen-npu-inference`, `-alif`, `-person-mram`, `-alp`, `aen-inference-energy`, `aen-inference-latency` (Ethos-U85) | `Ethos_U85_SRAM_Only` | `Sram_Only` |
+| `aen-npu-inference-alp-u55` on the M55-HE (Ethos-U55, 128-MAC) | `RTSS_HE_SRAM_Only` | `Sram_Only` |
+| `aen-npu-inference-alp-u55` on the M55-HP (Ethos-U55, 256-MAC) | `RTSS_HP_SRAM_Only` | `Sram_Only` |
+
+**Without the file** the examples still build. Vela then uses its built-in default, which describes
+a different memory layout, so the commands it makes for the NPU can differ.
+
+The bench results in these examples are older than this download link. It is not recorded that
+they were made with this version of the file.
+
 ### Flagship + system
 
 | Directory                                          | What it shows                                                                |

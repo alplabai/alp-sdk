@@ -20,11 +20,11 @@
 # The model-gen step (gen_model.py) runs vela from .venv-vela and writes
 # model.h into the build tree, so the source tree carries no generated blob.
 #
-# LICENSING (alp-sdk doctrine): the Alif Vela system-config (ensemble_vela.ini)
-# is ALIF PROPRIETARY and is NOT vendored / redistributed by alp-sdk.  It is
-# injected at build time from alp-sdk-internal via -DAEN_NPU_VELA_CONFIG=<path>
-# (default empty -> Vela's built-in system-config, which does NOT match the
-# bench-validated E8 RTSS-HE runtime).
+# VELA CONFIG: Alif publishes its Vela system-config (ensemble_vela.ini) in
+# github.com/alifsemi/sdk-alif.  alp-sdk does not copy it; its terms are in that
+# repository.  Download it (command: ../README.md, "Alif Vela config for the NPU
+# examples") and pass -DAEN_NPU_VELA_CONFIG=<path>.  Default empty -> Vela's
+# built-in system-config, which gives a different command stream.
 #
 # The ethosu_invoke=1 fix itself is alp-sdk's AEN Ethos-U backend
 # (src/backends/inference/ethos_u_aen.cpp, CONFIG_ALP_SDK_INFERENCE_BACKEND_
@@ -32,9 +32,8 @@
 # ethosu_config_select overrides.  Measured 2026-07-28: the Vela
 # --memory-mode/--system-config flags are NOT that fix by themselves (a
 # byte-identical Vela blob to the aen-npu-inference-alif sibling still
-# returned invoke=1 without the overrides); they only make the compiled
-# command stream match the bench-validated Alif system-config when
-# AEN_NPU_VELA_CONFIG is supplied.
+# returned invoke=1 without the overrides); they only make Vela
+# compile for the Alif system-config when AEN_NPU_VELA_CONFIG is supplied.
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -71,16 +70,16 @@ set(AEN_NPU_MODEL  "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/fixtures/models/t
 set(AEN_NPU_MODEL_NAME "tiny_int8_fixture"
     CACHE STRING   "Embedded model identity string")
 
-# ALIF PROPRIETARY Vela config -- NOT redistributed by alp-sdk.  Obtain it from
-# alp-sdk-internal and pass it via -DAEN_NPU_VELA_CONFIG=<path>/ensemble_vela.ini.
-# When unset, Vela uses its built-in system-config (does NOT match the bench).
+# Alif's Vela config, published in github.com/alifsemi/sdk-alif (download command:
+# ../README.md).  Pass it via -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
+# When unset, Vela uses its built-in system-config.
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Path to the Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 if(NOT AEN_NPU_VELA_CONFIG)
 	message(WARNING
 		"aen-npu-inference: AEN_NPU_VELA_CONFIG unset -- Vela will use its built-in "
-		"system-config and the emitted command stream will NOT match the "
-		"bench-validated E8 runtime.  Pass -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/ensemble_vela.ini.")
+		"system-config, not the one for the Alif Ensemble.  Download ensemble_vela.ini "
+		"(examples/aen/README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.")
 endif()
 set(AEN_NPU_SYSTEM_CONFIG "Ethos_U85_SRAM_Only"
     CACHE STRING   "Vela --system-config (HE core, single SRAM region)")
@@ -91,7 +90,7 @@ set(AEN_NPU_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/model-gen")
 set(AEN_NPU_MODEL_H "${AEN_NPU_GEN_DIR}/model.h")
 
 # Common gen_model.py args (the Vela --config is appended only when the
-# Alif-proprietary .ini is supplied, so an unset config omits the flag).
+# Alif .ini is supplied, so an unset config omits the flag).
 set(_gen_args
 	--vela       ${AEN_NPU_VELA}
 	--accel      ${AEN_NPU_ACCEL}
@@ -100,8 +99,8 @@ set(_gen_args
 	--build-dir  ${AEN_NPU_GEN_DIR}
 	--out        ${AEN_NPU_MODEL_H}
 )
-# --system-config/--memory-mode name sections that live ONLY in the Alif
-# proprietary ensemble_vela.ini -- pass them ONLY when that config is
+# --system-config/--memory-mode name sections that live ONLY in
+# Alif's ensemble_vela.ini -- pass them ONLY when that config is
 # supplied, else Vela errors "Section ... not found" against its built-in
 # vela.ini (matches the aen-npu-inference-alif sibling's pattern).
 if(AEN_NPU_VELA_CONFIG)

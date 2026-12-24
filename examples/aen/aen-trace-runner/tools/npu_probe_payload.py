@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--frames", default="/tmp/tr-npu-frames")
     ap.add_argument("--out", required=True)
     ap.add_argument("--vela", default=os.path.join(os.path.dirname(sys.executable), "vela"))
-    ap.add_argument("--vela-config", required=True, help="Alif ensemble_vela.ini (not redistributed)")
+    ap.add_argument("--vela-config", required=True, help="Alif's ensemble_vela.ini (download: examples/aen/README.md)")
     ap.add_argument("--accel", default="ethos-u55-256")
     ap.add_argument("--system-config", default="RTSS_HP_SRAM_MRAM")
     ap.add_argument("--memory-mode", default="Shared_Sram")

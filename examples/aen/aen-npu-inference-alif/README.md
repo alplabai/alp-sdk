@@ -48,11 +48,12 @@ No `board.yaml`: build as described in [Build without a `board.yaml`](../README.
 ```sh
 tan build --project examples/aen/aen-npu-inference-alif \
   --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
-# the bench-validated runtime also needs the Alif Vela config:
+# to compile the model with Alif's Vela config, add:
 #   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
-# Alif publishes the file in https://github.com/alifsemi/sdk-alif,
-# as samples/modules/executorch/ensemble_vela.ini
 ```
+
+Alif publishes `ensemble_vela.ini`; the download command is in
+[Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
 
 Or with `west build`:
 
@@ -63,7 +64,7 @@ west build -p always \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
   -DAEN_NPU_VELA=<venv>/bin/vela \
-  -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
+  -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
 
 `-D` cache overrides (see `CMakeLists.txt` for defaults):
@@ -71,7 +72,7 @@ west build -p always \
 | Var | Purpose |
 | --- | --- |
 | `AEN_NPU_VELA` | Vela executable (default: `vela` on `PATH`). |
-| `AEN_NPU_VELA_CONFIG` | **Alif-proprietary** `ensemble_vela.ini` — see *Licensing*. |
+| `AEN_NPU_VELA_CONFIG` | Absolute path of Alif's `ensemble_vela.ini` (default: unset). |
 | `AEN_NPU_MODEL` | Input `.tflite` (default: the repo `tiny_int8.tflite` fixture). |
 | `AEN_NPU_ACCEL` / `AEN_NPU_SYSTEM_CONFIG` / `AEN_NPU_MEMORY_MODE` | Vela target (`ethos-u85-256` / `Ethos_U85_SRAM_Only` / `Sram_Only`). |
 
@@ -107,7 +108,7 @@ path instead — see the MRAM-resident variant.
 
 - `ethosu_utils/inference_process.{cpp,hpp}` — **Apache-2.0 (Arm)**, vendored
   Tier-2 with the provenance header intact.
-- `ensemble_vela.ini` — **Alif-proprietary**, *not* redistributed by alp-sdk.
-  Obtain it from **alp-sdk-internal** and pass it via `-DAEN_NPU_VELA_CONFIG`.
-  Without it, Vela uses its built-in system-config and the emitted command
-  stream will **not** match the bench-validated E8 runtime.
+- `ensemble_vela.ini` — published by Alif in
+  [`alifsemi/sdk-alif`](https://github.com/alifsemi/sdk-alif). alp-sdk does not
+  copy it; its terms are in that repository. Without it, Vela uses its built-in
+  system-config, which gives a different command stream.

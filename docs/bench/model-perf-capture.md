@@ -42,7 +42,8 @@ const-region question, is now settled — see below, not a blocker.)
 
    A vendor-tuned `System_Config` (e.g. Alif's `ensemble_vela.ini`,
    named per SoC by `npu_toolchain.vela.vendor_config_filename`) is
-   proprietary and alp-sdk does not redistribute it. A capture run
+   published by the vendor and alp-sdk does not copy it; the download command
+   for Alif's is in [`examples/aen/README.md`](../../examples/aen/README.md#alif-vela-config-for-the-npu-examples). A capture run
    on one points `scripts/alp_model/build.py`'s `.alpmodel` pipeline
    at it via the `ALP_VELA_CONFIG` environment variable -- never a
    `board.yaml` field, since where the file lives on a bench host is

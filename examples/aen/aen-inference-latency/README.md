@@ -63,7 +63,9 @@ model up to roughly 170 KB fits; the model is rodata in ITCM and is staged to SR
 boot). The console is the RAM console (`ram_console_buf`, 8 KiB, DTCM), read over SWD.
 
 No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
-Without the two `-D` options you get the tiny fixture.
+Without the two `-D` options you get the tiny fixture. To compile the model with Alif's Vela
+config, add `-D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini`; the download command is in
+[Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
 
 ```sh
 tan build --project examples/aen/aen-inference-latency \

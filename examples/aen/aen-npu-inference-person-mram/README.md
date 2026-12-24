@@ -47,11 +47,12 @@ No `board.yaml`: build as described in [Build without a `board.yaml`](../README.
 ```sh
 tan build --project examples/aen/aen-npu-inference-person-mram \
   --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
-# the bench-validated runtime also needs the Alif Vela config:
+# to compile the model with Alif's Vela config, add:
 #   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
-# Alif publishes the file in https://github.com/alifsemi/sdk-alif,
-# as samples/modules/executorch/ensemble_vela.ini
 ```
+
+Alif publishes `ensemble_vela.ini`; the download command is in
+[Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
 
 Or with `west build`:
 
@@ -62,14 +63,13 @@ west build -p always \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
   -DAEN_NPU_VELA=<venv>/bin/vela \
-  -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
+  -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
 
 `AEN_NPU_MODEL` defaults to `person_detect.tflite` from the tflite-micro module
 (`${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/...`); `AEN_NPU_INPUT_BYTES` defaults to 9216
 (96×96×1). `gen_model.py` re-Vela's the model at configure time → `model.h`. See
-`aen-npu-inference-alif/README.md` for the full `-D` table and licensing
-(`ensemble_vela.ini` is Alif-proprietary, **alp-sdk-internal** only).
+`aen-npu-inference-alif/README.md` for the full `-D` table and licensing.
 
 ### Mixed NPU/CPU models
 

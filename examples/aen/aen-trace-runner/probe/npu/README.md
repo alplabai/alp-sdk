@@ -45,10 +45,11 @@ python3 -m venv .venv && .venv/bin/pip install ai-edge-litert ethos-u-vela numpy
 PYTHONPATH=.venv/flatc/gen .venv/bin/python tools/movenet_cut.py \
   /tmp/tr-npu-models/movenet_lightning_int8.tflite /tmp/tr-npu-models/movenet_cut.tflite
 # 1. frames (writes /tmp/tr-npu-frames/frame_{stand,crouch}.npy), then the payload
+#    ensemble_vela.ini: download command in examples/aen/README.md, "Alif Vela config for the NPU examples"
 .venv/bin/python tools/npu_body_proto.py --header /tmp/tr-npu-clip.h --vectors /tmp/tr-npu-vec
 .venv/bin/python tools/npu_probe_payload.py --cut /tmp/tr-npu-models/movenet_cut.tflite \
   --out /tmp/tr-npu-probe/payload.bin \
-  --vela-config <Alif sdk-alif>/samples/modules/executorch/ensemble_vela.ini
+  --vela-config <path>/ensemble_vela.ini
 # 2. the HP image (ITCM, 0x50000000); no board.yaml, see the note under this block
 tan build --project probe/npu --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
 # 3. the probe ATOC, in a PRIVATE SETOOLS copy (app-gen-toc rewrites build/)
