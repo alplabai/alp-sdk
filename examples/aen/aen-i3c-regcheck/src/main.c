@@ -21,7 +21,8 @@
  * produces ZERO bytes on UART5 (confirmed on hardware where UART5 capture
  * is otherwise proven working; the core reached arch_cpu_idle with
  * IPSR=0, i.e. it ran fine and the output simply did not route).  For a
- * RAM-run, layer the RAM console on WITHOUT editing this app:
+ * RAM-run, layer the RAM console on WITHOUT editing this app (from the
+ * checkout root):
  *
  *     west build ... -- -DEXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf;$PWD/scripts/bench/aen/aen-flowc-itcm.conf"
  *
