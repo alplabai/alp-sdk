@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The nodes se_soc_reset.c looks up. The test defines a fake IPM device on
+ * each mailbox node; dtcm only satisfies the "main RAM is DTCM" build check.
+ */
+/ {
+	chosen {
+		zephyr,sram = &dtcm;
+	};
+
+	dtcm: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 0x40000>;
+	};
+
+	fake_tx: fake-tx {
+	};
+
+	fake_rx: fake-rx {
+	};
+
+	se_service: se_service {
+		compatible = "alif,secure-enclave-services";
+		mhuv2-send-node = <&fake_tx>;
+		mhuv2-recv-node = <&fake_rx>;
+	};
+};

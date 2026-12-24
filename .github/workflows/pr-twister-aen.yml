@@ -9,7 +9,8 @@
 # real-board scenario out of that job, so without this one a break in a
 # customer build of an example shows up on the bench, not on the pull request.
 #
-# What it builds: the whole examples/ tree.  twister selects the scenarios
+# What it builds: the whole examples/ tree, plus the board-only programs in
+# FULL_ROOTS (scripts/select_aen_twister.py).  twister selects the scenarios
 # whose platform_allow names one of the targets in LEGS
 # (scripts/select_aen_twister.py), the only list of those targets.  An
 # example without such a scenario is not built, so
@@ -68,6 +69,7 @@ on:
       - 'metadata/toolchains.json'
       - '.github/workflows/pr-twister-aen.yml'
       - 'scripts/select_aen_twister.py'
+      - 'tests/zephyr/aen_se_soc_reset/**'
       - 'tests/zephyr/inference_tflm_dim_bound/**'
       - 'src/backends/inference/**'
       - 'include/alp/inference.h'
@@ -102,6 +104,7 @@ on:
       - 'zephyr/Kconfig.alp-libraries'
       - 'west.yml'
       - 'metadata/toolchains.json'
+      - 'tests/zephyr/aen_se_soc_reset/**'
       - 'tests/zephyr/inference_tflm_dim_bound/**'
       - 'src/backends/inference/**'
       - 'include/alp/inference.h'
@@ -404,7 +407,7 @@ jobs:
       # Run twister for this matrix leg's own boards only
       # (matrix.platform_flags).  A board gets coverage from a -p flag AND a
       # matching platform_allow entry in a testcase.yaml (#2084).  The roots
-      # arrive as matrix.roots: all of examples/, or just the changed examples
+      # arrive as matrix.roots: FULL_ROOTS, or just the changed examples
       # on an examples-only PR (#2885).
       - name: twister · ${{ matrix.label }} · ${{ matrix.subset }}/${{ matrix.subsets }} on matrix.roots (every root, or a PR's changed examples)
         id: twister
