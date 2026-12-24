@@ -37,6 +37,11 @@ struct fake_wdt {
 	int  isr_entries;
 	int  reboots; /* the ISR found the status 0 and called sys_reboot() */
 
+	/* Set by the test: during the next wdt_feed() or wdt_disable() of this one,
+	 * an interrupt lets the given watchdog miss its deadline that many times. */
+	struct fake_wdt *interrupted_by;
+	int              interrupts;
+
 	const struct device   *dev;     /* from the last good install, with ... */
 	struct wdt_timeout_cfg timeout; /* ... what it asked for */
 };

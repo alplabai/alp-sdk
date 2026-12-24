@@ -28,6 +28,7 @@
 #include <alp/wdt.h>
 
 #include "alp_errno.h"
+#include "alp_slot_claim.h"
 #include "wdt_ops.h"
 
 #if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
@@ -236,9 +237,8 @@ static void _clear_expiry(const struct device *dev, int channel_id)
  * clearing its status would lose that expiry.  Left alone, it is handled as a
  * normal one.  So z_feed() does nothing in a callback.  A disable works there,
  * also in a late one: it means to end that expiry, and _cmsdk_nmi() ignores the
- * NMI that is left over.  This backend allows a reopen there too, but it needs
- * alp_wdt_close(), which wdt.h forbids in on_expire: it can wait for the
- * interrupted thread and hang. */
+ * NMI that is left over.  So do a close and a reopen, unless the interrupt hit a
+ * call on the handle: then the reopen gets ALP_ERR_BUSY (#3285). */
 static volatile bool _in_callback[ARRAY_SIZE(_devs)];
 
 static void _expiry_trampoline(const struct device *dev, int channel_id)
@@ -251,6 +251,10 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
 		if (owner == NULL || _expiry[i].dev != dev || _expiry[i].channel_id != channel_id) {
 			continue;
 		}
+		/* Closed, but z_close() still has to wait for a call on the handle.  The
+		 * application may already have given up what `user` points to (#3285).
+		 * UNOPENED is not closed: it is an expiry during the open. */
+		if (alp_lifecycle_get(&owner->lifecycle) == ALP_HANDLE_LC_CLOSING) return;
 		if (owner->state.cfg.on_expire != NULL) {
 			_in_callback[i] = (_traits[i].cmsdk_base != 0u);
 			owner->state.cfg.on_expire((alp_wdt_t *)owner, owner->state.cfg.user);

@@ -140,9 +140,21 @@ typedef struct alp_wdt alp_wdt_t;
  * yet then: @ref alp_wdt_feed and @ref alp_wdt_disable return
  * @ref ALP_ERR_NOT_READY.
  *
- * Do not close the handle inside @c on_expire; set a flag and close it from
- * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
- * and the thread that made one cannot run until the callback returns.
+ * @par Closing a handle in the callback (alp-sdk#3285)
+ * @ref alp_wdt_close works in @c on_expire, for the handle passed in and for
+ * any other watchdog handle.  It never waits there:
+ *   - The handle is closed at once: later calls on it return
+ *     @ref ALP_ERR_NOT_READY, and its @c on_expire is not called again.
+ *   - If the interrupt hit a call on that handle, the call still ends normally
+ *     and frees the instance as it returns.  Until then @ref alp_wdt_open on
+ *     the same @c wdt_id returns NULL with @ref ALP_ERR_BUSY.  Otherwise the
+ *     instance is free as soon as the close returns.
+ *   - The close does not stop the watchdog.  Call @ref alp_wdt_disable first.
+ *   - Inside the first call that comes before @ref alp_wdt_open has returned,
+ *     the close does nothing, because the handle is not open yet.
+ * After the close no thread may use the handle any more.  After a reopen in the
+ * callback, a call that the interrupt hit just before it began works on the new
+ * handle, so it may feed or disable the watchdog that was just started.
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back
@@ -350,6 +362,10 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  * @ref ALP_ERR_NOSUPPORT return tells you when the hardware can't
  * honour that.  See docs/abi-markers.md for the v0.17.0 behaviour
  * change.
+ *
+ * In a thread, close() waits until the calls in progress on the handle have
+ * ended.  In an interrupt it never waits; see @ref alp_wdt_expiry_cb_t for
+ * what that means for a reopen.
  *
  * @par Backend-specific behaviour
  *   - Zephyr: Zephyr also has no per-channel *uninstall*, so a

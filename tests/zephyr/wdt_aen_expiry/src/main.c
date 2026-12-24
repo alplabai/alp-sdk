@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 8u
+#define RECORD_VERSION 9u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -64,6 +64,7 @@ enum step {
 	STEP_J,     /* a very long callback, also after a reopen */
 	STEP_K,     /* the same with the driver alone: the watchdog stops */
 	STEP_L,     /* step d with ALP_WDT_RESET_SOC */
+	STEP_M,     /* the callback closes the handle, also during a call on it */
 };
 
 struct sweep_result {
@@ -97,6 +98,26 @@ struct try_detail {
 	uint32_t nmi;       /* CYCCNT at the first NMI of the try, 0 = none.  Earlier than */
 	                    /* `before`: the test was late.  Later than `after`: the feed */
 	                    /* or disable was lost. */
+};
+
+/* Step m, one for feed and one for disable. */
+struct close_result {
+	uint32_t rounds;
+	uint32_t callbacks;
+	uint32_t deferred;   /* the callback could not reopen: the interrupted call held the slot */
+	uint32_t at_once;    /* it could: no call was in progress */
+	uint32_t faults;     /* rounds and calls that went wrong */
+	uint32_t fault_bits; /* what went wrong, enum close_fault */
+};
+
+enum close_fault {
+	CLOSE_OPEN     = BIT(0), /* the open of a round failed: the slot was not freed */
+	CLOSE_DISABLE  = BIT(1), /* alp_wdt_disable() failed in the callback */
+	CLOSE_USABLE   = BIT(2), /* the handle still worked after the close */
+	CLOSE_REOPEN   = BIT(3), /* the reopen failed without a call in progress, or oddly */
+	CLOSE_CALL     = BIT(4), /* the interrupted call returned an unexpected code */
+	CLOSE_CALLBACK = BIT(5), /* not exactly one callback (disable: more than one) */
+	CLOSE_RUNNING  = BIT(6), /* the watchdog ran on after the callback had stopped it */
 };
 
 #define CHECK_AFTER_BAD 4u
@@ -188,9 +209,11 @@ struct wdt_record {
 	uint32_t s_fell_read;     /* the highest number of the read that found the 0, 1.. */
 	uint32_t s_fell_cycles;   /* the longest time until then */
 	uint32_t s_fell_early;    /* it fell although no feed or disable had started */
+
+	struct close_result m[2]; /* step m: feed, disable */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 219u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 231u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -326,8 +349,10 @@ static void begin(enum step step)
 static void verdict(enum step step, bool ok)
 {
 	/* Steps d, h and l expect a status of 0 and account for each one
-	 * themselves.  In the others it must never happen. */
-	const bool zero_expected = (step == STEP_D || step == STEP_H || step == STEP_L);
+	 * themselves.  Step m meets it too, as step d does.  In the others it must
+	 * never happen. */
+	const bool zero_expected =
+	    (step == STEP_D || step == STEP_H || step == STEP_L || step == STEP_M);
 
 	if (rec.reboots != 0u || (!zero_expected && rec.status_zero != 0u)) ok = false;
 	if (ok) {
@@ -1270,6 +1295,122 @@ static void race(enum step step)
 }
 
 /* ------------------------------------------------------------------ */
+/* Step m                                                             */
+/* ------------------------------------------------------------------ */
+
+#define CLOSE_ROUNDS 10u  /* per offset */
+#define CLOSE_MIN    100u /* fewer than this of a kind: not tested */
+
+static volatile bool                 in_call; /* main() is about to make, or makes, the call */
+static volatile struct close_result *closing;
+
+static void close_fault(enum close_fault fault)
+{
+	closing->faults++;
+	closing->fault_bits |= (uint32_t)fault;
+}
+
+/* Runs in the NMI.  Before alp-sdk#3285 the close waited here for the call that
+ * the NMI had interrupted, so the core hung. */
+static void closing_callback(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(user);
+	rec.callbacks++;
+	closing->callbacks++;
+	if (alp_wdt_disable(wdt) != ALP_OK) close_fault(CLOSE_DISABLE);
+	alp_wdt_close(wdt);
+	if (alp_wdt_feed(wdt) != ALP_ERR_NOT_READY) close_fault(CLOSE_USABLE);
+
+	alp_wdt_t *again = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+
+	if (again != NULL) {
+		closing->at_once++;
+		if (alp_wdt_disable(again) != ALP_OK) close_fault(CLOSE_DISABLE);
+		alp_wdt_close(again);
+	} else if (alp_last_error() == ALP_ERR_BUSY && in_call) {
+		closing->deferred++;
+	} else {
+		close_fault(CLOSE_REOPEN);
+	}
+}
+
+static void close_round(enum sweep op, int32_t offset)
+{
+	const bool feed = (op == SWEEP_FEED);
+	alp_wdt_t *wdt  = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, closing_callback);
+
+	closing->rounds++;
+	if (wdt == NULL) {
+		close_fault(CLOSE_OPEN);
+		return;
+	}
+	const uint32_t     callbacks = rec.callbacks;
+	const unsigned int key       = irq_lock(); /* the NMI still comes through */
+	uint32_t           end;
+	uint32_t           deadline;
+
+	(void)alp_wdt_feed(wdt);
+	(void)wait_for_offset(offset, false, 0u, &end, &deadline);
+	in_call               = true;
+	const alp_status_t rc = feed ? alp_wdt_feed(wdt) : alp_wdt_disable(wdt);
+
+	in_call = false;
+	irq_unlock(key);
+
+	/* NOT_READY: the handle was closed before the call had begun. */
+	if (rc != ALP_OK && rc != ALP_ERR_NOT_READY) close_fault(CLOSE_CALL);
+
+	/* A feed in time only puts the callback off; it then finds no call. */
+	k_busy_wait(20u);
+	for (uint32_t n = 0u; feed && rec.callbacks == callbacks && n < 300u; n++) {
+		k_busy_wait(10u);
+	}
+	const uint32_t came = rec.callbacks - callbacks;
+
+	if (came > 1u || (feed && came == 0u)) close_fault(CLOSE_CALLBACK);
+	if (came == 0u) {
+		(void)alp_wdt_disable(wdt);
+		alp_wdt_close(wdt);
+	} else if (alp_wdt_feed(wdt) != ALP_ERR_NOT_READY) {
+		close_fault(CLOSE_USABLE);
+	}
+	/* An interrupted feed must not have started it again. */
+	if ((sys_read32(WDOGCTRL) & BIT_MASK(2)) != 0u) close_fault(CLOSE_RUNNING);
+}
+
+static void step_m(void)
+{
+	bool ok = true;
+
+	begin(STEP_M);
+	for (uint32_t op = SWEEP_FEED; op <= SWEEP_DISABLE; op++) {
+		closing  = &rec.m[op];
+		rec.d_op = op;
+		for (int32_t offset = SWEEP_FIRST; offset <= SWEEP_LAST; offset += SWEEP_STEP) {
+			rec.d_offset = offset;
+			for (uint32_t round = 0u; round < CLOSE_ROUNDS; round++) {
+				rec.d_round = round;
+				close_round((enum sweep)op, offset);
+			}
+			rec.heartbeat++;
+		}
+		printk("[wdt] m %s: rounds %u callbacks %u deferred %u at once %u faults %u (0x%02x)\n",
+		       (op == SWEEP_FEED) ? "feed" : "disable",
+		       closing->rounds,
+		       closing->callbacks,
+		       closing->deferred,
+		       closing->at_once,
+		       closing->faults,
+		       closing->fault_bits);
+		if (closing->faults != 0u || closing->deferred < CLOSE_MIN ||
+		    closing->at_once < CLOSE_MIN) {
+			ok = false;
+		}
+	}
+	verdict(STEP_M, ok);
+}
+
+/* ------------------------------------------------------------------ */
 /* Step f                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1402,6 +1543,8 @@ int main(void)
 		race(STEP_D);
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC)) {
 		race(STEP_L);
+	} else if (IS_ENABLED(CONFIG_WDT_BENCH_CLOSE)) {
+		step_m();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_SLOW)) {
 		step_f();
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_STOPPED)) {

@@ -11,7 +11,12 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(test_wdt_setup_failure)
 target_sources(app PRIVATE
     src/fake_wdt.c
+    src/test_wdt_close_in_irq.c
     ${test_source})
+# test_wdt_close_in_irq.c looks at the handle itself.
+target_include_directories(app PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/common)
 if(WDT_TEST_CMSDK)
     target_compile_definitions(app PRIVATE FAKE_WDT_CMSDK)
     # The fake stands in for this driver and for the NMI it uses, which Kconfig

@@ -19,6 +19,8 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/init.h>
+#include <zephyr/irq_offload.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/sys_io.h>
 
 #include "fake_wdt.h"
@@ -194,10 +196,24 @@ static int fake_setup(const struct device *dev, uint8_t options)
 	return 0;
 }
 
+static void _expire_in_irq(const void *f)
+{
+	fake_wdt_expire((struct fake_wdt *)f);
+}
+
+/* The interrupt comes while the thread is inside the driver's function. */
+static void _maybe_interrupt(struct fake_wdt *f)
+{
+	for (; f->interrupts > 0 && !k_is_in_isr(); f->interrupts--) {
+		irq_offload(_expire_in_irq, f->interrupted_by);
+	}
+}
+
 static int fake_disable(const struct device *dev)
 {
 	struct fake_wdt *f = dev->data;
 
+	_maybe_interrupt(f);
 	f->disable_calls++;
 	if (!f->armed) return -EFAULT;
 	f->armed     = false;
@@ -212,6 +228,7 @@ static int fake_feed(const struct device *dev, int channel_id)
 {
 	struct fake_wdt *f = dev->data;
 
+	_maybe_interrupt(f);
 	if (!f->armed || channel_id < 0 || channel_id >= f->installed) return -EINVAL;
 	f->last_fed = channel_id;
 	if (!f->clear_fails) _set_status(f, 0u);
