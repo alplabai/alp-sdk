@@ -32,7 +32,7 @@ span by more than 2 %. A DWT stall alone still ends in `RESULT PASS` with a WARN
 ## Console protocol
 
 A strict subset of `aen-inference-energy`'s `ENERGY-*` protocol, so
-the tan on-device model-run capture parser (tan-cli#1287; the `--device` / `--capture` flags ship with that work) reads both apps with the same code:
+`tan model run --device --capture <file>` (tan 0.7.0 or later) reads both apps with the same code:
 
 ```
 ENERGY-CFG {"mode":"latency-only","cycles_per_s":160000000,"npu_dispatched":true,"model":"<name>","model_bytes":N,"arena_used_bytes":N,"arena_bytes":N,"sram_peak_bytes":N,"windows":W,"inferences_per_window":N,"timestamp_source":"k-cycle-get-32"}
@@ -62,29 +62,50 @@ The tiny-fixture image is 83324 B of the 256 KiB ITCM (code is about 80 KB, so a
 model up to roughly 170 KB fits; the model is rodata in ITCM and is staged to SRAM0 at
 boot). The console is the RAM console (`ram_console_buf`, 8 KiB, DTCM), read over SWD.
 
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
+Without the two `-D` options you get the tiny fixture.
+
+```sh
+tan build --project examples/aen/aen-inference-latency \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_MODEL=<abs>/<model_int8>.tflite -D AEN_NPU_MODEL_NAME=<name>
+```
+
+Or with the SDK-internal bench script:
+
 ```sh
 A=$PWD/examples/aen/aen-inference-latency
 scripts/bench/aen/build.sh "$A" \
-  -DAEN_NPU_MODEL=<model_int8>.tflite -DAEN_NPU_MODEL_NAME=<name>
+  -DAEN_NPU_MODEL=<abs>/<model_int8>.tflite -DAEN_NPU_MODEL_NAME=<name>
 ```
 
-This app has no `board.yaml`, so there is no `tan build` path; the build above is the SDK-internal bench wrapper, run from an alp-sdk checkout.
+Then RAM-run it and save the console to a file. Hold the labgrid reservation first, as for any
+bench work. For the image from `tan build` (tan 0.7.0 or later):
 
-Then RAM-run it with the AEN `ram-run.sh` helper (tan's RAM-run flash mode, tan-cli#1313, is not released yet) and save the
-console to a file; the tan capture parser (tan-cli#1287) turns it into the host-tier
-envelope. Hold the labgrid reservation first, as for any bench work.
+```sh
+tan flash --project examples/aen/aen-inference-latency \
+  --ram --core m55_he --ram-console --wait <s> --confirm --format json
+```
 
-`ram-run.sh` defaults (0x600 bytes, 1500 ms) capture only about one window of the
-roughly 3.5-4 KB this app prints. Call it as
-`ram-run.sh <build-dir> <sleep_ms >= expected run time> 0x2000`, and check the capture
-ends with a `RESULT PASS` line before trusting it (a truncated console reads as fewer
-windows). tan's RAM-run mode (tan-cli#1313) will read the console symbol at its real size.
+`--wait` is how long the app runs before the console is read, so give at least the expected
+run time. `--ram-console` reads `ram_console_buf` at its real size and returns it as
+`ramConsole.text`; without `--format json` tan prints only a summary. `--confirm` resets the
+whole device and replaces the running image; MRAM is not written. With more than one J-Link
+connected, add `--probe-usb-path <bus-port>` (Linux; the J-Link serials must differ).
+
+For the image from the bench script, use `ram-run.sh`. Its defaults (0x600 bytes, 1500 ms)
+capture only about one window of the roughly 3.5-4 KB this app prints, so call it as
+`scripts/bench/aen/ram-run.sh "$BENCH_ROOT/build/aen-inference-latency" <sleep_ms >= expected run time> 0x2000`.
+
+Either way, check that the capture ends with a `RESULT PASS` line before trusting it (a
+truncated console reads as fewer windows). `tan model run --device --capture <file>` then
+turns the saved console text into the report.
 
 ## Build + run — Flow D (models too big for ITCM)
 
 As for `aen-inference-energy`: add
-`-DEXTRA_DTC_OVERLAY_FILE="$A/flowd/mram-slot0.overlay"` and
-`-DEXTRA_CONF_FILE="$A/flowd/mram-slot0.conf"` and write the image to MRAM slot0.
+`-D EXTRA_DTC_OVERLAY_FILE=flowd/mram-slot0.overlay` and
+`-D EXTRA_CONF_FILE=flowd/mram-slot0.conf` to the `tan build` command and write the image to MRAM slot0.
 The RAM console is still the capture source.
 
 ## Knobs

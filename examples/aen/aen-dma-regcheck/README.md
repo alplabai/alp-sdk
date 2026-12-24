@@ -82,10 +82,17 @@ transcribe the relevant `*_PERIPH_REQ` from that file.
 
 ## Build (bench, serial-driven by the maintainer)
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
 RAM-run for the RTSS-HE core; the board overlay
 `boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies for the fully-qualified
 board:
+
+```sh
+tan build --project examples/aen/aen-dma-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \
@@ -94,7 +101,10 @@ ZEPHYR_BASE=<zephyr-base> west build \
   "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 ```
 
-For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; its overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
+For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` with `--board` (`tan build`) or `-b` (`west build`); its overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
+
+The image is `examples/aen/aen-dma-regcheck/build/m55_he-zephyr/build/zephyr/zephyr.bin` (`tan build`)
+or `build/zephyr/zephyr.bin` (`west build`).
 
 Flash/run is the bench RAM-run (J-Link `loadbin` + go to ITCM); read
 `ram_console_buf` over SWD for the `RESULT` line. Expected:

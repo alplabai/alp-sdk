@@ -8,22 +8,47 @@ per-example `board.yaml` (11 of the 91 directories here), that
 file carries the exact SKU + board.
 
 Examples with a `board.yaml` build from their own directory with `tan build`.
-The rest are standalone Zephyr apps with no `board.yaml`. A single-image app of
-that kind (one Zephyr image, built from its own `prj.conf` and `boards/` files)
-builds with `tan build --board <qualified-target>`, for example
-`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`. Apps that need sysbuild or
-an extra Kconfig/devicetree fragment (`EXTRA_CONF_FILE` / `EXTRA_DTC_OVERLAY_FILE`),
-such as `aen-mcuboot-smoke`, `aen-inference-latency`, `aen-inference-energy`,
-`aen-isp-capture` and `aen-power-stop`, give their own build recipe in their README;
-follow that. Some READMEs still give the older `west build` recipe, which works from an
-alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
+Where a `board.yaml` declares only the M55-HE
 core, `tan` also builds the SDK's idle `alp-stock-shim` image for the M55-HP;
 see [`docs/heterogeneous-builds.md`](../../docs/heterogeneous-builds.md).
+
+The rest are standalone Zephyr apps, see the next section.
 
 Apps tagged **bench** are on-silicon RAM-run validations read over SWD via the
 RAM console; **regcheck/staging** apps prove a driver binds + programs its
 registers (often bind-only where external wiring is HW-blocked); the rest are
 full reference applications over the portable `<alp/*>` or standard Zephyr APIs.
+
+### Build without a `board.yaml`
+
+Build these examples from an alp-sdk checkout with
+`tan build --board <qualified-target>` (tan 0.7.0 or later). Set up the checkout and its
+workspace once first, with `tan bootstrap`; see
+[`docs/getting-started.md`](../../docs/getting-started.md).
+
+```sh
+tan build --project examples/aen/aen-power-stop \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+- **Build directory:** `<example>/build/<core>-zephyr/build`, so
+  `examples/aen/aen-power-stop/build/m55_he-zephyr/build` for the command above and
+  `m55_hp-zephyr` for an M55-HP target. The image is `zephyr/zephyr.bin` (and `.elf`) in it.
+  A script that takes a build directory takes this one.
+- **One directory per core:** every build of the same example and core uses the same
+  directory and replaces the image before it. The build stops if the directory was made for
+  another board (E1M-AEN801 or E1M-AEN803); add `--pristine` to wipe it first.
+- **Options:** `-D NAME=VALUE` passes a CMake option. The README of each example gives the
+  options it needs.
+- **Paths in options:** a relative path in `EXTRA_CONF_FILE` or `EXTRA_DTC_OVERLAY_FILE` starts
+  at the example's directory. Give every other path as an absolute path (`AEN_NPU_MODEL`,
+  `AEN_NPU_VELA`, `AEN_NPU_VELA_CONFIG`, `TR_A32_LAUNCH_H`): CMake resolves those from its own
+  working directory, not from the example or from yours.
+- **PowerShell:** the commands are written for a POSIX shell. In PowerShell, replace the `\`
+  at a line end by a backtick, and write `\"` inside a value in PowerShell's own quoting.
+
+`aen-mcuboot-smoke` is the exception: it needs sysbuild, which `tan build --board <target>` cannot
+start, so it builds with `west build --sysbuild`.
 
 ### Flagship + system
 

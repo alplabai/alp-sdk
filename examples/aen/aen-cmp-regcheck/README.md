@@ -82,21 +82,28 @@ mirrors the sdk-alif reference `samples/drivers/cmp/src/main.c`.
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml):
+
+```sh
+tan build --project examples/aen/aen-cmp-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 export ZEPHYR_BASE=<zephyr-base>
 west build -p always -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
     examples/aen/aen-cmp-regcheck -d build/aen-cmp-regcheck -- \
-    "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-    -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-cmp-regcheck/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+    "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 ```
 
-For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the board overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
+For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` with `--board` (`tan build`) or `-b` (`west build`). The board overlay in `boards/` auto-applies for both modules.
 
 ## Bench run (human-operated; not done by the SDK)
 
-1. Build (above) -> `build/aen-cmp-regcheck/zephyr/zephyr.bin`.
+1. Build (above) -> `examples/aen/aen-cmp-regcheck/build/m55_he-zephyr/build/zephyr/zephyr.bin`
+   (`tan build`) or `build/aen-cmp-regcheck/zephyr/zephyr.bin` (`west build`).
 2. J-Link (generic `Cortex-M55`): `loadbin` the image to ITCM, set PC,
    run. The overlay retargets `zephyr,flash = &itcm` for the RAM-run.
 3. Read the RESULT line from the `ram_console_buf` symbol over SWD

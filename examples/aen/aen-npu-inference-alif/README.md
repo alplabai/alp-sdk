@@ -41,7 +41,20 @@ Silicon-only example (board target
 `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`). It needs four modules and the
 Vela toolchain at build time:
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` in place of the AEN801 ones below.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). tan finds the modules and
+`vela` on `PATH`; set the variables in the table below with `-D NAME=VALUE`. For E1M-AEN803, use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# the bench-validated runtime also needs the Alif Vela config:
+#   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
+# Alif publishes the file in https://github.com/alifsemi/sdk-alif,
+# as samples/modules/executorch/ensemble_vela.ini
+```
+
+Or with `west build`:
 
 ```sh
 west build -p always \
@@ -49,7 +62,6 @@ west build -p always \
   examples/aen/aen-npu-inference-alif \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-npu-inference-alif/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay \
   -DAEN_NPU_VELA=<venv>/bin/vela \
   -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
 ```

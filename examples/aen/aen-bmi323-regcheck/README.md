@@ -108,20 +108,32 @@ bus; this app's overlay carries only the bench ITCM retarget.
 
 ## Build (bench)
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The bench evidence above was taken on an
-E1M-AEN803, so the AEN803 build is given first; the AEN801 build follows.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The bench evidence above was taken on an
+E1M-AEN803, so the AEN803 build is given first; the AEN801 build follows. Both write the same
+directory, so each command wipes it first.
+
+```sh
+tan build --pristine --project examples/aen/aen-bmi323-regcheck \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+
+tan build --pristine --project examples/aen/aen-bmi323-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
-ZEPHYR_BASE=<zephyr-base> west build \
+ZEPHYR_BASE=<zephyr-base> west build -p always \
   -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-bmi323-regcheck -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-bmi323-regcheck/boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 
-ZEPHYR_BASE=<zephyr-base> west build \
+ZEPHYR_BASE=<zephyr-base> west build -p always \
   -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-bmi323-regcheck -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-bmi323-regcheck/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 ```
+
+The image is `examples/aen/aen-bmi323-regcheck/build/m55_he-zephyr/build/zephyr/zephyr.bin` (`tan build`)
+or `build/zephyr/zephyr.bin` (`west build`).
 
 RAM-run app (load into ITCM over J-Link); console is the RAM console
 (`ram_console_buf`) or the E1M edge UART0 depending on the bench, see
