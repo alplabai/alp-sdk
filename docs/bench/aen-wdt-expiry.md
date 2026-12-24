@@ -6,7 +6,7 @@ These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 **State: two faults were found on the board and are fixed in the SDK. Both fixes have passed on
 the M55-HE of an E1M-AEN803** (2026-12-23): every run gave the expected values, race and
 race_soc three times each, after a fault in this program was corrected. Nothing else has been run: not the M55-HP, and no other module.
-The watchdog hardware does not reset the chip; that is not part of these fixes. The restart
+The watchdog hardware did not reset anything on the M55-HE; that is not part of these fixes. The restart
 through the Secure Enclave (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`) is tested by mode R7 of
 `tests/zephyr/aen_se_soc_reset`, and here only by the run race_soc_restart, which has not been
 run yet.
@@ -175,10 +175,10 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 213 words there **without a halt**:
-   `tan probe read 0x<address> 213 --core m55_he --probe-usb-path <bus-port> --format json`
+   gives the address; read 219 words there **without a halt**:
+   `tan probe read 0x<address> 219 --core m55_he --probe-usb-path <bus-port> --format json`
    (`m55_hp` for the M55-HP). In J-Link Commander send only `connect`,
-   `mem32 0x<address>, D5` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
+   `mem32 0x<address>, DB` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
    Wait for the time in the table above before the first read: if the debugger cannot
    connect, J-Link may reset the chip by itself, and the record is lost. If word 6 (`done`)
    is still 0, wait and read again. The console text is in `ram_console_buf`; `--ram-console`
@@ -217,7 +217,7 @@ Word numbers in decimal, all values 32 bits.
 
 | Word | Name | Meaning |
 |---|---|---|
-| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 7, 852 |
+| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 8, 876 |
 | 3 | `boots` | starts of this image; it must not change during a run |
 | 4 | `step` | step being run: 0 = a, 1 = b, ... 11 = l |
 | 5 | `heartbeat` | rises while `main()` runs |
@@ -253,6 +253,10 @@ Word numbers in decimal, all values 32 bits.
 | 191..194 | `d_outliers` | tries more than 10 cycles on the wrong side of the edge: feed, disable, feed fine, disable fine |
 | 195..203 | `d_stall` | the first repeated try: sweep (0 to 3; 4 to 7 = the check after a bad try of sweep 0 to 3), round, offset asked for, offset reached, CYCCNT before and after the call, callbacks during the try, counter bits at its end (bit 0 = `DEMCR.TRCENA`, bit 1 = `CYCCNTENA`, bit 2 = this entry was filled in), CYCCNT at its first NMI (0 = none). All 0 = no such try |
 | 204..212 | `d_outlier` | the same for one outlier |
+| 213, 214 | `s_stayed`, `s_stayed_cycles` | race_soc: NMIs that found the status set and still read it as set 1000 times more; the longest time those reads took, in clock cycles |
+| 215 | `s_fell` | NMIs in which the status then fell to 0 by itself |
+| 216, 217 | `s_fell_read`, `s_fell_cycles` | the highest number of the read that found the 0 (1 = the first after the one that found it set), and the longest time until then |
+| 218 | `s_fell_early` | falls although no feed or disable had started |
 
 ## Expected values
 
@@ -270,7 +274,7 @@ all from the end of step h.
 | fast | h | word 34 at least 200 (about 600), word 35 = 0, word 36 = 200, word 37 = 1, word 38 about 200, word 11 = 200 |
 | slow | f | `passed` = `0x20`; word 26 = 29 or 30, words 27 and 28 about 2000, word 29 at least 9, word 30 = 1, word 31 = 2, word 32 = 0 |
 | race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 58 and 66 = 100 times words 82 and 83; words 61 and 69 above 0 (some hundred); words 186..189 = words 45, 53, 61 and 69; words 49, 57, 65 and 73 = 0; word 11 = 45 + 53 + 61 + 69; words 184 and 185 are only reported, 0 is best; words 191..194 and 204..212 = 0; word 190 is usually 1, and more than 3 has to be explained; if it is not 0, word 202 has bit 2 = 1 and bit 0 = 0 (4 or 6) |
-| race_soc | l | `passed` = `0x800`; all other words as in race |
+| race_soc, race_soc_restart | l | `passed` = `0x800`; words 213 and 214 above 0 (some ten thousand each); word 216 at most 8, word 218 = 0; all other words as in race |
 | stopped | j | `passed` = `0x200`; word 86 = 2, words 87 and 88 about 200, words 99, 107, 115 and 123 (CTRL) = 1 |
 | driver | k | HE: `passed` = `0x400`, `failed` = 0, `done` = 1; word 86 = 1, word 89 = 0, words 90..93 = 0, 40, `0xFFFFFFFF`, `0xFFFFFFFF`, word 94 = 2, word 95 about 200, word 131 (CTRL) = 3 |
 | control | g | HE: `heartbeat` stops after about 1 s, `callbacks` keeps rising quickly between two reads, `status_zero` = 0, `reboots` = 0, `done` = 0 |
@@ -331,14 +335,26 @@ SDK's handler. What the SDK does at a deadline that is really missed in this mod
 tested here: it leaves the interrupt pending, as Zephyr's driver does, and the core stays in
 the handler as in control. The unit test covers that.
 
+**The late clear.** Before it restarts the chip, the SDK's handler reads the status again 8
+times, in case the clear of a feed is still on its way. Whether 8 is enough is measured here,
+on each core: when the program's NMI entry finds the status set, it reads it up to 1000 times
+more before it clears it. If the status falls to 0 meanwhile, the feed was in time: word 215
+counts it, word 216 keeps the highest read number, and the NMI goes to the SDK as one with a
+status of 0. Word 216 above 8 means that the SDK would have restarted the chip after a feed in
+time, so the step fails; a value just below 8 means that 8 is too few in practice. Word 215 = 0
+means that no late clear was seen. If the NMI came before the call, nothing was on
+its way, so the status has to stay set in all 1000 reads: word
+218 above 0 fails the step too, and so does word 213 = 0.
+
 **Race_soc_restart run.** The same with the restart through the Secure Enclave built in, and
 the same expected values. It shows that the SDK's handler returns from an NMI with a status of
 0 and that the watchdog goes on. **It says almost nothing about a wrong restart:** the
 program's own NMI entry reads the status first and keeps every NMI with a status of 1 away from
 the SDK, so the SDK sees a status of 0 nearly every time. If the chip restarts all the same,
-that is a fail. The test for a wrong restart is mode R7, case `r`, of
-`tests/zephyr/aen_se_soc_reset`, where every NMI goes straight to the SDK. **Shut Linux down
-first.**
+that is a fail. What a late clear could do to the SDK is measured by the extra reads above. Mode
+R7, case `r`, of `tests/zephyr/aen_se_soc_reset` sends every NMI straight to the SDK, but its
+feeds come at least 5 us before the deadline: it is a test for a lost or slow feed, not for this
+moment. **Shut Linux down first.**
 
 **Steps j and k.** Step j makes one callback that lasts four periods, and counts the
 callbacks after it. It does that after an open, and again after a disable, a close and a

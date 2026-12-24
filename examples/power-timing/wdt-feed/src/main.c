@@ -12,8 +12,9 @@
  * their data; production firmware combines WDT with a clean
  * boot-time fault log so the post-mortem is actionable.
  *
- * E1M-AEN is the exception: its watchdog cannot reset the SoC itself.
- * Set CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y there, and a missed deadline
+ * E1M-AEN is the exception: its watchdog did not reset anything on the M55-HE, and a
+ * reset by it is not confirmed on the M55-HP.  Set
+ * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y there, and a missed deadline
  * restarts the whole chip through the Secure Enclave, Linux on the A32
  * included.  Without it the core stops in the watchdog's interrupt
  * handler (alp-sdk#3273), so do not rely on it for recovery.

@@ -3,6 +3,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import select_aen_twister as s  # noqa: E402
@@ -57,6 +59,14 @@ def test_full_roots_exist_and_are_in_the_path_filter():
     for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h"):
         assert wf.count(f"- '{path}'") == 2, path
     assert s.narrowed_roots(["src/backends/wdt/zephyr_drv.c"], REPO) is None
+
+
+def test_ci_builds_only_two_of_the_watchdog_programs():
+    """The nine scenarios differ only in the steps they run (#3273)."""
+    yaml = pytest.importorskip("yaml")
+    text = (REPO / "tests/zephyr/wdt_aen_expiry/testcase.yaml").read_text(encoding="utf-8")
+    built = [n.rsplit(".", 1)[1] for n, t in yaml.safe_load(text)["tests"].items() if not t.get("skip")]
+    assert built == ["fast", "race_soc_restart"]
 
 
 def test_md_and_tests_scripts_neutral():

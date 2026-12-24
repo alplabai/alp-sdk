@@ -95,7 +95,9 @@ extern "C" {
  *    - The watchdog counts while a debugger halts the core.  After a halt
  *      longer than the timeout the whole chip restarts, Linux included, as
  *      soon as the core goes on.  To prevent it, write 0 to the watchdog's
- *      control register (0x40100008) while the core is halted.
+ *      control register (0x40100008) while the core is halted.  The watchdog
+ *      is then off until the next successful @ref alp_wdt_open or a restart, also
+ *      after the debugger has gone.
  *    - @b Flashing a module whose program has this watchdog running can be cut
  *      by the restart: the flash tools halt the core and do not stop the
  *      watchdog (alp-sdk#3293, tan-cli#1754). */

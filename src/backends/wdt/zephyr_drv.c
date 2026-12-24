@@ -61,10 +61,10 @@ BUILD_ASSERT(!ALP_WDT_SAME_NODE, "alp-wdt0 and alp-wdt1 point to the same watchd
  * them.  In Zephyr v4.5.0 it:
  *   - ignores a window and both options (#3271);
  *   - ignores the reset flags: the hardware always raises an NMI at the first
- *     expiry and requests a reset at the second.  On E1M-AEN that request
- *     resets nothing, and a core that is reset alone does not start again, so
- *     RESET_CPU is refused.  RESET_SOC restarts the chip through the Secure
- *     Enclave, see _restart_chip(), but only with
+ *     expiry and requests a reset at the second.  On the M55-HE that request
+ *     reset nothing (M55-HP: not confirmed), and a core that is reset alone does
+ *     not start again, so RESET_CPU is refused.  RESET_SOC restarts the chip
+ *     through the Secure Enclave, see _restart_chip(), but only with
  *     CONFIG_ALP_SDK_ALIF_SE_SOC_RESET; without it, it is accepted and a missed
  *     deadline keeps the core in the NMI (#3273).  The hardware's request also
  *     stops the counter for good, so INTERRUPT_ONLY switches it off, see

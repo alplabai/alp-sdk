@@ -48,7 +48,7 @@
 #define LONGEST_MS ((WDT_CLOCK_HZ == 400000000u) ? 10737u : 26843u)
 
 #define RECORD_MAGIC   0x57445431u /* "WDT1" */
-#define RECORD_VERSION 7u
+#define RECORD_VERSION 8u
 
 /* Bits of `passed` and `failed`. */
 enum step {
@@ -180,9 +180,17 @@ struct wdt_record {
 	uint32_t          d_outliers[4]; /* tries on the wrong side of the edge, far from it */
 	struct try_detail d_stall;       /* the first stalled try */
 	struct try_detail d_outlier;     /* an outlier of the first sweep that has one */
+
+	/* Step l: NMIs that found the status set and read it EXTRA_READS times more. */
+	uint32_t s_stayed;        /* it was set in all of them */
+	uint32_t s_stayed_cycles; /* the longest time those reads took */
+	uint32_t s_fell;          /* it fell to 0 by itself */
+	uint32_t s_fell_read;     /* the highest number of the read that found the 0, 1.. */
+	uint32_t s_fell_cycles;   /* the longest time until then */
+	uint32_t s_fell_early;    /* it fell although no feed or disable had started */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 213u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 219u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -201,17 +209,58 @@ static bool wait_for_status(bool set);
 /* CYCCNT at the first NMI since somebody wrote 0 here. */
 static volatile uint32_t first_nmi;
 
+/* Further reads of a status that was set.  The SDK's handler makes 8 before it
+ * restarts the chip (ALP_WDT_MISSED_READS): only a status that falls later than that
+ * would restart it although the feed was in time. */
+#define SDK_READS   8u
+#define EXTRA_READS 1000u
+
+/* Since somebody wrote 0 here: the cycles these reads have taken, and the number
+ * of the read that found the status 0. */
+static volatile uint32_t extra_read_cycles;
+static volatile uint32_t fell_at_read;
+
+/* Nobody clears the status here, so only a clear that is on its way can change it.
+ * Returns true if that happened.  Always inline and first in the NMI, so that the
+ * reads follow the first one as closely as in the SDK. */
+static ALWAYS_INLINE bool status_falls(uint32_t start)
+{
+	uint32_t n = 1u;
+
+	while (n <= EXTRA_READS && sys_read32(MASKINTSTAT) != 0u) {
+		n++;
+	}
+	const uint32_t cycles = DWT->CYCCNT - start;
+
+	extra_read_cycles += cycles;
+	if (n > EXTRA_READS) {
+		rec.s_stayed++;
+		rec.s_stayed_cycles = MAX(rec.s_stayed_cycles, cycles);
+		return false;
+	}
+	fell_at_read = n;
+	rec.s_fell++;
+	rec.s_fell_read   = MAX(rec.s_fell_read, n);
+	rec.s_fell_cycles = MAX(rec.s_fell_cycles, cycles);
+	return true;
+}
+
 static void nmi_entry(void)
 {
 	rec.nmi_entries++;
 	/* Read the status first: anything before it would widen the moment in which
 	 * a feed can clear it. */
 	const uint32_t status = sys_read32(MASKINTSTAT);
+	const uint32_t now    = DWT->CYCCNT;
+	const bool falls = IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC) && status != 0u && status_falls(now);
 
-	if (first_nmi == 0u) first_nmi = DWT->CYCCNT;
+	if (first_nmi == 0u) first_nmi = now;
 	if (status == 0u) {
 		rec.status_zero++;
 		if (IS_ENABLED(CONFIG_WDT_BENCH_SWALLOW)) return;
+	} else if (falls) {
+		/* The feed was in time after all: the same as a status of 0. */
+		rec.status_zero++;
 	} else if (IS_ENABLED(CONFIG_WDT_BENCH_RACE_SOC)) {
 		/* A deadline that was really missed.  In this mode nobody else clears
 		 * it, and the core would never leave the handler. */
@@ -776,6 +825,21 @@ static ALWAYS_INLINE void wait_cycles(uint32_t cycles)
 	}
 }
 
+/* The time, without the cycles that the extra reads of an NMI have taken since the
+ * start of the try.  Without them the offset is right also if the NMI came before
+ * the end of the wait. */
+static ALWAYS_INLINE uint32_t now_without_reads(void)
+{
+	uint32_t reads;
+	uint32_t now;
+
+	do { /* again if the NMI came in between */
+		reads = extra_read_cycles;
+		now   = DWT->CYCCNT;
+	} while (reads != extra_read_cycles);
+	return now - reads;
+}
+
 /* Returns the offset at which the wait really ended, in `end` that moment, and in
  * `deadline` the moment at which the watchdog expires if nobody feeds it.
  *
@@ -804,7 +868,7 @@ wait_for_offset(int32_t offset, bool fine, uint32_t shift, uint32_t *end, uint32
 	} else {
 		busy_until(start, wait);
 	}
-	*end      = DWT->CYCCNT;
+	*end      = now_without_reads();
 	*deadline = start + left;
 	return (int32_t)(*end - *deadline);
 }
@@ -865,12 +929,14 @@ static bool next_expiry_works(alp_wdt_t **wdt)
 		const uint32_t zero      = rec.status_zero;
 
 		first_nmi         = 0u;
+		fell_at_read      = 0u;
 		const bool waited = busy_until(after, SWEEP_MS * (WDT_CLOCK_HZ / 1000u) * 3u / 2u);
 		irq_unlock(key);
 
 		const uint32_t counter = cycle_counter_bits();
 
 		if (waited && counter == BIT_MASK(2)) {
+			if (fell_at_read != 0u) rec.s_fell_early++; /* nobody has cleared it */
 			return rec.callbacks - callbacks == 1u && rec.status_zero == zero;
 		}
 		if (rec.d_stalls == 0u) {
@@ -915,7 +981,9 @@ static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 	uint32_t before;
 	uint32_t deadline;
 
-	first_nmi = 0u;
+	first_nmi         = 0u;
+	extra_read_cycles = 0u;
+	fell_at_read      = 0u;
 	const int32_t ended =
 	    wait_for_offset(offset, fine, rec.d_round % FINE_SHIFTS, &before, &deadline);
 
@@ -956,6 +1024,9 @@ static bool one_try(alp_wdt_t **wdt, enum sweep op, int32_t offset, int32_t firs
 		}
 		return false;
 	}
+
+	/* The NMI came before the call, so nothing was on its way to clear the status. */
+	if (fell_at_read != 0u && (int32_t)(first_nmi - before) < 0) rec.s_fell_early++;
 
 	/* The fine sweep reaches one offset in several ways: use the measured one. */
 	const int32_t at    = fine ? ended : offset;
@@ -1173,12 +1244,26 @@ static void race(enum step step)
 	 * stops the cycle counter, and with it this test's clock, not the watchdog. */
 	printk("[wdt] d tries repeated because the cycle counter stood still: %u\n", rec.d_stalls);
 	if (rec.d_stalls > MAX_STALLS) ok = false;
+	if (step == STEP_L) {
+		printk(
+		    "[wdt] l status set at the NMI, %u more reads: stayed %u (%u cycles), fell by itself "
+		    "%u (at read %u at the latest, %u cycles), without a call %u\n",
+		    EXTRA_READS,
+		    rec.s_stayed,
+		    rec.s_stayed_cycles,
+		    rec.s_fell,
+		    rec.s_fell_read,
+		    rec.s_fell_cycles,
+		    rec.s_fell_early);
+		if (rec.s_stayed == 0u || rec.s_fell_read > SDK_READS || rec.s_fell_early != 0u) ok = false;
+	}
 	/* A bad try is wanted here: it is what the SDK has to survive.  The step
 	 * passes when each sweep covered both sides of the deadline, both fine ones
 	 * had bad tries, the next expiry worked after each of them, the handler
 	 * never cleared too late, no status of 0 came from outside the bad tries,
 	 * CTRL fitted the mode after every open, and no try far from the edge came
-	 * out on the wrong side.  A cycle the fine sweep could not reach is reported
+	 * out on the wrong side.  Step l also fails if a status fell later than the
+	 * reads of the SDK, or without a call.  A cycle the fine sweep could not reach is reported
 	 * in d_fine_gaps and is not a failure. */
 	verdict(step, ok && both == 0u && rec.status_zero == bad);
 }

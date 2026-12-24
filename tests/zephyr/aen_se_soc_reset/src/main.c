@@ -38,41 +38,62 @@
  * handler makes the request. It feeds for CONFIG_BENCH_FEED_PERIODS periods, then
  * prints "SE3273 <letter>2 d0" and stops. '!' is printed as the NMI starts.
  *
- * R7 PASS (not r), all of it:
+ * R7 PASS (not r and not halt), all of it:
  *  - the line, with d0;
  *  - exactly one '!', 1900 to 2100 ms after the line (timeout 2000 ms);
- *  - the first boot message less than 1 s after the '!';
- *  - the whole chip has restarted: the other M55 and Linux boot again;
- *  - afterwards the program in flash runs for 30 s without another restart, and
- *    the CTRL register of the watchdog of each M55, 0x40100008 read through that
- *    core's own memory port without a halt, is 0. If the program in flash uses
- *    the watchdog itself, only the 30 s count.
- * R7 FAIL: a restart without a '!'; a second '!'; a restart 1 s or more after the
- * '!', which can be the watchdog's own reset request (due 2000 ms after it); no
- * restart; "SE3273 <letter>9", the open failed (code in bench_rec.last_ret).
+ *  - the first boot message on the UART less than 1 s after the '!';
+ *  - the whole chip has restarted: the tested M55, the other M55 and Linux;
+ *  - then 30 s without another restart, and without a debugger;
+ *  - after them the tested core lives: the boot message of its program in flash
+ *    was there and that program still runs. If it prints nothing, the reads
+ *    below are the only proof, and the run does not count without them;
+ *  - the reads, through each core's own memory port, without a halt: CTRL
+ *    0x40100008 is 0, and LOAD 0x40100000 is neither 0 nor the value of this
+ *    program (2000 ms: 0x1312D000 on the M55-HE, 0x2FAF0800 on the M55-HP;
+ *    10 ms, case r: 0x00186A00, 0x003D0900). Write "not readable" down as that,
+ *    not as 0. If the program in flash uses the watchdog itself, its values
+ *    count instead.
+ * Control for these reads, once per core, while l or halt feeds: CTRL is 3 and
+ * VALUE 0x40100004 changes. That run is no pass of l.
+ * R7 FAIL: a restart without a '!'; a second '!'; no restart; "SE3273
+ * <letter>9", the open failed (code in bench_rec.last_ret).
+ * Record and investigate, neither pass nor fail: a restart 1 s or more after the
+ * '!'. An attempt without access to the Secure Enclave takes 1164 ms on the
+ * M55-HE, so the second one may have worked. Around 2000 ms it can also be the
+ * watchdog's own reset request.
  *
- * r: the SDK's handler gets every NMI itself, so there is no '!'. After the line
- * with '2' the program feeds 6000 times, each time 5 to 50 us before the
- * deadline (10 ms), and then prints "SE3273 rE d0" and stops. PASS: about 60 s
- * without a restart between the two lines, then a restart less than 1 s after the
- * second one, and the last two points above. A restart before the second line is
- * a FAIL; the kept record then has in gone the distance in cycles that was asked
- * for in the last feed, and in misses the number of feeds.
+ * r: a test for a lost or slow feed. The SDK's handler gets every NMI itself, so
+ * there is no '!'. After the line with '2' the program feeds 6000 times, each
+ * time 5 to 50 us before the deadline (10 ms), and then prints "SE3273 rE d0"
+ * and stops. PASS: about 60 s without a restart between the two lines, then a
+ * restart less than 1 s after the second one, and the points above from "the
+ * whole chip" on. A restart before the second line is a FAIL; the kept record
+ * then has in gone the distance in cycles that was asked for in the last feed,
+ * and in misses the number of feeds. These feeds are too early for the moment in
+ * which the status can still change in the NMI; tests/zephyr/wdt_aen_expiry
+ * (race_soc_restart) measures that.
+ * h: misses in the kept record counts the entries of k_sys_fatal_error_handler().
+ * It has to be 2, or the core did not get to the lockup and the run is not a test
+ * of it.
  * o: the NMI uses the same stack, so it may not get to the request. No restart
  * is a limit to write down, not a fail of the program; the same for no '!'.
  * s: attempt[0].state in the kept record is the state of the mailboxes when the
  * NMI came. KEPT_WAITING (bit 4) or one of the bits 0, 1 and 3 set: an SE call
  * was open. Repeat until at least three passed runs show that.
- * w: an idle core can lose the debug port, so judge it by the UART alone.
- * Halt: build l with CONFIG_BENCH_FEED_PERIODS=30. While it feeds, attach, halt
- * for 5 s, go on and detach. The '!' has to come as the core goes on, and then the
- * restart as above. There is no '2' line.
- * Partner: start X on the other M55 first, read bench_rec.se_calls twice there
- * without a halt (it has to rise), then run l on this core.
+ * w: an idle core can lose the debug port, so judge it by the UART alone until
+ * the restart. The tick is off, so it cannot wake the core. This does not cover a
+ * chip on which every core is idle, nor a boot from flash without a probe.
+ * halt: build l with CONFIG_BENCH_FEED_PERIODS=30. While it feeds, attach, halt
+ * for 5 s, go on and detach. PASS: no restart while it feeds; the '!' comes as
+ * the core goes on; the first boot message less than 1 s after it; then the
+ * points above from "the whole chip" on. There is no '2' line. A restart during
+ * the halt is a result to write down (M55-HP: the watchdog's own reset request).
+ * Partner: start X on the other M55 first and read bench_rec there twice without
+ * a halt: se_calls has to rise and se_last_ret has to be 0 both times. Then run l
+ * on this core.
  *
  * The kept record has phase 3 after a '!' and no attempts: the SDK's handler does
- * not go through the recording mailboxes. A feed exactly at the deadline is tested
- * by tests/zephyr/wdt_aen_expiry (race_soc_restart).
+ * not go through the recording mailboxes.
  *
  * PASS for "yes": the WHOLE chip restarts. The other M55 AND the A32 boot again;
  * a restart of this core alone is a fail. Control: watch it for 60 s; nothing
@@ -272,7 +293,7 @@ struct kept_record {
 		uint32_t state; /* bits 3:0 as in the UART character, KEPT_WAITING */
 		int32_t  ret;
 	} attempt[MAX_KEPT];
-	uint32_t gone;   /* R3, as in struct bench_record; R7 r: see the file header */
+	uint32_t gone;   /* R3, as in struct bench_record; R7 r and h: see the file header */
 	uint32_t misses; /* the same */
 };
 
@@ -832,6 +853,8 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
 	ARG_UNUSED(reason);
 	ARG_UNUSED(esf);
 	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_NESTED_FAULT)) {
+		KEPT->misses++; /* 2 in the end: UsageFault, HardFault */
+		barrier_dsync_fence_full();
 		__builtin_trap();
 	}
 	for (;;) {
@@ -969,6 +992,7 @@ static FUNC_NORETURN void run_alp_wdt(void)
 		k_sleep(K_FOREVER);
 	}
 	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE)) {
+		SysTick->CTRL = 0U; /* the tick could wake the core */
 		k_sleep(K_FOREVER); /* no thread is left */
 	}
 	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_STACK)) {

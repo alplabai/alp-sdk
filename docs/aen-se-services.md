@@ -103,7 +103,8 @@ give that request a wrong one. `sys_reboot()` does not use it yet
 - The watchdog also counts while a debugger halts the core. After a halt longer
   than the timeout the whole chip restarts, Linux included, as soon as the core
   goes on. To prevent it, write 0 to the watchdog's control register
-  (`0x40100008`) while the core is halted.
+  (`0x40100008`) while the core is halted. The watchdog is then off until the next
+  successful `alp_wdt_open()` or a restart, also after the debugger has gone.
 
 > **Warning: flashing a module whose program has this watchdog running can be cut
 > by the restart**, because the flash tools halt the core and do not stop the
@@ -113,8 +114,9 @@ give that request a wrong one. `sys_reboot()` does not use it yet
 Without the option the core stops in the handler, as before. **The watchdog path
 has not been run on a board yet, and it is not yet tested with an idle core**: in
 a deadlock all threads are blocked and the core sleeps in WFI. Mode R7 of
-`tests/zephyr/aen_se_soc_reset` is the test, with case `w` for the idle core. The
-table below is for the request itself.
+`tests/zephyr/aen_se_soc_reset` is the test, with case `w` for the idle core. That
+case does not cover a chip on which every core is idle, nor a boot from flash
+without a debug probe. The table below is for the request itself.
 
 Measured on an E1M-AEN803 on 2026-12-23 and 2026-12-24 with `tests/zephyr/aen_se_soc_reset`,
 on both M55 cores:

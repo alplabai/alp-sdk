@@ -221,12 +221,13 @@ ZTEST(alp_wdt_se_reset, test_an_nmi_without_a_status_does_not_restart)
 }
 
 /* The same, but the status still reads 1 at first, because the clear is on its
- * way.  With one read less than that the deadline would count as missed. */
+ * way.  The handler reads it once and then up to 8 times more; at 9 late reads the
+ * deadline counts as missed. */
 ZTEST(alp_wdt_se_reset, test_a_clear_that_shows_late_does_not_restart)
 {
 	struct fake_wdt *f = fake_wdts[0];
 
-	for (int reads = 1; reads <= 4; reads++) {
+	for (int reads = 1; reads <= 8; reads++) {
 		alp_wdt_t *w = _open(ALP_WDT_RESET_SOC);
 
 		zassert_not_null(w, "open failed: %d", alp_last_error());
