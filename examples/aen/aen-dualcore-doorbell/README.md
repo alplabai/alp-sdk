@@ -42,7 +42,7 @@ Recipe: dual ATOC with HP-APP `["load","boot"]` @0x50000000 + HE-APP `["load"]`
 
 ## Build
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Build the HP and HE images for the same SoM; use `aen801` or `aen803`:
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). Build the HP and HE images for the same SoM; use `aen801` or `aen803`:
 
 ```sh
 tan build --project examples/aen/aen-dualcore-doorbell --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp

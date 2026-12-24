@@ -29,7 +29,7 @@ acceptance needs no external probe.
 
 ## Build and run
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
 
 ```sh
 tan build --project examples/aen/aen-power-domains \

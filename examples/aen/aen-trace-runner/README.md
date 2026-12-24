@@ -89,8 +89,8 @@ covers the game design, and `docs/superpowers/` holds the implementation plans.
 
 The game can also run without the A32 and without the HP: `-DTR_RENDER=M55` renders on the HE
 itself, and tilting the board (IMU) steers. The steps below build the full exhibition release. No `board.yaml`:
-build with `tan build --board` (tan 0.7.0 or later). Run all commands in this directory of an alp-sdk
-checkout; all target E1M-AEN803.
+build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), but run all
+commands in this directory; all target E1M-AEN803.
 
 1. Build the A32 stub and renderer, then generate the header the HE needs to launch them. The
    A32 images are built with GNU make; on Windows, run this step in WSL2.
@@ -276,16 +276,16 @@ RK055 shield puts its backlight on GPIO5, which the HP's amps need, and the buil
 tan build --project hp_vision --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
   -D TR_CAM_ROTATE=90 -D TR_CAM_MIRROR=ON -D TR_SND_REWORKED_U46=ON -D TR_HP_SOUND=ON
 tan build --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -D SHIELD=e1m_evk_rvt121hvdfwca0 \
-  -D TR_INPUT_NPU=ON -D TR_HP_SOUND=ON -D TR_M55_AUTOLAUNCH=ON -D TR_A32_LAUNCH_H=<tr_launch.h>
+  -D TR_INPUT_NPU=ON -D TR_HP_SOUND=ON -D TR_M55_AUTOLAUNCH=ON -D TR_A32_LAUNCH_H=<abs>/tr_launch.h
 ```
 
-Or with `west build`:
+These replace the images of steps 2 and 3 in the same directories. Or with `west build`:
 
 ```sh
-west build -b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp hp_vision -- \
+west build -b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp -d build/hp hp_vision -- \
   -DTR_CAM_ROTATE=90 -DTR_CAM_MIRROR=ON -DTR_SND_REWORKED_U46=ON -DTR_HP_SOUND=ON
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he . -- -DSHIELD=e1m_evk_rvt121hvdfwca0 \
-  -DTR_INPUT_NPU=ON -DTR_HP_SOUND=ON -DTR_M55_AUTOLAUNCH=ON -DTR_A32_LAUNCH_H=<tr_launch.h>
+west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -d build/he . -- -DSHIELD=e1m_evk_rvt121hvdfwca0 \
+  -DTR_INPUT_NPU=ON -DTR_HP_SOUND=ON -DTR_M55_AUTOLAUNCH=ON -DTR_A32_LAUNCH_H=<abs>/tr_launch.h
 ```
 
 The release is `TR_HP_VISION=ON TR_SND_HP=ON TR_SND_CARRIER_SERIAL=<unit>

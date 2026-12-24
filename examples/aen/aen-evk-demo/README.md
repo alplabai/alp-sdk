@@ -284,7 +284,7 @@ on real silicon, which is why this phase verifies by register readback
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 (the bench target) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead of the AEN801 target below:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN803 (the bench target) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead of the AEN801 target below:
 
 ```bash
 tan build --project examples/aen/aen-evk-demo \

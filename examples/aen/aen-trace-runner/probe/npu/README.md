@@ -49,7 +49,7 @@ PYTHONPATH=.venv/flatc/gen .venv/bin/python tools/movenet_cut.py \
 .venv/bin/python tools/npu_probe_payload.py --cut /tmp/tr-npu-models/movenet_cut.tflite \
   --out /tmp/tr-npu-probe/payload.bin \
   --vela-config <Alif sdk-alif>/samples/modules/executorch/ensemble_vela.ini
-# 2. the HP image (ITCM, 0x50000000); no board.yaml, so `tan build --board` (tan 0.7.0 or later)
+# 2. the HP image (ITCM, 0x50000000); no board.yaml, see the note under this block
 tan build --project probe/npu --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
 # 3. the probe ATOC, in a PRIVATE SETOOLS copy (app-gen-toc rewrites build/)
 cp -a <SETOOLS> /tmp/tr-npu-probe/setools
@@ -63,6 +63,8 @@ cat > /tmp/tr-npu-probe/setools/build/config/tr-npu-probe.json <<'JSON'
 JSON
 (cd /tmp/tr-npu-probe/setools && ./app-gen-toc -f build/config/tr-npu-probe.json)
 ```
+
+Step 2 builds as described in [Build without a `board.yaml`](../../../README.md#build-without-a-boardyaml).
 
 Step 2 with `west build` instead (then copy `/tmp/tr-npu-probe/build/zephyr/zephyr.bin` in step 3):
 
@@ -139,5 +141,6 @@ What each stage tells you when it sticks:
 - **Stage 2 stuck:** the HP U55 itself did not come up. Compare against the HE's U55-128 proof
   in alp-sdk #931.
 
-The RAM console is `ram_console_buf`, located with `nm` on `build/zephyr/zephyr.elf`. It sits
+The RAM console is `ram_console_buf`, located with `nm` on `probe/npu/build/m55_hp-zephyr/build/zephyr/zephyr.elf`
+(`tan build`) or `/tmp/tr-npu-probe/build/zephyr/zephyr.elf` (`west build`). It sits
 at an HP-local DTCM address, readable over AP `0x00200000` once the HP runs.

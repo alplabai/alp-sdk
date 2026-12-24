@@ -87,7 +87,7 @@ known. Don't rely on either — match the key exactly.
 
 ## Build
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The same commands build for E1M-AEN803 with
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The same commands build for E1M-AEN803 with
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and
 `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`.
 

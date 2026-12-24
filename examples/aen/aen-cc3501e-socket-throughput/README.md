@@ -278,7 +278,7 @@ associated on the same firmware.
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, same shape
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), same shape
 as `aen-cc3501e-command-sweep`:
 
 ```sh
@@ -291,8 +291,7 @@ Or with `west build`:
 ```
 ZEPHYR_BASE=<zephyr-base> west build \
   -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-cc3501e-socket-throughput -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>;<fatfs>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-cc3501e-socket-throughput/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>;<fatfs>"
 ```
 
 `<fatfs>` is only needed because `west list` in some worktree checkouts has

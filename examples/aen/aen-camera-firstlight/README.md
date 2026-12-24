@@ -36,7 +36,7 @@ for what to build.
 
 ## Build (one image per camera shield)
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The bench result below was taken on an E1M-AEN803, so
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The bench result below was taken on an E1M-AEN803, so
 the M55-HE build for that SoM is `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`;
 the command below shows the AEN801 target.
 

@@ -7,7 +7,7 @@ its own `CMakeLists.txt` / `prj.conf` / `src/main.c`, no shared source with the 
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, once for the HE
+No `board.yaml`: build as described in [Build without a `board.yaml`](../../../README.md#build-without-a-boardyaml), once for the HE
 (160 MHz) and once for the HP (400 MHz):
 
 ```sh
@@ -53,8 +53,13 @@ M55 core on this bench, not just "whichever one the shared SW-DP happens to expo
 
 ```sh
 cd <alp-sdk>
-scripts/bench/aen/openocd-ram-run.sh examples/aen/aen-trace-runner/build/fillrate-he he
-scripts/bench/aen/openocd-ram-run.sh examples/aen/aen-trace-runner/build/fillrate-hp hp
+TR=examples/aen/aen-trace-runner
+# images from `tan build`:
+scripts/bench/aen/openocd-ram-run.sh $TR/probe/fillrate/build/m55_he-zephyr/build he
+scripts/bench/aen/openocd-ram-run.sh $TR/probe/fillrate/build/m55_hp-zephyr/build hp
+# images from `west build`:
+scripts/bench/aen/openocd-ram-run.sh $TR/build/fillrate-he he
+scripts/bench/aen/openocd-ram-run.sh $TR/build/fillrate-hp hp
 ```
 
 (`hp` is the script's default core if omitted -- pass it explicitly anyway so the command matches the

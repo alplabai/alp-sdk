@@ -40,13 +40,15 @@ This app intentionally keeps its two strong Ethos-U overrides in-app (`src/main.
 Silicon-only (board `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`); needs the
 alp-sdk, hal_alif, hal/ethos_u, and lib/tflite-micro modules plus Vela:
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. tan finds the modules and
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). tan finds the modules and
 `vela` on `PATH`; set the variables below with `-D NAME=VALUE`. For E1M-AEN803, use
 `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
 
 ```sh
 tan build --project examples/aen/aen-npu-inference-person-mram \
   --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# the bench-validated runtime also needs the Alif Vela config:
+#   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
 
 Or with `west build`:
@@ -57,7 +59,6 @@ west build -p always \
   examples/aen/aen-npu-inference-person-mram \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-npu-inference-person-mram/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay \
   -DAEN_NPU_VELA=<venv>/bin/vela \
   -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
 ```
@@ -79,7 +80,7 @@ keyword-spotting model (6 NPU / 9 CPU ops):
 
 ```bash
 tan build ... \
-  -D AEN_NPU_MODEL=<tflite-micro>/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
+  -D AEN_NPU_MODEL=<abs>/tflite-micro/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
   -D AEN_NPU_MODEL_NAME=keyword_scrambled_u85 \
   -D AEN_NPU_INPUT_BYTES=192   # [1,96] int16
 # -> RESULT PASS: runJob=OK out_bytes=8 (the SVDF/Softmax/Quantize run on the M55)

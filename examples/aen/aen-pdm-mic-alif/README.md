@@ -48,7 +48,7 @@ a speaker-to-mic loopback on silicon (issue #2133 round 4f, E1M-AEN803 serial
 only, never acoustically tested. Full-scale headroom at the provisional
 gain default is unmeasured; see issue #2143.
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
 The commands target E1M-AEN801; for E1M-AEN803 (where the bench evidence below was taken) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 ```sh

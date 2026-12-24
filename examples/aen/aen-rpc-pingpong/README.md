@@ -92,7 +92,7 @@ make the shared `sram_ipc0` vrings coherent + zeroed.
 Zephyr-pinned modules), so a `west update` fetches them and they are
 auto-discovered — no manual `-DEXTRA_ZEPHYR_MODULES` for them.
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The targets shown are E1M-AEN801; E1M-AEN803 uses `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The targets shown are E1M-AEN801; E1M-AEN803 uses `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 ```sh
 tan build --project examples/aen/aen-rpc-pingpong --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp

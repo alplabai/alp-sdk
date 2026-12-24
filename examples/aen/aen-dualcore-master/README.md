@@ -22,7 +22,7 @@ The partner is the `aen-dualcore-probe` build for the other core, packaged
 HE-peer direction shown here it works fine with the DEFAULT config
 (bench-proven 2026-06-17 and re-confirmed 2026-08-01).
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The same commands work for E1M-AEN803 with
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The same commands work for E1M-AEN803 with
 `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 

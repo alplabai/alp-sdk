@@ -68,7 +68,7 @@ upstream-Zephyr build path is **bench-TBD**:
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 use
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN803 use
 `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
 
 ```sh
@@ -82,8 +82,7 @@ Or with `west build`:
 export ZEPHYR_BASE=<zephyr-base>
 west build -p always -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
     examples/aen/aen-lptimer-regcheck -d build/aen-lptimer-regcheck -- \
-    "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-    -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-lptimer-regcheck/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+    "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 ```
 
 ## Bench run (human-operated; not done by the SDK)

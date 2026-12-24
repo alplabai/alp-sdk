@@ -39,7 +39,7 @@ executing, not a stale value left by a prior image.
 
 ## Build + flash
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, for the HP board
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), for the HP board
 target (note `rtss_hp`, not `rtss_he`). For E1M-AEN803 use
 `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`; the matching overlay in `boards/` auto-applies.
 
@@ -48,16 +48,19 @@ tan build --project examples/aen/aen-hp-core-smoke \
   --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
 ```
 
-Or with `west build`, then flash:
+Or with `west build`:
 
 ```bash
-ZEPHYR_BASE=<zephyr> west build \
+ZEPHYR_BASE=<zephyr> west build -d build/aen-hp-core-smoke \
   -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/aen/aen-hp-core-smoke -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-hp-core-smoke/boards/alp_e1m_aen801_m55_hp_ae822fa0e5597ls0_rtss_hp.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
+```
 
-# Flash as an M55_HP ATOC + read the beacon (SETOOLS license-gated; export SETOOLS_DIR):
-scripts/bench/aen/flash-jlink-hp.sh build/aen-hp-core-smoke
+Then flash it as an M55_HP ATOC and read the beacon (SETOOLS license-gated; export `SETOOLS_DIR`):
+
+```bash
+BUILD=examples/aen/aen-hp-core-smoke/build/m55_hp-zephyr/build   # west build: build/aen-hp-core-smoke
+scripts/bench/aen/flash-jlink-hp.sh "$BUILD"
 ```
 
 > **Bench-verified on E8 (2026-06-17):** beacon magic + CPUID present, heartbeat

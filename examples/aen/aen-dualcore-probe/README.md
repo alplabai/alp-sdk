@@ -14,7 +14,7 @@ Build BOTH, package into a **dual-entry ATOC** (HE @`0x58000000` + HP @`0x500000
 both `["load","boot"]`, like the SETOOLS `mhu-dual.json`), `app-gen-toc` +
 `app-write-mram`, reset, then read both heartbeats — advancing means that core ran.
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 use
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN803 use
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`.
 
 ```sh

@@ -197,7 +197,7 @@ with TEST A having already shown a kernel-timebase mismatch.
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, same target as
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), same target as
 `aen-rtc-control2-probe`. For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 ```sh

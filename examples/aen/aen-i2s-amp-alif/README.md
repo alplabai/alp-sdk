@@ -15,7 +15,7 @@ used). Upstream Zephyr v4.4 + `hal_alif` ship **no** DesignWare I2S driver, so
 `snps,designware-i2s` is vendored from the Apache-2.0 fork (`drivers/i2s/i2s_dw.c`)
 as an **ADR 0017 Tier-2** copy — FIFO/interrupt-driven (no DMA subsystem needed).
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, for E1M-AEN801 or
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), for E1M-AEN801 or
 E1M-AEN803 (`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the bench evidence below is on AEN803):
 
 ```bash

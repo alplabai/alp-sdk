@@ -7,7 +7,7 @@ API** — `drivers/rtc/rtc_rv3028.c`, compatible `microcrystal,rv3028`,
 Tier-1: no alp-sdk driver and no vendored code in the path, just a devicetree
 node plus this app.
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 ```bash
 tan build --project examples/aen/aen-rtc-alarm \

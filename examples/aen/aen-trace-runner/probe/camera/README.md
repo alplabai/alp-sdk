@@ -20,7 +20,7 @@ bus and again after the video sequence.
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../../../README.md#build-without-a-boardyaml).
 
 ```sh
 cd examples/aen/aen-trace-runner
@@ -52,7 +52,8 @@ M55 core on this bench):
 
 ```sh
 cd <alp-sdk>
-scripts/bench/aen/openocd-ram-run.sh <build-dir> he
+# image from `tan build`; for `west build`, pass its <build-dir> as an absolute path instead:
+scripts/bench/aen/openocd-ram-run.sh examples/aen/aen-trace-runner/probe/camera/build/m55_he-zephyr/build he
 ```
 
 Resolve the board's USB path fresh from `labgrid-client -p <place> show` per the script's own

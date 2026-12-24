@@ -39,7 +39,7 @@ overrides the board's `default n` and still pulls `CONFIG_I2C` in behind it
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 ```bash
 tan build --project examples/aen/aen-temp-sensor \
@@ -59,8 +59,15 @@ scripts/bench/aen/build.sh "$PWD/examples/aen/aen-temp-sensor"
 ```
 
 This is a flashed Flow A / slot0 target (`CONFIG_FLASH_LOAD_OFFSET=0x10000`),
-not an ITCM RAM-run. For Flow C, add
-`scripts/bench/aen/aen-flowc-itcm.{conf,overlay}` on the build command line.
+not an ITCM RAM-run. For Flow C, add the two ITCM fragments, with absolute paths because they
+are not in the example's directory (with `west build`, the same options after `--`, `-DNAME=VALUE`):
+
+```bash
+tan build --project examples/aen/aen-temp-sensor \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE=$PWD/scripts/bench/aen/aen-flowc-itcm.conf \
+  -D EXTRA_DTC_OVERLAY_FILE=$PWD/scripts/bench/aen/aen-flowc-itcm.overlay
+```
 
 ## What it shows
 

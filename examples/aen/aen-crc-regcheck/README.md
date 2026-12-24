@@ -85,7 +85,7 @@ is a documented bench-confirm item, **not** a code defect.
 
 ## Build
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml):
 
 ```sh
 tan build --project examples/aen/aen-crc-regcheck \
@@ -105,7 +105,7 @@ The board overlay `boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
 the matching board target (Zephyr's per-board overlay convention) -- it
 `okay`s `crc0` and retargets `zephyr,flash = &itcm` for the RAM-run.
 
-For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the board overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
+For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` with `--board` (`tan build`) or `-b` (`west build`); the board overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
 
 ## Bench run (human-operated; not done by the SDK)
 

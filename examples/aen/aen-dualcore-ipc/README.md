@@ -53,7 +53,7 @@ slot0 after.
 
 ## Build
 
-No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Build the HP master + responder and the HE requester for the same SoM; use `aen801` or `aen803`:
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). Build the HP master + responder and the HE requester for the same SoM; use `aen801` or `aen803`:
 
 ```sh
 tan build --project examples/aen/aen-dualcore-ipc --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp

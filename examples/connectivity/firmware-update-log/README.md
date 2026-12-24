@@ -247,7 +247,8 @@ stays intact and verifiable.
 ## Running the example
 
 This example has no `board.yaml`, so it needs no `generated/alp.conf` step. Build the
-board images with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout:
+board images as described in
+[Build without a `board.yaml`](../../aen/README.md#build-without-a-boardyaml):
 
 ```sh
 # HP owner, then HE client:
@@ -258,7 +259,9 @@ tan build --project examples/connectivity/firmware-update-log --board alp_e1m_ae
 For another HE profile, add `-D ALP_AEN_UPDATE_LOG_FIREWALL_PROBE=ON` or
 `-D ALP_AEN_UPDATE_LOG_FIREWALL_PROVEN=ON` to the second command. tan writes every HE
 profile to the same directory, `build/m55_he-zephyr/build` in the example. The bench
-steps below need the profiles side by side, so they use `west build -d`.
+steps below need the profiles side by side, so they use `west build -d`. Their HP image,
+`build/firmware-update-log-hp`, comes from step 1 of the
+[deployment recipe](#deployment-recipe-app-immutable-profile-aen-dual-m55); build it there first.
 
 Run it on the host with twister:
 

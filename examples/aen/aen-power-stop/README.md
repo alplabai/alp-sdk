@@ -63,7 +63,7 @@ RV-3028 countdown is used, because the RV-3028 is the trusted time base.
 
 ## Build and run
 
-No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Add
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). Add
 `-D EXTRA_CONF_FILE=variants/<name>.conf` for one of the bench variants below.
 
 ```sh
