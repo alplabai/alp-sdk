@@ -3,7 +3,7 @@
 
     .venv/bin/python tools/npu_probe_payload.py --cut /tmp/tr-npu-models/movenet_cut.tflite \\
         --frames /tmp/tr-npu-frames --out /tmp/tr-npu-probe/payload.bin \\
-        --vela-config <Alif sdk-alif>/samples/modules/executorch/ensemble_vela.ini
+        --vela-config <path>/ensemble_vela.ini
 
 Frames are the ones tools/npu_body_proto.py --vectors saved (frame_<name>.npy)
 plus an empty-booth frame. Expected results are the host's: LiteRT on the cut

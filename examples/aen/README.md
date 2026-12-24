@@ -83,6 +83,24 @@ Each example selects its own sections of the file, so you do not have to set the
 **Without the file** the examples still build. Vela then uses its built-in default, which describes
 a different memory layout, so the commands it makes for the NPU can differ.
 
+`aen-npu-inference-alp` (M55-HE only) and `aen-npu-inference-alp-u55` (M55-HE or M55-HP) have no
+README of their own. Both build for E1M-AEN801 and E1M-AEN803 and run from MRAM, so
+`tan flash --ram` refuses them. Writing them needs a J-Link and Alif's SETOOLS:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alp-u55 \
+  --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+tan flash --project examples/aen/aen-npu-inference-alp-u55 --core m55_hp \
+  --setools-dir <setools> --confirm --atoc-unqueryable
+```
+
+**This write replaces the whole boot table (ATOC):** entries for Linux or the other M55 core are
+removed. The output, with one `RESULT` line, is not on a serial port. It is in RAM, in
+`ram_console_buf` (2048 bytes): get its address from `zephyr/zephyr.elf` with `arm-zephyr-eabi-nm`,
+then read it over SWD with `tan probe read <address> 256 --core m55_hp`. That gives the first
+1024 bytes as 32-bit words; add `0x400` to the address for the rest.
+
 The bench results in these examples are older than this download link. It is not recorded that
 they were made with this version of the file.
 

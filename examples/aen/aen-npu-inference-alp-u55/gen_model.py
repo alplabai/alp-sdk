@@ -8,20 +8,22 @@
 # ALIF SYSTEM-CONFIG, and emits a C header (model.h) that embeds the
 # *_vela.tflite as a byte array plus the tensor-arena placement attributes.
 #
-# WHY THE ALIF SYSTEM-CONFIG (the fix vs the sibling aen-npu-inference):
-#   The sibling app ran vela with only `--memory-mode Sram_Only` and the vela
-#   internal-default system-config.  That defaults the command-stream base
-#   addresses / region config to a generic memory model that does NOT match the
-#   Alif E8 RTSS runtime + the hal_alif ethosu_address_remap (local_to_global),
-#   so ethosu_invoke returned status 1 on E8.
+# WHAT ACTUALLY FIXES ethosu_invoke=1 (measured 2026-07-28 on the U85 siblings):
+#   It is NOT the Alif Vela system-config (`--config <ensemble_vela.ini>`
+#   --system-config <name> --memory-mode Sram_Only) by itself --
+#   aen-npu-inference-alif PASSED on E8 WITHOUT that config, using Vela's
+#   built-in system-config.  In the same bench session aen-npu-inference was
+#   rebuilt with the identical --memory-mode Sram_Only flag; Vela then produced
+#   a byte-identical command stream, and it STILL returned ethosu_invoke=1.
+#   The actual fix is the strong ethosu_address_remap()/ethosu_config_select()
+#   overrides; this app gets them from alp-sdk's AEN Ethos-U backend
+#   (src/backends/inference/ethos_u_aen.cpp).
 #
-#   This variant passes the ALIF Vela config (`--config <ensemble_vela.ini>`)
-#   and selects the HE-core single-SRAM-region system-config
-#   (the requested `--system-config`) with `--memory-mode Sram_Only`.
-#   That is the system-config the Alif samples (samples/modules/executorch,
-#   tflm_ethosu) compile against, so the command stream matches the silicon the
-#   hal_alif Ethos-U callback is built for.  The .ini path is passed in from
-#   CMake (AEN_NPU_VELA_CONFIG); see the app CMakeLists.txt.
+#   The Alif system-config (when AEN_NPU_VELA_CONFIG IS supplied) still matters:
+#   it tells Vela that model and arena are in on-chip SRAM.  But it is
+#   not what makes ethosu_invoke succeed.  CMake passes the .ini path
+#   (AEN_NPU_VELA_CONFIG) and the section for the core: RTSS_HE_SRAM_Only on the
+#   M55-HE, RTSS_HP_SRAM_Only on the M55-HP; see the app CMakeLists.txt.
 #
 # WHY a Vela pass (not the raw .tflite): the Ethos-U custom op only exists in a
 # Vela-compiled model -- Vela fuses the supported subgraph into a single

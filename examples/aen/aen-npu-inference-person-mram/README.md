@@ -97,9 +97,22 @@ ITCM overlay still layered on the build.
 
 Two blobs are written over SWD: the app at `0x80010000` and the signed ATOC near
 the top of slot0 (its address is parsed per-build, never hardcoded). The SES
-boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. The single
-`RESULT` line is read from `ram_console_buf` over SWD — see the
-`scripts/bench/aen/` helpers and `docs/aen-bench-bringup.md` §Flow D. Expected:
+boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. See
+[`docs/aen-bench-bringup.md`](../../../docs/aen-bench-bringup.md) §Flow D.
+
+The build above prints to UART5 (P3_4 / P3_5, 115200 8N1) and has no
+`ram_console_buf`. To read the text over SWD instead, without a serial adapter,
+build with the RAM console, from the root of the checkout:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
+```
+
+The text is then in `ram_console_buf` (16384 bytes), and not on UART5. The image
+still runs from MRAM, so flash it in the same way; `tan flash --ram` refuses it.
+`scripts/bench/aen/reread.sh <build-dir>` reads the buffer. Expected:
 
 ```
 === aen-npu-inference-person-mram (matched runtime, MRAM slot0) ===

@@ -57,7 +57,7 @@ _DRAM_BACKED_MEMORY_MODES = {
 
 #: `[System_Config.*]` section names shipped in the same Arm vela.ini.
 #: Anything else (Alif's `Ethos_U85_SRAM_Only`, `RTSS_HE_SRAM_Only`) lives only
-#: in the proprietary `ensemble_vela.ini`; passing one without `--config` is a
+#: in Alif's `ensemble_vela.ini`; passing one without `--config` is a
 #: hard vela rc=1 -- "Section System_Config.<name> not found in Vela config
 #: file" -- not a degradation.
 _BUILTIN_SYSTEM_CONFIGS = {
