@@ -103,8 +103,8 @@ static sompd_bkram_t *_pk = &_bk;
 /* BKRAM_CKEN: CLKCTL_PER_SLV (Alif DFP soc.h CLKCTL_PER_SLV_BASE 0x4902F000) bit 4,
  * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09), but off
  * after a chip restart through the Secure Enclave (bench, 2026-12-24).
- * Asserted before every access rather than assumed: with the clock off the block reads
- * as zeros. */
+ * Asserted before every access rather than assumed: with the clock off the block read as
+ * zeros over the debug port (bench, 2026-12-24), and writes may be lost. */
 #define SOMPD_BKRAM_CKEN_REG 0x4902F000u
 #define SOMPD_BKRAM_CKEN_BIT BIT(4)
 
