@@ -20,10 +20,18 @@ bus and again after the video sequence.
 
 ## Build
 
-Zephyr module is this `alp-sdk` checkout (`-DEXTRA_ZEPHYR_MODULES` below) -- a plain `west build` from
-another workspace resolves a different Zephyr checkout that knows none of the alp-sdk shields and fails.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout.
 
-Bench probe (no `board.yaml`, so not buildable with `tan build`); alp-sdk checkout only.
+```sh
+cd examples/aen/aen-trace-runner
+tan build --project probe/camera --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+The image lands in `probe/camera/build/m55_he-zephyr/build`.
+
+Or with `west build`. The Zephyr module is this `alp-sdk` checkout (`-DEXTRA_ZEPHYR_MODULES`) -- a plain
+`west build` from another workspace resolves a different Zephyr checkout that knows none of the alp-sdk
+shields and fails.
 
 ```sh
 cd examples/aen/aen-trace-runner
@@ -35,7 +43,7 @@ west build -p always -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
 ```
 
 Both shields (`e1m_evk_rpi_csi` + `innomaker_cam_ov9281`) are hardcoded in `CMakeLists.txt` -- no
-`-DSHIELD=` needed on the command line, only `EXTRA_ZEPHYR_MODULES`.
+`-DSHIELD=` needed on the command line, only `EXTRA_ZEPHYR_MODULES` with `west build`.
 
 ## Run (bench)
 

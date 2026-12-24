@@ -62,7 +62,19 @@ remains useful as a fast, non-destructive check that the pipeline is intact.
 
 ## Build + run — real model, Flow D (the measuring configuration)
 
-This app has no `board.yaml`, so there is no `tan build` path yet; it builds through the SDK-internal bench wrapper `scripts/bench/aen/build.sh`, from an alp-sdk checkout.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The paths of the two
+`flowd/` files are relative to the example.
+
+```sh
+tan build --project examples/aen/aen-inference-energy \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_DTC_OVERLAY_FILE=flowd/mram-slot0.overlay \
+  -D EXTRA_CONF_FILE=flowd/mram-slot0.conf \
+  -D AEN_NPU_MODEL=<tflite-micro>/tensorflow/lite/micro/models/person_detect.tflite \
+  -D AEN_NPU_MODEL_NAME=person_detect_u85
+```
+
+Or build with the SDK-internal bench script `scripts/bench/aen/build.sh`, then flash:
 
 ```sh
 export PATH="$ZEPHYR_SDK_INSTALL_DIR/gnu/arm-zephyr-eabi/bin:$PATH"
@@ -122,6 +134,13 @@ scripts chunk any read above `0x10000` automatically (alp-sdk#2313, via
 read comes back complete.
 
 ## Fast iteration — tiny model, Flow C (no MRAM write)
+
+```sh
+tan build --project examples/aen/aen-inference-energy \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or build with the bench script, then run:
 
 ```sh
 scripts/bench/aen/build.sh "$A"

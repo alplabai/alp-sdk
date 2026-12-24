@@ -55,7 +55,16 @@ core was genuinely Non-Secure and its write to the Secure log window was rejecte
 ## Running (non-destructive — Flow C RAM-run)
 
 The probe is ITCM-linked, so it runs from a J-Link RAM load and never touches
-MRAM (the canonical slot0 image is preserved). Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout.
+MRAM (the canonical slot0 image is preserved).
+
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+tan build --project examples/aen/aen-tz-secure-log-probe \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or build with the bench script, then run:
 
 ```
 scripts/bench/aen/build.sh   $PWD/examples/aen/aen-tz-secure-log-probe

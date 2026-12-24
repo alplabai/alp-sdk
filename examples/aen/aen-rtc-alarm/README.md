@@ -7,7 +7,14 @@ API** — `drivers/rtc/rtc_rv3028.c`, compatible `microcrystal,rv3028`,
 Tier-1: no alp-sdk driver and no vendored code in the path, just a devicetree
 node plus this app.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```bash
+tan build --project examples/aen/aen-rtc-alarm \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with the bench script, which builds for E1M-AEN803 by default:
 
 ```bash
 scripts/bench/aen/build.sh examples/aen/aen-rtc-alarm

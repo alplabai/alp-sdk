@@ -62,13 +62,22 @@ The tiny-fixture image is 83324 B of the 256 KiB ITCM (code is about 80 KB, so a
 model up to roughly 170 KB fits; the model is rodata in ITCM and is staged to SRAM0 at
 boot). The console is the RAM console (`ram_console_buf`, 8 KiB, DTCM), read over SWD.
 
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Without the two `-D`
+options you get the tiny fixture.
+
+```sh
+tan build --project examples/aen/aen-inference-latency \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_MODEL=<model_int8>.tflite -D AEN_NPU_MODEL_NAME=<name>
+```
+
+Or with the SDK-internal bench script:
+
 ```sh
 A=$PWD/examples/aen/aen-inference-latency
 scripts/bench/aen/build.sh "$A" \
   -DAEN_NPU_MODEL=<model_int8>.tflite -DAEN_NPU_MODEL_NAME=<name>
 ```
-
-This app has no `board.yaml`, so there is no `tan build` path; the build above is the SDK-internal bench wrapper, run from an alp-sdk checkout.
 
 Then RAM-run it with the AEN `ram-run.sh` helper (tan's RAM-run flash mode, tan-cli#1313, is not released yet) and save the
 console to a file; the tan capture parser (tan-cli#1287) turns it into the host-tier
@@ -83,8 +92,8 @@ windows). tan's RAM-run mode (tan-cli#1313) will read the console symbol at its 
 ## Build + run — Flow D (models too big for ITCM)
 
 As for `aen-inference-energy`: add
-`-DEXTRA_DTC_OVERLAY_FILE="$A/flowd/mram-slot0.overlay"` and
-`-DEXTRA_CONF_FILE="$A/flowd/mram-slot0.conf"` and write the image to MRAM slot0.
+`-D EXTRA_DTC_OVERLAY_FILE=flowd/mram-slot0.overlay` and
+`-D EXTRA_CONF_FILE=flowd/mram-slot0.conf` to the `tan build` command and write the image to MRAM slot0.
 The RAM console is still the capture source.
 
 ## Knobs

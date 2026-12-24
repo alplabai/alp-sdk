@@ -63,7 +63,15 @@ RV-3028 countdown is used, because the RV-3028 is the trusted time base.
 
 ## Build and run
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Add
+`-D EXTRA_CONF_FILE=variants/<name>.conf` for one of the bench variants below.
+
+```sh
+tan build --project examples/aen/aen-power-stop \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \

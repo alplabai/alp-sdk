@@ -53,7 +53,14 @@ slot0 after.
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. Build the HP master + responder and the HE requester for the same SoM; use `aen801` or `aen803`:
+No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. Build the HP master + responder and the HE requester for the same SoM; use `aen801` or `aen803`:
+
+```sh
+tan build --project examples/aen/aen-dualcore-ipc --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+tan build --project examples/aen/aen-dualcore-ipc --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 west build -p always -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/aen/aen-dualcore-ipc -d build/hp -- "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"

@@ -7,8 +7,9 @@ the RAM console (read over SWD) and reports `VTOR` to show where it runs from.
 
 ## Build (sysbuild: MCUboot + signed slot0 app)
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout.
-Use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead for E1M-AEN803.
+No `board.yaml`, and the build needs sysbuild. `tan build --board` cannot start sysbuild: it succeeds, but it builds
+the application only, without MCUboot and without `zephyr.signed.bin`. So build with `west build --sysbuild`, from an
+alp-sdk checkout. Use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead for E1M-AEN803.
 
 ```bash
 west build -p always --sysbuild \

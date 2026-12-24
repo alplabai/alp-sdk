@@ -246,8 +246,21 @@ stays intact and verifiable.
 
 ## Running the example
 
-This example has no `board.yaml`, so there is no `tan build` path and no
-`generated/alp.conf` step; run it from an alp-sdk checkout with twister:
+This example has no `board.yaml`, so it needs no `generated/alp.conf` step. Build the
+board images with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout:
+
+```sh
+# HP owner, then HE client:
+tan build --project examples/connectivity/firmware-update-log --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+tan build --project examples/connectivity/firmware-update-log --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+For another HE profile, add `-D ALP_AEN_UPDATE_LOG_FIREWALL_PROBE=ON` or
+`-D ALP_AEN_UPDATE_LOG_FIREWALL_PROVEN=ON` to the second command. tan writes every HE
+profile to the same directory, `build/m55_he-zephyr/build` in the example. The bench
+steps below need the profiles side by side, so they use `west build -d`.
+
+Run it on the host with twister:
 
 ```
 west twister -p native_sim/native/64 \

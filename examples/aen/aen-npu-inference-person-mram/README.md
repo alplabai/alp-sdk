@@ -40,7 +40,16 @@ This app intentionally keeps its two strong Ethos-U overrides in-app (`src/main.
 Silicon-only (board `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`); needs the
 alp-sdk, hal_alif, hal/ethos_u, and lib/tflite-micro modules plus Vela:
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` in place of the AEN801 ones below.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. tan finds the modules and
+`vela` on `PATH`; set the variables below with `-D NAME=VALUE`. For E1M-AEN803, use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 west build -p always \
@@ -69,10 +78,10 @@ size when swapping. Bench-verified on E8 (2026-06-17) with the mixed
 keyword-spotting model (6 NPU / 9 CPU ops):
 
 ```bash
-west build ... \
-  -DAEN_NPU_MODEL=${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
-  -DAEN_NPU_MODEL_NAME=keyword_scrambled_u85 \
-  -DAEN_NPU_INPUT_BYTES=192   # [1,96] int16
+tan build ... \
+  -D AEN_NPU_MODEL=<tflite-micro>/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
+  -D AEN_NPU_MODEL_NAME=keyword_scrambled_u85 \
+  -D AEN_NPU_INPUT_BYTES=192   # [1,96] int16
 # -> RESULT PASS: runJob=OK out_bytes=8 (the SVDF/Softmax/Quantize run on the M55)
 ```
 

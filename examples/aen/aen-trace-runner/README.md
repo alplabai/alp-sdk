@@ -88,7 +88,9 @@ covers the game design, and `docs/superpowers/` holds the implementation plans.
 ## Build
 
 The game can also run without the A32 and without the HP: `-DTR_RENDER=M55` renders on the HE
-itself, and tilting the board (IMU) steers. The steps below build the full exhibition release. Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the `west build` commands in this README only work from an alp-sdk checkout, and all target E1M-AEN803.
+itself, and tilting the board (IMU) steers. The steps below build the full exhibition release. No `board.yaml`:
+build with `tan build --board` (tan 0.7.0 or later). Run all commands in this directory of an alp-sdk
+checkout; all target E1M-AEN803.
 
 1. Build the A32 stub and renderer, then generate the header the HE needs to launch them. The
    A32 images are built with GNU make; on Windows, run this step in WSL2.
@@ -104,6 +106,14 @@ itself, and tilting the board (IMU) steers. The steps below build the full exhib
 2. Build the M55-HE game in A32 mode, with auto-launch, the 30 Hz panel timing and pose input
    from the HP (`panel_30hz.overlay` stretches the RK055 shield to 30 Hz; the display itself is
    `-DSHIELD=`, the RK055 by default):
+
+   ```sh
+   tan build --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+     -D TR_M55_AUTOLAUNCH=ON -D TR_A32_LAUNCH_H=$PWD/build/tr_launch.h \
+     -D EXTRA_DTC_OVERLAY_FILE=$PWD/panel_30hz.overlay -D TR_INPUT_NPU=ON -D TR_CAM_ROTATE=0 -D TR_CAM_MIRROR=ON
+   ```
+
+   The image lands in `build/m55_he-zephyr/build`. Or with `west build`, into `build/he`:
 
    ```sh
    west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -d build/he . -- \
@@ -125,6 +135,13 @@ itself, and tilting the board (IMU) steers. The steps below build the full exhib
 3. Build the M55-HP vision image:
 
    ```sh
+   tan build --project hp_vision --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
+     -D TR_CAM_ROTATE=0 -D TR_CAM_MIRROR=ON
+   ```
+
+   The image lands in `hp_vision/build/m55_hp-zephyr/build`. Or with `west build`, into `build/hp`:
+
+   ```sh
    west build -b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp -d build/hp hp_vision -- \
      -DTR_CAM_ROTATE=0 -DTR_CAM_MIRROR=ON
    ```
@@ -132,7 +149,9 @@ itself, and tilting the board (IMU) steers. The steps below build the full exhib
 4. Cut MoveNet down to its NPU body and compile it with Vela. `tools/movenet_cut.py`'s header
    has the exact commands, and `probe/npu/README.md` has the Vela invocation.
 
-5. Package the release ATOC and the Flow D inputs, working in a private copy of SETOOLS:
+5. Package the release ATOC and the Flow D inputs, working in a private copy of SETOOLS. `build/hp` and
+   `build/he` are the `west build` directories; for images from `tan build`, pass the directories named
+   in steps 2 and 3 instead:
 
    ```sh
    ST=$(mktemp -d)/setools && cp -a "$SETOOLS_DIR" "$ST"
@@ -193,7 +212,8 @@ the game needs comes from that shield's devicetree through the SDK's display API
   RVT121), both before `main()`.
 
 ```sh
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -d build/he . -- -DSHIELD=e1m_evk_rvt121hvdfwca0
+tan build --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -D SHIELD=e1m_evk_rvt121hvdfwca0
+# or: west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -d build/he . -- -DSHIELD=e1m_evk_rvt121hvdfwca0
 ```
 
 The only per-shield file in the game is `shield-fit/<shield>.overlay`, applied automatically when
@@ -251,6 +271,15 @@ thread above the vision thread (`TR_SND_EMBED`: I2S3 interrupt priority 0, ahead
 CSI and Ethos-U55, asserted at build time). The HE is built with the same `-DTR_HP_SOUND=ON`
 (it needs `-DTR_INPUT_NPU=ON` and the Riverdi shield `-DSHIELD=e1m_evk_rvt121hvdfwca0`; the
 RK055 shield puts its backlight on GPIO5, which the HP's amps need, and the build refuses it).
+
+```sh
+tan build --project hp_vision --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
+  -D TR_CAM_ROTATE=90 -D TR_CAM_MIRROR=ON -D TR_SND_REWORKED_U46=ON -D TR_HP_SOUND=ON
+tan build --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -D SHIELD=e1m_evk_rvt121hvdfwca0 \
+  -D TR_INPUT_NPU=ON -D TR_HP_SOUND=ON -D TR_M55_AUTOLAUNCH=ON -D TR_A32_LAUNCH_H=<tr_launch.h>
+```
+
+Or with `west build`:
 
 ```sh
 west build -b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp hp_vision -- \

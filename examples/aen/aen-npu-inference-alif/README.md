@@ -41,7 +41,16 @@ Silicon-only example (board target
 `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`). It needs four modules and the
 Vela toolchain at build time:
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` in place of the AEN801 ones below.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. tan finds the modules and
+`vela` on `PATH`; set the variables in the table below with `-D NAME=VALUE`. For E1M-AEN803, use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 west build -p always \

@@ -87,9 +87,17 @@ known. Don't rely on either — match the key exactly.
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The same commands build for E1M-AEN803 with
+No `board.yaml`: build each core with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The same commands build for E1M-AEN803 with
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and
 `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`.
+
+```sh
+# master (HE), then the deferred peer (HP):
+tan build --project examples/aen/aen-dualcore-he-master --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+tan build --project examples/aen/aen-dualcore-he-master --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+```
+
+Or with `west build`:
 
 ```sh
 # master (HE):
@@ -102,7 +110,7 @@ west build -p always -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/
 Only the HE build needs `CONFIG_ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC_PEER_IS_HP=y`
 — it's the board `.conf` default there (see
 `boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.conf`), not a `-D`
-override; no separate `west build` flag is needed. The HP build carries no
+override; no separate build flag is needed. The HP build carries no
 SE-service Kconfig at all — it never calls a boot API, it only stamps a
 beacon once un-deferred (see `src/main.c`).
 

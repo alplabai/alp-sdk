@@ -108,8 +108,18 @@ bus; this app's overlay carries only the bench ITCM retarget.
 
 ## Build (bench)
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The bench evidence above was taken on an
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. The bench evidence above was taken on an
 E1M-AEN803, so the AEN803 build is given first; the AEN801 build follows.
+
+```sh
+tan build --project examples/aen/aen-bmi323-regcheck \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+
+tan build --project examples/aen/aen-bmi323-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \

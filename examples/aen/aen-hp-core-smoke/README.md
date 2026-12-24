@@ -39,12 +39,18 @@ executing, not a stale value left by a prior image.
 
 ## Build + flash
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803 use
-`-b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and
-`boards/alp_e1m_aen803_m55_hp_ae822fa0e5597ls0_rtss_hp.overlay`.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, for the HP board
+target (note `rtss_hp`, not `rtss_he`). For E1M-AEN803 use
+`--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`; the matching overlay in `boards/` auto-applies.
 
 ```bash
-# Build for the HP board target (note rtss_hp, not rtss_he):
+tan build --project examples/aen/aen-hp-core-smoke \
+  --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+```
+
+Or with `west build`, then flash:
+
+```bash
 ZEPHYR_BASE=<zephyr> west build \
   -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/aen/aen-hp-core-smoke -- \
   "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \

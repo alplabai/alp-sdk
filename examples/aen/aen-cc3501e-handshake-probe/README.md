@@ -179,8 +179,15 @@ is a real open question this app is not built to answer by itself, and
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout, same target
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, same target
 as `aen-evk-demo`:
+
+```sh
+tan build --project examples/aen/aen-cc3501e-handshake-probe \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \

@@ -12,8 +12,15 @@ fixed-link PHY) already lives in `zephyr/dts/alif/ensemble_e8_peripherals.dtsi` 
 just **enables** the node (board overlay) with the RMII pin group + a MAC address,
 and exercises the interface. No new `zephyr/` code.
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803 use
-`-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```bash
+tan build --project examples/aen/aen-ethernet-link \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```bash
 west build -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-ethernet-link

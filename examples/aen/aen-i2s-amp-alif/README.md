@@ -15,8 +15,15 @@ used). Upstream Zephyr v4.4 + `hal_alif` ship **no** DesignWare I2S driver, so
 `snps,designware-i2s` is vendored from the Apache-2.0 fork (`drivers/i2s/i2s_dw.c`)
 as an **ADR 0017 Tier-2** copy — FIFO/interrupt-driven (no DMA subsystem needed).
 
-Standalone Zephyr bench app (no `board.yaml`, so it is not buildable with `tan build`).
-From an alp-sdk checkout, for E1M-AEN801 or E1M-AEN803 (the bench evidence below is on AEN803):
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, for E1M-AEN801 or
+E1M-AEN803 (`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the bench evidence below is on AEN803):
+
+```bash
+tan build --project examples/aen/aen-i2s-amp-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```bash
 west build -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-i2s-amp-alif
@@ -59,6 +66,14 @@ for 1.8 V VCC is the untested alternative), and even then disabling
 the mux or selecting M.2 (`/E`/`S` HIGH) is untested -- see
 `include/alp/boards/alp_e1m_evk.h`'s I2S mux block.
 The single documented switch to re-enable this node:
+
+```bash
+tan build --project examples/aen/aen-i2s-amp-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_DTC_OVERLAY_FILE=i2s3-enable-post-u46-rework.overlay
+```
+
+Or with `west build`:
 
 ```bash
 # on AEN803 use -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he

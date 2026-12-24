@@ -145,9 +145,14 @@ The `RESULT FAIL` branch in `src/main.c` calls this out explicitly.
 
 ## Build
 
-Standalone Zephyr app (no `alp_project.py` board.yaml flow):
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout. For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+```sh
+tan build --project examples/aen/aen-rtc-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 export ZEPHYR_BASE=<zephyr-base>
@@ -160,7 +165,8 @@ The overlay is named for the fully-qualified board, so it auto-applies.
 
 ## Bench run (human-operated; not done by the SDK)
 
-1. Build (above) -> `build/aen-rtc-regcheck/zephyr/zephyr.bin`.
+1. Build (above) -> `examples/aen/aen-rtc-regcheck/build/m55_he-zephyr/build/zephyr/zephyr.bin`
+   (`tan build`) or `build/aen-rtc-regcheck/zephyr/zephyr.bin` (`west build`).
 2. J-Link (generic `Cortex-M55`): `loadbin` the image to ITCM, set PC,
    run. The overlay retargets `zephyr,flash = &itcm` for the RAM-run.
 3. Read the RESULT line from the `ram_console_buf` symbol over SWD

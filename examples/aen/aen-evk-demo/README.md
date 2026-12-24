@@ -284,7 +284,14 @@ on real silicon, which is why this phase verifies by register readback
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803 (the bench target) use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead of the AEN801 target below:
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout. For E1M-AEN803 (the bench target) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` instead of the AEN801 target below:
+
+```bash
+tan build --project examples/aen/aen-evk-demo \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```bash
 source <workspace>/alp-env.sh   # ZEPHYR_BASE, toolchain

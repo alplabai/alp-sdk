@@ -7,13 +7,22 @@ its own `CMakeLists.txt` / `prj.conf` / `src/main.c`, no shared source with the 
 
 ## Build
 
-Zephyr module is this `alp-sdk` checkout -- a plain `west build` from another workspace resolves a
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, once for the HE
+(160 MHz) and once for the HP (400 MHz):
+
+```sh
+cd examples/aen/aen-trace-runner
+tan build --project probe/fillrate --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+tan build --project probe/fillrate --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+```
+
+The images land in `probe/fillrate/build/m55_he-zephyr/build` and `probe/fillrate/build/m55_hp-zephyr/build`.
+
+Or with `west build`. The Zephyr module is this `alp-sdk` checkout -- a plain `west build` from another workspace resolves a
 different Zephyr checkout that knows none of the alp-sdk shields and fails. `ZEPHYR_BASE` and `ZEPHYR_EXTRA_MODULES`
 must be passed explicitly; `-p always` forces a clean configure each time.
 
 **HE (160 MHz):**
-
-Bench probe (no `board.yaml`, so not buildable with `tan build`); alp-sdk checkout only.
 
 ```sh
 cd examples/aen/aen-trace-runner

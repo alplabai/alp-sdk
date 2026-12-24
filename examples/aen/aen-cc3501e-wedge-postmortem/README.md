@@ -179,7 +179,7 @@ a shared `-D`). **No real SSID or passphrase is embedded anywhere in this
 repository, including this file.**
 
 ```
-west build ... -- -DEXTRA_CFLAGS="\
+tan build ... -D EXTRA_CFLAGS="\
   -DWEDGEPM_WIFI_SSID=\\\"myssid\\\" \
   -DWEDGEPM_WIFI_PASS=\\\"mypass\\\" \
   -DWEDGEPM_WIFI_SECURITY=1"
@@ -208,8 +208,15 @@ For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and the matc
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout, same shape
+No `board.yaml`: build with `tan build --board` (tan 0.7.0 or later) from an alp-sdk checkout, same shape
 as its `aen-cc3501e-*` siblings:
+
+```sh
+tan build --project examples/aen/aen-cc3501e-wedge-postmortem \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \
