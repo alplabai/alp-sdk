@@ -73,11 +73,34 @@ react at all, one attempt should take about 1.2 s on the M55-HE and 0.5 s on the
 M55-HP. These times were measured with an emulated silent mailbox, not with a
 Secure Enclave that had stopped. A thread that calls it must not go back to
 normal work, because it can take the answer to another thread's SE request, or
-give that request a wrong one. `sys_reboot()` does not use it yet
-([#3273](https://github.com/alplabai/alp-sdk/issues/3273)).
+give that request a wrong one.
 
-**The watchdog uses it.** With the same option, a missed deadline of
-`alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
+**`sys_reboot()` uses it** with its own option, `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`
+([#3273](https://github.com/alplabai/alp-sdk/issues/3273)). The option is on by
+default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
+(`zephyr,sram`) is the core's own DTCM. It does not change the watchdog.
+
+- `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
+  including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
+  and data that it has not written yet is lost.
+- The same holds for everything that calls `sys_reboot()`: `alp reboot`, the reset
+  command of MCUmgr, and Zephyr's fault handler with
+  `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at
+  every start restarts the chip again and again, and Linux may never come up.
+- If the SE does not answer, the core prints one message after about 15 s and goes
+  on trying. Only a reset or a power cycle helps then.
+- Without the option `sys_reboot()` hangs the core until the board is reset or
+  power-cycled. The build prints a warning. This is also the case for an application
+  with its main RAM in SRAM0.
+- An application with its own `sys_arch_reboot()` has to set the option to `n`, or
+  the link fails with a duplicate symbol.
+
+**This path has not been tested on a board yet.** The table below has runs with
+`sys_reboot()`, but with a `sys_arch_reboot()` of the test program. MCUboot does not
+have this path.
+
+**The watchdog uses it.** With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`, a missed deadline
+of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
 
 - The watchdog raises an NMI, and the SDK's handler makes the request. By
   design it comes through locked interrupts, an endless loop at any thread
@@ -135,7 +158,7 @@ on both M55 cores:
 | the watchdog NMI, over `irq_lock()` | 5 | the chip restarted every time |
 | the watchdog NMI, during another SE call (3 runs in each of its 4 states) | 12 | the chip restarted every time |
 | a thread, posted once without waiting for the SE to read it | 5 | the chip restarted every time |
-| `sys_arch_reboot()`, called by `sys_reboot()` | 3 | the chip restarted every time |
+| `sys_arch_reboot()` of the test program, called by `sys_reboot()` | 3 | the chip restarted every time |
 | none, only the watchdog NMI or the emulated silent mailbox | 3 | no restart, as wanted |
 
 If the interrupted call has posted a request that the SE has not read yet, the

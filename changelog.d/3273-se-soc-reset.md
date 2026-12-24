@@ -2,7 +2,7 @@
 
 **The new option builds `alp_se_soc_reset_try()`, which asks the Secure Enclave to restart the whole chip.** It takes no mutex, uses no kernel time and every wait has a limit, so it can be called from the watchdog's NMI, a fault handler or `sys_arch_reboot()`. The restart includes the other M55 core and Linux on the A32.
 
-The option is off by default. With it the watchdog uses the request (see the entry for `ALP_WDT_RESET_SOC`); `sys_reboot()` behaves as before. On both M55 cores of an E1M-AEN803 the request restarted the chip in every run: from a thread, from the watchdog's NMI, from an NMI that interrupts another Secure Enclave call, and from `sys_arch_reboot()`. `tests/zephyr/aen_se_soc_reset` is the board program.
+The option is off by default. With it the watchdog uses the request (see the entry for `ALP_WDT_RESET_SOC`); `sys_reboot()` has its own option and entry. On both M55 cores of an E1M-AEN803 the request restarted the chip in every run: from a thread, from the watchdog's NMI, from an NMI that interrupts another Secure Enclave call, and from a `sys_arch_reboot()` of the test program. `tests/zephyr/aen_se_soc_reset` is the board program.
 
 The mailbox driver behind it changes in one point, with or without the option: when `ipm_poll_out()` times out and the word is still unread, `ACCESS_REQUEST` now stays raised, so the Secure Enclave can still read the word. The next call that succeeds clears it.
 

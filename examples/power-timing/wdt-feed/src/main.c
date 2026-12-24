@@ -79,8 +79,9 @@ int main(void)
      * peripherals retain state -- useful for soft-fault recovery;
      * E1M-AEN refuses it with ALP_ERR_NOSUPPORT)
      * and INTERRUPT_ONLY (fires an IRQ; you'd capture state in the
-     * handler, then reset from there -- but not on E1M-AEN yet:
-     * sys_reboot() hangs the core there).  wdt_id selects
+     * handler, then reset from there with sys_reboot(), which on
+     * E1M-AEN restarts the whole chip, Linux on the A32 included, and
+     * needs CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT).  wdt_id selects
      * the watchdog instance (ALP_E1M_WDT0 = 0 on every E1M SoM). */
 	alp_wdt_t *wdt = alp_wdt_open(&(alp_wdt_config_t){
 	    .wdt_id     = ALP_E1M_WDT0,

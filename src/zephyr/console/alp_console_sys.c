@@ -132,5 +132,5 @@ static int cmd_reboot(const struct shell *sh, size_t argc, char **argv)
 #endif
 }
 
-SHELL_SUBCMD_ADD((alp), reboot, NULL, "Warm reset (UNSAFE)", cmd_reboot, 1, 0);
+SHELL_SUBCMD_ADD((alp), reboot, NULL, "sys_reboot(); whole chip on E1M-AEN (UNSAFE)", cmd_reboot, 1, 0);
 #endif /* CONFIG_ALP_SDK_CONSOLE_CMD_REBOOT && CONFIG_ALP_SDK_CONSOLE_UNSAFE */

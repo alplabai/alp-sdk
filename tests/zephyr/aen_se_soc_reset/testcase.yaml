@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Build-only: most modes restart the whole chip, Linux on the A32 included. The
-# run steps are in src/main.c. The modes are plain C conditions, so every build
-# compiles all of them; these few cover the boards and the option combinations.
+# run steps are in src/main.c. Most modes are plain C conditions, so every build
+# compiles them; these few cover the boards and the option combinations.
 common:
   build_only: true
   tags:
@@ -23,8 +23,30 @@ tests:
   alp_sdk.aen.se_soc_reset.sys_reboot:
     platform_allow:
       - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
     extra_configs:
       - CONFIG_BENCH_MODE_SYS_REBOOT=y
+  # The three R6 cases with other options or another handler in the image.
+  alp_sdk.aen.se_soc_reset.sys_reboot_fault:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    extra_configs:
+      - CONFIG_BENCH_MODE_SYS_REBOOT=y
+      - CONFIG_BENCH_REBOOT_CASE_FAULT=y
+  alp_sdk.aen.se_soc_reset.sys_reboot_shell:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    extra_args: EXTRA_CONF_FILE=shell.conf
+    extra_configs:
+      - CONFIG_BENCH_MODE_SYS_REBOOT=y
+      - CONFIG_BENCH_REBOOT_CASE_SHELL=y
+  alp_sdk.aen.se_soc_reset.sys_reboot_silent:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    extra_args: EXTRA_CONF_FILE=deferred_log.conf
+    extra_configs:
+      - CONFIG_BENCH_MODE_SYS_REBOOT=y
+      - CONFIG_BENCH_REBOOT_CASE_SILENT=y
   alp_sdk.aen.se_soc_reset.alp_wdt:
     platform_allow:
       - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he

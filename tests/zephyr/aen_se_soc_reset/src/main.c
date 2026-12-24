@@ -6,8 +6,8 @@
  * cores. Never run in CI: most modes restart the WHOLE chip, Linux on the A32
  * included. Shut Linux down first.
  *
- *   west build -p -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
- *     tests/zephyr/aen_se_soc_reset -- -DCONFIG_BENCH_MODE_THREAD=y
+ *   tan build --sdk-root <alp-sdk> --project <alp-sdk>/tests/zephyr/aen_se_soc_reset \
+ *     --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he -D CONFIG_BENCH_MODE_THREAD=y
  *
  * CONFIG_BENCH_...      letter  what it does                   restart  1st char
  *   MODE_SILENT      (R4)  S  times an attempt, silent SE     no       none
@@ -21,7 +21,14 @@
  *     SE_STATE_ANSWER      c  the answer waits                yes      8 : < >
  *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
  *   MODE_EAGAIN      (R5)  G  posts and does not wait         in ph. 5 @ D
- *   MODE_SYS_REBOOT  (R6)  R  sys_reboot(), sys_arch_reboot() yes      0 4
+ *   MODE_SYS_REBOOT  (R6)     sys_reboot(), the SDK's sys_arch_reboot():
+ *     REBOOT_CASE_COLD     R  a thread, SYS_REBOOT_COLD       yes      !
+ *     REBOOT_CASE_WARM     m  a thread, SYS_REBOOT_WARM       yes      !
+ *     REBOOT_CASE_SE_CALL  e  with another thread's SE call   yes      !
+ *     REBOOT_CASE_FAULT    F  Zephyr's fault handler          yes      !
+ *     REBOOT_CASE_SHELL    A  the command alp reboot          yes      !
+ *     REBOOT_CASE_SILENT   Q  the SE seems not to answer      no       !
+ *     REBOOT_CASE_CONTROL  K  Zephyr's sys_arch_reboot()      NO       none
  *   MODE_ALP_WDT     (R7)     alp_wdt_open(), ALP_WDT_RESET_SOC, feeds stop:
  *     WDT_CASE_LOOP        l  endless loop                    yes      !
  *     WDT_CASE_LOCKED      i  the same over irq_lock()        yes      !
@@ -33,6 +40,21 @@
  *     WDT_CASE_IDLE        w  all threads blocked, WFI        yes      !
  *     WDT_CASE_NEAR        r  feeds just before the deadline  see R7   none
  *   MODE_PARTNER           X  for the other M55: SE calls     no       none
+ *
+ * R6 prints "SE3273 <letter>7 d0" and calls sys_reboot(). '!' is printed as the
+ * SDK's sys_arch_reboot() starts its first attempt. PASS (R m e F A): the line,
+ * with d0; exactly one '!'; the first boot message less than 1 s after it; the
+ * whole chip has restarted; then 30 s without another restart. FAIL: no '!', a
+ * second '!', or no restart.
+ * A: build with -D EXTRA_CONF_FILE=shell.conf. The program runs the command on
+ * the UART shell itself; "rebooting..." may be cut off, that is no fault.
+ * e: attempt[0].state in the kept record has to have KEPT_WAITING (bit 4), or the
+ * run is no test of it. "SE3273 eN": the call was never met, not tested.
+ * Q: build with -D EXTRA_CONF_FILE=deferred_log.conf. No request is made. PASS:
+ * no restart in 60 s, and the line "sys_reboot: the Secure Enclave does not
+ * answer" exactly once, 15 to 20 s after the '!'. The text that was held back in
+ * the log until then comes just before it. bench_rec.attempts goes on rising.
+ * K: the core hangs after the line; no '!' and no restart in 60 s.
  *
  * R7 is the whole path of a product: only the public API, and the SDK's own NMI
  * handler makes the request. It feeds for CONFIG_BENCH_FEED_PERIODS periods, then
@@ -171,7 +193,9 @@
  * (22 per core), R4 and the control did not restart the chip. One mailbox read
  * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
  * 472 ms on the M55-HP. 2026-12-24, with the random delay: all four states of R3
- * passed 3 of 3 runs on each core. The characters were 'W' then '6' (R3a), '4'
+ * passed 3 of 3 runs on each core. R6 was another program then: its own
+ * sys_arch_reboot(), with the recording mailboxes. The R6 cases of today have not
+ * run yet. The characters were 'W' then '6' (R3a), '4'
  * (R3b), '<' (R3c) and '6' (R3d). R7, 2026-12-24: all 68 runs with a missed
  * deadline restarted the chip, 34 per core, every case included, o too; with
  * CONFIG_BENCH_RETRY_WAIT_MS=0 R3a and R3c passed 3 of 3 runs on each core.
@@ -193,6 +217,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
+#include <zephyr/shell/shell_uart.h>
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/reboot.h>
@@ -229,7 +254,7 @@ enum bench_phase {
 	PHASE_REQUEST       = 4,  /* normal attempts */
 	PHASE_POSTED        = 5,  /* R5: posted without a wait */
 	PHASE_ACCESS_RAISED = 6,  /* R5: access request raised by hand */
-	PHASE_SYS_REBOOT    = 7,  /* R6: about to call sys_reboot() */
+	PHASE_SYS_REBOOT    = 7,  /* R6: sys_reboot() is called next */
 	PHASE_END           = 8,  /* ran to the end without a restart */
 	PHASE_ERROR         = 9,  /* set-up error, see last_ret */
 	PHASE_STRAY_REBOOT  = 10, /* sys_reboot() was called by something else */
@@ -744,8 +769,8 @@ static void spinner(void *a, void *b, void *c)
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
-	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE)) {
-		return; /* that case is about the WFI */
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE) || IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL)) {
+		return; /* one is about the WFI, the other needs time for the shell thread */
 	}
 	for (;;) {
 	}
@@ -801,19 +826,44 @@ static FUNC_NORETURN void run_eagain(void)
 
 /* ---- R6 ---- */
 
-/*
- * Replaces Zephyr's weak version. sys_reboot() calls it with interrupts locked,
- * both caches off and SysTick stopped. The watchdog driver also calls
- * sys_reboot() for an NMI that is not its own; that must not count as a pass.
- */
+#if !defined(CONFIG_BENCH_MODE_SYS_REBOOT)
+/* The watchdog driver calls sys_reboot() for an NMI that is not its own. In the
+ * other modes that must not look like a restart by the tested request. */
 void sys_arch_reboot(int type)
 {
 	ARG_UNUSED(type);
+	finish(PHASE_STRAY_REBOOT);
+}
+#endif
+
+int __real_alp_se_soc_reset_try(void);
+int __wrap_alp_se_soc_reset_try(void);
+
+/* In R6 every call comes from the SDK's sys_arch_reboot(). It marks the first
+ * attempt and, in case Q, takes the place of all of them. In the other modes it
+ * changes nothing. */
+int __wrap_alp_se_soc_reset_try(void)
+{
+	int ret;
+
 	if (!IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)) {
-		finish(PHASE_STRAY_REBOOT);
+		return __real_alp_se_soc_reset_try();
 	}
-	marker(PHASE_REQUEST);
-	request_until_restart();
+	if (bench_rec.attempts++ == 0U) {
+		const struct look l = look_now();
+
+		KEPT->attempt[0].state = state_bits(&l) | (caller_waits() ? KEPT_WAITING : 0U);
+		KEPT->attempts         = 1U;
+		barrier_dsync_fence_full();
+		put_char('!');
+	}
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT)) {
+		spin_us(10000); /* about as long as the answer wait of an attempt */
+		return -EAGAIN;
+	}
+	ret                = __real_alp_se_soc_reset_try();
+	bench_rec.last_ret = ret;
+	return ret;
 }
 
 /* ---- R7: the public watchdog API ---- */
@@ -849,7 +899,9 @@ void __wrap_z_arm_nmi_set_handler(void (*handler)(void))
 
 /* Cases f and o: stay in the fault handler, as a product without its own handler
  * does. Case h: the first fault is a UsageFault; the one here becomes a HardFault,
- * and the next one, in the HardFault handler, locks the core up. */
+ * and the next one, in the HardFault handler, locks the core up.
+ * R6 case F uses Zephyr's own handler. */
+#if !defined(CONFIG_BENCH_REBOOT_CASE_FAULT)
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
 {
 	ARG_UNUSED(reason);
@@ -862,6 +914,7 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
 	for (;;) {
 	}
 }
+#endif
 
 /* Case o. A timer function runs on the interrupt stack. */
 static __noinline uint32_t eat_stack(uint32_t depth)
@@ -920,6 +973,58 @@ static void start_other(k_thread_entry_t entry, int prio)
 	                      prio,
 	                      0,
 	                      K_NO_WAIT);
+}
+
+/* ---- R6: who calls sys_reboot() ---- */
+
+/* Not in Kconfig: a dependency of a choice entry on these makes a loop there. */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL) ||
+                 (IS_ENABLED(CONFIG_ALP_SDK_CONSOLE_UNSAFE) &&
+                  IS_ENABLED(CONFIG_SHELL_BACKEND_SERIAL)),
+             "R6 case A: add -D EXTRA_CONF_FILE=shell.conf");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT) ||
+                 (IS_ENABLED(CONFIG_LOG_MODE_DEFERRED) && IS_ENABLED(CONFIG_LOG_BACKEND_UART)),
+             "R6 case Q: add -D EXTRA_CONF_FILE=deferred_log.conf");
+
+/* Case e. This thread has the higher priority, so the caller stands still while it
+ * looks. The random pause makes it look at another point of a call each time. */
+static void reboot_during_se_call(void)
+{
+	caller = &other_thread;
+	start_other(se_caller, K_LOWEST_APPLICATION_THREAD_PRIO - 1);
+	while (bench_rec.misses < CONFIG_BENCH_MAX_MISSES) {
+		unsigned int key;
+
+		k_usleep(100 + (int32_t)(random_cycles() / CYCLES_PER_US));
+		key = irq_lock();
+		/* The first call only synchronises with the SE. */
+		if (bench_rec.se_calls > 0U && caller_waits()) {
+			sys_reboot(SYS_REBOOT_WARM);
+		}
+		irq_unlock(key);
+		KEPT->misses = ++bench_rec.misses;
+	}
+	marker(PHASE_NOT_TESTED);
+	finish(PHASE_NOT_TESTED);
+}
+
+static FUNC_NORETURN void run_sys_reboot(void)
+{
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL)) {
+		k_msleep(100); /* the shell thread starts and prints its prompt */
+		marker(PHASE_SYS_REBOOT);
+		bench_rec.last_ret = shell_execute_cmd(shell_backend_uart_get_ptr(), "alp reboot");
+		marker(PHASE_ERROR);
+		finish(PHASE_ERROR);
+	}
+	marker(PHASE_SYS_REBOOT);
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_FAULT)) {
+		__builtin_trap();
+	}
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SE_CALL)) {
+		reboot_during_se_call();
+	}
+	sys_reboot(IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_COLD) ? SYS_REBOOT_COLD : SYS_REBOOT_WARM);
 }
 
 /* Case r. On the M55-HE a feed that starts up to 88 cycles before the deadline can
@@ -1108,7 +1213,13 @@ static char mode_letter(void)
 	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)       ? 'c'
 	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY)  ? 'd'
 	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)           ? 'G'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)       ? 'R'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_COLD)      ? 'R'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WARM)      ? 'm'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SE_CALL)   ? 'e'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_FAULT)     ? 'F'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL)     ? 'A'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT)    ? 'Q'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_CONTROL)   ? 'K'
 	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOOP)         ? 'l'
 	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)       ? 'i'
 	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_PRIORITY)     ? 'p'
@@ -1149,8 +1260,7 @@ int main(void)
 	} else if (IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)) {
 		run_eagain();
 	} else if (IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)) {
-		marker(PHASE_SYS_REBOOT);
-		sys_reboot(SYS_REBOOT_COLD);
+		run_sys_reboot();
 	} else if (IS_ENABLED(CONFIG_BENCH_MODE_ALP_WDT)) {
 		run_alp_wdt();
 	} else {

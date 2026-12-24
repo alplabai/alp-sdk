@@ -28,15 +28,52 @@ config BENCH_MODE_EAGAIN
 	bool "R5: post the request once, without waiting for the ack"
 
 config BENCH_MODE_SYS_REBOOT
-	bool "R6: request from sys_arch_reboot(), called by sys_reboot()"
+	bool "R6: sys_reboot() with the SDK's own sys_arch_reboot()"
 
 config BENCH_MODE_ALP_WDT
 	bool "R7: missed deadline of alp_wdt_open() with ALP_WDT_RESET_SOC"
 
 config BENCH_MODE_PARTNER
-	bool "For the other M55 during R7: SE calls without end, no UART output"
+	bool "For the other M55 during R6 and R7: SE calls without end, no UART output"
 
 endchoice
+
+choice BENCH_REBOOT_CASE
+	prompt "Who calls sys_reboot(), and when"
+	default BENCH_REBOOT_CASE_COLD
+	depends on BENCH_MODE_SYS_REBOOT
+
+config BENCH_REBOOT_CASE_COLD
+	bool "R: a thread, SYS_REBOOT_COLD"
+
+config BENCH_REBOOT_CASE_WARM
+	bool "m: a thread, SYS_REBOOT_WARM"
+
+config BENCH_REBOOT_CASE_SE_CALL
+	bool "e: a thread, while another thread waits in an SE call"
+
+config BENCH_REBOOT_CASE_FAULT
+	bool "F: Zephyr's fault handler with RESET_ON_FATAL_ERROR=y"
+	select RESET_ON_FATAL_ERROR
+
+config BENCH_REBOOT_CASE_SHELL
+	bool "A: the shell command alp reboot (needs shell.conf)"
+
+config BENCH_REBOOT_CASE_SILENT
+	bool "Q: every attempt returns -EAGAIN; no restart (needs deferred_log.conf)"
+
+config BENCH_REBOOT_CASE_CONTROL
+	bool "K: control without ALP_SDK_ALIF_SE_SYS_REBOOT; no restart"
+
+endchoice
+
+# The SDK's sys_arch_reboot() is in the image only for R6 without its control.
+# The other modes use the one in src/main.c, and the control Zephyr's.
+config BENCH_SDK_REBOOT
+	def_bool BENCH_MODE_SYS_REBOOT && !BENCH_REBOOT_CASE_CONTROL
+
+configdefault ALP_SDK_ALIF_SE_SYS_REBOOT
+	default BENCH_SDK_REBOOT
 
 choice BENCH_WDT_CASE
 	prompt "Why the watchdog is not fed any more"
@@ -102,7 +139,7 @@ endchoice
 
 config BENCH_DIRECT
 	bool "Call alp_se_soc_reset_try() itself"
-	depends on BENCH_MODE_THREAD || BENCH_MODE_SYS_REBOOT
+	depends on BENCH_MODE_THREAD
 	help
 	  Takes the mailboxes from the devicetree instead of going through the
 	  recording ones, so there is no character per attempt on the UART.
@@ -130,10 +167,10 @@ config BENCH_WDT_TIMEOUT_MS
 	  M55-HP (400 MHz).
 
 config BENCH_MAX_MISSES
-	int "R3: give up after this many NMIs outside the wanted state"
+	int "R3 and R6 e: give up after this many tries outside the wanted state"
 	default 20000
 	help
 	  A run that ends this way has tested nothing; its last marker is N. One
-	  try takes 3 ms or a little more, so 20000 take one to two minutes.
+	  try of R3 takes 3 ms or a little more, so 20000 take one to two minutes.
 
 source "Kconfig.zephyr"

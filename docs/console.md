@@ -284,10 +284,11 @@ uart:~$ alp reboot
 rebooting...
 ```
 
-> **On E1M-AEN this does not reboot; it hangs the core.** `sys_reboot()` has no
-> effect there and does not return, so the console stops after `rebooting...`
-> until the board is reset or power-cycled (alp-sdk#3273, measured on the M55-HE
-> of an E1M-AEN803).
+> **On E1M-AEN this restarts the whole chip:** the other M55 core and Linux on the
+> A32 too, without a clean shutdown of Linux. It needs
+> `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`. Without that option the core hangs after
+> `rebooting...` until the board is reset or power-cycled. Not tested on a board yet.
+> See [aen-se-services.md](aen-se-services.md) (alp-sdk#3273).
 
 ---
 
