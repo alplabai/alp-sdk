@@ -19,3 +19,19 @@ if(WDT_TEST_CMSDK)
     zephyr_compile_definitions(CONFIG_WDOG_CMSDK_APB=1 CONFIG_RUNTIME_NMI=1)
     target_sources(native_simulator INTERFACE src/host_regs.c)
 endif()
+if(WDT_TEST_SE_RESET)
+    # The .cmsdk tests again, with the restart through a fake Secure Enclave.
+    # Kconfig offers the option only on the Alif parts.
+    zephyr_compile_definitions(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=1)
+    zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../../zephyr/soc-bridge/alif)
+    target_sources(app PRIVATE src/test_wdt_se_reset.c)
+    # The backend reads its registers through the fake.
+    target_compile_definitions(app PRIVATE FAKE_WDT_SYS_READ)
+    get_property(zephyr_libs GLOBAL PROPERTY ZEPHYR_LIBS)
+    get_filename_component(backend
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/backends/wdt/zephyr_drv.c REALPATH)
+    set_source_files_properties(${backend}
+        TARGET_DIRECTORY ${zephyr_libs}
+        PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/fake_sys_read.h")
+endif()

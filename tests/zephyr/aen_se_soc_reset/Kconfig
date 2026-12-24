@@ -30,7 +30,56 @@ config BENCH_MODE_EAGAIN
 config BENCH_MODE_SYS_REBOOT
 	bool "R6: request from sys_arch_reboot(), called by sys_reboot()"
 
+config BENCH_MODE_ALP_WDT
+	bool "R7: missed deadline of alp_wdt_open() with ALP_WDT_RESET_SOC"
+
+config BENCH_MODE_PARTNER
+	bool "For the other M55 during R7: SE calls without end, no UART output"
+
 endchoice
+
+choice BENCH_WDT_CASE
+	prompt "Why the watchdog is not fed any more"
+	default BENCH_WDT_CASE_LOOP
+	depends on BENCH_MODE_ALP_WDT
+
+config BENCH_WDT_CASE_LOOP
+	bool "l: the feeding thread is in an endless loop"
+
+config BENCH_WDT_CASE_LOCKED
+	bool "i: the same with interrupts locked"
+
+config BENCH_WDT_CASE_PRIORITY
+	bool "p: a thread with a higher priority is in an endless loop"
+
+config BENCH_WDT_CASE_SE_CALL
+	bool "s: another thread makes SE calls all the time"
+
+config BENCH_WDT_CASE_FAULT
+	bool "f: a fault; the core stays in the fault handler"
+
+config BENCH_WDT_CASE_NESTED_FAULT
+	bool "h: faults inside the fault handlers, until the core locks up"
+
+config BENCH_WDT_CASE_STACK
+	bool "o: overflow of the interrupt stack, which the NMI uses too"
+	select HW_STACK_PROTECTION
+
+config BENCH_WDT_CASE_IDLE
+	bool "w: every thread is blocked; the core is idle in WFI"
+
+config BENCH_WDT_CASE_NEAR
+	bool "r: feeds shortly before the deadline for 60 s, then none"
+
+endchoice
+
+config BENCH_FEED_PERIODS
+	int "R7: watchdog periods with feeds before they stop"
+	default 5
+	range 1 1000
+	help
+	  With 30, there is one minute of feeding in which to attach a debugger
+	  and halt the core for longer than two periods.
 
 choice BENCH_SE_STATE
 	prompt "State of the interrupted SE call"
@@ -69,10 +118,11 @@ config BENCH_RETRY_WAIT_MS
 	default 5000
 	help
 	  Long enough to tell which attempt caused the restart. 0 repeats at
-	  once, as a watchdog handler would.
+	  once and without end, as the SDK's watchdog handler does.
 
 config BENCH_WDT_TIMEOUT_MS
 	int "First watchdog timeout, in ms"
+	default 10 if BENCH_WDT_CASE_NEAR
 	default 2000
 	range 1 10000
 	help

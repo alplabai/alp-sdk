@@ -154,12 +154,17 @@ plan in `VERSIONS.md`.
     The CM33 driver waits for a product that needs it
     ([#2894](https://github.com/alplabai/alp-sdk/issues/2894)).
 
-[^wdt1]: On E1M-AEN a missed deadline does not reset the chip yet
+[^wdt1]: On E1M-AEN the watchdog hardware does not reset the chip
     ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)): with
     `ALP_WDT_RESET_SOC` the core stops in the watchdog's interrupt handler.
     Measured on the M55-HE of an E1M-AEN803; the M55-HP is not confirmed.
+    With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` (default off) the handler asks
+    the Secure Enclave to restart the whole chip, Linux included. That is
+    tested on both M55 cores of an E1M-AEN803, also with an idle core
+    ([results](bench/aen-wdt-expiry.md)).
     Opening, feeding and disabling work.  `ALP_WDT_INTERRUPT_ONLY` calls
-    `on_expire` once per period (not yet tested on a board), and
+    `on_expire` once per period (tested on the M55-HE of an E1M-AEN803, not on
+    the M55-HP), and
     `ALP_WDT_RESET_CPU` is refused.
 
 ¹ **code complete** — migrated to the registry/dispatcher pattern with real Linux

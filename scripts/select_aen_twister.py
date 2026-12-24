@@ -86,7 +86,7 @@ ROOT = "examples"
 
 # What a full run builds: every example, plus board-only programs outside
 # examples/ (#3273).  A change to one of the latter runs the full split.
-FULL_ROOTS = (ROOT, "tests/zephyr/aen_se_soc_reset")
+FULL_ROOTS = (ROOT, "tests/zephyr/aen_se_soc_reset", "tests/zephyr/wdt_aen_expiry")
 
 # A PR touching more examples than this runs the full split instead.
 NARROW_MAX = 10

@@ -10,6 +10,8 @@
 #ifndef ALP_SE_SOC_RESET_H
 #define ALP_SE_SOC_RESET_H
 
+#include <stdbool.h>
+
 #include <zephyr/device.h>
 
 /*
@@ -68,25 +70,25 @@
  *            not grant access. After -EAGAIN the earlier word is this request
  *            itself, and the SE can still read it.
  *
- * Set-up errors. Trying again does not help, so do not loop on them:
+ * Set-up errors. Trying again does not help:
  *
  *   -ENODEV   a mailbox device is not ready; no attempt was made
  *   -EINVAL   the send mailbox has no channel 0
  *   -ENOTSUP  the send device is a receive mailbox
  *   -ENOSYS   the IPM driver has no polling functions
  *
- * A watchdog handler that gets one stops asking, but does not return to the
- * application: it puts the outputs in a safe state and then stays in a loop.
- * Nothing rescues the core from there, not the watchdog and not sys_reboot():
- * it stands still until an external reset or a power cycle. The real protection
- * is a check at start-up, before the watchdog is armed, that both mailbox
- * devices are ready.
+ * The last three are faults of the build. For the first one, ask
+ * alp_se_soc_reset_ready() at start-up, before the watchdog is armed, as
+ * alp_wdt_open() does.
  *
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
- * A watchdog handler repeats for ever after 0, -EAGAIN and -EBUSY. A caller
- * that gives up does so after a minimum TIME, not after a number of tries: a try
- * can take anything from microseconds (an old answer was waiting) up to about
- * 1.2 s. That time is ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
+ * The watchdog handler (src/backends/wdt/zephyr_drv.c) repeats for ever,
+ * whatever this returns. Nothing rescues a core from there if the SE never
+ * answers, not the watchdog and not sys_reboot(): it stands still until an
+ * external reset or a power cycle. A caller that gives up does so after a
+ * minimum TIME, not after a number of tries: a try can take anything from
+ * microseconds (an old answer was waiting) up to about 1.2 s. That time is
+ * ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
  *
  * It uses no kernel object, no kernel time and no logging.
  *
@@ -102,6 +104,9 @@
  *  - The restart may still come, at any time.
  */
 int alp_se_soc_reset_try(void);
+
+/* Are both mailbox devices ready, so that an attempt is made at all? */
+bool alp_se_soc_reset_ready(void);
 
 /* The same with explicit mailbox devices, for tests and measurements. */
 int alp_se_soc_reset_try_on(const struct device *send_dev, const struct device *recv_dev);

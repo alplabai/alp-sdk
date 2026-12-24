@@ -8,10 +8,14 @@
  * the standard Zephyr watchdog API (wdt_install_timeout / wdt_setup / wdt_feed /
  * wdt_disable) on DT_ALIAS(alp_wdt0) = &wdog0.
  *
- * A watchdog should reset the SoC when the main loop hangs.  This one does not
- * do that yet: at a missed deadline the core stops in the watchdog's interrupt
- * handler (alp-sdk#3273).  So this example only installs a timeout, feeds it a
- * few times, then DISABLES it -- it never lets the timeout actually fire.
+ * A watchdog should reset the SoC when the main loop hangs.  This hardware did not
+ * on the M55-HE, and on the M55-HP it is not confirmed.  Used directly, as here,
+ * the core stops in the watchdog's interrupt handler at a missed deadline
+ * (alp-sdk#3273).  A product uses <alp/wdt.h> with
+ * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y, which restarts the whole chip through the
+ * Secure Enclave (docs/aen-se-services.md).  This example only installs a
+ * timeout, feeds it a few times, then DISABLES it -- it never lets the timeout
+ * actually fire.
  *
  * PASS gate: device ready, wdt_install_timeout + wdt_setup + every wdt_feed
  * return 0, and wdt_disable returns 0 (the WDT was running and got stopped
@@ -53,7 +57,8 @@ int main(void)
 	}
 
 	/* No pause options: this driver accepts them but ignores them (#3271).
-	 * The watchdog keeps counting while a debugger halts the CPU. */
+	 * The watchdog keeps counting while the CPU sleeps.  It stands still while a
+	 * debugger halts the CPU through DHCSR (docs/bench/aen-wdt-expiry.md). */
 	int rc = wdt_setup(wdt, 0);
 	printf("[wdt] wdt_setup -> %d\n", rc);
 	if (rc != 0) {

@@ -3,6 +3,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import select_aen_twister as s  # noqa: E402
@@ -12,7 +14,8 @@ B801 = "zephyr/boards/alp/e1m_aen801_m55_hp/board.yml"
 BV2N = "zephyr/boards/alp/e1m_v2n101_m33_sm/board.yml"
 ALL = list(s.LEGS)
 FULL = sum(leg.shards for leg in s.LEGS.values())
-FULL_ARGS = "--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/zephyr/aen_se_soc_reset"
+FULL_ARGS = ("--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/zephyr/aen_se_soc_reset"
+             " --testsuite-root alp-sdk/tests/zephyr/wdt_aen_expiry")
 
 
 def test_no_paths_runs_both():
@@ -50,7 +53,20 @@ def test_full_roots_exist_and_are_in_the_path_filter():
     for root in s.FULL_ROOTS:
         assert (REPO / root).is_dir()
         assert wf.count(f"- '{root}/**'") == 2, root
-    assert s.narrowed_roots([f"{s.FULL_ROOTS[1]}/src/main.c"], REPO) is None
+        if root != s.ROOT:
+            assert s.narrowed_roots([f"{root}/src/main.c"], REPO) is None
+    # What those programs test.
+    for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h"):
+        assert wf.count(f"- '{path}'") == 2, path
+    assert s.narrowed_roots(["src/backends/wdt/zephyr_drv.c"], REPO) is None
+
+
+def test_ci_builds_only_two_of_the_watchdog_programs():
+    """The nine scenarios differ only in the steps they run (#3273)."""
+    yaml = pytest.importorskip("yaml")
+    text = (REPO / "tests/zephyr/wdt_aen_expiry/testcase.yaml").read_text(encoding="utf-8")
+    built = [n.rsplit(".", 1)[1] for n, t in yaml.safe_load(text)["tests"].items() if not t.get("skip")]
+    assert built == ["fast", "race_soc_restart"]
 
 
 def test_md_and_tests_scripts_neutral():

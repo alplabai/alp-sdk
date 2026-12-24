@@ -73,8 +73,57 @@ react at all, one attempt should take about 1.2 s on the M55-HE and 0.5 s on the
 M55-HP. These times were measured with an emulated silent mailbox, not with a
 Secure Enclave that had stopped. A thread that calls it must not go back to
 normal work, because it can take the answer to another thread's SE request, or
-give that request a wrong one. The watchdog and `sys_reboot()` do not use it yet
+give that request a wrong one. `sys_reboot()` does not use it yet
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)).
+
+**The watchdog uses it.** With the same option, a missed deadline of
+`alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
+
+- The watchdog raises an NMI, and the SDK's handler makes the request. By
+  design it comes through locked interrupts, an endless loop at any thread
+  priority and a fault handler. The interrupted code never runs again.
+- The handler repeats the request until the chip restarts. **This is not a
+  hardware reset.** If the SE does not answer, the chip does not restart: the
+  core stays in the handler until the board is reset or power-cycled.
+- The other M55 core and Linux on the A32 restart too, without a clean shutdown.
+  Data that Linux has not written yet is lost.
+- A feed or a disable that meets the deadline within a few clock cycles counts as
+  in time: the handler returns, and nothing restarts.
+- `alp_wdt_open()` returns `ALP_ERR_NOT_READY` if the mailboxes to the SE are not
+  ready.
+- After `alp_wdt_close()` without `alp_wdt_disable()` the watchdog runs on, and
+  the next missed deadline restarts the chip.
+- The option needs the main RAM (`zephyr,sram`) in the core's own DTCM; the build
+  stops otherwise. An application with its main RAM in SRAM0 cannot use it.
+- The chip also does not restart if a bus access never completes, if the core
+  locks up inside the handler, or if the RAM the handler needs is destroyed.
+- A hang before the first `alp_wdt_open()` does not restart the chip either, also
+  not with `CONFIG_WDOG_CMSDK_APB_START_AT_BOOT`.
+- The restart can cut a flash or MRAM write by Linux, the other M55 or a debugger.
+- The watchdog stands still while a debugger halts the core, and goes on with it: a
+  5 s halt at a timeout of 2 s did not restart the chip. Measured on both M55 cores
+  of an E1M-AEN803, for a halt through the core's DHCSR register and a program in
+  RAM. The halt of a flash tool is not measured.
+- Writing 0 to the watchdog's control register (`0x40100008`) while the core is
+  halted stops the watchdog. It is then off until the next successful
+  `alp_wdt_open()` or a restart, also after the debugger has gone.
+
+> **Warning: flashing a module whose program has this watchdog running may be cut
+> by the restart.** A flash tool that runs its own program on the core lets the core
+> run while it writes, and the watchdog could count again then. That is not measured
+> ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293),
+> [tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)).
+
+Without the option the core stops in the handler, as before.
+
+**The watchdog path is tested on both M55 cores of an E1M-AEN803** (2026-12-24, program
+in RAM): all 68 missed deadlines restarted the whole chip, and no feed in time did. The
+cases include locked interrupts, a fault handler, a core that has locked up, an open SE
+call and an idle core, where all threads are blocked and the core sleeps in WFI. The
+results are in [bench/aen-wdt-expiry.md](bench/aen-wdt-expiry.md). Not tested: a chip on
+which every core is idle, a boot from flash without a debug probe, and another module.
+
+The table below is for the request itself.
 
 Measured on an E1M-AEN803 on 2026-12-23 and 2026-12-24 with `tests/zephyr/aen_se_soc_reset`,
 on both M55 cores:

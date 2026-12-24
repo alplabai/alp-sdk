@@ -22,6 +22,78 @@
  *     SE_STATE_ACCESS_ONLY d  access requested, not posted    yes      2 6
  *   MODE_EAGAIN      (R5)  G  posts and does not wait         in ph. 5 @ D
  *   MODE_SYS_REBOOT  (R6)  R  sys_reboot(), sys_arch_reboot() yes      0 4
+ *   MODE_ALP_WDT     (R7)     alp_wdt_open(), ALP_WDT_RESET_SOC, feeds stop:
+ *     WDT_CASE_LOOP        l  endless loop                    yes      !
+ *     WDT_CASE_LOCKED      i  the same over irq_lock()        yes      !
+ *     WDT_CASE_PRIORITY    p  thread with higher priority     yes      !
+ *     WDT_CASE_SE_CALL     s  another thread makes SE calls   yes      !
+ *     WDT_CASE_FAULT       f  core in the fault handler       yes      !
+ *     WDT_CASE_NESTED_FAULT h core locked up in HardFault     yes      !
+ *     WDT_CASE_STACK       o  interrupt stack overflow        see R7   !
+ *     WDT_CASE_IDLE        w  all threads blocked, WFI        yes      !
+ *     WDT_CASE_NEAR        r  feeds just before the deadline  see R7   none
+ *   MODE_PARTNER           X  for the other M55: SE calls     no       none
+ *
+ * R7 is the whole path of a product: only the public API, and the SDK's own NMI
+ * handler makes the request. It feeds for CONFIG_BENCH_FEED_PERIODS periods, then
+ * prints "SE3273 <letter>2 d0" and stops. '!' is printed as the NMI starts.
+ *
+ * R7 PASS (not r and not halt), all of it:
+ *  - the line, with d0;
+ *  - exactly one '!', 1900 to 2100 ms after the line (timeout 2000 ms);
+ *  - the first boot message on the UART less than 1 s after the '!';
+ *  - the whole chip has restarted: the tested M55, the other M55 and Linux;
+ *  - then 30 s without another restart, and without a debugger;
+ *  - after them the tested core lives: the boot message of its program in flash
+ *    was there and that program still runs. If it prints nothing, the reads
+ *    below are the only proof, and the run does not count without them;
+ *  - the reads, through each core's own memory port, without a halt: CTRL
+ *    0x40100008 is 0, and LOAD 0x40100000 is neither 0 nor the value of this
+ *    program (2000 ms: 0x1312D000 on the M55-HE, 0x2FAF0800 on the M55-HP;
+ *    10 ms, case r: 0x00186A00, 0x003D0900). Write "not readable" down as that,
+ *    not as 0. If the program in flash uses the watchdog itself, its values
+ *    count instead.
+ * Control for these reads, once per core, while l or halt feeds: CTRL is 3 and
+ * VALUE 0x40100004 changes. That run is no pass of l.
+ * R7 FAIL: a restart without a '!'; a second '!'; no restart; "SE3273
+ * <letter>9", the open failed (code in bench_rec.last_ret).
+ * Record and investigate, neither pass nor fail: a restart 1 s or more after the
+ * '!'. An attempt without access to the Secure Enclave takes 1164 ms on the
+ * M55-HE, so the second one may have worked. Around 2000 ms it can also be the
+ * watchdog's own reset request.
+ *
+ * r: a test for a lost or slow feed. The SDK's handler gets every NMI itself, so
+ * there is no '!'. After the line with '2' the program feeds 6000 times, each
+ * time 5 to 50 us before the deadline (10 ms), and then prints "SE3273 rE d0"
+ * and stops. PASS: about 60 s without a restart between the two lines, then a
+ * restart less than 1 s after the second one, and the points above from "the
+ * whole chip" on. A restart before the second line is a FAIL; the kept record
+ * then has in gone the distance in cycles that was asked for in the last feed,
+ * and in misses the number of feeds. These feeds are too early for the moment in
+ * which the status can still change in the NMI; tests/zephyr/wdt_aen_expiry
+ * (race_soc_restart) measures that.
+ * h: misses in the kept record counts the entries of k_sys_fatal_error_handler().
+ * It has to be 2, or the core did not get to the lockup and the run is not a test
+ * of it.
+ * o: the NMI uses the same stack, so it may not get to the request. No restart
+ * is a limit to write down, not a fail of the program; the same for no '!'.
+ * s: attempt[0].state in the kept record is the state of the mailboxes when the
+ * NMI came. KEPT_WAITING (bit 4) or one of the bits 0, 1 and 3 set: an SE call
+ * was open. Repeat until at least three passed runs show that.
+ * w: an idle core can lose the debug port, so judge it by the UART alone until
+ * the restart. The tick is off, so it cannot wake the core. This does not cover a
+ * chip on which every core is idle, nor a boot from flash without a probe.
+ * halt: build l with CONFIG_BENCH_FEED_PERIODS=30. While it feeds, halt the core
+ * for 5 s through DHCSR, go on and switch debug off. The watchdog stands still in
+ * such a halt (6 of 6, see docs/bench/aen-wdt-expiry.md). PASS: VALUE is the same
+ * at both ends of the halt; no '!' and no restart in the halt or as the core goes
+ * on; the line with '2' comes later by the length of the halt; then as for l.
+ * Partner: start X on the other M55 first and read bench_rec there twice without
+ * a halt: se_calls has to rise and se_last_ret has to be 0 both times. Then run l
+ * on this core.
+ *
+ * The kept record has phase 3 after a '!' and no attempts: the SDK's handler does
+ * not go through the recording mailboxes.
  *
  * PASS for "yes": the WHOLE chip restarts. The other M55 AND the A32 boot again;
  * a restart of this core alone is a fail. Control: watch it for 60 s; nothing
@@ -100,7 +172,9 @@
  * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
  * 472 ms on the M55-HP. 2026-12-24, with the random delay: all four states of R3
  * passed 3 of 3 runs on each core. The characters were 'W' then '6' (R3a), '4'
- * (R3b), '<' (R3c) and '6' (R3d).
+ * (R3b), '<' (R3c) and '6' (R3d). R7, 2026-12-24: all 68 runs with a missed
+ * deadline restarted the chip, 34 per core, every case included, o too; with
+ * CONFIG_BENCH_RETRY_WAIT_MS=0 R3a and R3c passed 3 of 3 runs on each core.
  *
  * CONFIG_BENCH_DIRECT=y calls alp_se_soc_reset_try() itself, with the mailboxes
  * from the devicetree and without the characters. One THREAD run per core with
@@ -125,6 +199,9 @@
 #include <zephyr/sys/sys_io.h>
 
 #include <cmsis_core.h>
+
+#include <alp/peripheral.h>
+#include <alp/wdt.h>
 
 #include <ipm_arm_mhuv2.h>
 #include <se_service.h>
@@ -156,6 +233,7 @@ enum bench_phase {
 	PHASE_END           = 8,  /* ran to the end without a restart */
 	PHASE_ERROR         = 9,  /* set-up error, see last_ret */
 	PHASE_STRAY_REBOOT  = 10, /* sys_reboot() was called by something else */
+	PHASE_FEEDS_END     = 21, /* R7 r: the last feed. '0' + 21 is 'E' */
 	PHASE_NOT_TESTED    = 30, /* R3: state never met. '0' + 30 is 'N' */
 };
 
@@ -217,7 +295,7 @@ struct kept_record {
 		uint32_t state; /* bits 3:0 as in the UART character, KEPT_WAITING */
 		int32_t  ret;
 	} attempt[MAX_KEPT];
-	uint32_t gone;   /* R3, as in struct bench_record */
+	uint32_t gone;   /* R3, as in struct bench_record; R7 r and h: see the file header */
 	uint32_t misses; /* the same */
 };
 
@@ -500,7 +578,7 @@ static int attempt(void)
 static FUNC_NORETURN void request_until_restart(void)
 {
 	bench_rec.phase = PHASE_REQUEST;
-	for (int i = 0; i < MAX_ATTEMPTS; i++) {
+	for (int i = 0; CONFIG_BENCH_RETRY_WAIT_MS == 0 || i < MAX_ATTEMPTS; i++) {
 		(void)attempt();
 		spin_us(CONFIG_BENCH_RETRY_WAIT_MS * 1000U);
 	}
@@ -666,6 +744,9 @@ static void spinner(void *a, void *b, void *c)
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE)) {
+		return; /* that case is about the WFI */
+	}
 	for (;;) {
 	}
 }
@@ -733,6 +814,200 @@ void sys_arch_reboot(int type)
 	}
 	marker(PHASE_REQUEST);
 	request_until_restart();
+}
+
+/* ---- R7: the public watchdog API ---- */
+
+/* Set by run_alp_wdt(): mark the missed deadline before the SDK handles it. */
+static bool alp_wdt_opened;
+
+static void (*sdk_nmi_handler)(void);
+
+static void nmi_entry(void)
+{
+	/* The status register wdt_cmsdk_apb checks; 0 is not a missed deadline. */
+	if (alp_wdt_opened && sys_read32(DT_REG_ADDR(DT_NODELABEL(wdog0)) + 0x14U) != 0U) {
+		const struct look l = look_now();
+
+		KEPT->phase            = PHASE_NMI;
+		KEPT->attempt[0].state = state_bits(&l) | (caller_waits() ? KEPT_WAITING : 0U);
+		barrier_dsync_fence_full();
+		put_char('!');
+	}
+	sdk_nmi_handler();
+}
+
+void __real_z_arm_nmi_set_handler(void (*handler)(void));
+void __wrap_z_arm_nmi_set_handler(void (*handler)(void));
+
+void __wrap_z_arm_nmi_set_handler(void (*handler)(void))
+{
+	sdk_nmi_handler = handler;
+	/* Case r is about the SDK's handler, so nothing stands in front of it. */
+	__real_z_arm_nmi_set_handler(IS_ENABLED(CONFIG_BENCH_WDT_CASE_NEAR) ? handler : nmi_entry);
+}
+
+/* Cases f and o: stay in the fault handler, as a product without its own handler
+ * does. Case h: the first fault is a UsageFault; the one here becomes a HardFault,
+ * and the next one, in the HardFault handler, locks the core up. */
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+	ARG_UNUSED(reason);
+	ARG_UNUSED(esf);
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_NESTED_FAULT)) {
+		KEPT->misses++; /* 2 in the end: UsageFault, HardFault */
+		barrier_dsync_fence_full();
+		__builtin_trap();
+	}
+	for (;;) {
+	}
+}
+
+/* Case o. A timer function runs on the interrupt stack. */
+static __noinline uint32_t eat_stack(uint32_t depth)
+{
+	volatile uint32_t block[64];
+
+	block[0] = depth;
+	if (depth == UINT32_MAX) {
+		return 0U;
+	}
+	return eat_stack(depth + 1U) + block[0];
+}
+
+static void overflow(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	bench_rec.alive = eat_stack(0U);
+}
+static K_TIMER_DEFINE(overflow_timer, overflow, NULL);
+
+static void hog(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	marker(PHASE_ARMED);
+	for (;;) {
+	}
+}
+
+static void se_caller(void *a, void *b, void *c)
+{
+	static uint8_t rnd[256];
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	for (;;) {
+		bench_rec.se_last_ret = se_service_get_rnd_num(rnd, sizeof(rnd));
+		bench_rec.se_calls++;
+	}
+}
+
+static K_THREAD_STACK_DEFINE(other_stack, 2048);
+static struct k_thread other_thread;
+
+static void start_other(k_thread_entry_t entry, int prio)
+{
+	(void)k_thread_create(&other_thread,
+	                      other_stack,
+	                      K_THREAD_STACK_SIZEOF(other_stack),
+	                      entry,
+	                      NULL,
+	                      NULL,
+	                      NULL,
+	                      prio,
+	                      0,
+	                      K_NO_WAIT);
+}
+
+/* Case r. On the M55-HE a feed that starts up to 88 cycles before the deadline can
+ * come too late, on the M55-HP up to 84 (docs/bench/aen-wdt-expiry.md). 5 us is
+ * 800 cycles on the M55-HE and 2000 on the M55-HP. */
+#define NEAR_FEEDS  6000U
+#define NEAR_MIN_US 5U
+#define NEAR_MAX_US 50U
+
+static void feed_near_the_deadline(alp_wdt_t *wdt)
+{
+	const uintptr_t value = DT_REG_ADDR(DT_NODELABEL(wdog0)) + 0x04U;
+
+	for (uint32_t i = 0; i < NEAR_FEEDS; i++) {
+		const uint32_t     left = NEAR_MIN_US * CYCLES_PER_US +
+		                          random_cycles() % ((NEAR_MAX_US - NEAR_MIN_US) * CYCLES_PER_US);
+		const unsigned int key  = irq_lock(); /* no other interrupt before the feed */
+
+		KEPT->gone   = left;
+		KEPT->misses = i + 1U;
+		barrier_dsync_fence_full();
+		while (sys_read32(value) > left) {
+		}
+		(void)alp_wdt_feed(wdt);
+		irq_unlock(key);
+	}
+}
+
+static FUNC_NORETURN void run_alp_wdt(void)
+{
+	const uint32_t pause_ms = CONFIG_BENCH_WDT_TIMEOUT_MS / 4;
+	alp_wdt_t     *wdt      = alp_wdt_open(&(alp_wdt_config_t){
+	    .wdt_id     = 0U,
+	    .timeout_ms = CONFIG_BENCH_WDT_TIMEOUT_MS,
+	    .on_timeout = ALP_WDT_RESET_SOC,
+	});
+
+	if (wdt == NULL) {
+		bench_rec.last_ret = (int32_t)alp_last_error();
+		printk("R7: FAIL, the open failed: %d\n", bench_rec.last_ret);
+		marker(PHASE_ERROR);
+		finish(PHASE_ERROR);
+	}
+	alp_wdt_opened = true;
+
+	/* Some periods with feeds: no restart. */
+	for (int i = 0; i < 4 * CONFIG_BENCH_FEED_PERIODS; i++) {
+		(void)alp_wdt_feed(wdt);
+		k_msleep(pause_ms);
+	}
+
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_PRIORITY)) {
+		/* Preempts this thread at once. */
+		(void)alp_wdt_feed(wdt);
+		start_other(hog, K_HIGHEST_APPLICATION_THREAD_PRIO);
+		for (;;) {
+			(void)alp_wdt_feed(wdt);
+			k_msleep(pause_ms);
+		}
+	}
+
+	marker(PHASE_ARMED);
+	(void)alp_wdt_feed(wdt); /* the last one, but not in case r */
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_NEAR)) {
+		feed_near_the_deadline(wdt);
+		marker(PHASE_FEEDS_END);
+		(void)alp_wdt_feed(wdt);
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_SE_CALL)) {
+		caller = &other_thread;
+		start_other(se_caller, K_LOWEST_APPLICATION_THREAD_PRIO - 1);
+		k_sleep(K_FOREVER);
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE)) {
+		SysTick->CTRL = 0U; /* the tick could wake the core */
+		k_sleep(K_FOREVER); /* no thread is left */
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_STACK)) {
+		k_timer_start(&overflow_timer, K_MSEC(10), K_NO_WAIT);
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_FAULT) || IS_ENABLED(CONFIG_BENCH_WDT_CASE_NESTED_FAULT)) {
+		__builtin_trap();
+	}
+	if (IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)) {
+		(void)irq_lock();
+	}
+	for (;;) {
+	}
 }
 
 /* ---- R4 ---- */
@@ -824,17 +1099,27 @@ static FUNC_NORETURN void run_silent(void)
 
 static char mode_letter(void)
 {
-	return IS_ENABLED(CONFIG_BENCH_MODE_THREAD)            ? 'T'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_CONTROL)     ? 'C'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_BUSY)        ? 'B'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_LOCKED)      ? 'L'
-	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)      ? 'a'
-	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_NO_ANSWER)   ? 'b'
-	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)      ? 'c'
-	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY) ? 'd'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)          ? 'G'
-	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)      ? 'R'
-	                                                       : 'S';
+	return IS_ENABLED(CONFIG_BENCH_MODE_THREAD)             ? 'T'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_CONTROL)      ? 'C'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_BUSY)         ? 'B'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_NMI_LOCKED)       ? 'L'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_UNREAD)       ? 'a'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_NO_ANSWER)    ? 'b'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ANSWER)       ? 'c'
+	       : IS_ENABLED(CONFIG_BENCH_SE_STATE_ACCESS_ONLY)  ? 'd'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_EAGAIN)           ? 'G'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)       ? 'R'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOOP)         ? 'l'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)       ? 'i'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_PRIORITY)     ? 'p'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_SE_CALL)      ? 's'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_FAULT)        ? 'f'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_NESTED_FAULT) ? 'h'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_STACK)        ? 'o'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_IDLE)         ? 'w'
+	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_NEAR)         ? 'r'
+	       : IS_ENABLED(CONFIG_BENCH_MODE_PARTNER)          ? 'X'
+	                                                        : 'S';
 }
 
 int main(void)
@@ -842,6 +1127,10 @@ int main(void)
 	bench_rec.magic = BENCH_MAGIC;
 	bench_rec.mode  = (uint32_t)mode_letter();
 	bench_rec.dhcsr = DCB->DHCSR;
+	if (IS_ENABLED(CONFIG_BENCH_MODE_PARTNER)) {
+		/* The UART and the kept record belong to the other core. */
+		se_caller(NULL, NULL, NULL);
+	}
 	kept_start();
 	printk("aen_se_soc_reset on %s, mode %c, bench_rec at %p\n",
 	       CONFIG_BOARD_TARGET,
@@ -862,6 +1151,8 @@ int main(void)
 	} else if (IS_ENABLED(CONFIG_BENCH_MODE_SYS_REBOOT)) {
 		marker(PHASE_SYS_REBOOT);
 		sys_reboot(SYS_REBOOT_COLD);
+	} else if (IS_ENABLED(CONFIG_BENCH_MODE_ALP_WDT)) {
+		run_alp_wdt();
 	} else {
 		run_nmi();
 	}
