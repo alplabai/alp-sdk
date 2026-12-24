@@ -33,6 +33,15 @@ Bench evidence (2026-12-15): two corrected E1M-AEN803 modules,
 `MemTotal: 55784 kB`, full 64 MiB XIP read/write test 0 errors, 16 MiB
 random-file hash stable, gzip round trip, survives a cold power cycle.
 
+That evidence is for the image before #3275, which had a larger flash window.
+The image with the window described below was tested on one E1M-AEN803
+(2026-12-24): three warm restarts with the reset pin and three cold power
+cycles gave one clean boot each, both M55 cores kept running, and more than ten
+minutes brought no new kernel warning. Linux reports the smaller window, its
+hash of the flash device equals the root file system image, and opening the
+device for writing is refused. After shutdown the whole MRAM was as written,
+the boot package included. A crash of this kernel was not tested.
+
 ## What it is
 
 | MRAM address | Image | In the ATOC | Notes |
@@ -47,8 +56,50 @@ Console: UART5 (`P3_4`/`P3_5`, alternate function 2), 115200 8N1, `ttyS0`
 (UART2 is disabled in the DT so it cannot steal `ttyS0`).
 `init=/init`; the rootfs `/init` mounts proc/sysfs/devtmpfs and execs `sh`.
 
-`CONFIG_MTD_PHYSMAP_LEN` is `0x1FA000`, not the defconfig's `0x200000`, so
-the cramfs window ends before the boot table the SE places at the top of MRAM.
+### The flash window
+
+Linux maps the root file system slot, `0x80380000` to `0x8047ffff`, as the
+flash device `physmap-flash.0`. `scripts/aen_a32/mram_map.py` writes
+`CONFIG_MTD_PHYSMAP_START` and `CONFIG_MTD_PHYSMAP_LEN` from `MRAM_ROOTFS` and
+`ROOTFS_SIZE` in `pins.env`, so the window is always the slot. The size must be
+a power of two, because the kernel rounds the flash size down to one.
+
+- **Boot package.** It ends at `0x80580000` and its start depends on its size.
+  The 32 KiB from `0x80578000` are reserved for it. The build stops when the
+  window or an image reaches `0x80578000`. Images before #3275 used a window of
+  `0x1FA000` bytes, which ended at `0x8057a000`, inside that area.
+- **Read-only, with a limit.** The kernel opens the window with its ROM driver
+  (`map_rom`), which refuses every write and erase. The build stops when a
+  probe that writes flash commands is enabled. But the kernel's own mapping of
+  the window is still writable, so a crashing kernel can damage the root file
+  system. It can no longer reach the boot package through this window.
+
+### On-chip SRAM belongs to Linux
+
+Linux uses `0x02000000` to `0x027dcfff` (SRAM0 and most of SRAM1) as RAM. Its
+page tables and data start at the bottom of that range.
+
+- **Stop Linux before you load an M55 program that uses SRAM0 or SRAM1.**
+  Loading it while Linux runs overwrites the kernel. The M55 cores see SRAM1 at
+  `0x08000000`; Linux uses it from `0x02400000`. After such a crash on one
+  board, saved kernel registers were found inside the boot package, and no M55
+  core started any more. The exact way they got there is not proven, and 32 of
+  the changed bytes were just past the old flash window.
+- **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
+  `board.yaml` only leaves the A32 out of your build. A Linux that is already
+  in MRAM still starts at every reset, until a boot package that does not list
+  it replaces the current one (see the section "Flash" below).
+- **No memory is set aside for an M55 camera.** The vendor device tree asks
+  for a 3 MiB camera buffer at `0x02000000`, where the kernel lives. Linux
+  prints this at boot and keeps using the memory:
+
+  ```text
+  OF: reserved mem: Reserved memory: failed to reserve memory for node 'cpi-frame-buffer@2000000': base 0x02000000, size 3 MiB
+  ```
+
+  The camera is disabled in this device tree, so Linux itself does not need
+  the buffer. Do not run an M55 camera program with its buffer in SRAM0 or
+  SRAM1 next to this Linux.
 
 ## Where each part comes from
 
@@ -106,9 +157,10 @@ modified) instead of fetching.
 
 Reproducible against the bench-proven images (2026-12-15): the rootfs
 (sha256 `b346190a...`, cramfs ownership fixed to 1000:1000 with `fakeroot`),
-the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON; `xipImage.bin`
-is byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
-padding) when built with the proven banner identity. `bl32-hr.bin` differs in
+the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
+was byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
+padding) when built with the proven banner identity, but it differs since
+#3275 because the flash window is smaller. `bl32-hr.bin` differs in
 the `Built: <time>, <date>` banner. The kernel build identity defaults to
 `alp@alp`, which only changes the banner text; export `KBUILD_BUILD_USER` and
 `KBUILD_BUILD_HOST` to change it. The proven-banner values and the exact
@@ -134,8 +186,12 @@ cd "$SETOOLS_DIR"
 cp <out>/images/*.bin build/images/
 cp <out>/e1m-aen-evk-linux-hr.json build/config/
 ./app-gen-toc -f build/config/e1m-aen-evk-linux-hr.json
-./app-write-mram -c "$SE_UART" -p     # y at the revision prompt; ~4 min
+python3 <alp-sdk>/scripts/aen_atoc.py --package-map build/app-package-map.txt &&
+  ./app-write-mram -c "$SE_UART" -p   # y at the revision prompt; ~4 min
 ```
+
+The `aen_atoc.py` line checks that the finished boot package starts at or above
+`0x80578000`. Do not write a package that it rejects.
 
 **This replaces the whole ATOC.** `app-write-mram -p` writes one package: the
 `HP_APP`/`HE_APP` slots become Alif's M55 stubs and any application that was
@@ -162,7 +218,8 @@ Traps, all measured:
   nothing to halt and SETOOLS is the only way back.
 
 Expected boot (UART5): `Linux version 6.12.6+`, `psci: PSCIv1.1 detected in
-firmware`, `Memory: ...` with a HighMem zone to `0xa3ffffff`, a shell, and
+firmware`, `Memory: ...` with a HighMem zone to `0xa3ffffff`,
+`physmap platform flash device: [mem 0x80380000-0x8047ffff]`, a shell, and
 `MemTotal: 55784 kB` in `/proc/meminfo`. The SE boot table
 (`gettoc`) lists `BOOTLOAD` as `u VB` and `A32_APP` as `u V`.
 
