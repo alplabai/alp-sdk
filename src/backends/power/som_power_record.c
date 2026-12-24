@@ -22,7 +22,8 @@
  * matches the Alif DFP SVDs of the E1C / E3 / E5 / E7
  * (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8 SVD
  * omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
- * 0x4902F000 bit 4, set at cold boot), which this file asserts before every access;
+ * 0x4902F000 bit 4; reset value on, but found off after a chip restart through the
+ * Secure Enclave and after Linux had run), which this file asserts before every access;
  * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.
  * Only a build with the STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the
  * record there, so BKRAM is untouched unless the backend that needs it is
@@ -45,6 +46,7 @@
 #include <zephyr/linker/devicetree_regions.h>
 #include <zephyr/linker/sections.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/crc.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/toolchain.h>
@@ -99,22 +101,34 @@ static sompd_bkram_t *_pk = &_bk;
 #if SOMPD_IN_BKRAM
 
 /* BKRAM_CKEN: CLKCTL_PER_SLV (Alif DFP soc.h CLKCTL_PER_SLV_BASE 0x4902F000) bit 4,
- * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09).
- * Asserted before every access rather than assumed: an access to a gated block would
- * fault or read garbage. */
+ * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09), but off
+ * after a chip restart through the Secure Enclave, and off after a cold boot when Linux
+ * had started and shut down in between (bench, 2026-12-24).
+ * Asserted before every access rather than assumed: with the clock off the block read as
+ * zeros over the debug port (bench, 2026-12-24), and writes may be lost. */
 #define SOMPD_BKRAM_CKEN_REG 0x4902F000u
 #define SOMPD_BKRAM_CKEN_BIT BIT(4)
+
+static void bkram_clock_on(void)
+{
+	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
+
+	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
+		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
+		/* A read that is the next instruction after this write returns 0, without a
+		 * fault: 6000 of 6000 on the E8, none with one instruction in between
+		 * (bench, 2026-12-24, #3287).  So the gap must not depend on the compiler. */
+		(void)sys_read32(SOMPD_BKRAM_CKEN_REG);
+		barrier_dsync_fence_full();
+	}
+}
 
 static void bkram_clock_assert(void)
 {
 	if (_pk != &_bk) {
 		return; /* shadowed: the data is in RAM, the block is not touched */
 	}
-	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
+	bkram_clock_on();
 }
 #else
 static inline void bkram_clock_assert(void)
@@ -144,11 +158,7 @@ bool alp_som_pd_bkram_selftest(void)
 	unsigned int key = irq_lock();
 
 	/* Unconditionally: the block itself is under test, never the shadow. */
-	uint32_t en = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((en & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(en | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
+	bkram_clock_on();
 	for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
 		keep[i] = t[i];
 	}
@@ -194,11 +204,7 @@ bool alp_som_pd_shadow_end(void)
 		return false; /* BKRAM is dead: stay on the shadow, the sleep path refuses */
 	}
 	/* _pk is still the shadow, so assert the block's clock by hand. */
-	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
+	bkram_clock_on();
 	memcpy(&_bk, &_shadow, sizeof(_bk));
 	if (memcmp(&_bk, &_shadow, sizeof(_bk)) != 0) {
 		return false;

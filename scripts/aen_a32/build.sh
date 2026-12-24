@@ -147,9 +147,12 @@ build_kernel() {
 	mkdir -p "$o"
 	local mk=(make -C "$dir" O="$o" ARCH=arm CROSS_COMPILE="$LINUX_CROSS")
 	"${mk[@]}" devkit_e8_unicore_defconfig
+	# The flash window is the root file system slot from pins.env (#3275).
+	python3 "$HERE/mram_map.py" fragment --out "$o/alp-mram-window.cfg"
 	(cd "$o" && "$dir/scripts/kconfig/merge_config.sh" -m -O "$o" .config \
-		"$FW/linux/alp-aen-a32.cfg" >/dev/null)
+		"$FW/linux/alp-aen-a32.cfg" alp-mram-window.cfg >/dev/null)
 	"${mk[@]}" olddefconfig
+	python3 "$HERE/mram_map.py" check --config "$o/.config"
 	# Reproducibility. linux_banner is compiled with a temporary UTS_VERSION
 	# ("# PREEMPT ", no number, no date), so KBUILD_BUILD_VERSION/_TIMESTAMP
 	# must NOT be set or the banner grows and the whole XIP image shifts.
