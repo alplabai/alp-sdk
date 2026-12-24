@@ -28,7 +28,8 @@
  *     REBOOT_CASE_FAULT    F  Zephyr's fault handler          yes      !
  *     REBOOT_CASE_SHELL    A  the command alp reboot          yes      !
  *     REBOOT_CASE_SILENT   Q  the SE seems not to answer      no       !
- *     REBOOT_CASE_CONTROL  K  Zephyr's sys_arch_reboot()      NO       none
+ *     REBOOT_CASE_WDT      D  Q with a watchdog running       no       !
+ *     REBOOT_CASE_CONTROL  K Zephyr's sys_arch_reboot()      NO       none
  *   MODE_ALP_WDT     (R7)     alp_wdt_open(), ALP_WDT_RESET_SOC, feeds stop:
  *     WDT_CASE_LOOP        l  endless loop                    yes      !
  *     WDT_CASE_LOCKED      i  the same over irq_lock()        yes      !
@@ -51,9 +52,13 @@
  * e: attempt[0].state in the kept record has to have KEPT_WAITING (bit 4), or the
  * run is no test of it. "SE3273 eN": the call was never met, not tested.
  * Q: build with -D EXTRA_CONF_FILE=deferred_log.conf. No request is made. PASS:
- * no restart in 60 s, and the line "sys_reboot: the Secure Enclave does not
- * answer" exactly once, 15 to 20 s after the '!'. The text that was held back in
- * the log until then comes just before it. bench_rec.attempts goes on rising.
+ * no restart in 60 s, and the line "sys_reboot: the chip has not restarted"
+ * exactly once, 15 to 20 s after the '!'. The text that was held back in the log
+ * until then comes just before it. bench_rec.attempts goes on rising.
+ * D: build as Q and with -D CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=n. The deadline of
+ * the open watchdog (2 s) is shorter than the 15 s. PASS: as Q, and bits 0 and 1
+ * of the watchdog's CTRL (0x40100008) are 0. A second '!' is the watchdog's NMI:
+ * sys_reboot() has not stopped it. FAIL.
  * K: the core hangs after the line; no '!' and no restart in 60 s.
  *
  * R7 is the whole path of a product: only the public API, and the SDK's own NMI
@@ -840,8 +845,8 @@ int __real_alp_se_soc_reset_try(void);
 int __wrap_alp_se_soc_reset_try(void);
 
 /* In R6 every call comes from the SDK's sys_arch_reboot(). It marks the first
- * attempt and, in case Q, takes the place of all of them. In the other modes it
- * changes nothing. */
+ * attempt and, in cases Q and D, takes the place of all of them. In the other
+ * modes it changes nothing. */
 int __wrap_alp_se_soc_reset_try(void)
 {
 	int ret;
@@ -857,7 +862,7 @@ int __wrap_alp_se_soc_reset_try(void)
 		barrier_dsync_fence_full();
 		put_char('!');
 	}
-	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT)) {
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT) || IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WDT)) {
 		spin_us(10000); /* about as long as the answer wait of an attempt */
 		return -EAGAIN;
 	}
@@ -868,8 +873,26 @@ int __wrap_alp_se_soc_reset_try(void)
 
 /* ---- R7: the public watchdog API ---- */
 
-/* Set by run_alp_wdt(): mark the missed deadline before the SDK handles it. */
+/* Set by open_alp_wdt(): mark the missed deadline before the SDK handles it. */
 static bool alp_wdt_opened;
+
+static alp_wdt_t *open_alp_wdt(void)
+{
+	alp_wdt_t *wdt = alp_wdt_open(&(alp_wdt_config_t){
+	    .wdt_id     = 0U,
+	    .timeout_ms = CONFIG_BENCH_WDT_TIMEOUT_MS,
+	    .on_timeout = ALP_WDT_RESET_SOC,
+	});
+
+	if (wdt == NULL) {
+		bench_rec.last_ret = (int32_t)alp_last_error();
+		printk("FAIL, alp_wdt_open() failed: %d\n", bench_rec.last_ret);
+		marker(PHASE_ERROR);
+		finish(PHASE_ERROR);
+	}
+	alp_wdt_opened = true;
+	return wdt;
+}
 
 static void (*sdk_nmi_handler)(void);
 
@@ -982,9 +1005,13 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL) ||
                  (IS_ENABLED(CONFIG_ALP_SDK_CONSOLE_UNSAFE) &&
                   IS_ENABLED(CONFIG_SHELL_BACKEND_SERIAL)),
              "R6 case A: add -D EXTRA_CONF_FILE=shell.conf");
-BUILD_ASSERT(!IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT) ||
+BUILD_ASSERT(!(IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT) ||
+               IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WDT)) ||
                  (IS_ENABLED(CONFIG_LOG_MODE_DEFERRED) && IS_ENABLED(CONFIG_LOG_BACKEND_UART)),
-             "R6 case Q: add -D EXTRA_CONF_FILE=deferred_log.conf");
+             "R6 cases Q and D: add -D EXTRA_CONF_FILE=deferred_log.conf");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WDT) ||
+                 !IS_ENABLED(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET),
+             "R6 case D: add -D CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=n");
 
 /* Case e. This thread has the higher priority, so the caller stands still while it
  * looks. The random pause makes it look at another point of a call each time. */
@@ -1016,6 +1043,9 @@ static FUNC_NORETURN void run_sys_reboot(void)
 		bench_rec.last_ret = shell_execute_cmd(shell_backend_uart_get_ptr(), "alp reboot");
 		marker(PHASE_ERROR);
 		finish(PHASE_ERROR);
+	}
+	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WDT)) {
+		(void)open_alp_wdt();
 	}
 	marker(PHASE_SYS_REBOOT);
 	if (IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_FAULT)) {
@@ -1056,19 +1086,7 @@ static void feed_near_the_deadline(alp_wdt_t *wdt)
 static FUNC_NORETURN void run_alp_wdt(void)
 {
 	const uint32_t pause_ms = CONFIG_BENCH_WDT_TIMEOUT_MS / 4;
-	alp_wdt_t     *wdt      = alp_wdt_open(&(alp_wdt_config_t){
-	    .wdt_id     = 0U,
-	    .timeout_ms = CONFIG_BENCH_WDT_TIMEOUT_MS,
-	    .on_timeout = ALP_WDT_RESET_SOC,
-	});
-
-	if (wdt == NULL) {
-		bench_rec.last_ret = (int32_t)alp_last_error();
-		printk("R7: FAIL, the open failed: %d\n", bench_rec.last_ret);
-		marker(PHASE_ERROR);
-		finish(PHASE_ERROR);
-	}
-	alp_wdt_opened = true;
+	alp_wdt_t     *wdt      = open_alp_wdt();
 
 	/* Some periods with feeds: no restart. */
 	for (int i = 0; i < 4 * CONFIG_BENCH_FEED_PERIODS; i++) {
@@ -1219,6 +1237,7 @@ static char mode_letter(void)
 	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_FAULT)     ? 'F'
 	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SHELL)     ? 'A'
 	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_SILENT)    ? 'Q'
+	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_WDT)       ? 'D'
 	       : IS_ENABLED(CONFIG_BENCH_REBOOT_CASE_CONTROL)   ? 'K'
 	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOOP)         ? 'l'
 	       : IS_ENABLED(CONFIG_BENCH_WDT_CASE_LOCKED)       ? 'i'

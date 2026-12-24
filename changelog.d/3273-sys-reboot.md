@@ -7,6 +7,8 @@ The option is on by default if `CONFIG_REBOOT` is on, the Secure Enclave service
 - **Everything that calls `sys_reboot()` now restarts the chip:** the console command `alp reboot`, the reset command of MCUmgr, and Zephyr's fault handler with `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at every start restarts the chip again and again, and Linux may never come up.
 - **`SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same.** The Secure Enclave has one kind of restart.
 - **An application with its own `sys_arch_reboot()` must set `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`.** The link fails with a duplicate symbol otherwise.
-- **If the Secure Enclave does not answer,** the core prints one message after about 15 s and goes on trying. Only a reset or a power cycle helps then.
+- **The restart can cut a flash or MRAM write** by Linux, the other M55 or a debugger. A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` may also cut each attempt to flash a repaired program; that is not measured (#3293).
+- **If the chip does not restart,** the core prints one message after about 15 s and goes on trying. Only a reset or a power cycle helps then.
+- **With a running watchdog, set `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` too.** Without it `sys_reboot()` stops the core's watchdog before the first attempt. A deadline before that, for example while the fault handler still prints, keeps the core in the watchdog's handler, and nothing restarts.
 
-Not tested on a board yet. `tests/zephyr/aen_se_soc_reset` (mode R6) is the board program.
+Not tested on a board yet, and it is not measured whether a newly flashed program starts after this restart. `tests/zephyr/aen_se_soc_reset` (mode R6) is the board program.

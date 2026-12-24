@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp
+    - unit
+    - aen
 tests:
-  alp.unit.alif_se_sys_reboot:
-    platform_allow:
-      - native_sim
-      - native_sim/native/64
-    integration_platforms:
-      - native_sim/native/64
-    tags:
-      - alp
-      - unit
-      - aen
+  alp.unit.alif_se_sys_reboot: {}
+
+  # With CONFIG_ALP_SDK_ALIF_SE_SOC_RESET: the watchdog makes the same request, so
+  # sys_reboot() leaves it on.
+  alp.unit.alif_se_sys_reboot.se_watchdog:
+    extra_args: REBOOT_TEST_SE_WATCHDOG=y

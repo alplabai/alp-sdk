@@ -470,9 +470,20 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 	  program that crashes at every start restarts the chip again and again,
 	  so Linux may never come up.
 
-	  If the Secure Enclave does not answer, one message comes after about
-	  15 s and the core goes on trying; only a reset or a power cycle helps
-	  then.
+	  The restart can cut a flash or MRAM write by Linux, the other M55 or a
+	  debugger. A crash loop may also cut each attempt to flash a repaired
+	  program; that is not measured (alp-sdk#3293).
+
+	  If the chip does not restart, one message comes after about 15 s and
+	  the core goes on trying; only a reset or a power cycle helps then.
+	  After a set-up error the core prints it and stops with its interrupts
+	  locked.
+
+	  If the watchdog runs and ALP_SDK_ALIF_SE_SOC_RESET is off,
+	  sys_reboot() stops the watchdog first, because its interrupt handler
+	  would end the attempts. A deadline before that, for example while the
+	  fault handler still prints, keeps the core in that handler and nothing
+	  restarts. Set ALP_SDK_ALIF_SE_SOC_RESET=y against that.
 
 	  Needs the main RAM (chosen zephyr,sram) in the core's DTCM; the build
 	  stops otherwise. Say n if the application has its own

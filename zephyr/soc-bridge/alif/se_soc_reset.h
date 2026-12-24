@@ -41,11 +41,14 @@
 #define ALP_SE_SOC_RESET_ANSWER_WAIT_US 1000
 
 /*
- * How long sys_reboot() tries before it prints that the SE does not answer. It
- * goes on trying after that (se_sys_reboot.c).
+ * How long sys_reboot() tries before it prints that the chip has not restarted.
+ * It goes on trying after that (se_sys_reboot.c).
  *
  * Two attempts of the longest kind take 2.3 s on the M55-HE (measured, see
- * above), so the value has a wide margin.
+ * above), so the value has a wide margin. All times here are measured with the
+ * code in ITCM. sys_reboot() switches the caches off, so code in MRAM takes
+ * longer; that is not measured. The time is checked between two attempts, so the
+ * message can come later by one long attempt.
  *
  * Measure it in steps: the 32-bit cycle counter wraps after 10.7 s at 400 MHz.
  */
@@ -82,8 +85,8 @@
  *
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
  * The watchdog handler (src/backends/wdt/zephyr_drv.c) repeats for ever,
- * whatever this returns; sys_reboot() (se_sys_reboot.c) does too, except after a
- * set-up error. Nothing rescues a core from there if the SE never answers: it
+ * whatever this returns; sys_reboot() (se_sys_reboot.c) does too, but stops
+ * the core after a set-up error. Nothing rescues a core from there if the SE never answers: it
  * stays there until an external reset or a power cycle. A caller that limits its
  * tries should limit the TIME, not the number: a try can take anything from
  * microseconds (an old answer was waiting) up to about 1.2 s.

@@ -62,6 +62,9 @@ config BENCH_REBOOT_CASE_SHELL
 config BENCH_REBOOT_CASE_SILENT
 	bool "Q: every attempt returns -EAGAIN; no restart (needs deferred_log.conf)"
 
+config BENCH_REBOOT_CASE_WDT
+	bool "D: Q with a watchdog running (needs ALP_SDK_ALIF_SE_SOC_RESET=n too)"
+
 config BENCH_REBOOT_CASE_CONTROL
 	bool "K: control without ALP_SDK_ALIF_SE_SYS_REBOOT; no restart"
 

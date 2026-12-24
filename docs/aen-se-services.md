@@ -78,7 +78,8 @@ give that request a wrong one.
 **`sys_reboot()` uses it** with its own option, `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)). The option is on by
 default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
-(`zephyr,sram`) is the core's own DTCM. It does not change the watchdog.
+(`zephyr,sram`) is the core's own DTCM. It does not change what the watchdog does at
+a missed deadline.
 
 - `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
   including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
@@ -87,8 +88,24 @@ default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
   command of MCUmgr, and Zephyr's fault handler with
   `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at
   every start restarts the chip again and again, and Linux may never come up.
-- If the SE does not answer, the core prints one message after about 15 s and goes
-  on trying. Only a reset or a power cycle helps then.
+- The restart can cut a flash or MRAM write by Linux, the other M55 or a debugger.
+  A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` may also cut each attempt to
+  flash a repaired program. That is not measured
+  ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)).
+- If the chip does not restart, the core prints one message after about 15 s and
+  goes on trying. Only a reset or a power cycle helps then. The attempts are
+  measured with the program in ITCM only. From MRAM they take longer, because
+  `sys_reboot()` switches the caches off, and the message can come later by one long
+  attempt. How much is not measured.
+- After a set-up error, for example a call before the mailbox drivers have started,
+  the core prints the error and stops with its interrupts locked.
+- **With a running watchdog, set `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` too.** Without
+  it, `sys_reboot()` stops the core's watchdog before the first attempt, because a
+  missed deadline would keep the core in the watchdog's handler. A deadline before
+  that point, for example while Zephyr's fault handler still prints its report, does
+  keep it there: the chip does not restart, also not with
+  `CONFIG_RESET_ON_FATAL_ERROR=y`. With the option, the watchdog's handler asks for
+  the restart itself.
 - Without the option `sys_reboot()` hangs the core until the board is reset or
   power-cycled. The build prints a warning. This is also the case for an application
   with its main RAM in SRAM0.
@@ -96,7 +113,8 @@ default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
   the link fails with a duplicate symbol.
 
 **This path has not been tested on a board yet.** The table below has runs with
-`sys_reboot()`, but with a `sys_arch_reboot()` of the test program. MCUboot does not
+`sys_reboot()`, but with a `sys_arch_reboot()` of the test program. Whether a newly
+flashed program starts after this restart is not measured either. MCUboot does not
 have this path.
 
 **The watchdog uses it.** With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`, a missed deadline
