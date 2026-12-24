@@ -317,8 +317,9 @@ static FUNC_NORETURN void _restart_chip(uint32_t wdt_id)
  * A thread that feeds or disables (also through a reopen) within a few cycles
  * of the expiry clears the status after the NMI was raised and before the
  * handler reads it.  The driver's handler takes the status 0 for a foreign NMI
- * and calls sys_reboot(), which hangs an E1M-AEN core for good.  This one
- * ignores it: the call was as good as on time (#3273).
+ * and calls sys_reboot(), which restarts the whole E1M-AEN chip or, without
+ * CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT, hangs the core for good.  This one ignores
+ * it: the call was as good as on time (#3273).
  *
  * The first open that gets the watchdog installs it, in every mode, and it
  * stays, because nothing can put the driver's static handler back.  So it
