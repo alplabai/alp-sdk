@@ -22,7 +22,9 @@ full reference applications over the portable `<alp/*>` or standard Zephyr APIs.
 ### Build without a `board.yaml`
 
 Build these examples from an alp-sdk checkout with
-`tan build --board <qualified-target>` (tan 0.7.0 or later):
+`tan build --board <qualified-target>` (tan 0.7.0 or later). Set up the checkout and its
+workspace once first, with `tan bootstrap`; see
+[`docs/getting-started.md`](../../docs/getting-started.md).
 
 ```sh
 tan build --project examples/aen/aen-power-stop \

@@ -91,7 +91,7 @@ tan flash --project examples/aen/aen-inference-latency \
 run time. `--ram-console` reads `ram_console_buf` at its real size and returns it as
 `ramConsole.text`; without `--format json` tan prints only a summary. `--confirm` resets the
 whole device and replaces the running image; MRAM is not written. With more than one J-Link
-connected, add `--probe-usb-path <bus-port>`.
+connected, add `--probe-usb-path <bus-port>` (Linux; the J-Link serials must differ).
 
 For the image from the bench script, use `ram-run.sh`. Its defaults (0x600 bytes, 1500 ms)
 capture only about one window of the roughly 3.5-4 KB this app prints, so call it as

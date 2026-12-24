@@ -50,6 +50,8 @@ tan build --project examples/aen/aen-npu-inference-alif \
   --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
 # the bench-validated runtime also needs the Alif Vela config:
 #   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
+# Alif publishes the file in https://github.com/alifsemi/sdk-alif,
+# as samples/modules/executorch/ensemble_vela.ini
 ```
 
 Or with `west build`:
