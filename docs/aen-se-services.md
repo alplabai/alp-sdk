@@ -84,6 +84,9 @@ a missed deadline.
 - `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
   including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
   and data that it has not written yet is lost.
+- **If Linux runs on the A32, shut it down first.** Let the application tell Linux to
+  stop its programs, unmount its file systems and halt, wait until it has done so, and
+  call `sys_reboot()` as the last step. The SDK does not do this for you.
 - The same holds for everything that calls `sys_reboot()`: `alp reboot`, the reset
   command of MCUmgr, and Zephyr's fault handler with
   `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at

@@ -5,6 +5,7 @@
 The option is on by default if `CONFIG_REBOOT` is on, the Secure Enclave services are built and the main RAM (`zephyr,sram`) is in DTCM. Otherwise `sys_reboot()` still hangs, and the build now prints a warning. The watchdog does not use this option.
 
 - **Everything that calls `sys_reboot()` now restarts the chip:** the console command `alp reboot`, the reset command of MCUmgr, and Zephyr's fault handler with `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at every start restarts the chip again and again, and Linux may never come up.
+- **If Linux runs on the A32, let the application shut it down first,** and call `sys_reboot()` as the last step. The SDK does not do this.
 - **`SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same.** The Secure Enclave has one kind of restart.
 - **An application with its own `sys_arch_reboot()` must set `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`.** The link fails with a duplicate symbol otherwise.
 - **The restart can cut a flash or MRAM write** by Linux, the other M55 or a debugger. A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` may also cut each attempt to flash a repaired program; that is not measured (#3293).
