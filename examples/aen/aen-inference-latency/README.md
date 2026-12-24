@@ -58,9 +58,9 @@ RESULT PASS|FAIL: <cycles> cycles/inference (<ms> ms) ...
 ## Build + run — Flow C (small models, ITCM RAM-run)
 
 The board overlay already retargets ROM to ITCM, so a plain build links at `0x0`.
-The tiny-fixture image is 83324 B of the 256 KiB ITCM (code is about 80 KB, so a Vela
-model up to roughly 170 KB fits; the model is rodata in ITCM and is staged to SRAM0 at
-boot). The console is the RAM console (`ram_console_buf`, 8 KiB, DTCM), read over SWD.
+The tiny-fixture image is 88100 B of the 256 KiB ITCM (E1M-AEN803, Vela 5.2.0 without
+`ensemble_vela.ini`, GCC 14.3.0 from Zephyr SDK 1.0.1), so a Vela model up to roughly
+170 KB fits; the model is rodata in ITCM and is staged to SRAM0 at boot. The console is the RAM console (`ram_console_buf`, 8 KiB, DTCM), read over SWD.
 
 No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
 Without the two `-D` options you get the tiny fixture. To compile the model with Alif's Vela

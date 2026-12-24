@@ -103,7 +103,9 @@ boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. The single
 
 ```
 === aen-npu-inference-person-mram (matched runtime, MRAM slot0) ===
-model      : person_detect_u85 (262768 bytes)
+model      : person_detect_u85 (<n> bytes)
 npu ready  : 1 (Ethos-U85 @0x49042000)
 RESULT PASS: NPU inference complete -- model=person_detect_u85 runJob=OK out_bytes=2
 ```
+
+`<n>` depends on Vela and its config: 262784 with Vela 5.2.0 and Alif's `ensemble_vela.ini`.

@@ -90,15 +90,33 @@ correct-signature cache hooks from upstream `ethos_u_common.c`
 
 ## Run (bench)
 
-This board has no app UART on USB, so the single `RESULT` line is read from the
-RAM console (`ram_console_buf`) over SWD. Flash via **Flow D** (J-Link direct
-MRAM) or the SETOOLS direct-ATOC path, then read back — see
-`docs/aen-bench-bringup.md` and `scripts/bench/aen/`. Expected:
+You need only the module and a J-Link: build with the RAM console, run the image
+from RAM, and tan reads the text (`ram_console_buf`) over SWD. MRAM is not
+written. From the root of the checkout:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
+tan flash --project examples/aen/aen-npu-inference-alif \
+  --ram --core m55_he --ram-console --wait 5 --confirm --format json
+```
+
+The text is in `ramConsole.text`. Expected:
 
 ```
 ethosu_wait(): Inference finished successfully
 RESULT PASS
 ```
+
+If Linux runs on the Cortex-A32, stop it first and use tan 0.9.0 or later: this
+example writes to SRAM0, which Linux uses too, and an older tan resets the target
+when it loads the image. See
+[On-chip SRAM belongs to Linux](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-linux).
+
+The other way: without `EXTRA_CONF_FILE`, the same text goes to UART5
+(P3_4 / P3_5, 115200 8N1) and the image has no `ram_console_buf`; for that, boot
+it from MRAM as in [`docs/aen-bench-bringup.md`](../../../docs/aen-bench-bringup.md).
 
 The fixture is an ITCM RAM-run image (≤256 KiB). **Real** models that overflow
 ITCM once Vela'd (e.g. `person_detect`, ~263 KiB) link into the MRAM slot0 boot
