@@ -47,7 +47,7 @@ tan build --project examples/aen/aen-power-stop \
 - **PowerShell:** the commands are written for a POSIX shell. In PowerShell, replace the `\`
   at a line end by a backtick, and write `\"` inside a value in PowerShell's own quoting.
 
-`aen-mcuboot-smoke` is the exception: it needs sysbuild, which `tan build --board` cannot
+`aen-mcuboot-smoke` is the exception: it needs sysbuild, which `tan build --board <target>` cannot
 start, so it builds with `west build --sysbuild`.
 
 ### Flagship + system
