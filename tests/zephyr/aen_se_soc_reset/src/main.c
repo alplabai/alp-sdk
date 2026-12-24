@@ -83,11 +83,11 @@
  * w: an idle core can lose the debug port, so judge it by the UART alone until
  * the restart. The tick is off, so it cannot wake the core. This does not cover a
  * chip on which every core is idle, nor a boot from flash without a probe.
- * halt: build l with CONFIG_BENCH_FEED_PERIODS=30. While it feeds, attach, halt
- * for 5 s, go on and detach. PASS: no restart while it feeds; the '!' comes as
- * the core goes on; the first boot message less than 1 s after it; then the
- * points above from "the whole chip" on. There is no '2' line. A restart during
- * the halt is a result to write down (M55-HP: the watchdog's own reset request).
+ * halt: build l with CONFIG_BENCH_FEED_PERIODS=30. While it feeds, halt the core
+ * for 5 s through DHCSR, go on and switch debug off. The watchdog stands still in
+ * such a halt (6 of 6, see docs/bench/aen-wdt-expiry.md). PASS: VALUE is the same
+ * at both ends of the halt; no '!' and no restart in the halt or as the core goes
+ * on; the line with '2' comes later by the length of the halt; then as for l.
  * Partner: start X on the other M55 first and read bench_rec there twice without
  * a halt: se_calls has to rise and se_last_ret has to be 0 both times. Then run l
  * on this core.
@@ -172,7 +172,9 @@
  * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
  * 472 ms on the M55-HP. 2026-12-24, with the random delay: all four states of R3
  * passed 3 of 3 runs on each core. The characters were 'W' then '6' (R3a), '4'
- * (R3b), '<' (R3c) and '6' (R3d).
+ * (R3b), '<' (R3c) and '6' (R3d). R7, 2026-12-24: all 68 runs with a missed
+ * deadline restarted the chip, 34 per core, every case included, o too; with
+ * CONFIG_BENCH_RETRY_WAIT_MS=0 R3a and R3c passed 3 of 3 runs on each core.
  *
  * CONFIG_BENCH_DIRECT=y calls alp_se_soc_reset_try() itself, with the mailboxes
  * from the devicetree and without the characters. One THREAD run per core with
@@ -921,7 +923,7 @@ static void start_other(k_thread_entry_t entry, int prio)
 }
 
 /* Case r. On the M55-HE a feed that starts up to 88 cycles before the deadline can
- * come too late (docs/bench/aen-wdt-expiry.md); the M55-HP is not measured. 5 us is
+ * come too late, on the M55-HP up to 84 (docs/bench/aen-wdt-expiry.md). 5 us is
  * 800 cycles on the M55-HE and 2000 on the M55-HP. */
 #define NEAR_FEEDS  6000U
 #define NEAR_MIN_US 5U

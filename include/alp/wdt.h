@@ -79,8 +79,11 @@ extern "C" {
  *               never runs again.  This is not a hardware reset: if the Secure
  *               Enclave does not answer, the chip does not restart, and the
  *               core stays in the handler until the board is reset or
- *               power-cycled.  Not yet run on a board, and not yet tested
- *               with an idle core (all threads blocked, as in a deadlock).
+ *               power-cycled.  Tested on both M55 cores of an E1M-AEN803 with
+ *               the program in RAM, also with an idle core (all threads
+ *               blocked, as in a deadlock).  Not tested: a chip on which every
+ *               core is idle, a boot from flash without a debug probe, and
+ *               another module.
  *             - `n`: the core stops in the handler, until the board is reset
  *               or power-cycled.  Do not rely on it for recovery.
  *           @ref ALP_WDT_RESET_CPU is refused there.
@@ -92,15 +95,18 @@ extern "C" {
  *      either, also not with `CONFIG_WDOG_CMSDK_APB_START_AT_BOOT`.
  *    - The restart can cut a flash or MRAM write by Linux, the other M55 core
  *      or a debugger.
- *    - The watchdog counts while a debugger halts the core.  After a halt
- *      longer than the timeout the whole chip restarts, Linux included, as
- *      soon as the core goes on.  To prevent it, write 0 to the watchdog's
- *      control register (0x40100008) while the core is halted.  The watchdog
- *      is then off until the next successful @ref alp_wdt_open or a restart, also
- *      after the debugger has gone.
- *    - @b Flashing a module whose program has this watchdog running can be cut
- *      by the restart: the flash tools halt the core and do not stop the
- *      watchdog (alp-sdk#3293, tan-cli#1754). */
+ *    - The watchdog stands still while a debugger halts the core, and goes on
+ *      with it: a 5 s halt at a timeout of 2 s did not restart the chip.  This
+ *      is measured on both M55 cores of an E1M-AEN803, for a halt through the
+ *      core's DHCSR register and a program in RAM.  The halt of a flash tool is
+ *      not measured.
+ *    - @b Flashing a module whose program has this watchdog running may be cut
+ *      by the restart: a flash tool that runs its own program on the core lets
+ *      the core run, and the watchdog could count again then.  That is not
+ *      measured (alp-sdk#3293, tan-cli#1754).
+ *    - Writing 0 to the watchdog's control register (0x40100008) while the core
+ *      is halted stops the watchdog.  It is then off until the next successful
+ *      @ref alp_wdt_open or a restart, also after the debugger has gone. */
 typedef enum {
 	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default); see the warning for E1M-AEN. */
 	ALP_WDT_RESET_CPU      = 1, /**< Core reset only — peripherals keep state. */

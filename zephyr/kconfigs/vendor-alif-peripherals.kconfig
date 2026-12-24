@@ -433,20 +433,22 @@ config ALP_SDK_ALIF_SE_SOC_RESET
 	  in the watchdog's interrupt handler. It is not a hardware reset: if the
 	  Secure Enclave does not answer, the chip does not restart.
 
-	  The watchdog counts while a debugger halts the core: a halt longer than
-	  the timeout restarts the whole chip, Linux included, when the core goes
-	  on. This can also cut the flashing of a module whose program has the
-	  watchdog running (alp-sdk#3293).
+	  The watchdog stands still while a debugger halts the core (measured
+	  for a halt through DHCSR with a program in RAM). A flash tool that
+	  runs its own program on the core lets the core run, so the restart
+	  may cut the flashing of a module whose program has the watchdog
+	  running; that is not measured (alp-sdk#3293).
 
 	  sys_reboot() does not use it yet and still hangs (alp-sdk#3273). Needs
 	  the main RAM (chosen zephyr,sram) in the core's DTCM; the build stops
 	  otherwise.
 
-	  The request is tested on both M55 cores of an E1M-AEN803, also from an
-	  NMI that interrupts another Secure Enclave call, but not from a fault
-	  handler. The watchdog path has not been run on a board yet, and
-	  not tested with an idle core (all threads blocked).
-	  tests/zephyr/aen_se_soc_reset is the board program.
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM:
+	  the request, also from an NMI that interrupts another Secure Enclave
+	  call, and the watchdog path, also with an idle core (all threads
+	  blocked) and over a fault handler. A request made by a fault handler
+	  itself is not tested. tests/zephyr/aen_se_soc_reset is the board
+	  program.
 
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s

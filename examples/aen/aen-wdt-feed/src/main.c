@@ -57,7 +57,8 @@ int main(void)
 	}
 
 	/* No pause options: this driver accepts them but ignores them (#3271).
-	 * The watchdog keeps counting while a debugger halts the CPU. */
+	 * The watchdog keeps counting while the CPU sleeps.  It stands still while a
+	 * debugger halts the CPU through DHCSR (docs/bench/aen-wdt-expiry.md). */
 	int rc = wdt_setup(wdt, 0);
 	printf("[wdt] wdt_setup -> %d\n", rc);
 	if (rc != 0) {

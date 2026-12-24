@@ -211,7 +211,8 @@ static volatile uint32_t first_nmi;
 
 /* Further reads of a status that was set.  The SDK's handler makes 8 before it
  * restarts the chip (ALP_WDT_MISSED_READS): only a status that falls later than that
- * would restart it although the feed was in time. */
+ * would restart it although the feed was in time.  On both cores of an E1M-AEN803 a
+ * late clear was never seen, so that limit was kept, but not exercised. */
 #define SDK_READS   8u
 #define EXTRA_READS 1000u
 

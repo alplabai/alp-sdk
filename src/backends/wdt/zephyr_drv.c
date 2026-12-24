@@ -278,7 +278,9 @@ static bool _restart_is_ready(uint32_t wdt_id)
 
 /* Is the deadline really missed?  The clear of a feed in the last moment may show
  * in the status only a little later (see _clear_expiry()), and a restart cannot
- * be taken back.  A missed deadline stays set: nobody clears it during the NMI. */
+ * be taken back.  On both M55 cores of an E1M-AEN803 such a late clear was never
+ * seen, so this limit was kept, but not exercised (docs/bench/aen-wdt-expiry.md).
+ * A missed deadline stays set: nobody clears it during the NMI. */
 static bool _deadline_missed(uintptr_t base)
 {
 	for (uint32_t n = 0; n < ALP_WDT_MISSED_READS; ++n) {

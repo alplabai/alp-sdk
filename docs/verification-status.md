@@ -48,9 +48,9 @@ duplicated from the v0.4 section already counted above).
 | Glyph | Meaning | Count |
 |---|---|---|
 | `⏳` | untested | 32 |
-| `🟡` | partial | 55 |
+| `🟡` | partial | 56 |
 | `✅` | verified | 21 |
-| `❌` | failing | 2 |
+| `❌` | failing | 1 |
 | `n/a` | n/a | 0 |
 
 ### "CI-only / tooling rows (no HIL gate)" -- counted separately
@@ -211,7 +211,7 @@ feature before relying on it to gate a release.
 | `<alp/i2s.h>` AEN-Zephyr | `src/backends/i2s/zephyr_drv.c` | ⏳ untested | 16 kHz 16-bit PDM-in captures known tone with FFT peak ±5 Hz | HIL | v0.2 |
 | `<alp/can.h>` AEN-Zephyr | `src/backends/can/zephyr_drv.c` | ⏳ untested | CAN-FD frame sent + acknowledged against a second node | HIL | v0.2 |
 | `<alp/rtc.h>` AEN-Zephyr | `src/backends/rtc/zephyr_drv.c` | ⏳ untested | Wall-clock advances 1 s ± kernel jitter over 60 s | HIL | v0.2 |
-| `<alp/wdt.h>` AEN-Zephyr | `src/backends/wdt/zephyr_drv.c` | ❌ failing | Watchdog reset observed when feed thread is starved | Tested on an E1M-AEN803 M55-HE: no reset in 6 of 6 runs, and the core stops in the watchdog's interrupt handler (alp-sdk#3273). M55-HP not confirmed. With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` the handler asks the Secure Enclave for a restart; `alp.unit.wdt_setup_failure.cmsdk_se_reset` covers that over fakes, and mode R7 of `tests/zephyr/aen_se_soc_reset` is the board test, not run yet | v0.2 |
+| `<alp/wdt.h>` AEN-Zephyr | `src/backends/wdt/zephyr_drv.c` | 🟡 partial | Watchdog reset observed when feed thread is starved | By default there is no reset. Tested on an E1M-AEN803 M55-HE: no reset in 6 of 6 runs, and the core stops in the watchdog's interrupt handler (alp-sdk#3273). M55-HP not confirmed. With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` the handler asks the Secure Enclave for a restart: 68 of 68 missed deadlines restarted the whole chip on an E1M-AEN803, 34 on each M55 core (`tests/zephyr/aen_se_soc_reset`, results in `docs/bench/aen-wdt-expiry.md`). `alp.unit.wdt_setup_failure.cmsdk_se_reset` covers it over fakes | v0.2 |
 | Real CC3501E Wi-Fi/BLE dispatch on AEN-Zephyr | `src/backends/wifi/cc3501e.c + src/backends/ble/cc3501e.c` | ⏳ untested | `alp_wifi_open()` selects the CC3501E provider and `alp_ble_open()` + scan complete on real AEN silicon | HIL via `aen-cc3501e-companion-tour` `PORTABLE_WIRELESS:` lines | v0.9 |
 | CC3501E companion OTA (bridge-streamed, cold-swap) | `chips/cc3501e/cc3501e_ota.c` + `cc3501e-bridge-firmware:hal/ti/cc3501e_hw_ti.c` | ✅ verified | A forward-signed vendor image streamed over the bridge reaches `state=2` STAGED, the CC35's own `psa_fwu_request_reboot()` swaps it, and the swapped image self-accepts and persists across a true cold POR (no rollback) | Bench-proven on the E1M-AEN801 EVK, 2026-07-10 (`docs/cc3501e-production.md` §OTA; `cc3501e-bridge-firmware:BRINGUP_STATUS.md` §5) | v0.9 |
 | CC3501E request identity (wire protocol v8) | `chips/cc3501e/cc3501e_core.c` (`poll_by_repeat` seq allocation) + `cc3501e-bridge-firmware:src/protocol.c` (retry latch) | 🟡 partial | One logical command re-sends ONE seq across every retry, a new command allocates a different one, and the single-shot path sends the reserved seq 0; on hardware, a dropped reply then shows `worker_execs` +1 and `retry_latch_hits` +1 instead of `worker_execs` +2 | native_sim (`tests/zephyr/cc3501e_host_driver`, 4 cases, each mutation-proven against the software slave model); **HIL pending** -- needs firmware v0.6.0 (protocol 8) and a working AEN801 (#1883 -- the bench unit is hardware-dead) | v0.17 |

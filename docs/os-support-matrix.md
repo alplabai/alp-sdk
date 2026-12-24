@@ -159,9 +159,9 @@ plan in `VERSIONS.md`.
     `ALP_WDT_RESET_SOC` the core stops in the watchdog's interrupt handler.
     Measured on the M55-HE of an E1M-AEN803; the M55-HP is not confirmed.
     With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` (default off) the handler asks
-    the Secure Enclave to restart the whole chip, Linux included. That request
-    has restarted an E1M-AEN803 from both cores; the watchdog path that uses it
-    has not been run on a board yet, and not with an idle core.
+    the Secure Enclave to restart the whole chip, Linux included. That is
+    tested on both M55 cores of an E1M-AEN803, also with an idle core
+    ([results](bench/aen-wdt-expiry.md)).
     Opening, feeding and disabling work.  `ALP_WDT_INTERRUPT_ONLY` calls
     `on_expire` once per period (tested on the M55-HE of an E1M-AEN803, not on
     the M55-HP), and

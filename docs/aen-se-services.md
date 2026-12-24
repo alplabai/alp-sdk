@@ -100,23 +100,30 @@ give that request a wrong one. `sys_reboot()` does not use it yet
 - A hang before the first `alp_wdt_open()` does not restart the chip either, also
   not with `CONFIG_WDOG_CMSDK_APB_START_AT_BOOT`.
 - The restart can cut a flash or MRAM write by Linux, the other M55 or a debugger.
-- The watchdog also counts while a debugger halts the core. After a halt longer
-  than the timeout the whole chip restarts, Linux included, as soon as the core
-  goes on. To prevent it, write 0 to the watchdog's control register
-  (`0x40100008`) while the core is halted. The watchdog is then off until the next
-  successful `alp_wdt_open()` or a restart, also after the debugger has gone.
+- The watchdog stands still while a debugger halts the core, and goes on with it: a
+  5 s halt at a timeout of 2 s did not restart the chip. Measured on both M55 cores
+  of an E1M-AEN803, for a halt through the core's DHCSR register and a program in
+  RAM. The halt of a flash tool is not measured.
+- Writing 0 to the watchdog's control register (`0x40100008`) while the core is
+  halted stops the watchdog. It is then off until the next successful
+  `alp_wdt_open()` or a restart, also after the debugger has gone.
 
-> **Warning: flashing a module whose program has this watchdog running can be cut
-> by the restart**, because the flash tools halt the core and do not stop the
-> watchdog ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293),
+> **Warning: flashing a module whose program has this watchdog running may be cut
+> by the restart.** A flash tool that runs its own program on the core lets the core
+> run while it writes, and the watchdog could count again then. That is not measured
+> ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293),
 > [tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)).
 
-Without the option the core stops in the handler, as before. **The watchdog path
-has not been run on a board yet, and it is not yet tested with an idle core**: in
-a deadlock all threads are blocked and the core sleeps in WFI. Mode R7 of
-`tests/zephyr/aen_se_soc_reset` is the test, with case `w` for the idle core. That
-case does not cover a chip on which every core is idle, nor a boot from flash
-without a debug probe. The table below is for the request itself.
+Without the option the core stops in the handler, as before.
+
+**The watchdog path is tested on both M55 cores of an E1M-AEN803** (2026-12-24, program
+in RAM): all 68 missed deadlines restarted the whole chip, and no feed in time did. The
+cases include locked interrupts, a fault handler, a core that has locked up, an open SE
+call and an idle core, where all threads are blocked and the core sleeps in WFI. The
+results are in [bench/aen-wdt-expiry.md](bench/aen-wdt-expiry.md). Not tested: a chip on
+which every core is idle, a boot from flash without a debug probe, and another module.
+
+The table below is for the request itself.
 
 Measured on an E1M-AEN803 on 2026-12-23 and 2026-12-24 with `tests/zephyr/aen_se_soc_reset`,
 on both M55 cores:
