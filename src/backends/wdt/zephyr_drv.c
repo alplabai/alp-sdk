@@ -30,6 +30,10 @@
 #include "alp_errno.h"
 #include "wdt_ops.h"
 
+#if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+#include "se_soc_reset.h"
+#endif
+
 #define ALP_WDT_DEV_OR_NULL(idx) \
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_ALIAS(_CONCAT(alp_wdt, idx)), okay), \
 	            (DEVICE_DT_GET(DT_ALIAS(_CONCAT(alp_wdt, idx)))), \
@@ -57,10 +61,13 @@ BUILD_ASSERT(!ALP_WDT_SAME_NODE, "alp-wdt0 and alp-wdt1 point to the same watchd
  * them.  In Zephyr v4.5.0 it:
  *   - ignores a window and both options (#3271);
  *   - ignores the reset flags: the hardware always raises an NMI at the first
- *     expiry and requests a reset at the second.  On E1M-AEN that request
- *     resets nothing, and a core that is reset alone does not start again, so
- *     RESET_CPU is refused.  RESET_SOC is still accepted (#3273).  The request
- *     also stops the counter for good, so INTERRUPT_ONLY switches it off, see
+ *     expiry and requests a reset at the second.  On the M55-HE that request
+ *     reset nothing (M55-HP: not confirmed), and a core that is reset alone does
+ *     not start again, so RESET_CPU is refused.  RESET_SOC restarts the chip
+ *     through the Secure Enclave, see _restart_chip(), but only with
+ *     CONFIG_ALP_SDK_ALIF_SE_SOC_RESET; without it, it is accepted and a missed
+ *     deadline keeps the core in the NMI (#3273).  The hardware's request also
+ *     stops the counter for good, so INTERRUPT_ONLY switches it off, see
  *     _reset_request_off();
  *   - never clears the NMI.  Without a wdt_feed() in the callback the core
  *     enters the handler again and again (#3273);
@@ -253,6 +260,58 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
 	}
 }
 
+/* Can a missed deadline in a reset mode restart the chip?  Asked before the
+ * watchdog is armed, because in the NMI it would be too late to report. */
+static bool _restart_is_ready(uint32_t wdt_id)
+{
+#if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+	return _traits[wdt_id].cmsdk_base == 0u || alp_se_soc_reset_ready();
+#else
+	ARG_UNUSED(wdt_id);
+	return true;
+#endif
+}
+
+#if defined(CONFIG_WDOG_CMSDK_APB) && defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+/* Reads of the status that must all be set before the chip is restarted. */
+#define ALP_WDT_MISSED_READS 8u
+
+/* Is the deadline really missed?  The clear of a feed in the last moment may show
+ * in the status only a little later (see _clear_expiry()), and a restart cannot
+ * be taken back.  On both M55 cores of an E1M-AEN803 such a late clear was never
+ * seen, so this limit was kept, but not exercised (docs/bench/aen-wdt-expiry.md).
+ * A missed deadline stays set: nobody clears it during the NMI. */
+static bool _deadline_missed(uintptr_t base)
+{
+	for (uint32_t n = 0; n < ALP_WDT_MISSED_READS; ++n) {
+		if (sys_read32(base + CMSDK_MASKINTSTAT) == 0u) return false;
+	}
+	return true;
+}
+
+/* A deadline was missed in ALP_WDT_RESET_SOC: ask the Secure Enclave to restart
+ * the whole chip, again and again until it does.  Never returns: the
+ * interrupted code could be in the middle of its own request to the Secure
+ * Enclave, and it has just proved that it is stuck.
+ *
+ * It runs in the NMI, so nothing here may lock, log or use the kernel.  No
+ * return value means that the restart comes or does not come, so none ends the
+ * loop.  The wait between two requests is the one at the end of each attempt.
+ *
+ * If the Secure Enclave never answers, the core stays here: there is no
+ * hardware reset behind this one. */
+static FUNC_NORETURN void _restart_chip(uint32_t wdt_id)
+{
+	/* The watchdog's own request, at the next deadline, restarts nothing on the
+	 * M55-HE.  What it does to the M55-HP is not known, and a core that is reset
+	 * alone could not ask any more. */
+	_reset_request_off(wdt_id);
+	for (;;) {
+		(void)alp_se_soc_reset_try();
+	}
+}
+#endif
+
 /* The SDK's own NMI handler for wdt_cmsdk_apb, in place of the driver's.
  *
  * A thread that feeds or disables (also through a reopen) within a few cycles
@@ -266,8 +325,11 @@ static void _expiry_trampoline(const struct device *dev, int channel_id)
  * replaces an NMI handler of the application, and a later direct user of the
  * Zephyr device gets no callback.  If the last SDK open was an interrupt-only
  * one, such a user also loses its reset request at the first missed deadline,
- * because _clear_expiry() switches it off.  The driver has one instance and also
- * takes the NMI for itself, so neither was ever shared safely. */
+ * because _clear_expiry() switches it off.  If it was a reset one, or none has
+ * got that far yet, the user's missed deadline restarts the chip (with
+ * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET) or hangs the core (without).  The driver has
+ * one instance and also takes the NMI for itself, so neither was ever shared
+ * safely. */
 #if defined(CONFIG_WDOG_CMSDK_APB)
 static volatile bool _cmsdk_interrupt_only; /* the mode of the last open */
 
@@ -277,10 +339,18 @@ static void _cmsdk_nmi(void)
 		const uintptr_t base = _traits[i].cmsdk_base;
 
 		if (base == 0u || sys_read32(base + CMSDK_MASKINTSTAT) == 0u) continue;
-		/* The driver has a single channel, 0.  In a reset mode it has no
-		 * callback and leaves the interrupt pending; so does this. */
-		if (_cmsdk_interrupt_only) _expiry_trampoline(_devs[i], 0);
+		if (_cmsdk_interrupt_only) {
+			_expiry_trampoline(_devs[i], 0); /* the driver's single channel */
+			return;
+		}
+#if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+		if (_deadline_missed(base)) _restart_chip(i);
 		return;
+#else
+		/* The driver has no callback here and leaves the interrupt pending; so
+		 * does this.  The core comes back at once, for ever. */
+		return;
+#endif
 	}
 }
 #endif
@@ -341,6 +411,7 @@ z_open(const alp_wdt_config_t *cfg, alp_wdt_backend_state_t *st, alp_capabilitie
 	if (cfg->on_timeout == ALP_WDT_RESET_CPU && _traits[wdt_id].no_cpu_reset)
 		return ALP_ERR_NOSUPPORT;
 	if (cfg->timeout_ms > _traits[wdt_id].max_timeout_ms) return ALP_ERR_INVAL;
+	if (!interrupt_only && !_restart_is_ready(wdt_id)) return ALP_ERR_NOT_READY;
 	/* Sleep / debug pause (#1637).  Options the driver is known to refuse
 	 * or ignore are answered here, before a channel is installed (#3250).
 	 * Any other driver answers -ENOTSUP from wdt_setup() below, which

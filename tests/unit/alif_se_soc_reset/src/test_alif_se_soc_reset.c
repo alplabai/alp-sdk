@@ -215,11 +215,14 @@ ZTEST(alif_se_soc_reset, test_old_answer_is_drained_and_is_not_success)
 
 ZTEST(alif_se_soc_reset, test_device_not_ready)
 {
+	zassert_true(alp_se_soc_reset_ready());
 	DEVICE_DT_GET(TX_NODE)->state->initialized = false;
 	zassert_equal(alp_se_soc_reset_try(), -ENODEV);
+	zassert_false(alp_se_soc_reset_ready());
 	DEVICE_DT_GET(TX_NODE)->state->initialized = true;
 	DEVICE_DT_GET(RX_NODE)->state->initialized = false;
 	zassert_equal(alp_se_soc_reset_try(), -ENODEV);
+	zassert_false(alp_se_soc_reset_ready());
 	zassert_equal(alp_se_soc_reset_try_on(NULL, NULL), -ENODEV);
 	zassert_equal(f.out_calls, 0);
 	zassert_equal(f.in_calls, 0);

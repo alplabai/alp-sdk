@@ -25,3 +25,9 @@ tests:
       - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
     extra_configs:
       - CONFIG_BENCH_MODE_SYS_REBOOT=y
+  alp_sdk.aen.se_soc_reset.alp_wdt:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+    extra_configs:
+      - CONFIG_BENCH_MODE_ALP_WDT=y

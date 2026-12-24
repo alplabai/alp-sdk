@@ -20,7 +20,8 @@
  *
  * Reset: not confirmed.  The same session noted that a 10 s timeout (LOAD
  * 0xEE6B2800) reset the core, but on the M55-HE the watchdog resets nothing
- * (alp-sdk#3273), and the HP has not been tested again.  Do not rely on it.
+ * (alp-sdk#3273), and the HP has not been tested again.  Do not rely on it;
+ * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET restarts the chip without it.
  */
 
 / {
