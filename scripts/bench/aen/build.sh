@@ -25,9 +25,10 @@
 # the bench-only ITCM retarget explicitly -- it is NOT one of the
 # auto-applied overlays above (it lives outside the app, on purpose: the
 # retarget is a bench concern, not something any app's own prj.conf/overlay
-# should carry) -- both halves together, e.g.:
-#   -DEXTRA_CONF_FILE="scripts/bench/aen/aen-bench-shared.conf;scripts/bench/aen/aen-flowc-itcm.conf" \
-#   -DEXTRA_DTC_OVERLAY_FILE="scripts/bench/aen/aen-flowc-itcm.overlay"
+# should carry) -- both halves together, with absolute paths (Zephyr looks for
+# a relative path in the directory of the app), e.g. from the checkout root:
+#   -DEXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf;$PWD/scripts/bench/aen/aen-flowc-itcm.conf" \
+#   -DEXTRA_DTC_OVERLAY_FILE="$PWD/scripts/bench/aen/aen-flowc-itcm.overlay"
 # See docs/aen-bench-bringup.md, Flow C.
 # To replace the automatic files instead of adding to them, pass
 # -DDTC_OVERLAY_FILE=<file>, "-DCONF_FILE=prj.conf;<file>" or

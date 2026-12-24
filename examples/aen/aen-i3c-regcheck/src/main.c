@@ -23,7 +23,7 @@
  * IPSR=0, i.e. it ran fine and the output simply did not route).  For a
  * RAM-run, layer the RAM console on WITHOUT editing this app:
  *
- *     west build ... -- -DEXTRA_CONF_FILE="scripts/bench/aen/aen-bench-shared.conf;scripts/bench/aen/aen-flowc-itcm.conf"
+ *     west build ... -- -DEXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf;$PWD/scripts/bench/aen/aen-flowc-itcm.conf"
  *
  * then read ram_console_buf over SWD (scripts/bench/aen/ram-run.sh).  A
  * Flow A/D MRAM boot does reach UART5 normally.

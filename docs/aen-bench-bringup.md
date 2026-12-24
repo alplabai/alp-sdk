@@ -404,11 +404,12 @@ settings, each a committed artifact under `scripts/bench/aen/`:
 The conf half alone still links into MRAM (`CONFIG_FLASH_BASE_ADDRESS` stays
 `0x80000000`) — it only stops Zephyr *deriving* the offset from the DT
 code-partition; the overlay half is what moves the code-partition itself.
-Pass both together:
+Pass both together, from the root of the checkout. The paths have to be absolute (`$PWD/`):
+Zephyr looks for a relative path in the directory of the application.
 ```
 scripts/bench/aen/build.sh <app-dir> \
-    -DEXTRA_CONF_FILE="scripts/bench/aen/aen-bench-shared.conf;scripts/bench/aen/aen-flowc-itcm.conf" \
-    -DEXTRA_DTC_OVERLAY_FILE="scripts/bench/aen/aen-flowc-itcm.overlay"
+    -DEXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf;$PWD/scripts/bench/aen/aen-flowc-itcm.conf" \
+    -DEXTRA_DTC_OVERLAY_FILE="$PWD/scripts/bench/aen/aen-flowc-itcm.overlay"
 ```
 
 **Building through `tan` (board.yaml knob).** A project built with `tan build`
