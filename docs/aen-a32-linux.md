@@ -33,10 +33,14 @@ Bench evidence (2026-12-15): two corrected E1M-AEN803 modules,
 `MemTotal: 55784 kB`, full 64 MiB XIP read/write test 0 errors, 16 MiB
 random-file hash stable, gzip round trip, survives a cold power cycle.
 
-> **The current image has not been started on a board yet.** That evidence is
-> for the image before #3275. The smaller flash window described below changes
-> the kernel, and so far only the build scripts and the kernel sources were
-> checked. Keep the previous images until the new one has started once.
+That evidence is for the image before #3275, which had a larger flash window.
+The image with the window described below was tested on one E1M-AEN803
+(2026-12-24): three warm restarts with the reset pin and three cold power
+cycles gave one clean boot each, both M55 cores kept running, and more than ten
+minutes brought no new kernel warning. Linux reports the smaller window, its
+hash of the flash device equals the root file system image, and opening the
+device for writing is refused. After shutdown the whole MRAM was as written,
+the boot package included. A crash of this kernel was not tested.
 
 ## What it is
 
