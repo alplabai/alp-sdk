@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+
+	aliases {
+		alp-wdt0 = &wdog0;
+	};
+};
+
+&wdog0 {
+	status = "okay";
+};

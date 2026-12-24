@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "E1M-AEN watchdog expiry board test"
+
+choice WDT_BENCH_RUN
+	prompt "Which run to build"
+	default WDT_BENCH_FAST
+
+config WDT_BENCH_FAST
+	bool "Steps a, b, c, e, h: 5 ms period, reopen, refusals, late callback"
+
+config WDT_BENCH_RACE
+	bool "Step d: feed and disable around the deadline"
+
+config WDT_BENCH_RACE_SOC
+	bool "Step l: the same with ALP_WDT_RESET_SOC"
+
+config WDT_BENCH_SLOW
+	bool "Step f: 2000 ms period for 60 s, close, reopen"
+
+config WDT_BENCH_STOPPED
+	bool "Step j: a very long callback, also after a reopen"
+
+config WDT_BENCH_DRIVER
+	bool "Step k: the same with the driver alone; the watchdog must stop"
+	help
+	  The second missed deadline makes the watchdog request a reset.  That
+	  does nothing on the M55-HE, but it may restart the core or the whole
+	  chip on the M55-HP, and the results of the run would be lost.
+
+config WDT_BENCH_CONTROL
+	bool "Step g: nobody clears the interrupt; the core must hang"
+
+config WDT_BENCH_CONTROL2
+	bool "Step i: a late callback feeds the driver itself; the core must hang"
+
+endchoice
+
+config WDT_BENCH_SWALLOW
+	bool "Do not pass on an NMI that finds the status already 0"
+	help
+	  Count such an NMI and return, before the handler sees it.  Say n to
+	  test the SDK's handler, which has to ignore it.  Say y to make steps d
+	  and l complete with a handler that does not; both fail then, because
+	  they did not test the handler.
+
+config WDT_BENCH_PADDING
+	int "Extra NOP instructions that move the code in steps d and l"
+	default 0
+	range 0 4096
+	help
+	  The fine sweep may miss the moment it looks for, and the same image
+	  then misses it every time.  Another number here places the code after
+	  the NOPs, the SDK's among it, at other addresses, which changes the
+	  timing.  Each NOP takes 2 bytes.
+
+source "Kconfig.zephyr"

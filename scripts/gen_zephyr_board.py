@@ -1781,6 +1781,19 @@ _AEN_LOG_MODE_DEFAULT = (
 )
 
 
+# Board-level I2C input clock for every AEN board (#3274); the hand-written
+# AEN401 / AEN601 trees carry the same block.
+_AEN_I2C_CLOCK_DEFAULT = (
+    "# Input clock of i2c0..i2c3 in MHz: SYST_PCLK, 100 MHz on the Ensemble\n"
+    "# E4 / E6 / E8.  i2c_dw calculates SCL from this number and not from the\n"
+    "# devicetree clock; its own default of 32 made SCL three times too fast\n"
+    "# (#3274).  Same value as Zephyr's boards/alif/ensemble_e8_dk.\n"
+    "configdefault I2C_DW_CLOCK_SPEED\n"
+    "\tdefault 100\n"
+    "\n"
+)
+
+
 def _aen_kconfig_defconfig(dir_name: str, role: str, part: str) -> str:
     board_sym = dir_name.upper()
     role_u = role.upper()
@@ -1837,7 +1850,7 @@ def _aen_kconfig_defconfig(dir_name: str, role: str, part: str) -> str:
         "config TMP112\n"
         "\tdefault n\n"
         "\n"
-        + _AEN_LOG_MODE_DEFAULT +
+        + _AEN_I2C_CLOCK_DEFAULT + _AEN_LOG_MODE_DEFAULT +
         f"endif # BOARD_{board_sym}\n"
     )
 

@@ -13,7 +13,8 @@ tests:
       - backend
       - unit
 
-  # The driver that ignores a window and the pause flags (issue #3271).
+  # The driver that ignores a window, the pause flags (issue #3271) and the
+  # reset mode, and leaves its interrupt pending (issue #3273).
   alp.unit.wdt_setup_failure.cmsdk:
     platform_allow:
       - native_sim

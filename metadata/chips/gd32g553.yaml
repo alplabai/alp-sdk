@@ -145,7 +145,8 @@ pwm_routing:
     period is 65.536 ms edge-aligned or 131.070 ms center-aligned --
     NOT the ~4.63 ns / ~303 us unprescaled figures this note
     previously gave, and not something a repetition-counter path
-    extends (#1730).  Firmware v0.3.0 and later refuses a longer
+    extends (#1730).  100 % duty needs an edge-aligned period of
+    65.535 ms or less (#3269).  Firmware v0.3.0 and later refuses a longer
     period with STATUS_OUT_OF_RANGE and leaves the channel as it was.
     Older firmware shortens it to the limit and still reports success;
     there, read it back with CMD_PWM_GET.  Channel ordering matches the

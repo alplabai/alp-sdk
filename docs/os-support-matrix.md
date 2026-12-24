@@ -133,7 +133,7 @@ plan in `VERSIONS.md`.
 | **I²S / SAI** (`<alp/i2s.h>`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`) | **GA** (Zephyr `i2s_*`)   | **GA** (Zephyr `i2s_*`)   | stub [^i2s1]       | stub [^i2s1]         |
 | **CAN / CAN-FD** (`<alp/can.h>`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | **GA** (Zephyr `can_*`) | stub               | stub                 |
 | **RTC** (`<alp/rtc.h>`)   | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)  | **GA** (Zephyr `rtc_*`)   | **GA** (Zephyr `rtc_*`)   | code complete¹     | code complete¹       |
-| **Watchdog** (`<alp/wdt.h>`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`) | **GA** (Zephyr `wdt_*`)   | **GA** (Zephyr `wdt_*`)   | code complete¹     | code complete¹       |
+| **Watchdog** (`<alp/wdt.h>`) | code complete, no reset yet [^wdt1] | code complete, no reset yet [^wdt1] | code complete, no reset yet [^wdt1] | code complete, no reset yet [^wdt1] | code complete¹     | code complete¹       |
 | **Audio** (`<alp/audio.h>`) | surface declared (impl v0.2) | surface declared (impl v0.2) | surface declared (impl v0.2) | surface declared (impl v0.2) | stub | stub |
 | **Camera** (`<alp/camera.h>`) | E4: compile-only; E3: no camera DT [^cam2] | no camera DT (E3, E4) [^cam2] | E8: bench-verified; E5..E7: no camera DT [^cam2] | E8: bench-verified; E5..E7: no camera DT [^cam2] | stub               | stub                 |
 | **IoT** (`<alp/iot.h>`)   | **GA** (CC3501E Wi-Fi; MQTT planned) | **GA** (CC3501E Wi-Fi; MQTT planned) | **GA** (CC3501E Wi-Fi; MQTT planned) | **GA** (CC3501E Wi-Fi; MQTT planned) | stub | stub |
@@ -153,6 +153,14 @@ plan in `VERSIONS.md`.
     ([current state](e1m-x-v2n-sdk-integration.md#audio--board_id-gap-3--captured)).
     The CM33 driver waits for a product that needs it
     ([#2894](https://github.com/alplabai/alp-sdk/issues/2894)).
+
+[^wdt1]: On E1M-AEN a missed deadline does not reset the chip yet
+    ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)): with
+    `ALP_WDT_RESET_SOC` the core stops in the watchdog's interrupt handler.
+    Measured on the M55-HE of an E1M-AEN803; the M55-HP is not confirmed.
+    Opening, feeding and disabling work.  `ALP_WDT_INTERRUPT_ONLY` calls
+    `on_expire` once per period (not yet tested on a board), and
+    `ALP_WDT_RESET_CPU` is refused.
 
 ¹ **code complete** — migrated to the registry/dispatcher pattern with real Linux
 backends in the v0.8 cycle (issue #33), which also lands the per-class

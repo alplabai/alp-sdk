@@ -8,10 +8,10 @@
  * the standard Zephyr watchdog API (wdt_install_timeout / wdt_setup / wdt_feed /
  * wdt_disable) on DT_ALIAS(alp_wdt0) = &wdog0.
  *
- * The watchdog is the safety belt: if the main loop hangs, the WDT resets the
- * SoC back to a known-good state.  This example installs a timeout, feeds it a
- * few times, then DISABLES it -- it never lets the timeout actually fire (a
- * reset would re-boot the SES and tear down the bench RAM-console read).
+ * A watchdog should reset the SoC when the main loop hangs.  This one does not
+ * do that yet: at a missed deadline the core stops in the watchdog's interrupt
+ * handler (alp-sdk#3273).  So this example only installs a timeout, feeds it a
+ * few times, then DISABLES it -- it never lets the timeout actually fire.
  *
  * PASS gate: device ready, wdt_install_timeout + wdt_setup + every wdt_feed
  * return 0, and wdt_disable returns 0 (the WDT was running and got stopped
@@ -73,8 +73,7 @@ int main(void)
 		printf("[wdt] fed %d/%d\n", fed, FEEDS);
 	}
 
-	/* Stop the watchdog before main() returns so the SoC doesn't reset out
-	 * from under the bench console read. */
+	/* Stop the watchdog before main() returns: nobody feeds it after that. */
 	rc = wdt_disable(wdt);
 	printf("[wdt] wdt_disable -> %d\n", rc);
 

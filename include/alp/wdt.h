@@ -63,9 +63,15 @@
 extern "C" {
 #endif
 
-/** What happens when the watchdog fires. */
+/** What happens when the watchdog fires.
+ *
+ *  @warning On E1M-AEN the watchdog does not reset anything yet
+ *           (alp-sdk#3273).  With @ref ALP_WDT_RESET_SOC a missed deadline
+ *           stops the core in the watchdog's interrupt handler, where it
+ *           stays until the board is reset or power-cycled.  Do not rely on
+ *           it for recovery.  @ref ALP_WDT_RESET_CPU is refused there. */
 typedef enum {
-	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default; safest). */
+	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default); no reset yet on E1M-AEN. */
 	ALP_WDT_RESET_CPU      = 1, /**< Core reset only — peripherals keep state. */
 	ALP_WDT_INTERRUPT_ONLY = 2  /**< Generate an IRQ; no reset. */
 } alp_wdt_action_t;
@@ -79,21 +85,40 @@ typedef struct alp_wdt alp_wdt_t;
  * Fires when the deadline is missed under @ref ALP_WDT_INTERRUPT_ONLY,
  * IF the underlying driver actually delivers it -- keep the body short
  * regardless; do not block, allocate, or take a mutex.  Never fires
- * under @ref ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU (the reset
- * pre-empts the CPU before any callback could run).
+ * under @ref ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU, because the SDK does
+ * not register it for those modes.
+ *
+ * On E1M-AEN the SDK clears the interrupt and restarts the period just
+ * before it calls this, so an application that stays stuck gets one call
+ * per @c timeout_ms and no reset.  There the callback must finish well
+ * within @c timeout_ms: a longer one is called again at once and leaves the
+ * application no time to run.  However many deadlines it runs past, it is
+ * called again once for all of them, and the watchdog keeps running.  It need
+ * not feed, and @ref alp_wdt_feed does nothing inside it.
+ * @ref alp_wdt_disable works inside it, also when it is late: the watchdog is
+ * off then, and the deadlines it ran past cause no further call.
+ *
+ * The first call can come before @ref alp_wdt_open has returned, if the thread
+ * is held up for @c timeout_ms in the open.  The handle passed in is not open
+ * yet then: @ref alp_wdt_feed and @ref alp_wdt_disable return
+ * @ref ALP_ERR_NOT_READY.
+ *
+ * Do not close the handle inside @c on_expire; set a flag and close it from
+ * a thread.  @ref alp_wdt_close waits for calls in progress on the handle,
+ * and the thread that made one cannot run until the callback returns.
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back
  *          "when the watchdog expires" -- how, and whether at all, is
  *          per-driver.  On the CMSDK APB watchdog (the E1M-AEN801's
- *          `alp-wdt0`), the callback is wired from the SoC's NMI
- *          handler and reached only under `CONFIG_RUNTIME_NMI`, which
- *          defaults `n` and is NOT emitted by the SDK's own
- *          `board.yaml` -> Kconfig mapping -- an app that wants
- *          @c on_expire to fire on that target must select
+ *          `alp-wdt0`), the callback is wired from the core's NMI and
+ *          needs `CONFIG_RUNTIME_NMI`, which defaults `n` and is NOT
+ *          emitted by the SDK's own `board.yaml` -> Kconfig mapping.
+ *          An app that uses this watchdog, in any mode, must set
  *          `CONFIG_RUNTIME_NMI=y` itself (see
- *          `examples/aen/aen-wdt-feed/prj.conf`).  When it does fire
- *          there, it runs from the NMI handler, not a plain ISR --
+ *          `examples/aen/aen-wdt-feed/prj.conf`); without it the
+ *          image does not build, and the error names the option.
+ *          The callback runs from the NMI handler, not a plain ISR --
  *          treat it as at least as restrictive as ISR context (no
  *          `k_sem_give` / `k_msgq_put` / `LOG_*` assumptions beyond
  *          what the target's NMI entry actually permits).  A driver
@@ -118,7 +143,9 @@ typedef struct {
 	                      *   extended case a fed application still resets if interrupts
 	                      *   stay masked or the system timer ISR is starved for longer
 	                      *   than the hardware period minus one keeper tick, whatever
-	                      *   @c timeout_ms is. */
+	                      *   @c timeout_ms is.  E1M-AEN rejects a value above 26843 ms on
+	                      *   the M55-HE (160 MHz) and above 10737 ms on the M55-HP
+	                      *   (400 MHz). */
 	alp_wdt_action_t on_timeout; /**< Action when the deadline is missed. */
 	/** Required when @c on_timeout == @ref ALP_WDT_INTERRUPT_ONLY;
 	 *  ignored for the reset actions.  @ref alp_wdt_open fails with
@@ -155,7 +182,8 @@ typedef struct {
  * conservative 1 s feed deadline — @c timeout_ms must be non-zero, so
  * zero-init is not valid here and the default supplies a usable value),
  * @c on_timeout = @ref ALP_WDT_RESET_SOC (full SoC reset, the safest
- * action). Shorten @c timeout_ms for a tighter deadline after expansion.
+ * action, but see the E1M-AEN warning at @ref alp_wdt_action_t).
+ * Shorten @c timeout_ms for a tighter deadline after expansion.
  *
  * @note Expands to a compound literal (a GCC/Clang extension in C++ -- the
  *       SDK's toolchains; standard through C23).  Usable as an initializer
@@ -183,6 +211,12 @@ typedef struct {
  *       not disarm.  Two subsystems that both need a deadline must
  *       either use two instances or share one handle.
  *
+ * @warning On E1M-AEN the watchdog signals through the core's NMI.  Any open
+ *          that gets the watchdog, in every mode, replaces an NMI handler the
+ *          application has set with Zephyr's `z_arm_nmi_set_handler()`.  The
+ *          SDK's handler stays after @ref alp_wdt_close, so the application
+ *          must not set one of its own.
+ *
  * @param[in] cfg  Configuration.  Must be non-NULL with non-zero
  *                 @c timeout_ms; @c wdt_id must be a valid watchdog
  *                 index on the active SoM (ALP_E1M_WDT0..1 or
@@ -192,8 +226,9 @@ typedef struct {
  *         NULL with @ref alp_last_error set to:
  *           @ref ALP_ERR_INVAL (NULL @p cfg; zero @c timeout_ms;
  *             INTERRUPT_ONLY requested with @c on_expire NULL;
- *             @c window_min_ms not below @c timeout_ms; or an unknown
- *             bit in @c flags);
+ *             @c window_min_ms not below @c timeout_ms; an unknown
+ *             bit in @c flags; or a @c timeout_ms above the longest
+ *             one the watchdog can do);
  *           @ref ALP_ERR_OUT_OF_RANGE (@c wdt_id is a valid C index
  *             for the pool but exceeds the SoC's actual watchdog
  *             count, e.g. @c ALP_SOC_WDT_COUNT == 1);
@@ -219,8 +254,10 @@ typedef struct {
  *           @ref ALP_ERR_NOSUPPORT (the backend cannot honour
  *             @c on_timeout -- e.g. the Yocto backend rejects
  *             INTERRUPT_ONLY, which the Linux watchdog ABI has no way
- *             to deliver -- or a non-zero @c window_min_ms / a
- *             @c flags bit the backend or driver cannot apply);
+ *             to deliver, and E1M-AEN rejects RESET_CPU, because a core
+ *             reset alone does not start again -- or a non-zero
+ *             @c window_min_ms / a @c flags bit the backend or driver
+ *             cannot apply);
  *           or another backend-reported code if the SoC rejected the
  *           requested timeout.  A timeout above the hardware's longest
  *           encodable period is rejected with @ref ALP_ERR_INVAL by
@@ -233,6 +270,11 @@ alp_wdt_t *alp_wdt_open(const alp_wdt_config_t *cfg);
  *
  * Apps must feed faster than @c timeout_ms or the configured action
  * triggers.  Cheap call — typically a single MMIO write.
+ *
+ * On E1M-AEN a call inside @c on_expire does nothing and returns ALP_OK.
+ *
+ * On E1M-AEN a feed that meets the deadline within a few clock cycles counts as
+ * in time, in every mode.
  *
  * @param[in] wdt  Handle from @ref alp_wdt_open.
  * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
@@ -273,7 +315,8 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  *   - Zephyr: Zephyr also has no per-channel *uninstall*, so a
  *     caller that stops feeding after close() still gets @ref
  *     ALP_WDT_RESET_SOC / @ref ALP_WDT_RESET_CPU (the hardware reset
- *     needs no live handle to fire).  @ref ALP_WDT_INTERRUPT_ONLY asks
+ *     needs no live handle to fire; on E1M-AEN the core stops instead,
+ *     see @ref alp_wdt_action_t).  @ref ALP_WDT_INTERRUPT_ONLY asks
  *     the driver for no reset at all (`WDT_FLAG_RESET_NONE`); close()
  *     additionally unregisters the ISR trampoline's owner before
  *     returning, so a deadline that fires after close() no longer
@@ -281,12 +324,13 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  *     watchdog itself stays quiet too is driver-dependent: some
  *     in-tree Zephyr WDT drivers honour `WDT_FLAG_RESET_NONE`; others
  *     do not and arm a reset regardless of the requested mode -- e.g.
- *     the CMSDK APB watchdog the E1M-AEN801's `alp-wdt0` uses stores
- *     the flags but never reads them back, and always programs a
- *     reset-enabled timeout.  This SDK does not paper over that: it
- *     forwards the request the Zephyr WDT API defines and cannot make
- *     a driver honour a flag it ignores.  A caller for whom the
- *     post-close window (silent @c on_expire loss, and on
+ *     the CMSDK APB watchdog of E1M-AEN stores the flags but never
+ *     reads them back, and always asks for a reset at the second
+ *     expiry in a row.  There the SDK switches that request off and
+ *     clears each expiry itself, also after close(), so the core
+ *     keeps running.  For other drivers the SDK only forwards the
+ *     request and cannot make a driver honour a flag it ignores.
+ *     A caller for whom the post-close window (silent @c on_expire loss, and on
  *     flag-ignoring hardware, a possible reset) is unacceptable must
  *     call @ref alp_wdt_disable before close(), or keep feeding until
  *     it no longer needs the deadline.  Separately: a *later*
