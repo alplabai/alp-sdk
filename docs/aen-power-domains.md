@@ -80,8 +80,9 @@ unaffected, contents lost on a cold power cycle. (That they were still there aft
 chip, see alp-sdk#3273.)
 It also matches the `Backup_SRAM` memory entry of the E1C, E3, E5 and E7 DFP SVDs
 (the E8 SVD omits its `<memory>` list). The clock gate is `BKRAM_CKEN`
-(`CLKCTL_PER_SLV` `0x4902F000` bit 4: on after a cold boot, off after a chip
-restart through the Secure Enclave; asserted before every access) and
+(`CLKCTL_PER_SLV` `0x4902F000` bit 4: reset value on, but found off after a
+chip restart through the Secure Enclave and after Linux had run; asserted before
+every access, and a read directly after it is switched on returns 0) and
 retention is `VBAT.RET_CTRL` (`0x1A60900C`) bit 0 `BKRAM_RET_MASK`,
 bit 1 `BKRAM_RET_FORCE`. Survival across STOP itself is the U8 bench test; E4 is
 unverified.

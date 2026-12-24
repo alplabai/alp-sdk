@@ -294,8 +294,8 @@
 	 * the contents are lost on a cold power cycle (no backup supply).  A
 	 * SYSRESETREQ does not test retention, it resets nothing here (#3273).
 	 * Clock gate: BKRAM_CKEN = CLKCTL_PER_SLV (0x4902F000)
-	 * bit 4, reset value 0x00000010, but off after a chip restart through the
-	 * Secure Enclave (2026-12-24, #3287).  Retention: VBAT.RET_CTRL (0x1A60900C)
+	 * bit 4, reset value 0x00000010, but found off after a chip restart through
+	 * the Secure Enclave and after Linux had run (2026-12-24, #3287).  Retention: VBAT.RET_CTRL (0x1A60900C)
 	 * BKRAM_RET_MASK bit 0, BKRAM_RET_FORCE bit 1.
 	 * Also in the Alif DFP Debug/SVD/<part>_CM55_HE_View.svd as <memory
 	 * name="Backup_SRAM" start="0x4902C000" size="0x00001000" access="rw"/> for

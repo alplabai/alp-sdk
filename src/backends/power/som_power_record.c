@@ -22,8 +22,8 @@
  * matches the Alif DFP SVDs of the E1C / E3 / E5 / E7
  * (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8 SVD
  * omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
- * 0x4902F000 bit 4; on after a cold boot, off after a chip restart through the Secure
- * Enclave), which this file asserts before every access;
+ * 0x4902F000 bit 4; reset value on, but found off after a chip restart through the
+ * Secure Enclave and after Linux had run), which this file asserts before every access;
  * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.
  * Only a build with the STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the
  * record there, so BKRAM is untouched unless the backend that needs it is
@@ -102,7 +102,8 @@ static sompd_bkram_t *_pk = &_bk;
 
 /* BKRAM_CKEN: CLKCTL_PER_SLV (Alif DFP soc.h CLKCTL_PER_SLV_BASE 0x4902F000) bit 4,
  * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09), but off
- * after a chip restart through the Secure Enclave (bench, 2026-12-24).
+ * after a chip restart through the Secure Enclave, and off after a cold boot when Linux
+ * had started and shut down in between (bench, 2026-12-24).
  * Asserted before every access rather than assumed: with the clock off the block read as
  * zeros over the debug port (bench, 2026-12-24), and writes may be lost. */
 #define SOMPD_BKRAM_CKEN_REG 0x4902F000u
@@ -114,9 +115,9 @@ static void bkram_clock_on(void)
 
 	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
 		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-		/* An access right after the write can be too early: the bench program
-		 * tests/zephyr/aen_se_soc_reset then missed a valid record (#3287).  The
-		 * read-back makes sure that the write has arrived. */
+		/* A read that is the next instruction after this write returns 0, without a
+		 * fault: 6000 of 6000 on the E8, none with one instruction in between
+		 * (bench, 2026-12-24, #3287).  So the gap must not depend on the compiler. */
 		(void)sys_read32(SOMPD_BKRAM_CKEN_REG);
 		barrier_dsync_fence_full();
 	}
