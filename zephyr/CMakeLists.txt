@@ -465,6 +465,11 @@ zephyr_library_sources_ifdef(CONFIG_MBOX_ALIF_MHUV2
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alif_se.c)
 
+# Alif Ensemble whole-chip restart request to the Secure Enclave, usable in an
+# NMI (#3273) -- Tier 1.5 glue over hal_alif's protocol headers + ipm_arm_mhuv2.c.
+zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+
 # GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
 # the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALP_GD32_TRNG

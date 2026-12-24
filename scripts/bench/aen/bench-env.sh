@@ -1264,6 +1264,8 @@ AEN_CORE_CHECK_DHCSR_S_SDE=0x00100000
 AEN_CORE_CHECK_DSCSR_CDS=0x00010000
 AEN_CORE_CHECK_EXIT=6
 AEN_CORE_CHECK_LOADED_EXIT=7
+# DHCSR C_DEBUGEN (bit 0) and S_HALT (bit 17), for --debug-off below.
+AEN_DHCSR_DEBUG_MASK=0x00020001
 
 # bench_openocd_core_check_tcl — print the Tcl that defines the in-session
 # procs openocd-ram-run.sh runs. They have to live inside the OpenOCD session:
@@ -1369,6 +1371,77 @@ bench_openocd_core_check_tcl() {
 		echo "alp-core-check: [string toupper pass] post-load"
 	}
 	EOF
+}
+
+# bench_openocd_debug_off_tcl <hp|he> — print the Tcl that defines
+# alp_debug_off, run by openocd-ram-run.sh --debug-off after `resume`
+# (alp-sdk#3273). The argument is the core this session loaded.
+#
+# OpenOCD 0.12.0 sets DHCSR.C_DEBUGEN when it examines a core and never clears
+# it, not even at shutdown. For both M55 cores, the loaded one first, the proc
+# writes DBGKEY with every control bit 0 to DHCSR and reads it back:
+#   alp-debug-off: core=M55-HE dhcsr=0x........
+# A read-back with C_DEBUGEN (bit 0) or S_HALT (bit 17) set, a failed write or
+# an unreadable register prints `alp-debug-off: FAILED <reasons>` and ends in
+# `shutdown error`. Polling goes off first, so that OpenOCD does not touch the
+# cores again. An HP session has not examined the HE (-defer-examine), and
+# OpenOCD only writes to an examined core, so the HE is examined for it here.
+# FAILED is built at run time, for the same reason as REFUSE above.
+bench_openocd_debug_off_tcl() {
+	local cores="{M55-HP alif.m55hp 0} {M55-HE alif.m55he 1}"
+	[ "$1" = "he" ] && cores="{M55-HE alif.m55he 0} {M55-HP alif.m55hp 0}"
+	cat <<-EOF
+	proc alp_debug_off_core {name target examine} {
+		if {\$examine} { \$target arp_examine }
+		targets \$target
+		mww 0xE000EDF0 0xA05F0000
+		set out [mdw 0xE000EDF0]
+		if {![regexp {:[ \t]*(0x)?([0-9a-fA-F]+)} \$out -> pfx hex]} { error "no DHCSR value in '\$out'" }
+		scan \$hex %x v
+		echo [format "alp-debug-off: core=%s dhcsr=0x%08X" \$name \$v]
+		if {(\$v & $AEN_DHCSR_DEBUG_MASK) != 0} { error "C_DEBUGEN or S_HALT still set" }
+	}
+	proc alp_debug_off {} {
+		set fail {}
+		if {[catch {poll off} err]} { lappend fail "poll off: \$err" }
+		foreach core {$cores} {
+			if {[catch {alp_debug_off_core [lindex \$core 0] [lindex \$core 1] [lindex \$core 2]} err]} {
+				lappend fail "[lindex \$core 0]: \$err"
+			}
+		}
+		if {[llength \$fail] != 0} {
+			echo "alp-debug-off: [string toupper failed] [join \$fail {; }]"
+			shutdown error
+			error "alp-debug-off: stopped"
+		}
+	}
+	EOF
+}
+
+# bench_openocd_debug_off_verdict <transcript> [context] — the bash side: both
+# cores must have a read-back line with the two bits clear. Returns 0, or
+# AEN_CORE_CHECK_LOADED_EXIT (7): the image runs, but a debugger is still on.
+bench_openocd_debug_off_verdict() {
+	local out="$1" ctx="${2:-openocd-ram-run}" core line val bad=""
+	for core in M55-HP M55-HE; do
+		line=$(grep -a "^alp-debug-off: core=$core dhcsr=" "$out" | tail -n 1 || true)
+		if ! [[ "$line" =~ dhcsr=(0x[0-9A-Fa-f]{8}) ]]; then
+			bad="$bad $core: no DHCSR readback;"
+			continue
+		fi
+		val="${BASH_REMATCH[1]}"
+		if (( (val & AEN_DHCSR_DEBUG_MASK) != 0 )); then
+			bad="$bad $core: DHCSR=$val, C_DEBUGEN or S_HALT set;"
+		fi
+	done
+	if [ -z "$bad" ]; then
+		echo ">>> $ctx: debug is off on both M55 cores" >&2
+		return 0
+	fi
+	echo "!! $ctx: the image WAS loaded and resumed, but debug is NOT off:$bad" >&2
+	grep -a '^alp-debug-off: FAILED ' "$out" >&2 || true
+	echo "!! Do not count this run as one without a debugger. Transcript: $out" >&2
+	return "$AEN_CORE_CHECK_LOADED_EXIT"
 }
 
 # bench_openocd_core_check_field <name> <line> — print the 0x........ value of
