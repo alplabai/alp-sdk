@@ -24,6 +24,9 @@
  *         .timeout_ms = 5000,
  *         .on_timeout = ALP_WDT_RESET_SOC,
  *     });
+ *     if (wdt == NULL) {
+ *         return alp_last_error();    // no watchdog is running
+ *     }
  *     while (running) {
  *         do_work();
  *         alp_wdt_feed(wdt);    // every iteration; must be < 5 s
@@ -65,7 +68,8 @@ extern "C" {
 
 /** What happens when the watchdog fires.
  *
- *  @warning On E1M-AEN the watchdog hardware does not reset anything.  What
+ *  @warning On E1M-AEN the watchdog hardware did not reset anything on the
+ *           M55-HE, and a reset by it is not confirmed on the M55-HP.  What
  *           @ref ALP_WDT_RESET_SOC does at a missed deadline depends on
  *           `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET` (default `n`, alp-sdk#3273):
  *             - `y`: the watchdog's interrupt handler asks the Secure Enclave
@@ -75,11 +79,26 @@ extern "C" {
  *               never runs again.  This is not a hardware reset: if the Secure
  *               Enclave does not answer, the chip does not restart, and the
  *               core stays in the handler until the board is reset or
- *               power-cycled.
+ *               power-cycled.  Not yet run on a board, and not yet tested
+ *               with an idle core (all threads blocked, as in a deadlock).
  *             - `n`: the core stops in the handler, until the board is reset
  *               or power-cycled.  Do not rely on it for recovery.
- *           The watchdog also counts while a debugger halts the core.
- *           @ref ALP_WDT_RESET_CPU is refused there. */
+ *           @ref ALP_WDT_RESET_CPU is refused there.
+ *
+ *  With `y` on E1M-AEN, know these limits too:
+ *    - The chip also does not restart if a bus access never completes, if the
+ *      core locks up inside the handler, or if the RAM the handler needs is
+ *      destroyed.  Before the first @ref alp_wdt_open there is no restart
+ *      either, also not with `CONFIG_WDOG_CMSDK_APB_START_AT_BOOT`.
+ *    - The restart can cut a flash or MRAM write by Linux, the other M55 core
+ *      or a debugger.
+ *    - The watchdog counts while a debugger halts the core.  After a halt
+ *      longer than the timeout the whole chip restarts, Linux included, as
+ *      soon as the core goes on.  To prevent it, write 0 to the watchdog's
+ *      control register (0x40100008) while the core is halted.
+ *    - @b Flashing a module whose program has this watchdog running can be cut
+ *      by the restart: the flash tools halt the core and do not stop the
+ *      watchdog (alp-sdk#3293, tan-cli#1754). */
 typedef enum {
 	ALP_WDT_RESET_SOC      = 0, /**< Full SoC reset (default); see the warning for E1M-AEN. */
 	ALP_WDT_RESET_CPU      = 1, /**< Core reset only — peripherals keep state. */

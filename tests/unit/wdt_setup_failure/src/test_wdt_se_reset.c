@@ -220,6 +220,29 @@ ZTEST(alp_wdt_se_reset, test_an_nmi_without_a_status_does_not_restart)
 	zassert_equal(f->reboots, 0);
 }
 
+/* The same, but the status still reads 1 at first, because the clear is on its
+ * way.  With one read less than that the deadline would count as missed. */
+ZTEST(alp_wdt_se_reset, test_a_clear_that_shows_late_does_not_restart)
+{
+	struct fake_wdt *f = fake_wdts[0];
+
+	for (int reads = 1; reads <= 4; reads++) {
+		alp_wdt_t *w = _open(ALP_WDT_RESET_SOC);
+
+		zassert_not_null(w, "open failed: %d", alp_last_error());
+		f->clear_shows_after  = reads;
+		const int      end    = _miss_deadline();
+		const bool     unused = (f->clear_shows_after != 0);
+		const uint32_t ctrl   = fake_wdt_ctrl(f);
+
+		_stop(w);
+		zassert_false(unused, "the fake did not see the backend's reads");
+		zassert_equal(end, NMI_RETURNED, "cleared after %d reads", reads);
+		zassert_equal(se.attempts, 0);
+		zassert_equal(ctrl, 3u, "the watchdog runs on as before");
+	}
+}
+
 /* The watchdog runs on after a close, in the mode of the closed handle. */
 ZTEST(alp_wdt_se_reset, test_a_deadline_after_close_restarts_the_chip)
 {

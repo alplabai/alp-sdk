@@ -79,7 +79,8 @@
  * on these modules and could overwrite the request.
  */
 BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_sram), DT_NODELABEL(dtcm)),
-	     "the SE reset request must be in the core's own DTCM (chosen zephyr,sram)");
+	     "CONFIG_ALP_SDK_ALIF_SE_SOC_RESET: the main RAM (chosen zephyr,sram) must be "
+	     "the core's own DTCM, because the SE reads the reset request from there");
 
 /* The SE reads this layout from memory. */
 BUILD_ASSERT(sizeof(service_header_t) == 8, "unexpected SE request header size");

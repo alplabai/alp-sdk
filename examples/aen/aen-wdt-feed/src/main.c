@@ -12,8 +12,9 @@
  * not: used directly, as here, the core stops in the watchdog's interrupt
  * handler at a missed deadline (alp-sdk#3273).  A product uses <alp/wdt.h> with
  * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y, which restarts the whole chip through the
- * Secure Enclave (docs/aen-se-services.md).  So this example only installs a timeout, feeds it a
- * few times, then DISABLES it -- it never lets the timeout actually fire.
+ * Secure Enclave (docs/aen-se-services.md).  This example only installs a
+ * timeout, feeds it a few times, then DISABLES it -- it never lets the timeout
+ * actually fire.
  *
  * PASS gate: device ready, wdt_install_timeout + wdt_setup + every wdt_feed
  * return 0, and wdt_disable returns 0 (the WDT was running and got stopped

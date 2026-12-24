@@ -15,9 +15,11 @@
 
 #include <errno.h>
 
+#include <zephyr/arch/cpu.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/init.h>
+#include <zephyr/sys/sys_io.h>
 
 #include "fake_wdt.h"
 
@@ -68,6 +70,20 @@ bool fake_wdt_irq_pending(const struct fake_wdt *f)
 {
 	return HAS_STATUS(f) && *_maskintstat != 0u;
 }
+
+#ifdef FAKE_WDT_SYS_READ
+/* The backend's sys_read32(), see fake_sys_read.h. */
+uint32_t fake_wdt_sys_read32(mem_addr_t addr)
+{
+	const uint32_t value = sys_read32(addr);
+
+	if (addr == (mem_addr_t)(CMSDK_BASE + 0x14u) && _keeps.clear_shows_after > 0 &&
+	    --_keeps.clear_shows_after == 0) {
+		_set_status(&_keeps, 0u);
+	}
+	return value;
+}
+#endif
 
 /* What runs at an NMI.  NULL = the driver's own handler, _cmsdk_isr(). */
 static void (*_nmi_handler)(void);

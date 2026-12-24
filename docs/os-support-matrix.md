@@ -161,9 +161,10 @@ plan in `VERSIONS.md`.
     With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` (default off) the handler asks
     the Secure Enclave to restart the whole chip, Linux included. That request
     has restarted an E1M-AEN803 from both cores; the watchdog path that uses it
-    has not been run on a board yet.
+    has not been run on a board yet, and not with an idle core.
     Opening, feeding and disabling work.  `ALP_WDT_INTERRUPT_ONLY` calls
-    `on_expire` once per period (not yet tested on a board), and
+    `on_expire` once per period (tested on the M55-HE of an E1M-AEN803, not on
+    the M55-HP), and
     `ALP_WDT_RESET_CPU` is refused.
 
 ¹ **code complete** — migrated to the registry/dispatcher pattern with real Linux

@@ -332,10 +332,13 @@ tested here: it leaves the interrupt pending, as Zephyr's driver does, and the c
 the handler as in control. The unit test covers that.
 
 **Race_soc_restart run.** The same with the restart through the Secure Enclave built in, and
-the same expected values. A feed or a disable at the moment of the deadline was in time, so
-the chip must not restart. If it does restart, or the record is gone, the handler took one of
-those NMIs for a missed deadline: a fail. **Shut Linux down first.** A deadline that is really
-missed is again cleared by the program, so this run never asks for a restart on purpose.
+the same expected values. It shows that the SDK's handler returns from an NMI with a status of
+0 and that the watchdog goes on. **It says almost nothing about a wrong restart:** the
+program's own NMI entry reads the status first and keeps every NMI with a status of 1 away from
+the SDK, so the SDK sees a status of 0 nearly every time. If the chip restarts all the same,
+that is a fail. The test for a wrong restart is mode R7, case `r`, of
+`tests/zephyr/aen_se_soc_reset`, where every NMI goes straight to the SDK. **Shut Linux down
+first.**
 
 **Steps j and k.** Step j makes one callback that lasts four periods, and counts the
 callbacks after it. It does that after an open, and again after a disable, a close and a

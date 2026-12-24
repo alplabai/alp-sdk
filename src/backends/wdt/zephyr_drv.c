@@ -273,6 +273,20 @@ static bool _restart_is_ready(uint32_t wdt_id)
 }
 
 #if defined(CONFIG_WDOG_CMSDK_APB) && defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+/* Reads of the status that must all be set before the chip is restarted. */
+#define ALP_WDT_MISSED_READS 8u
+
+/* Is the deadline really missed?  The clear of a feed in the last moment may show
+ * in the status only a little later (see _clear_expiry()), and a restart cannot
+ * be taken back.  A missed deadline stays set: nobody clears it during the NMI. */
+static bool _deadline_missed(uintptr_t base)
+{
+	for (uint32_t n = 0; n < ALP_WDT_MISSED_READS; ++n) {
+		if (sys_read32(base + CMSDK_MASKINTSTAT) == 0u) return false;
+	}
+	return true;
+}
+
 /* A deadline was missed in ALP_WDT_RESET_SOC: ask the Secure Enclave to restart
  * the whole chip, again and again until it does.  Never returns: the
  * interrupted code could be in the middle of its own request to the Secure
@@ -328,7 +342,8 @@ static void _cmsdk_nmi(void)
 			return;
 		}
 #if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
-		_restart_chip(i);
+		if (_deadline_missed(base)) _restart_chip(i);
+		return;
 #else
 		/* The driver has no callback here and leaves the interrupt pending; so
 		 * does this.  The core comes back at once, for ever. */
