@@ -216,7 +216,7 @@ byte-identical while measuring something else):
 | `AEN_ENERGY_EMIT_SAMPLES` | 1 | Set 0 for long windows: energy is integrated in flight, so window length stops being bounded by the console buffer. That build is summary-only and NOT parseable by the host re-integrator. |
 | `AEN_ENERGY_RAIL_ADDR` | auto | Pin a monitor by 7-bit address (e.g. `0x4A`, the EVK's whole +5V rail — SoM + LCD + carrier, not module-isolated) when you know which rail actually carries the workload's current and it does not move measurably. |
 | `AEN_NPU_MODEL` / `AEN_NPU_MODEL_NAME` | tiny_int8 fixture | Swap the model. |
-| `AEN_NPU_VELA_CONFIG` | unset | The Alif proprietary `ensemble_vela.ini` (from `alp-sdk-internal`). Unset still runs on the NPU — this app pins every region to the SRAM AXI port — but the command stream is not the bench-matched one. |
+| `AEN_NPU_VELA_CONFIG` | unset | Absolute path of Alif's `ensemble_vela.ini`; the download command is in [Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples). Unset still runs on the NPU — this app pins every region to the SRAM AXI port — but the command stream is a different one. |
 
 Whole-board cross-check configuration (~17.9 s per phase, one pair -- kept
 under the 26.8 s cycle-counter wrap, above which `span_cycles` is meaningless):

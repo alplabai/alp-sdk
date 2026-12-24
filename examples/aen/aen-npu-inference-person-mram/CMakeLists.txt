@@ -26,11 +26,11 @@
 #   - lib/ethosu_utils/{inference_process.cpp,.hpp} + include/ethosu/InferenceRunner.h
 #     are Apache-2.0 (Arm) -> VENDORED into this example (Tier-2, provenance hdr).
 #   - The Alif Vela config (ensemble_vela.ini) + the subsys/modules/ethosu glue
-#     are ALIF PROPRIETARY -> NOT vendored and NOT redistributed by alp-sdk.
-#     Obtain ensemble_vela.ini from alp-sdk-internal and pass it explicitly:
-#       -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
-#     Without it Vela falls back to its built-in system-config and the emitted
-#     command stream will NOT match the bench-validated E8 RTSS-HE runtime.
+#     are published by Alif in github.com/alifsemi/sdk-alif -> alp-sdk does not
+#     copy them; their terms are in that repository.  Download ensemble_vela.ini
+#     (command: ../README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
+#     Without it Vela falls back to its built-in system-config, which gives a
+#     different command stream.
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -58,16 +58,16 @@ set(AEN_NPU_MODEL_NAME "person_detect_u85"
 set(AEN_NPU_INPUT_BYTES "9216"
     CACHE STRING   "Model input-tensor size in bytes (per-model)")
 
-# ALIF PROPRIETARY Vela config -- NOT redistributed by alp-sdk.  Obtain it from
-# alp-sdk-internal and pass it via -DAEN_NPU_VELA_CONFIG=<path>/ensemble_vela.ini.
-# When unset, Vela uses its built-in system-config (does NOT match the bench).
+# Alif's Vela config, published in github.com/alifsemi/sdk-alif (download command:
+# ../README.md).  Pass it via -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
+# When unset, Vela uses its built-in system-config.
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Path to the Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 if(NOT AEN_NPU_VELA_CONFIG)
 	message(WARNING
-		"aen-npu-inference-person-mram: AEN_NPU_VELA_CONFIG unset -- Vela will use its "
-		"built-in system-config and the emitted command stream will NOT match the "
-		"bench-validated E8 runtime.  Pass -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/ensemble_vela.ini.")
+		"aen-npu-inference-person-mram: AEN_NPU_VELA_CONFIG unset -- Vela will use its built-in "
+		"system-config, not the one for the Alif Ensemble.  Download ensemble_vela.ini "
+		"(examples/aen/README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.")
 endif()
 set(AEN_NPU_SYSTEM_CONFIG "Ethos_U85_SRAM_Only"
     CACHE STRING   "Vela --system-config (HE core, single SRAM region)")
@@ -85,8 +85,8 @@ set(_gen_args
 	--build-dir     ${AEN_NPU_GEN_DIR}
 	--out           ${AEN_NPU_MODEL_H}
 )
-# --system-config/--memory-mode name sections that live ONLY in the Alif
-# proprietary ensemble_vela.ini -- pass them ONLY when that config is supplied,
+# --system-config/--memory-mode name sections that live ONLY in
+# Alif's ensemble_vela.ini -- pass them ONLY when that config is supplied,
 # else Vela errors "Section Ethos_U85_SRAM_Only not found" against its built-in
 # vela.ini.  Without the Alif config Vela uses its default system-config.
 if(AEN_NPU_VELA_CONFIG)

@@ -8,8 +8,8 @@
 # accelerator config; the alp_inference_open() code is identical -- the AEN
 # Ethos-U backend supplies the (variant-agnostic) strong overrides.
 #
-# LICENSING: a bench-matching Vela stream needs Alif's PROPRIETARY
-# ensemble_vela.ini (-DAEN_NPU_VELA_CONFIG=..., not redistributed).
+# VELA CONFIG: -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini, published by Alif in
+# github.com/alifsemi/sdk-alif, not copied by alp-sdk (download: ../README.md).
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -38,12 +38,12 @@ set(AEN_NPU_MODEL  "${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/tensorflow/lite/micro/mode
 set(AEN_NPU_MODEL_NAME "person_detect_u55"
     CACHE STRING   "Embedded model identity string")
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 if(NOT AEN_NPU_VELA_CONFIG)
 	message(WARNING
-		"aen-npu-inference-alp-u55: AEN_NPU_VELA_CONFIG unset -- Vela will use its "
-		"built-in system-config and the command stream will NOT match the bench "
-		"runtime.  Pass -DAEN_NPU_VELA_CONFIG=<alif>/ensemble_vela.ini.")
+		"aen-npu-inference-alp-u55: AEN_NPU_VELA_CONFIG unset -- Vela will use its built-in "
+		"system-config, not the one for the Alif Ensemble.  Download ensemble_vela.ini "
+		"(examples/aen/README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.")
 endif()
 # Each core's U55 uses that core's SRAM-only memory view (the Alif
 # ensemble_vela.ini has no Ethos_U55-specific section; the per-core
