@@ -19,6 +19,7 @@
 
 #include "alp_slot_claim.h"
 #include "backends/wdt/wdt_ops.h"
+#include "dispatch_hooks.h"
 #include "fake_wdt.h"
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_ASSERT), "a close that waits would hang the suite");
@@ -167,11 +168,13 @@ ZTEST(alp_wdt_close_in_irq, test_a_refused_call_finishes_the_close)
 
 	/* One count is still in, so this one is not the last. */
 	zassert_equal(alp_wdt_feed(w), ALP_ERR_NOT_READY);
-	zassert_true(alp_slot_is_claimed(&w->in_use), "freed under a call in progress");
+	zassert_equal(
+	    alp_lifecycle_get(&w->lifecycle), ALP_HANDLE_LC_CLOSING, "freed under a call in progress");
 
 	__atomic_fetch_sub(&w->active_ops, 1u, __ATOMIC_ACQ_REL);
 	zassert_equal(alp_wdt_feed(w), ALP_ERR_NOT_READY);
-	zassert_false(alp_slot_is_claimed(&w->in_use), "nobody finished the close");
+	zassert_equal(
+	    alp_lifecycle_get(&w->lifecycle), ALP_HANDLE_LC_UNOPENED, "nobody finished the close");
 	_expect_free(0u);
 }
 
@@ -184,6 +187,127 @@ static void _closer(void *wdt, void *b, void *c)
 
 static K_THREAD_STACK_DEFINE(_closer_stack, 2048);
 static struct k_thread _closer_thread;
+
+/* Where the next call is interrupted, once, by the deadline of its watchdog. */
+static enum dispatch_point _interrupt_at;
+static bool                _reopen_in_thread;
+
+static void _opener(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	_reopened = _open(0u, _count, NULL);
+}
+
+void dispatch_hook(enum dispatch_point point)
+{
+	if (point != _interrupt_at) return;
+	_interrupt_at = NOWHERE;
+	irq_offload(_expire, fake_wdts[0]);
+	if (_reopen_in_thread) {
+		k_tid_t t = k_thread_create(&_closer_thread,
+		                            _closer_stack,
+		                            K_THREAD_STACK_SIZEOF(_closer_stack),
+		                            _opener,
+		                            NULL,
+		                            NULL,
+		                            NULL,
+		                            K_PRIO_PREEMPT(1),
+		                            0,
+		                            K_NO_WAIT);
+
+		(void)k_thread_join(t, K_MSEC(1000));
+	}
+}
+
+static void _only_close(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(user);
+	_calls++;
+	alp_wdt_close(wdt);
+}
+
+static alp_wdt_t *_open_for_interrupt(enum dispatch_point point, bool reopen_in_thread)
+{
+	alp_wdt_t *w = _open(0u, reopen_in_thread ? _only_close : _close_and_reopen, NULL);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	_reopen_in_thread = reopen_in_thread;
+	_interrupt_at     = point;
+	return w;
+}
+
+/* The new handle is open, its watchdog runs, and nobody else can open it. */
+static void _expect_new_handle_unharmed(alp_wdt_t *old)
+{
+	zassert_equal(_interrupt_at, NOWHERE, "there was no interrupt");
+	zassert_equal(_calls, 1);
+	zassert_not_null(_reopened);
+	zassert_not_equal(_reopened, old, "the old pointer works again");
+	zassert_true(fake_wdts[0]->armed, "the old call has stopped the new watchdog");
+	zassert_equal(alp_wdt_feed(_reopened), ALP_OK, "the old call has closed the new handle");
+	zassert_is_null(_open(0u, _count, NULL), "the old call has freed the instance");
+	zassert_equal(alp_wdt_disable(_reopened), ALP_OK);
+	alp_wdt_close(_reopened);
+	_expect_free(0u);
+}
+
+/* The thread is inside the call but has not counted itself in, so the close in
+ * the callback is complete at once.  The call must not reach the new handle. */
+ZTEST(alp_wdt_close_in_irq, test_an_old_call_does_not_reach_a_new_handle)
+{
+	for (int in_thread = 0; in_thread <= 1; in_thread++) {
+		_calls       = 0;
+		alp_wdt_t *w = _open_for_interrupt(BEFORE_ENTER, in_thread != 0);
+
+		zassert_equal(alp_wdt_disable(w), ALP_ERR_NOT_READY);
+		_expect_new_handle_unharmed(w);
+	}
+}
+
+ZTEST(alp_wdt_close_in_irq, test_an_old_close_does_not_reach_a_new_handle)
+{
+	for (int in_thread = 0; in_thread <= 1; in_thread++) {
+		_calls       = 0;
+		alp_wdt_t *w = _open_for_interrupt(BEFORE_CLOSE, in_thread != 0);
+
+		alp_wdt_close(w);
+		_expect_new_handle_unharmed(w);
+	}
+}
+
+/* The call has left the handle, so the close in the callback is complete at once.
+ * The call then looks for a close to finish and must not find that one. */
+ZTEST(alp_wdt_close_in_irq, test_a_close_after_the_leave_is_done_once)
+{
+	for (int in_thread = 0; in_thread <= 1; in_thread++) {
+		_calls       = 0;
+		alp_wdt_t *w = _open_for_interrupt(AFTER_LEAVE, in_thread != 0);
+
+		zassert_equal(alp_wdt_feed(w), ALP_OK);
+		_expect_new_handle_unharmed(w);
+	}
+}
+
+/* An old call has counted itself in on a closed handle.  Two opens later the same
+ * handle is open again.  Taking the count back must not make it wrap. */
+ZTEST(alp_wdt_close_in_irq, test_an_open_keeps_the_count_of_an_old_call)
+{
+	alp_wdt_t *w = _open(0u, _count, NULL);
+
+	zassert_not_null(w);
+	alp_wdt_close(w);
+	__atomic_fetch_add(&w->active_ops, 1u, __ATOMIC_ACQ_REL);
+	_expect_free(0u);
+	alp_wdt_t *again = _open(0u, _count, NULL);
+
+	zassert_equal(again, w, "the two handles take turns");
+	alp_handle_op_leave(&w->active_ops);
+	zassert_equal(__atomic_load_n(&w->active_ops, __ATOMIC_ACQUIRE), 0u);
+	(void)alp_wdt_disable(again);
+	alp_wdt_close(again);
+}
 
 /* In a thread nothing changes: the close waits for the calls in progress. */
 ZTEST(alp_wdt_close_in_irq, test_close_in_a_thread_still_waits)
@@ -204,7 +328,7 @@ ZTEST(alp_wdt_close_in_irq, test_close_in_a_thread_still_waits)
 	                            K_NO_WAIT);
 
 	const int  too_early = k_thread_join(t, K_MSEC(200));
-	const bool claimed   = alp_slot_is_claimed(&w->in_use);
+	const bool claimed   = alp_lifecycle_get(&w->lifecycle) == ALP_HANDLE_LC_CLOSING;
 
 	fake_wdt_expire(fake_wdts[0]);
 	alp_handle_op_leave(&w->active_ops);

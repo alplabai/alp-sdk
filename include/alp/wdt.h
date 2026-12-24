@@ -152,9 +152,10 @@ typedef struct alp_wdt alp_wdt_t;
  *   - The close does not stop the watchdog.  Call @ref alp_wdt_disable first.
  *   - Inside the first call that comes before @ref alp_wdt_open has returned,
  *     the close does nothing, because the handle is not open yet.
- * After the close no thread may use the handle any more.  After a reopen in the
- * callback, a call that the interrupt hit just before it began works on the new
- * handle, so it may feed or disable the watchdog that was just started.
+ * After the close no thread may use the handle any more.  A call that the
+ * interrupt hit just before it began returns @ref ALP_ERR_NOT_READY, also after
+ * a reopen.  Only if the same @c wdt_id is reopened twice before that call goes
+ * on does it work on the newest handle.
  *
  * @warning Delivery is driver-dependent, not an SDK guarantee.  The
  *          Zephyr `wdt_*` driver class only promises to call back
@@ -365,7 +366,9 @@ alp_status_t alp_wdt_disable(alp_wdt_t *wdt);
  *
  * In a thread, close() waits until the calls in progress on the handle have
  * ended.  In an interrupt it never waits; see @ref alp_wdt_expiry_cb_t for
- * what that means for a reopen.
+ * what that means for a reopen.  If an interrupt has already closed the
+ * handle, a close() in a thread returns at once, and an open right after it
+ * can still fail with @ref ALP_ERR_BUSY.
  *
  * @par Backend-specific behaviour
  *   - Zephyr: Zephyr also has no per-channel *uninstall*, so a

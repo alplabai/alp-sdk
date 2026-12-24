@@ -257,10 +257,10 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 231 words there **without a halt**:
-   `tan probe read 0x<address> 231 --core m55_he --probe-usb-path <bus-port> --format json`
+   gives the address; read 233 words there **without a halt**:
+   `tan probe read 0x<address> 233 --core m55_he --probe-usb-path <bus-port> --format json`
    (`m55_hp` for the M55-HP). In J-Link Commander send only `connect`,
-   `mem32 0x<address>, E7` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
+   `mem32 0x<address>, E9` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
    Wait for the time in the table above before the first read: if the debugger cannot
    connect, J-Link may reset the chip by itself, and the record is lost. If word 6 (`done`)
    is still 0, wait and read again. The console text is in `ram_console_buf`; `--ram-console`
@@ -300,7 +300,7 @@ Word numbers in decimal, all values 32 bits.
 
 | Word | Name | Meaning |
 |---|---|---|
-| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 9, 924 |
+| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 9, 932 |
 | 3 | `boots` | starts of this image; it must not change during a run |
 | 4 | `step` | step being run: 0 = a, 1 = b, ... 12 = m |
 | 5 | `heartbeat` | rises while `main()` runs |
@@ -340,8 +340,8 @@ Word numbers in decimal, all values 32 bits.
 | 215 | `s_fell` | NMIs in which the status then fell to 0 by itself |
 | 216, 217 | `s_fell_read`, `s_fell_cycles` | the highest number of the read that found the 0 (1 = the first after the one that found it set), and the longest time until then |
 | 218 | `s_fell_early` | falls although no feed or disable had started |
-| 219..224 | `m[0]` (feed) | step m: rounds, callbacks, deferred closes, closes that were complete at once, faults, fault bits |
-| 225..230 | `m[1]` (disable) | the same |
+| 219..225 | `m[0]` (feed) | step m: rounds, callbacks, deferred closes, closes that were complete at once, faults, fault bits, calls with the old pointer that were refused after a reopen |
+| 226..232 | `m[1]` (disable) | the same |
 
 ## Expected values
 
@@ -360,7 +360,7 @@ all from the end of step h.
 | slow | f | `passed` = `0x20`; word 26 = 29 or 30, words 27 and 28 about 2000, word 29 at least 9, word 30 = 1, word 31 = 2, word 32 = 0 |
 | race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 58 and 66 = 100 times words 82 and 83; words 61 and 69 above 0 (some hundred); words 186..189 = words 45, 53, 61 and 69; words 49, 57, 65 and 73 = 0; word 11 = 45 + 53 + 61 + 69; words 184 and 185 are only reported, 0 is best; words 191..194 and 204..212 = 0; word 190 is usually 1, and more than 3 has to be explained; if it is not 0, word 202 has bit 2 = 1 and bit 0 = 0 (4 or 6) |
 | race_soc, race_soc_restart | l | `passed` = `0x800`; words 213 and 214 above 0 (some ten thousand each); word 216 at most 8, word 218 = 0; all other words as in race |
-| close | m | `passed` = `0x1000`; words 219 and 225 = 6010; words 221, 222, 227 and 228 at least 100; words 223, 224, 229 and 230 = 0; word 11 may be above 0 |
+| close | m | `passed` = `0x1000`; words 219 and 226 = 6010; words 221, 222, 228 and 229 at least 100; words 223, 224, 230 and 231 = 0; words 225 and 232 are only reported, and 0 means that the case was not met; word 11 may be above 0 |
 | stopped | j | `passed` = `0x200`; word 86 = 2, words 87 and 88 about 200, words 99, 107, 115 and 123 (CTRL) = 1 |
 | driver | k | HE: `passed` = `0x400`, `failed` = 0, `done` = 1; word 86 = 1, word 89 = 0, words 90..93 = 0, 40, `0xFFFFFFFF`, `0xFFFFFFFF`, word 94 = 2, word 95 about 200, word 131 (CTRL) = 3 |
 | control | g | HE: `heartbeat` stops after about 1 s, `callbacks` keeps rising quickly between two reads, `status_zero` = 0, `reboots` = 0, `done` = 0 |
@@ -448,7 +448,11 @@ tries to reopen it. The program makes a feed or a disable at the offsets of the 
 `ALP_ERR_BUSY` (`deferred`), and the instance has to be free when the call has returned. If no
 call was in progress, the reopen has to work (`at once`). Fewer than 100 of either kind for
 feed or for disable: not tested, and the step fails. Before the fix the core hung at the first
-NMI of the first kind: `heartbeat` and `d_offset` stand still and `done` stays 0. Bits of words 224 and 230:
+NMI of the first kind: `heartbeat` and `d_offset` stand still and `done` stays 0.
+
+If the NMI came just before the call began, the reopened watchdog stays on until the call has
+returned. The call still has the old pointer, so it has to return `ALP_ERR_NOT_READY` (words 225
+and 232 count that) and must not stop the new watchdog. Bits of words 224 and 231:
 
 | Bit | Fault |
 |---|---|
@@ -459,6 +463,7 @@ NMI of the first kind: `heartbeat` and `d_offset` stand still and `done` stays 0
 | 4 | the interrupted call returned something other than `ALP_OK` or `ALP_ERR_NOT_READY` |
 | 5 | not exactly one callback in a round with a feed, or more than one with a disable |
 | 6 | the watchdog's CTRL bits were not 0 at the end of a round |
+| 7 | the reopened watchdog was off after the call with the old pointer |
 
 **Steps j and k.** Step j makes one callback that lasts four periods, and counts the
 callbacks after it. It does that after an open, and again after a disable, a close and a

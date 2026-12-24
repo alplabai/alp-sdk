@@ -17,6 +17,14 @@ target_sources(app PRIVATE
 target_include_directories(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/common)
+# It also interrupts the dispatcher between two steps of a call.
+get_property(zephyr_libs GLOBAL PROPERTY ZEPHYR_LIBS)
+get_filename_component(dispatcher
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/wdt_dispatch.c REALPATH)
+set_source_files_properties(${dispatcher}
+    TARGET_DIRECTORY ${zephyr_libs}
+    PROPERTIES COMPILE_OPTIONS
+    "-DHOOK_THE_DISPATCHER;-include;${CMAKE_CURRENT_SOURCE_DIR}/src/dispatch_hooks.h")
 if(WDT_TEST_CMSDK)
     target_compile_definitions(app PRIVATE FAKE_WDT_CMSDK)
     # The fake stands in for this driver and for the NMI it uses, which Kconfig
@@ -32,7 +40,6 @@ if(WDT_TEST_SE_RESET)
     target_sources(app PRIVATE src/test_wdt_se_reset.c)
     # The backend reads its registers through the fake.
     target_compile_definitions(app PRIVATE FAKE_WDT_SYS_READ)
-    get_property(zephyr_libs GLOBAL PROPERTY ZEPHYR_LIBS)
     get_filename_component(backend
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/backends/wdt/zephyr_drv.c REALPATH)
     set_source_files_properties(${backend}

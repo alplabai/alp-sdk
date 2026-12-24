@@ -108,6 +108,7 @@ struct close_result {
 	uint32_t at_once;    /* it could: no call was in progress */
 	uint32_t faults;     /* rounds and calls that went wrong */
 	uint32_t fault_bits; /* what went wrong, enum close_fault */
+	uint32_t refused;    /* calls that began after the reopen in the callback, and were refused */
 };
 
 enum close_fault {
@@ -118,6 +119,7 @@ enum close_fault {
 	CLOSE_CALL     = BIT(4), /* the interrupted call returned an unexpected code */
 	CLOSE_CALLBACK = BIT(5), /* not exactly one callback (disable: more than one) */
 	CLOSE_RUNNING  = BIT(6), /* the watchdog ran on after the callback had stopped it */
+	CLOSE_OLD_CALL = BIT(7), /* a call with the old pointer stopped the reopened watchdog */
 };
 
 #define CHECK_AFTER_BAD 4u
@@ -213,7 +215,7 @@ struct wdt_record {
 	struct close_result m[2]; /* step m: feed, disable */
 };
 /* docs/bench/aen-wdt-expiry.md lists the word numbers. */
-BUILD_ASSERT(sizeof(struct wdt_record) == 231u * sizeof(uint32_t));
+BUILD_ASSERT(sizeof(struct wdt_record) == 233u * sizeof(uint32_t));
 
 __noinit volatile struct wdt_record g_wdt_record;
 
@@ -1303,11 +1305,19 @@ static void race(enum step step)
 
 static volatile bool                 in_call; /* main() is about to make, or makes, the call */
 static volatile struct close_result *closing;
+static alp_wdt_t *volatile reopened; /* left open by the callback for close_round() */
 
 static void close_fault(enum close_fault fault)
 {
 	closing->faults++;
 	closing->fault_bits |= (uint32_t)fault;
+}
+
+/* Not counted: close_round() stops the reopened watchdog long before its deadline. */
+static void unused_callback(alp_wdt_t *wdt, void *user)
+{
+	ARG_UNUSED(wdt);
+	ARG_UNUSED(user);
 }
 
 /* Runs in the NMI.  Before alp-sdk#3285 the close waited here for the call that
@@ -1321,9 +1331,12 @@ static void closing_callback(alp_wdt_t *wdt, void *user)
 	alp_wdt_close(wdt);
 	if (alp_wdt_feed(wdt) != ALP_ERR_NOT_READY) close_fault(CLOSE_USABLE);
 
-	alp_wdt_t *again = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, on_expire);
+	alp_wdt_t *again = open_wdt(ALP_WDT_INTERRUPT_ONLY, SWEEP_MS, unused_callback);
 
-	if (again != NULL) {
+	if (again != NULL && in_call) {
+		closing->at_once++;
+		reopened = again;
+	} else if (again != NULL) {
 		closing->at_once++;
 		if (alp_wdt_disable(again) != ALP_OK) close_fault(CLOSE_DISABLE);
 		alp_wdt_close(again);
@@ -1355,6 +1368,15 @@ static void close_round(enum sweep op, int32_t offset)
 	const alp_status_t rc = feed ? alp_wdt_feed(wdt) : alp_wdt_disable(wdt);
 
 	in_call = false;
+	if (reopened != NULL) {
+		/* The NMI came just before the call began, or just after it had ended.
+		 * Either way the call must have left the reopened watchdog alone. */
+		if (rc == ALP_ERR_NOT_READY) closing->refused++;
+		if ((sys_read32(WDOGCTRL) & BIT_MASK(2)) != BIT(0)) close_fault(CLOSE_OLD_CALL);
+		if (alp_wdt_disable(reopened) != ALP_OK) close_fault(CLOSE_DISABLE);
+		alp_wdt_close(reopened);
+		reopened = NULL;
+	}
 	irq_unlock(key);
 
 	/* NOT_READY: the handle was closed before the call had begun. */
@@ -1394,14 +1416,16 @@ static void step_m(void)
 			}
 			rec.heartbeat++;
 		}
-		printk("[wdt] m %s: rounds %u callbacks %u deferred %u at once %u faults %u (0x%02x)\n",
+		printk("[wdt] m %s: rounds %u callbacks %u deferred %u at once %u faults %u (0x%02x) "
+		       "refused %u\n",
 		       (op == SWEEP_FEED) ? "feed" : "disable",
 		       closing->rounds,
 		       closing->callbacks,
 		       closing->deferred,
 		       closing->at_once,
 		       closing->faults,
-		       closing->fault_bits);
+		       closing->fault_bits,
+		       closing->refused);
 		if (closing->faults != 0u || closing->deferred < CLOSE_MIN ||
 		    closing->at_once < CLOSE_MIN) {
 			ok = false;
