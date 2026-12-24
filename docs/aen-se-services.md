@@ -78,8 +78,10 @@ give that request a wrong one.
 **`sys_reboot()` uses it** with its own option, `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`
 ([#3273](https://github.com/alplabai/alp-sdk/issues/3273)). The option is on by
 default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
-(`zephyr,sram`) is the core's own DTCM. It does not change what the watchdog does at
-a missed deadline.
+(`zephyr,sram`) is the core's own DTCM. `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n` turns it
+off. It does not change what the watchdog does at a missed deadline: a restart by the
+watchdog stays off by default until
+[#3293](https://github.com/alplabai/alp-sdk/issues/3293) is solved.
 
 - `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
   including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
@@ -121,10 +123,18 @@ a missed deadline.
 - An application with its own `sys_arch_reboot()` has to set the option to `n`, or
   the link fails with a duplicate symbol.
 
-**This path has not been tested on a board yet.** The table below has runs with
-`sys_reboot()`, but with a `sys_arch_reboot()` of the test program. Whether a newly
-flashed program starts after this restart is not measured either. MCUboot does not
-have this path.
+**`sys_reboot()` is tested on both M55 cores of an E1M-AEN803** with the program in RAM
+(`tests/zephyr/aen_se_soc_reset`, mode R6). All 56 runs gave the expected result:
+
+| Case | Runs | Result |
+|---|---|---|
+| from a thread, from the fault handler, during an open SE call, while the other M55 made SE calls, and with `alp reboot` | 46 | the whole chip restarted every time, Linux included; the boot messages of Linux began 0.16 to 0.21 s after the request |
+| a simulated SE that does not answer | 8 | one message after 15 s, no restart, the core went on trying |
+| the option off | 2 | the core hung, no restart in 75 s |
+
+Not tested: an SE that has really stopped, a program that runs from MRAM, and other
+modules. Whether a newly flashed program starts after this restart is not measured
+either. MCUboot does not have this path.
 
 **The watchdog uses it.** With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`, a missed deadline
 of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:

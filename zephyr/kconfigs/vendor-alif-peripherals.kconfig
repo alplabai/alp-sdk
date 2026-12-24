@@ -447,8 +447,8 @@ config ALP_SDK_ALIF_SE_SOC_RESET
 	  the request, also from an NMI that interrupts another Secure Enclave
 	  call, and the watchdog path, also with an idle core (all threads
 	  blocked) and over a fault handler. A request made by a fault handler
-	  itself is not tested. tests/zephyr/aen_se_soc_reset is the board
-	  program.
+	  itself is tested through sys_reboot().
+	  tests/zephyr/aen_se_soc_reset is the board program.
 
 # A name with a comma has to reach a Kconfig function through a variable.
 DT_CHOSEN_ALP_MAIN_RAM := zephyr,sram
@@ -466,7 +466,8 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 
 	  WARM and COLD do the same. The whole chip restarts: this core, the
 	  other M55 core and Linux on the A32. Linux gets no clean shutdown and
-	  can lose data it has not written yet. With RESET_ON_FATAL_ERROR=y a
+	  can lose data it has not written yet: shut it down first and call
+	  sys_reboot() last. The SDK does not do that. With RESET_ON_FATAL_ERROR=y a
 	  program that crashes at every start restarts the chip again and again,
 	  so Linux may never come up.
 
@@ -491,8 +492,9 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 	  sys_arch_reboot(), or the link fails with a duplicate symbol. The
 	  watchdog does not use this option; see ALP_SDK_ALIF_SE_SOC_RESET.
 
-	  Not tested on a board yet. tests/zephyr/aen_se_soc_reset is the board
-	  program.
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM. Not
+	  tested: a Secure Enclave that has really stopped, a program in MRAM,
+	  other modules. tests/zephyr/aen_se_soc_reset is the board program.
 
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s

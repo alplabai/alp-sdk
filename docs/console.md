@@ -285,9 +285,13 @@ rebooting...
 ```
 
 > **On E1M-AEN this restarts the whole chip:** the other M55 core and Linux on the
-> A32 too, without a clean shutdown of Linux. It needs
-> `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`. Without that option the core hangs after
-> `rebooting...` until the board is reset or power-cycled. Not tested on a board yet.
+> A32 too, without a clean shutdown of Linux. **Shut Linux down first, and use this
+> command last;** otherwise Linux can lose data it has not written yet. It needs
+> `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`, which is on by default if the main RAM is in
+> DTCM and the Secure Enclave services are built. With that option set to `n` the core
+> hangs after `rebooting...` until the board is reset or power-cycled. Tested on both
+> M55 cores of an E1M-AEN803 with the program in RAM, 6 of 6 runs; not tested with a
+> program in MRAM or on other modules.
 > See [aen-se-services.md](aen-se-services.md) (alp-sdk#3273).
 
 ---
