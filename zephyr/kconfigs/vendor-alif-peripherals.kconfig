@@ -483,7 +483,8 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 	  sys_reboot() stops the watchdog first, because its interrupt handler
 	  would end the attempts. A deadline before that, for example while the
 	  fault handler still prints, keeps the core in that handler and nothing
-	  restarts. Set ALP_SDK_ALIF_SE_SOC_RESET=y against that.
+	  restarts. Set ALP_SDK_ALIF_SE_SOC_RESET=y against that; it covers a
+	  watchdog opened with alp_wdt_open() and ALP_WDT_RESET_SOC only.
 
 	  Needs the main RAM (chosen zephyr,sram) in the core's DTCM; the build
 	  stops otherwise. Say n if the application has its own

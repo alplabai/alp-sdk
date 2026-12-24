@@ -104,8 +104,14 @@ a missed deadline.
   missed deadline would keep the core in the watchdog's handler. A deadline before
   that point, for example while Zephyr's fault handler still prints its report, does
   keep it there: the chip does not restart, also not with
-  `CONFIG_RESET_ON_FATAL_ERROR=y`. With the option, the watchdog's handler asks for
-  the restart itself.
+  `CONFIG_RESET_ON_FATAL_ERROR=y`. With the option, the handler of a watchdog that was
+  opened with `alp_wdt_open()` and `ALP_WDT_RESET_SOC` asks for the restart itself.
+  This does not hold for a watchdog that was started in another way, for example with
+  Zephyr's own watchdog API or `CONFIG_TASK_WDT`: a missed deadline still keeps the
+  core in the handler.
+- `sys_reboot()` gives up a restart by the watchdog's hardware when it stops the
+  watchdog. On the M55-HE of an E1M-AEN803 the hardware restarted nothing; on the
+  M55-HP that is not measured.
 - Without the option `sys_reboot()` hangs the core until the board is reset or
   power-cycled. The build prints a warning. This is also the case for an application
   with its main RAM in SRAM0.

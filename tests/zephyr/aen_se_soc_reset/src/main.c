@@ -29,7 +29,7 @@
  *     REBOOT_CASE_SHELL    A  the command alp reboot          yes      !
  *     REBOOT_CASE_SILENT   Q  the SE seems not to answer      no       !
  *     REBOOT_CASE_WDT      D  Q with a watchdog running       no       !
- *     REBOOT_CASE_CONTROL  K Zephyr's sys_arch_reboot()      NO       none
+ *     REBOOT_CASE_CONTROL  K  Zephyr's sys_arch_reboot()      NO       none
  *   MODE_ALP_WDT     (R7)     alp_wdt_open(), ALP_WDT_RESET_SOC, feeds stop:
  *     WDT_CASE_LOOP        l  endless loop                    yes      !
  *     WDT_CASE_LOCKED      i  the same over irq_lock()        yes      !

@@ -42,8 +42,9 @@ static uint32_t cycles_now(void)
  * Without ALP_SDK_ALIF_SE_SOC_RESET a missed watchdog deadline keeps the core in
  * the watchdog's NMI handler, which would end the attempts below. So stop this
  * core's watchdog; the driver does that with one register write. With the option
- * the handler makes the same request, and the watchdog stays on: it also helps if
- * the core faults in here.
+ * the handler that alp_wdt_open() installs makes the same request, and the watchdog
+ * stays on: it also helps if the core faults in here. A watchdog started in another
+ * way has no such handler, and its deadline still ends the attempts.
  */
 static void stop_watchdog(void)
 {
