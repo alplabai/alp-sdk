@@ -42,8 +42,15 @@ A **software** decoder, added this round, reaches the same `P3_0`/`P3_1`
 pads through the SoC's GPIO controller instead -- see "Software decoder"
 below.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
 Path 1 was measured on an E1M-AEN803 (2026W36-0002); use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` for it.
+
+```bash
+tan build --project examples/aen/aen-qenc-readout \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```bash
 west build -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-qenc-readout
