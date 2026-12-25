@@ -345,6 +345,17 @@ def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_p
 
 @_NEEDS_BASH
 @_NEEDS_TIMEOUT
+def test_exit_14_stops_the_batch(tmp_path):
+    """alp-sdk#3293: the next app would be written to the same board."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [14, 0])
+    assert len(calls) == 1, f"a further write to the same board: {calls}\n{proc.stdout}"
+    assert "ABORTING BATCH" in proc.stdout, proc.stdout
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert "app-one : FLASH-WATCHDOG-NOT-OFF" in summary and "app-two" not in summary, summary
+
+
+@_NEEDS_BASH
+@_NEEDS_TIMEOUT
 def test_a_per_app_failure_still_continues_the_batch(tmp_path):
     """The early stop is scoped to exit 8 alone.
 
