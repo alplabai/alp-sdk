@@ -507,9 +507,9 @@ fi
 
 # What a good `setpc` and `go` print (recorded in tan-cli
 # python/tests/fixtures/jlink_transcripts, V9.74 and V10.16): `setpc` prints
-# NOTHING. `go` prints the line "Memory map '...' is active" with V9.74. V10.16
-# adds the line "OK", and in some sessions prints only "OK", also for a core that
-# already runs, so "OK" alone does not show that this `go` started it.
+# NOTHING. The first `go` after a load prints the line "Memory map '...' is active",
+# and V10.16 adds the line "OK". That line is required: V10.16 prints "OK" alone for
+# a core that already runs or is locked up, and after a failed halt.
 # ANYTHING else is a rejection. This replaces an earlier
 # generic-keyword heuristic (`unknown command|invalid|cannot|fail`) that
 # never fired on either of JLinkExe's REAL rejection strings -- `Syntax:
@@ -530,9 +530,10 @@ if ! grep -qE '^J-Link>go[[:space:]]*$' "$WORKDIR/load.out"; then
 	exit "$AEN_WDT_EXIT"
 fi
 GO_WINDOW="$(_session1_window "J-Link>go" "$WORKDIR/load.out")"
-if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^OK\$|^Memory map '.*' is active\$"; then
-	echo "!! ram-run: 'go' reported something else than 'Memory map ... is active'" >&2
-	echo "   and 'OK' -- treating as rejected:" >&2
+if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^OK\$|^Memory map '.*' is active\$" ||
+	! printf '%s\n' "$GO_WINDOW" | grep -qE "^Memory map '.*' is active\$"; then
+	echo "!! ram-run: 'go' did not report 'Memory map ... is active', or reported more" >&2
+	echo "   than that and 'OK' -- treating as rejected:" >&2
 	printf '%s\n' "$GO_WINDOW" >&2
 	exit 11
 fi

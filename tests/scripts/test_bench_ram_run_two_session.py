@@ -861,12 +861,12 @@ def test_session_one_go_with_unexpected_output_is_a_hard_error(tmp_path: Path) -
 #: What `go` prints, copied from tan-cli python/tests/fixtures/jlink_transcripts/.
 _GO_V974 = "Memory map 'after startup completion point' is active"  # V9.74/ram-start-core-pc.txt
 _GO_V1016 = "Memory map 'after startup completion point' is active\nOK"  # V10.16/ram-start-core-pc.txt
-_GO_V1016_SHORT = "OK"  # V10.16/halt-release.txt, and the second `go` in ram-start-locked-up.txt
+_GO_V1016_SHORT = "OK"  # a core that already runs or is locked up: V10.16/ram-go-while-running.txt, ram-start-locked-up.txt
 _GO_REFUSED_V974 = "\n****** Error: CPU is not halted"  # V9.74/ram-go-while-running.txt
 
 
 @_needs_e2e
-@pytest.mark.parametrize("reply", [_GO_V974, _GO_V1016, _GO_V1016_SHORT], ids=["v974", "v1016", "v1016-short"])
+@pytest.mark.parametrize("reply", [_GO_V974, _GO_V1016], ids=["v974", "v1016"])
 def test_a_good_go_of_both_j_link_versions_is_accepted(tmp_path: Path, reply: str) -> None:
     res, calls, _tmpdir = _run_ram_run(tmp_path, extra_env={"GO_REPLY": reply})
     assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
@@ -885,14 +885,14 @@ def test_a_recorded_load_session_of_v1016_is_accepted(tmp_path: Path) -> None:
 
 @_needs_e2e
 @pytest.mark.parametrize("reply", [
-    _GO_REFUSED_V974, f"{_GO_V1016}\n{_GO_REFUSED_V974}",
+    _GO_REFUSED_V974, f"{_GO_V1016}\n{_GO_REFUSED_V974}", _GO_V1016_SHORT, "\n",
     # `OK` counts only as the whole line. "OK (returned: 0)" is V10.16's answer to `exec`.
     "OK (returned: 0)", "OK\nCPU is not halted !", "Syntax: SetPC <addr>",
 ])
 def test_any_other_answer_to_go_is_refused(tmp_path: Path, reply: str) -> None:
     res, calls, _tmpdir = _run_ram_run(tmp_path, extra_env={"GO_REPLY": reply})
     assert res.returncode == 11, f"{res.stdout}\n{res.stderr}"
-    assert "'go' reported something else" in res.stderr
+    assert "'go' did not report 'Memory map ... is active'" in res.stderr
     assert len(list(calls.glob("call-*.jlink"))) == 2, "the read session must not run"
 
 
