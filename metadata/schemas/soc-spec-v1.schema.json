@@ -458,7 +458,7 @@
           "description": "The watchdog this core owns and can reach as a memory-mapped block (e.g. the RZ/V2N WDT0 'WDT for CM33', or the Alif Ensemble M55's own watchdog). Optional: an absent block means \"not known\", never \"this core has no watchdog\". Read by `--emit zephyr-board` for RZ/V2N (watchdog devicetree node + `alp-wdt0` alias), and by tools that must stop the watchdog a running program armed (tan-cli#1754).",
           "properties": {
             "type": { "type": "string", "enum": ["arm-cmsdk-apb"], "description": "Register layout of the block. \"arm-cmsdk-apb\" is the Arm CMSDK APB watchdog (devicetree compatible \"arm,cmsdk-watchdog\"), whose registers Arm documents publicly. Absent means the layout is not stated here: a tool must not assume one." },
-            "base":{ "type": "string", "pattern": "^0x[0-9a-f]+$", "description": "Register window base address as seen by this core, lowercase 0x-prefixed hex." },
+            "base": { "type": "string", "pattern": "^0x[0-9a-f]+$", "description": "Register window base address as seen by this core, lowercase 0x-prefixed hex." },
             "size": { "type": "string", "pattern": "^0x[0-9a-f]+$", "description": "Register window size in bytes, lowercase 0x-prefixed hex." },
             "counting_clock_hz": { "type": "integer", "minimum": 1, "description": "Frequency in Hz of the clock that drives the watchdog's down-counter, BEFORE the watchdog's own divider (RZ/V2N: WDT_0_clk_loco from the 24 MHz main oscillator, hardware manual Table 4.4-2)." }
           }
