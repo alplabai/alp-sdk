@@ -1485,11 +1485,12 @@ bench_flowd_race_state() {
 # Sets AEN_WDT_STATE (good, refused, unproven, reset) and AEN_WDT_LAST, J-Link's
 # last command.
 bench_wdt_check() {
-	local tag="$1" cmdfile="$2" out="$3"
+	local tag="$1" cmdfile="$2" out="$3" line
 	local -a v=()
 	# Prints: state, DHCSR word after the gates, last command, its error text,
 	# does the command file read LOAD VALUE CTRL after the load, their values.
-	mapfile -t v < <(awk -v base="${AEN_WDT_BASE#0x}" '
+	# No `mapfile`: the bash 3.2 of macOS does not have it.
+	while IFS= read -r line; do v+=("$line"); done < <(awk -v base="${AEN_WDT_BASE#0x}" '
 	{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
 	FNR == NR {
 		if ($0 == "mem32 0x" base ", 0x3") reads = 1
