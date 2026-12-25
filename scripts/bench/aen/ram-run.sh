@@ -505,10 +505,12 @@ if ! _session1_window "$LOADBIN_ECHO" "$WORKDIR/load.out" | grep -qx 'O\.K\.'; t
 	exit 8
 fi
 
-# setpc/go succeed SILENTLY on real JLinkExe V9.74, verified against 5 real
-# transcripts: `setpc`'s own window is EMPTY (it prints nothing), and
-# `go`'s window contains ONLY the one-line "Memory map '...' is active"
-# banner -- ANYTHING else is a rejection. This replaces an earlier
+# What a good `setpc` and `go` print (recorded in tan-cli
+# python/tests/fixtures/jlink_transcripts, V9.74 and V10.16): `setpc` prints
+# NOTHING. `go` prints the line "Memory map '...' is active" with V9.74. V10.16
+# adds the line "OK", and in some sessions prints only "OK", also for a core that
+# already runs, so "OK" alone does not show that this `go` started it.
+# ANYTHING else is a rejection. This replaces an earlier
 # generic-keyword heuristic (`unknown command|invalid|cannot|fail`) that
 # never fired on either of JLinkExe's REAL rejection strings -- `Syntax:
 # SetPC <addr>` (bad/missing argument) and `CPU is not halted !` (setpc
@@ -528,9 +530,9 @@ if ! grep -qE '^J-Link>go[[:space:]]*$' "$WORKDIR/load.out"; then
 	exit "$AEN_WDT_EXIT"
 fi
 GO_WINDOW="$(_session1_window "J-Link>go" "$WORKDIR/load.out")"
-if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^Memory map '.*' is active\$"; then
-	echo "!! ram-run: 'go' did not report the expected 'Memory map ... is" >&2
-	echo "   active' banner -- treating as rejected:" >&2
+if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^OK\$|^Memory map '.*' is active\$"; then
+	echo "!! ram-run: 'go' reported something else than 'Memory map ... is active'" >&2
+	echo "   and 'OK' -- treating as rejected:" >&2
 	printf '%s\n' "$GO_WINDOW" >&2
 	exit 11
 fi

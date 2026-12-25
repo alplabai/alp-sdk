@@ -200,6 +200,9 @@ O.K."""
 #     real one is `CPU is not halted !`) instead of the made-up "Unknown
 #     command: 'setpc'." a review round found JLinkExe never actually
 #     prints.
+#   GO_REPLY -- the text that `go` prints instead of the V9.74 banner.
+#   RECORDED_LOAD -- a file with the output of a real load session; only the paths
+#     and the entry address of this run are put in.
 _FAKE_JLINK_RUN = f"""\
 #!/usr/bin/env bash
 place="$1"; shift
@@ -226,6 +229,13 @@ if [ "$n" = "${{FAIL_CALL:-0}}" ]; then
 	echo "Connecting to J-Link ...FAILED: Cannot connect to the probe/programmer."
 	echo "J-Link>exit"
 	echo "Script processing completed."
+	exit 0
+fi
+
+if [ -n "${{RECORDED_LOAD:-}}" ] && grep -qx go "$script"; then
+	bin="$(sed -n 's/^loadbin \\(.*\\) 0x0$/\\1/p' "$script")"
+	sed -e "s|@BIN@|$bin|" -e "s|@DIR@|$(dirname "$script")|" \\
+		-e "s|setpc 0xE34|$(grep '^setpc ' "$script")|" "$RECORDED_LOAD"
 	exit 0
 fi
 
@@ -267,7 +277,11 @@ LOADBIN_OK_EOF
 		fi
 		;;
 	go)
-		echo "Memory map 'after startup completion point' is active"
+		if [ -n "${{GO_REPLY:-}}" ]; then
+			printf '%s\\n' "$GO_REPLY"
+		else
+			echo "Memory map 'after startup completion point' is active"
+		fi
 		if [ -n "${{FAIL_GO_EXTRA:-}}" ]; then
 			echo "CPU is not halted !"
 		fi
@@ -828,7 +842,7 @@ def test_session_one_setpc_rejected_is_a_hard_error(tmp_path: Path) -> None:
 @_needs_e2e
 def test_session_one_go_with_unexpected_output_is_a_hard_error(tmp_path: Path) -> None:
     """Review finding 4 (MAJOR): `go`'s window must contain ONLY the real
-    'Memory map ... is active' banner line(s) -- any other content (e.g.
+    'Memory map ... is active' banner and 'OK' (V10.16) -- any other content (e.g.
     JLinkExe's real 'CPU is not halted !' rejection, appearing here as
     trailing noise after the banner) is a rejection, not a pass."""
     res, calls, sandbox_tmpdir = _run_ram_run(tmp_path, extra_env={"FAIL_GO_EXTRA": "1"})
@@ -842,6 +856,44 @@ def test_session_one_go_with_unexpected_output_is_a_hard_error(tmp_path: Path) -
     )
     left = _workdirs(sandbox_tmpdir)
     assert len(left) == 1, f"expected exactly one WORKDIR kept on failure, got {left}"
+
+
+#: What `go` prints, copied from tan-cli python/tests/fixtures/jlink_transcripts/.
+_GO_V974 = "Memory map 'after startup completion point' is active"  # V9.74/ram-start-core-pc.txt
+_GO_V1016 = "Memory map 'after startup completion point' is active\nOK"  # V10.16/ram-start-core-pc.txt
+_GO_V1016_SHORT = "OK"  # V10.16/halt-release.txt, and the second `go` in ram-start-locked-up.txt
+_GO_REFUSED_V974 = "\n****** Error: CPU is not halted"  # V9.74/ram-go-while-running.txt
+
+
+@_needs_e2e
+@pytest.mark.parametrize("reply", [_GO_V974, _GO_V1016, _GO_V1016_SHORT], ids=["v974", "v1016", "v1016-short"])
+def test_a_good_go_of_both_j_link_versions_is_accepted(tmp_path: Path, reply: str) -> None:
+    res, calls, _tmpdir = _run_ram_run(tmp_path, extra_env={"GO_REPLY": reply})
+    assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
+    assert "RAM console (decoded)" in res.stdout
+    assert len(list(calls.glob("call-*.jlink"))) == 3, "the read session ran"
+
+
+@_needs_e2e
+def test_a_recorded_load_session_of_v1016_is_accepted(tmp_path: Path) -> None:
+    """All checks of session 1 over the output of a real board run."""
+    recorded = Path(__file__).parent / "fixtures" / "jlink" / "ram-run-load-v1016.txt"
+    res, calls, _tmpdir = _run_ram_run(tmp_path, extra_env={"RECORDED_LOAD": str(recorded)})
+    assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
+    assert len(list(calls.glob("call-*.jlink"))) == 3, "the read session ran"
+
+
+@_needs_e2e
+@pytest.mark.parametrize("reply", [
+    _GO_REFUSED_V974, f"{_GO_V1016}\n{_GO_REFUSED_V974}",
+    # `OK` counts only as the whole line. "OK (returned: 0)" is V10.16's answer to `exec`.
+    "OK (returned: 0)", "OK\nCPU is not halted !", "Syntax: SetPC <addr>",
+])
+def test_any_other_answer_to_go_is_refused(tmp_path: Path, reply: str) -> None:
+    res, calls, _tmpdir = _run_ram_run(tmp_path, extra_env={"GO_REPLY": reply})
+    assert res.returncode == 11, f"{res.stdout}\n{res.stderr}"
+    assert "'go' reported something else" in res.stderr
+    assert len(list(calls.glob("call-*.jlink"))) == 2, "the read session must not run"
 
 
 @_needs_e2e

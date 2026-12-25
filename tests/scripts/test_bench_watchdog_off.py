@@ -121,7 +121,7 @@ for ln in lines:
         say("Cortex-M55 identified.")
     elif p[0] in ("h", "halt"):
         halted = not no_halt
-        say("PC = 08001234, CycleCnt = 0" if halted else "WARNING: CPU could not be halted")
+        say("OK\nPC = 08001234, CycleCnt = 0" if halted else "WARNING: CPU could not be halted")
         if no_halt and halt == "v1016":
             say("ERROR: Failed to halt core(s): 'Connect' was not previously called on specified core(s)")
             bad = True
@@ -178,7 +178,7 @@ for ln in lines:
             for i in range(0, len(data), SEC):
                 open(os.path.join(M, "%08X.bin" % (a + i)), "wb").write(data[i:i + SEC])
     elif p[0] == "go":
-        say("Memory map 'after startup completion point' is active")
+        say("Memory map 'after startup completion point' is active\nOK")  # as V10.16 does
     elif p[0] == "mem8":
         say("%s = 68 69 00 00" % p[1][2:].upper())
     if bad and stop:
