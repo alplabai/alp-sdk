@@ -343,7 +343,7 @@ def test_a_reset_during_the_write_is_a_failure(
     log = (tmp_path / "all.log").read_text(encoding="utf-8")
     assert log.count("MRAM-WRITE") == lines.count("MRAM-WRITE"), "the write is never repeated"
     if script in NO_RESET or wdt == "reset":  # the gate reads LOAD, which counting does not change
-        assert "RSetType" not in log and "It was not started" in out, out
+        assert "RSetType" not in log and "sent no reset" in out, out
     else:
         assert "may have been started" in out, out
     assert "NEXT:" in out
@@ -352,13 +352,13 @@ def test_a_reset_during_the_write_is_a_failure(
 @r3._NEEDS_BASH
 def test_a_reset_during_the_write_counts_when_the_read_is_lost(tmp_path: Path) -> None:
     rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="reset", LOST="^40100000 =")
-    assert rc == 14 and "not read after the write" in out and "It was not started" in out, out
+    assert rc == 14 and "not read after the write" in out and "sent no reset" in out, out
 
 
 @r3._NEEDS_BASH
 def test_not_started_is_not_said_when_the_end_is_lost(tmp_path: Path) -> None:
     rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="reset", LOST="Script processing")
-    assert rc == 14 and "may have been started" in out and "It was not started" not in out, out
+    assert rc == 14 and "may have been started" in out and "sent no reset" not in out, out
 
 
 @r3._NEEDS_BASH
@@ -531,6 +531,12 @@ def test_dry_run_shows_the_lines(tmp_path: Path, script: str, args: list[str], b
      "J-Link>verifybin /t/watchdog-load.bin 0x40100000\nVerify successful.\n"
      "J-Link>mem32 0xE000EDF0, 0x1\nE000EDF0 = 00130003\nJ-Link>loadbin a 0x80010000, noreset\nO.K.\n"
      "J-Link>mem32 0x40100000, 0x3\r\n40100000 = F15A3C2D F15A3C2D 00000000 \r\nJ-Link>exit\n", 0, "was off before the write"),
+    # The registers are good, but the end behind the write is lost.
+    ("J-Link>verifybin /t/watchdog-ctrl.bin 0x40100008\nVerify successful.\n"
+     "J-Link>verifybin /t/watchdog-load.bin 0x40100000\nVerify successful.\n"
+     "J-Link>mem32 0xE000EDF0, 0x1\nE000EDF0 = 00130003\nJ-Link>loadbin a 0x80010000, noreset\nO.K.\n"
+     "J-Link>mem32 0x40100000, 0x3\n40100000 = F15A3C2D F15A3C2D 00000000 \n"
+     "J-Link>verifybin /t/watchdog-load-written.bin 0x40100000\n", 14, "ended at the check of the watchdog behind"),
     # Good gates behind the load prove nothing.
     ("J-Link>loadbin a 0x80010000, noreset\nJ-Link>verifybin /t/watchdog-ctrl.bin 0x40100008\nVerify successful.\n"
      "J-Link>verifybin /t/watchdog-load.bin 0x40100000\nVerify successful.\n"

@@ -1532,7 +1532,13 @@ bench_wdt_check() {
 		elif [ -n "$regs" ] && [ "$regs" != "$marker $marker 00000000" ]; then
 			state=reset
 		elif [[ "$last" == *watchdog-load-written.bin* ]]; then
-			state=reset # J-Link ended at the gate behind the write
+			# J-Link ended at the gate behind the write
+			if [ "$regs" = "$marker $marker 00000000" ]; then
+				state=unproven
+				why="J-Link ended at the check of the watchdog behind the write"
+			else
+				state=reset
+			fi
 		fi
 	fi
 	# shellcheck disable=SC2034 # read by erase-storage.sh
@@ -1546,7 +1552,7 @@ bench_wdt_check() {
 		echo "   of old and new data. Do not trust it." >&2
 		if ! grep -q '^RSetType' "$cmdfile" ||
 			{ [[ "$last" == *watchdog-load-written.bin* ]] && grep -q 'Script processing completed' "$out"; }; then
-			echo "   It was not started: no reset was sent." >&2
+			echo "   This script sent no reset, but a restart of the chip may have started it." >&2
 		else
 			echo "   The session resets the board at its end, so it may have been started." >&2
 		fi
