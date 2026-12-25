@@ -8,7 +8,7 @@ The option is on by default if `CONFIG_REBOOT` is on, the Secure Enclave service
 - **If Linux runs on the A32, shut it down first,** and call `sys_reboot()` as the last step. The SDK does not do this.
 - **`SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same.** The Secure Enclave has one kind of restart.
 - **An application with its own `sys_arch_reboot()` must set `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`.** The link fails with a duplicate symbol otherwise.
-- **The restart can cut a flash or MRAM write** by Linux, the other M55 or a debugger. A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` may also cut each attempt to flash a repaired program; that is not measured (#3293).
+- **The restart can cut a flash or MRAM write** by Linux, the other M55 or a debugger. A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` can make single attempts to flash a repaired program fail; the bench scripts (#3293) and `tan flash` halt the core first and write nothing if that fails. Flashing in such a loop is not measured.
 - **If the chip does not restart,** the core prints one message after about 15 s and goes on trying. Only a reset or a power cycle helps then.
 - **With a running watchdog, set `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` too.** Without it `sys_reboot()` stops the core's watchdog before the first attempt. A deadline before that, for example while the fault handler still prints, keeps the core in the watchdog's handler, and nothing restarts. The option covers only a watchdog opened with `alp_wdt_open()` and `ALP_WDT_RESET_SOC`.
 

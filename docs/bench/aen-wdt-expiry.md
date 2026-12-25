@@ -208,10 +208,14 @@ restart followed. In the other two, one on each core, 0 was written to CTRL (`0x
 during the halt. It stayed 0, and the watchdog was off for good: no restart came in the 60 s
 after the feeds had ended.
 
-**Not measured:** the halt of a flash tool. A flash tool that runs its own program on the core
-also lets the core run while it writes, so the watchdog could count again then
-([#3293](https://github.com/alplabai/alp-sdk/issues/3293)). Not tested either: a chip on which
-every core is idle, a boot from flash without a debug probe, and another module.
+**It counts while a flash tool writes.** A flash tool runs its own program on the core for that.
+Measured later, for `tan flash` ([tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)):
+464.5 to 471.3 ms while J-Link V10.16 wrote 96 KiB of MRAM, 6 of 6 writes on an E1M-AEN803. So
+the bench scripts ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)) and `tan flash`
+switch the watchdog of the halted core off before they write.
+
+**Not tested:** a chip on which every core is idle, a boot from flash without a debug probe, and
+another module.
 
 ## Build
 

@@ -284,6 +284,8 @@ def main() -> int:
                 print("Cortex-M55 identified.")
             elif parts[0] == "mem32" and parts[1] == "0xE000EDF0,":
                 print("E000EDF0 = 00130003 ")
+            elif parts[0] == "mem32" and parts[1] == "0x40100000,":
+                print("40100000 = F15A3C2D F15A3C2D 00000000 ")
             elif parts[0] == "verifybin":
                 print("Verify successful.")
             elif parts[0] == "savebin" and len(parts) >= 4:

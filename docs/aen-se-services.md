@@ -80,8 +80,10 @@ give that request a wrong one.
 default if `CONFIG_REBOOT` is on, the SE services are built and the main RAM
 (`zephyr,sram`) is the core's own DTCM. `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n` turns it
 off. It does not change what the watchdog does at a missed deadline: a restart by the
-watchdog stays off by default until
-[#3293](https://github.com/alplabai/alp-sdk/issues/3293) is solved.
+watchdog stays off by default (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=n`). The bench scripts
+and `tan flash` switch off the watchdog of the core that they halt before they write
+([#3293](https://github.com/alplabai/alp-sdk/issues/3293)); the watchdogs of the other
+cores can still restart the chip during a write.
 
 - `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
   including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
@@ -94,9 +96,11 @@ watchdog stays off by default until
   `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at
   every start restarts the chip again and again, and Linux may never come up.
 - The restart can cut a flash or MRAM write by Linux, the other M55 or a debugger.
-  A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` may also cut each attempt to
-  flash a repaired program. That is not measured
-  ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)).
+  A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` can make single attempts to flash
+  a repaired program fail. The bench scripts and `tan flash` halt the core first and
+  write nothing if that fails
+  ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)). Flashing in such a crash
+  loop is not measured.
 - If the chip does not restart, the core prints one message after about 15 s and
   goes on trying. Only a reset or a power cycle helps then. The attempts are
   measured with the program in ITCM only. From MRAM they take longer, because
@@ -163,7 +167,9 @@ of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
 - The watchdog stands still while a debugger halts the core, and goes on with it: a
   5 s halt at a timeout of 2 s did not restart the chip. Measured on both M55 cores
   of an E1M-AEN803, for a halt through the core's DHCSR register and a program in
-  RAM. The halt of a flash tool is not measured.
+  RAM. A flash tool halts the core too, but lets it run its own program for the write:
+  the watchdog counted 464.5 to 471.3 ms while J-Link V10.16 wrote 96 KiB of MRAM (6 of
+  6 writes on an E1M-AEN803).
 - Writing 0 to the watchdog's control register (`0x40100008`) while the core is
   halted stops the watchdog. It is then off until the next successful
   `alp_wdt_open()` or a restart, also after the debugger has gone.

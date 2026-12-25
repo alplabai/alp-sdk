@@ -30,15 +30,24 @@ OFF = [
     "w4 0xE000ED04 0x40000000", "w4 0x40100000 0xF15A3C2D", "Sleep 1000",
 ]
 GATES = ["verifybin watchdog-ctrl.bin 0x40100008", "verifybin watchdog-load.bin 0x40100000", "mem32 0xE000EDF0, 0x1"]
+WRITTEN = "mem32 0x40100000, 0x3"
+RESTORE = "w4 0x40100000 0xFFFFFFFF"
+KEEP = "exec SetRestartOnClose = 0"
+#: Behind the load of ram-run.sh, which resets the core.
 AFTER = [
-    "mem32 0x40100000, 0x3",
-    "w4 0x40100C00 0x1ACCE551", "w4 0x40100008 0x0", "w4 0x4010000C 0x1",
-    "w4 0xE000ED04 0x40000000", "w4 0x40100000 0xFFFFFFFF",
-    "verifybin watchdog-ctrl-after.bin 0x40100008",
+    *OFF[2:],
+    "verifybin watchdog-ctrl-after.bin 0x40100008", "verifybin watchdog-load-after.bin 0x40100000", RESTORE,
 ]
 
-#: Knobs: WDT=ctrl|load (that register keeps its value), WDT=after (only the CTRL
-#: check behind the load fails), HALT=fails (J-Link V9.74 goes on after it),
+#: Models: the lock of the watchdog, a `loadbin` without `noreset` (the old program
+#: runs and starts its watchdog again), and J-Link's `exit`, which lets a halted core
+#: run on unless SetRestartOnClose is 0.
+#: Knobs: WDT=ctrl|load (that register keeps its value), WDT=reset|ran (a reset, or
+#: counting, while J-Link writes), WDT=restart (the chip restarts in the wait behind
+#: the load), HALT=v974|v1016 (`h` fails; V9.74 goes on), HALT=second (V9.74, only in
+#: the write session), FAIL_LOAD (the first `loadbin` fails), RACE (a sector changes
+#: behind the pre-read), NO_KEEP (J-Link refuses SetRestartOnClose), OLD (the old
+#: program, when it runs after the write, writes its data back into the window),
 #: LOST=<regex> (these output lines, and what follows them, are lost).
 _STUB = r'''
 import os, re, sys
@@ -47,7 +56,14 @@ cmd = next(argv[i + 1] for i, a in enumerate(argv) if a in ("-CommandFile", "-Co
 stop = "-ExitOnError" in argv and argv[argv.index("-ExitOnError") + 1] == "1"
 wdt, halt, lost = (os.environ.get(k, "") for k in ("WDT", "HALT", "LOST"))
 M, SEC = os.environ["TRAP_MRAM"], 0x4000
-reg = {0x40100000: 0xF0A5C3D2, 0x40100004: 0xE36A3886, 0x40100008: 3, 0x4010000C: 0, 0x40100C00: 1}
+LOAD, VALUE, CTRL, LOCK = 0x40100000, 0x40100004, 0x40100008, 0x40100C00
+RUNNING = {LOAD: 0xF0A5C3D2, VALUE: 0xE36A3886, CTRL: 3, 0x4010000C: 0, LOCK: 1}
+RESET = {LOAD: 0xFFFFFFFF, VALUE: 0xFFFFFFFF, CTRL: 0, 0x4010000C: 0, LOCK: 1}
+reg = dict(RUNNING)
+lines = open(cmd, encoding="utf-8").read().splitlines()
+state = os.path.join(M, ".core")
+halted, keep, loads = os.path.exists(state), False, 0
+no_halt = halt in ("v974", "v1016") or halt == "second" and any(ln.startswith("w4 ") for ln in lines)
 log = open(os.environ["TRAP_LOG"], "a", encoding="utf-8")
 log.write("SESSION\n")
 gone = False
@@ -69,7 +85,7 @@ def sector(a):
 
 
 print("SEGGER J-Link Commander (stub)")
-for ln in open(cmd, encoding="utf-8").read().splitlines():
+for ln in lines:
     say("J-Link>" + ln)
     log.write("  " + ln + "\n")
     p = ln.replace(",", " ").split()
@@ -79,23 +95,38 @@ for ln in open(cmd, encoding="utf-8").read().splitlines():
     if p[0] == "connect":
         say("Found SW-DP with ID 0x4C013477\nCortex-M55 identified.")
     elif p[0] in ("h", "halt"):
-        say("WARNING: CPU could not be halted" if halt else "PC = 08001234, CycleCnt = 0")
+        halted = not no_halt
+        say("PC = 08001234, CycleCnt = 0" if halted else "WARNING: CPU could not be halted")
+        if no_halt and halt == "v1016":
+            say("ERROR: Failed to halt core(s): 'Connect' was not previously called on specified core(s)")
+            bad = True
+    elif ln == "exec SetRestartOnClose = 0":
+        if os.environ.get("NO_KEEP"):
+            say("ERROR: Command not found.")
+        else:
+            keep = True
+            say("OK (returned: 1)")
+    elif p[0] == "Sleep" and loads and wdt == "restart":
+        reg = dict(RESET)
     elif p[0] == "w4":
         a, v = int(p[1], 0), int(p[2], 0)
-        if a == 0x40100C00:
+        if a == LOCK:
             v = int(v != 0x1ACCE551)
-        if not (wdt == "ctrl" and a == 0x40100008 or wdt == "load" and a == 0x40100000):
+        locked = reg[LOCK] and a in (LOAD, CTRL)
+        if not (locked or wdt == "ctrl" and a == CTRL or wdt == "load" and a == LOAD):
             reg[a] = v
+            if a == LOAD:
+                reg[VALUE] = v
         say("Writing %08X -> %08X" % (v, a))
     elif p[0] == "mem32":
         a = int(p[1], 0)
         if a == 0xE000EDF0:
-            say("E000EDF0 = " + ("00110003 " if halt else "00130003 "))
+            say("E000EDF0 = " + ("00130003 " if halted else "00110003 " if no_halt else "00110001 "))
         else:
             say("%08X = " % a + " ".join("%08X" % reg.get(a + 4 * i, 0) for i in range(int(p[2], 0))))
     elif p[0] == "verifybin":
         a = int(p[2], 0)
-        bad = open(p[1], "rb").read() != reg[a].to_bytes(4, "little") or wdt == "after" and "after" in p[1]
+        bad = open(p[1], "rb").read() != reg[a].to_bytes(4, "little")
         say("Verify failed @ address 0x%08X.\nERROR: Verify failed." % a if bad else "Verify successful.")
     elif p[0] == "savebin":
         a, n = int(p[2], 0), int(p[3], 0)
@@ -103,8 +134,19 @@ for ln in open(cmd, encoding="utf-8").read().splitlines():
         say("Reading %d bytes from addr 0x%08X into file...O.K." % (n, a))
     elif p[0] == "loadbin":
         a, data = int(p[2], 0), open(p[1], "rb").read()
-        say("Downloading file [x]...\nO.K.")
-        if a >= 0x80000000:
+        loads += 1
+        if os.environ.get("FAIL_LOAD") and loads == 1:
+            say("Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X" % a)
+            bad = True
+        else:
+            say("Downloading file [x]...\nO.K.")
+        if "noreset" not in p:
+            reg = dict(RUNNING)
+        elif wdt == "reset":
+            reg = dict(RESET)
+        elif wdt == "ran":
+            reg[VALUE] -= 1000
+        if a >= 0x80000000 and not bad:
             log.write("  MRAM-WRITE\n")
             for i in range(0, len(data), SEC):
                 open(os.path.join(M, "%08X.bin" % (a + i)), "wb").write(data[i:i + SEC])
@@ -115,6 +157,16 @@ for ln in open(cmd, encoding="utf-8").read().splitlines():
     if bad and stop:
         break
 say("Script processing completed.")
+if halted and keep:
+    open(state, "w").close()
+else:
+    if os.path.exists(state):
+        os.remove(state)
+    if loads and os.environ.get("OLD") or os.path.exists(state + "-old"):
+        open(state + "-old", "w").close()
+        open(os.path.join(M, "80560000.bin"), "wb").write(b"OLD" + bytes(SEC - 3))
+if os.environ.get("RACE") and "flowd-read." in cmd:
+    open(os.path.join(M, "8057C000.bin"), "wb").write(b"RACE" + bytes(SEC - 4))
 '''
 
 FLOWD = [
@@ -135,6 +187,7 @@ def _flowd(tmp_path: Path, script: str, args: list[str], build, **env: str) -> t
     ctx = r3._setup(tmp_path)
     Path(ctx["env"]["TRAP_STUB"]).write_text(_STUB, encoding="utf-8")
     res = r3._run(ctx, script, [*args, *build(tmp_path)], extra_env=env)
+    (tmp_path / "all.log").write_text(r3._sessions_log(ctx), encoding="utf-8")
     return res.returncode, res.stdout + res.stderr, _session_with(r3._sessions_log(ctx), "w4 ")
 
 
@@ -194,10 +247,14 @@ def test_writer_switches_off_and_checks_before_the_write(tmp_path: Path, script:
     _assert_order(lines)
     loads = [ln for ln in lines if ln.startswith("loadbin ")]
     assert all(ln.endswith(", noreset") for ln in loads), "a reset would start the old program again"
-    if script in NO_RESET:
-        assert lines[-1 - len(AFTER):] == [*AFTER, "exit"]
-    else:
-        assert lines[-4:] == ["RSetType 2", "r", "g", "exit"]
+    behind = lines[max(i for i, ln in enumerate(lines) if ln.startswith("loadbin ")) + 2:]
+    assert behind[0] == WRITTEN
+    assert behind[1:] == [RESTORE, "exit"] if script in NO_RESET else behind[-4:] == ["RSetType 2", "r", "g", "exit"]
+    # The session before it only halts and reads, on the same device, and resets nothing.
+    sessions = [[ln.strip() for ln in part.splitlines()]
+                for part in (tmp_path / "all.log").read_text(encoding="utf-8").split("SESSION\n")]
+    write = next(i for i, part in enumerate(sessions) if any(ln.startswith("w4 ") for ln in part))
+    assert sessions[write - 1] == [*lines[:4], "h", "mem32 0xE000EDF0, 0x1", "exit"]
 
 
 @r3._NEEDS_BASH
@@ -212,7 +269,7 @@ def test_writer_stops_on_a_wrong_register(tmp_path: Path, script: str, args: lis
 
 @r3._NEEDS_BASH
 @_ALL_FLOWD
-@pytest.mark.parametrize("lost", ["Verify successful", "verifybin .*watchdog-load.bin", "E000EDF0 ="])
+@pytest.mark.parametrize("lost", ["Verify successful", "verifybin .*watchdog-load.bin", "^40100000 ="])
 def test_writer_is_never_good_when_output_is_lost(tmp_path: Path, script: str, args: list[str], build, lost: str) -> None:
     rc, out, _lines = _flowd(tmp_path, script, args, build, LOST=lost)
     assert rc == 14, out
@@ -221,10 +278,108 @@ def test_writer_is_never_good_when_output_is_lost(tmp_path: Path, script: str, a
 
 @r3._NEEDS_BASH
 @_ALL_FLOWD
-def test_writer_is_never_good_when_the_halt_failed(tmp_path: Path, script: str, args: list[str], build) -> None:
-    """J-Link V9.74 goes on after a failed halt. flash-jlink-mramxip.sh has its own check for it (exit 5)."""
-    rc, out, _lines = _flowd(tmp_path, script, args, build, HALT="fails")
+@pytest.mark.parametrize("env", [{"HALT": "v974"}, {"HALT": "v1016"}, {"LOST": "E000EDF0 ="}])
+def test_no_write_session_without_a_proven_halt(
+        tmp_path: Path, script: str, args: list[str], build, env: dict[str, str]) -> None:
+    rc, out, lines = _flowd(tmp_path, script, args, build, **env)
     assert rc == (5 if script == r3.MX else 14), out
+    assert "NOTHING was written" in out and "CUT THE POWER" not in out, out
+    log = (tmp_path / "all.log").read_text(encoding="utf-8")
+    assert lines == [] and "loadbin" not in log and "RSetType" not in log
+
+
+@r3._NEEDS_BASH
+@_ALL_FLOWD
+def test_a_halt_that_fails_only_in_the_write_session_is_reported(
+        tmp_path: Path, script: str, args: list[str], build) -> None:
+    """What is left with V9.74, in `tan flash` too: it writes."""
+    rc, out, lines = _flowd(tmp_path, script, args, build, HALT="second")
+    assert "MRAM-WRITE" in lines
+    assert rc == (5 if script == r3.MX else 14), out
+    assert "NOTHING was written" not in out, out
+
+
+@r3._NEEDS_BASH
+@_ALL_FLOWD
+@pytest.mark.parametrize("wdt", ["reset", "ran"])
+def test_a_reset_during_the_write_is_a_failure(
+        tmp_path: Path, script: str, args: list[str], build, wdt: str) -> None:
+    rc, out, lines = _flowd(tmp_path, script, args, build, WDT=wdt)
+    assert rc == 14, out
+    assert "WHILE J-Link wrote" in out and "may be incomplete" in out, out
+    log = (tmp_path / "all.log").read_text(encoding="utf-8")
+    assert log.count("MRAM-WRITE") == lines.count("MRAM-WRITE"), "the write is never repeated"
+    if script in NO_RESET:
+        assert "RSetType" not in log
+
+
+@r3._NEEDS_BASH
+@_ALL_FLOWD
+def test_a_failed_loadbin_ends_the_session(tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, lines = _flowd(tmp_path, script, args, build, FAIL_LOAD="1")
+    assert rc == 3 and "the write session ended early" in out, out
+    assert len([ln for ln in lines if ln.startswith("loadbin ")]) == 1, "the second image is not sent"
+    assert "RSetType" not in (tmp_path / "all.log").read_text(encoding="utf-8")
+
+
+@r3._NEEDS_BASH
+def test_an_early_end_is_no_success_even_with_a_good_read_back(tmp_path: Path) -> None:
+    """The MRAM already had the data, and J-Link ended before the reset."""
+    _script, args, build = FLOWD[-1]
+    rc, out, _lines = _flowd(tmp_path, r3.ES, args, build, FAIL_LOAD="1")  # the window is blank before
+    assert "verified all-0x00" in out and rc == 3, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("script,args,build", FLOWD[:3], ids=[row[0] for row in FLOWD[:3]])
+@pytest.mark.parametrize("env,said,unsaid", [
+    ({}, "HAS already been written and booted", "was not started"),
+    ({"FAIL_LOAD": "1"}, "was not started", "written and booted")])
+def test_race_text_says_if_the_board_was_booted(
+        tmp_path: Path, script: str, args: list[str], build, env: dict[str, str], said: str, unsaid: str) -> None:
+    rc, out, _lines = _flowd(tmp_path, script, args, build, RACE="1", **env)
+    assert rc == 11 and "RACE DETECTED" in out, out
+    assert said in out and unsaid not in out, out
+
+
+# --- erase-storage.sh: the old program must not write its data back ----------
+
+def _erase(tmp_path: Path, **env: str) -> tuple[int, str, bytes]:
+    rc, out, lines = _flowd(tmp_path, r3.ES, [], FLOWD[-1][2], OLD="1", **env)
+    if KEEP in lines:
+        first = next(i for i, ln in enumerate(lines) if ln.startswith("loadbin "))
+        assert lines.index("h") < lines.index(KEEP) < first, "it also holds after a failed loadbin"
+    return rc, out, (tmp_path / "mram" / "80560000.bin").read_bytes()
+
+
+@r3._NEEDS_BASH
+def test_erase_leaves_the_old_program_halted(tmp_path: Path) -> None:
+    rc, out, window = _erase(tmp_path)
+    assert rc == 0 and "at the time of the read-back" in out, out
+    assert "may have run between" not in out
+    assert window == bytes(len(window)), "the old program wrote its data back"
+    assert (tmp_path / "mram" / ".core").exists(), "the core runs after the read-back"
+
+
+@r3._NEEDS_BASH
+def test_erase_is_not_good_when_the_core_runs_on(tmp_path: Path) -> None:
+    rc, out, window = _erase(tmp_path, NO_KEEP="1")
+    assert rc == 3 and window.startswith(b"OLD"), out
+    assert "may have run between the write and the read-back" in out, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("env", [
+    {}, {"NO_KEEP": "1"}, {"WDT": "reset"}, {"FAIL_LOAD": "1"}, {"HALT": "second"}, {"LOST": "Verify successful"},
+    {"LOST": "Reading "}])
+def test_the_last_text_of_an_erase_says_cut_the_power(tmp_path: Path, env: dict[str, str]) -> None:
+    rc, out, _lines = _flowd(tmp_path, r3.ES, [], FLOWD[-1][2], **env)
+    if "loadbin" not in (tmp_path / "all.log").read_text(encoding="utf-8"):
+        assert rc != 0 and "CUT THE POWER" not in out
+        return
+    last = out[out.index("LAST STEP: CUT THE POWER"):]
+    assert "old storage data in RAM" in last and last.rstrip().endswith("the core runs on."), out
+    assert "keep the board switched on" not in out
 
 
 @r3._NEEDS_BASH
@@ -233,7 +388,9 @@ def test_dry_run_shows_the_lines(tmp_path: Path, script: str, args: list[str], b
     rc, out, lines = _flowd(tmp_path, script, args, build, FLOWD_DRY_RUN="1")
     assert rc == (0 if script == r3.ES else 10), out
     assert lines == [], "no write session may run"
-    _assert_order([_short(ln) for ln in out[out.index("DRY RUN: nothing"):].splitlines()])
+    halt, write = out[out.index("DRY RUN: nothing"):].split("--- write session, only if")
+    assert "\nconnect\nh\nmem32 0xE000EDF0, 0x1\nexit\n" in halt
+    _assert_order([_short(ln) for ln in write.splitlines()])
 
 
 # --- the check itself --------------------------------------------------------
@@ -253,7 +410,7 @@ def test_dry_run_shows_the_lines(tmp_path: Path, script: str, args: list[str], b
     ("J-Link>verifybin /t/watchdog-ctrl.bin 0x40100008\nVerify successful.\n"
      "J-Link>verifybin /t/watchdog-load.bin 0x40100000\nVerify successful.\n"
      "J-Link>mem32 0xE000EDF0, 0x1\nE000EDF0 = 00130003\nJ-Link>loadbin a 0x80010000, noreset\nO.K.\n"
-     "J-Link>exit\n", 0, "was off before the write"),
+     "J-Link>mem32 0x40100000, 0x3\r\n40100000 = F15A3C2D F15A3C2D 00000000 \r\nJ-Link>exit\n", 0, "was off before the write"),
     # Good gates behind the load prove nothing.
     ("J-Link>loadbin a 0x80010000, noreset\nJ-Link>verifybin /t/watchdog-ctrl.bin 0x40100008\nVerify successful.\n"
      "J-Link>verifybin /t/watchdog-load.bin 0x40100000\nVerify successful.\n"
@@ -310,14 +467,25 @@ def test_ram_run_gates_stand_before_a_preload_with_its_own_loadbin(tmp_path: Pat
 @ram._needs_e2e
 @pytest.mark.parametrize("env,said", [
     ({"WDT": "ctrl"}, "NOTHING was written"), ({"WDT": "load"}, "NOTHING was written"),
-    ({"WDT": "after"}, "loaded but NOT started"), ({"LOST": "Verify successful"}, "NOT PROVEN"),
-    ({"HALT": "fails"}, "NOT PROVEN")])
+    ({"WDT": "restart"}, "loaded but NOT started"), ({"LOST": "Verify successful"}, "NOT PROVEN"),
+    ({"HALT": "v974"}, "NOT PROVEN"), ({"HALT": "v1016"}, "NOTHING was written")])
 def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> None:
     rc, out, lines = _ram(tmp_path, **env)
     assert rc == 14 and said in out, out
     if "WDT" in env:
         assert "go" not in lines
-        assert any(ln.startswith("loadbin ") for ln in lines) == (env["WDT"] == "after")
+        assert any(ln.startswith("loadbin ") for ln in lines) == (env["WDT"] == "restart")
+
+
+@ram._needs_e2e
+def test_ram_run_needs_the_second_stop(tmp_path: Path) -> None:
+    """The reset of its `loadbin` lets the old program start the watchdog again: without
+    the lines behind the load the image would run with it."""
+    rc, out, lines = _ram(tmp_path)
+    assert rc == 0, out
+    load = next(i for i, ln in enumerate(lines) if ln.startswith("loadbin "))
+    assert "noreset" not in lines[load]
+    assert "w4 0x40100008 0x0" in lines[load:lines.index("go")]
 
 
 # --- openocd-ram-run.sh ------------------------------------------------------
@@ -413,7 +581,10 @@ def test_every_script_that_loads_uses_the_helper() -> None:
             assert all(word in code for word in ("alp_wdt_off", "alp_wdt_check", "bench_openocd_wdt_verdict")), path.name
         if re.search(r"loadbin|\bloadfile\b", code):
             jlink.add(path.name)
-            for word in ("bench_wdt_off_lines", "bench_wdt_gate_lines", "bench_wdt_check", "-ExitOnError 1"):
+            words = ["bench_wdt_off_lines", "bench_wdt_gate_lines", "bench_wdt_check", "-ExitOnError 1"]
+            if path.name != "ram-run.sh":  # it writes no MRAM
+                words += ["bench_wdt_halt_check", "bench_wdt_written_lines", "bench_wdt_session_whole"]
+            for word in words:
                 assert word in code, f"{path.name} loads through J-Link without {word} (alp-sdk#3293)"
     assert jlink == {row[0] for row in FLOWD} | {"ram-run.sh"}
     assert openocd == {"openocd-ram-run.sh"}

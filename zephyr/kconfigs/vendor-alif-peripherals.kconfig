@@ -434,10 +434,11 @@ config ALP_SDK_ALIF_SE_SOC_RESET
 	  Secure Enclave does not answer, the chip does not restart.
 
 	  The watchdog stands still while a debugger halts the core (measured
-	  for a halt through DHCSR with a program in RAM). A flash tool that
-	  runs its own program on the core lets the core run, so the restart
-	  may cut the flashing of a module whose program has the watchdog
-	  running; that is not measured (alp-sdk#3293).
+	  for a halt through DHCSR with a program in RAM), but it counts while
+	  J-Link writes the MRAM (measured), so the restart can cut the
+	  flashing of a module whose program has the watchdog running. The
+	  bench scripts (alp-sdk#3293) and "tan flash" switch off the watchdog
+	  of the core that they halt before they write.
 
 	  sys_reboot() has its own option, ALP_SDK_ALIF_SE_SYS_REBOOT. Needs the
 	  main RAM (chosen zephyr,sram) in the core's DTCM; the build stops
@@ -472,8 +473,10 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 	  so Linux may never come up.
 
 	  The restart can cut a flash or MRAM write by Linux, the other M55 or a
-	  debugger. A crash loop may also cut each attempt to flash a repaired
-	  program; that is not measured (alp-sdk#3293).
+	  debugger. A crash loop can make single attempts to flash a repaired
+	  program fail; the bench scripts (alp-sdk#3293) and "tan flash" halt
+	  the core first and write nothing if that fails. Flashing in such a
+	  loop is not measured.
 
 	  If the chip does not restart, one message comes after about 15 s and
 	  the core goes on trying; only a reset or a power cycle helps then.

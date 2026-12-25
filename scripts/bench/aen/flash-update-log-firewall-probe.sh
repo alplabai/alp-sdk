@@ -20,10 +20,15 @@
 # records the first 16 bytes of alp_ulog_partition, lets HE try to overwrite
 # them, then reports failure if the SWD post-read differs from the baseline.
 #
-# WATCHDOG (alp-sdk#3293): the write session halts the core that $JLINK_DEVICE_FLASH
-# names (the M55-HE by default) and switches its watchdog off before the write;
-# exit 14 if that is not proven. NOT covered: the M55-HP and the A32 keep running,
-# and a watchdog of theirs can still restart the chip during the write.
+# WATCHDOG (alp-sdk#3293): a read-only session proves that the core that
+# $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
+# halts it and switches its watchdog off before the write. Exit 14 if one of these
+# is not proven, or if the core was reset during the write.
+# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
+# still restart the chip during the write. If the halt works in the first session
+# and fails only in the second, J-Link V9.74 writes although the old program runs
+# (V10.16 stops); the script reports that afterwards with exit 14. When the write
+# session ends, the old program runs on (watchdog off) until the boot step.
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -211,7 +216,7 @@ FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD
 # The old program's watchdog off, and proven, before the write (#3293).
 WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
-WDT_AFTER_LINES="$(bench_wdt_after_lines "$FLOWD_SCRATCH")" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines restore)" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/firmware-update-log-firewall-probe-write.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/firmware-update-log-firewall-probe-write.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -224,7 +229,7 @@ $WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
 $WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
-$WDT_AFTER_LINES
+$WDT_WRITTEN_LINES
 exit
 EOF
 
@@ -235,6 +240,8 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
 	# alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
 	# -- the read-only DPIDR preflight above already opened one.
 	echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+	bench_wdt_halt_lines
+	echo "--- write session, only if the session above proves the halt (#3293) ---"
 	cat "$FLOWD_WRITE_JLINK"
 	exit 10
 fi
@@ -248,6 +255,10 @@ fi
 # CAPTURE THE WRITE-SESSION STATUS (alp-sdk#2233 review round 3, finding 3) --
 # see flash-jlink.sh's identical comment for why `write_rc=0; cmd ||
 # write_rc=$?`, not a later `if ...; then ...; fi; rc=$?`.
+#
+# First a session that cannot write: J-Link V9.74 goes on to `loadbin` after a
+# failed `h`, so the halt is proven before the write session starts (#3293).
+bench_wdt_halt_check flash-update-log-firewall-probe "$FLOWD_SCRATCH" || exit $?
 write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
 	> "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
@@ -303,6 +314,9 @@ fi
 if [ "$proof_failed" -eq 0 ]; then
 	echo "verify: read-back proof OK ($PKG @ $ATOC_ADDR, sector-padded; not a cold-cycle persistence proof)" >&2
 fi
+
+# Never boot after a session that ended at a failed `loadbin` (#3293).
+bench_wdt_session_whole flash-update-log-firewall-probe || proof_failed=1
 
 # RACE CHECK (#2233 review major 4).
 race_failed=0

@@ -23,10 +23,14 @@
 # CONNECTS (the old J-Link PLUS fw 2023-01-30 failed this connect-under-reset -- the
 # whole reason flow A was used here). J-Link V9.46+ has the MRAM loader built in.
 #
-# WATCHDOG (alp-sdk#3293): the write session halts the core that $JLINK_DEVICE_FLASH
-# names (the M55-HE by default) and switches its watchdog off before the write;
-# exit 14 if that is not proven. NOT covered: the M55-HP and the A32 keep running,
-# and a watchdog of theirs can still restart the chip during the write.
+# WATCHDOG (alp-sdk#3293): a read-only session proves that the core that
+# $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
+# halts it and switches its watchdog off before the write. Exit 14 if one of these
+# is not proven, or if the core was reset during the write.
+# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
+# still restart the chip during the write. If the halt works in the first session
+# and fails only in the second, J-Link V9.74 writes although the old program runs
+# (V10.16 stops); the script reports that afterwards with exit 14.
 #
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
@@ -179,6 +183,7 @@ FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD
 # The old program's watchdog off, and proven, before the write (#3293).
 WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines)" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -191,6 +196,7 @@ $WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
 $WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
+$WDT_WRITTEN_LINES
 RSetType 2
 r
 g
@@ -209,6 +215,8 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
   # here -- the read-only DPIDR preflight above already opened one before
   # this line is ever reached. Only the WRITE session is skipped.
   echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+  bench_wdt_halt_lines
+  echo "--- write session, only if the session above proves the halt (#3293) ---"
   cat "$FLOWD_WRITE_JLINK"
   exit 10
 fi
@@ -231,6 +239,10 @@ fi
 # status when the `if` takes no branch (see bench_flowd_proof's retry-loop
 # fix in bench-env.sh for the measured proof: `if false; then :; fi; echo
 # $?` prints 0, not 1).
+#
+# First a session that cannot write: J-Link V9.74 goes on to `loadbin` after a
+# failed `h`, so the halt is proven before the write session starts (#3293).
+bench_wdt_halt_check flash-jlink "$FLOWD_SCRATCH" || exit $?
 write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
@@ -274,6 +286,9 @@ if [ "$proof_failed" -eq 0 ]; then
   echo "verify: read-back proof OK ($PKG @ $ADDR, sector-padded; a fresh-session read, NOT a cold-cycle persistence proof)"
 fi
 
+# A session that ended at a failed `loadbin` did not reset the board (#3293).
+bench_wdt_session_whole flash-jlink || proof_failed=1
+
 # RACE CHECK (#2233 review major 4): compare this session's prewrite savebin
 # against the ORIGINAL pre-read, on the host. Any difference means something
 # else wrote to a touched sector between the pre-read and this session's own
@@ -285,9 +300,8 @@ fi
 race_failed=0
 if ! bench_flowd_check_race flash-jlink "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/sectors" "$FLOWD_SCRATCH/prewrite" "$FLOWD_WRITE_OUT"; then
   echo "!! RACE DETECTED -- restore from $FLOWD_SCRATCH/sectors and $FLOWD_SCRATCH/prewrite" >&2
-  echo "   before trusting this board. The board HAS already been written and booted" >&2
-  echo "   (RSetType 2/r/g already ran in the same session) -- this is a post-hoc warning," >&2
-  echo "   not a block on the write." >&2
+  echo "   before trusting this board." >&2
+  bench_flowd_race_state "$FLOWD_WRITE_OUT"
   race_failed=1
 fi
 

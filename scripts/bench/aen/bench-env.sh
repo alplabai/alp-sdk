@@ -1227,6 +1227,14 @@ bench_require_openocd() {
 # The J-Link session MUST run with `-ExitOnError 1`: without it J-Link goes on
 # after a failed `verifybin`, and the gates stop nothing.
 #
+# The gates check two registers, not the halt. J-Link V9.74 goes on after a
+# failed `h` also with `-ExitOnError 1` (V10.16 stops there; measured in
+# tan-cli#1712). So the MRAM writers prove the halt in a read-only session of its
+# own first (bench_wdt_halt_check), as `tan flash` does. WHAT IS LEFT, here and
+# in tan: if the halt works in that session and fails only in the write session,
+# V9.74 writes while the old program runs, and the script reports it afterwards
+# (exit 14).
+#
 # AEN_WDT_BASE is the address as each M55 sees its own watchdog; the source is
 # metadata/socs/alif/ensemble/e8.json, `cores[].watchdog`
 # (tests/scripts/test_bench_watchdog_off.py compares them). Never use a Secure
@@ -1236,8 +1244,16 @@ AEN_WDT_BASE=0x40100000
 # writes arrived. 0xFFFFFFFF is its value after a restart of the chip.
 AEN_WDT_MARKER=0xF15A3C2D
 AEN_WDT_LOAD_AT_RESET=0xFFFFFFFF
-# Exit code of every script here when the watchdog is not proven off.
+# Exit code of every script here when the halt or the watchdog is not proven.
 AEN_WDT_EXIT=14
+# J-Link's `exit` lets a halted core run on. SEGGER documents this command string
+# for that ("J-Link Command Strings", SetRestartOnClose: "specifies whether the
+# J-Link restarts/resumes target execution on close ... default is to restart").
+# Measured in tan-cli#1743 with V9.74 and V10.16: sent behind `h`, the core is
+# still halted 60 s later; the next session without it lets the core run.
+AEN_KEEP_HALTED="exec SetRestartOnClose = 0"
+# Advice after a session that wrote. erase-storage.sh has another one.
+AEN_WDT_NEXT_WRITTEN="keep the board switched on and run this command again"
 
 # _bench_wdt_reg <offset> -- the address of one register.
 _bench_wdt_reg() { printf '0x%08X' $((AEN_WDT_BASE + $1)); }
@@ -1275,31 +1291,134 @@ bench_wdt_gate_lines() {
 	printf 'mem32 0xE000EDF0, 0x1\n'
 }
 
-# bench_wdt_after_lines <dir> -- J-Link lines for behind the last `loadbin` of
-# a session that does not reset the chip: read LOAD, VALUE and CTRL, switch the
-# watchdog off again (a `loadbin` without `noreset` resets the core), give LOAD
-# its value after a restart, check CTRL. The file has a name of its own, so that
-# lost output cannot be taken for the gate before the write.
+# bench_wdt_written_lines [restore] -- J-Link lines for behind the last
+# `loadbin ..., noreset`: read LOAD, VALUE and CTRL. bench_wdt_check sees in them
+# whether the core was reset during the write. `restore`: LOAD gets its value
+# after a restart, for a session that does not reset the chip.
+bench_wdt_written_lines() {
+	printf 'mem32 %s, 0x3\n' "$(_bench_wdt_reg 0x0)"
+	if [ "${1:-}" = restore ]; then
+		printf 'w4 %s %s\n' "$(_bench_wdt_reg 0x0)" "$AEN_WDT_LOAD_AT_RESET"
+	fi
+}
+
+# bench_wdt_after_lines <dir> -- J-Link lines for behind a `loadbin` WITHOUT
+# `noreset`. It resets the core, so the old program can have run and started its
+# watchdog. The same stop, wait and gates again: LOAD keeps the marker during the
+# wait, so that a restart shows up (it changes LOAD, but leaves CTRL 0). Then
+# LOAD gets its value after a restart. The files have names of their own, so that
+# lost output cannot be taken for the gates before the load.
 bench_wdt_after_lines() {
 	local dir="$1"
 	printf '\x00\x00\x00\x00' >"$dir/watchdog-ctrl-after.bin" || return 1
-	printf 'mem32 %s, 0x3\n' "$(_bench_wdt_reg 0x0)"
-	_bench_wdt_stop_lines "$AEN_WDT_LOAD_AT_RESET"
+	printf '\x2D\x3C\x5A\xF1' >"$dir/watchdog-load-after.bin" || return 1
+	_bench_wdt_stop_lines "$AEN_WDT_MARKER"
+	printf 'Sleep 1000\n'
 	printf 'verifybin %s %s\n' "$(bench_flowd_jlink_path "$dir/watchdog-ctrl-after.bin")" "$(_bench_wdt_reg 0x8)"
+	printf 'verifybin %s %s\n' "$(bench_flowd_jlink_path "$dir/watchdog-load-after.bin")" "$(_bench_wdt_reg 0x0)"
+	printf 'w4 %s %s\n' "$(_bench_wdt_reg 0x0)" "$AEN_WDT_LOAD_AT_RESET"
+}
+
+# _bench_wdt_halted <word> -- is <word> the DHCSR of a core that the debugger
+# holds halted (C_DEBUGEN, C_HALT, S_HALT)? All ones is a debug port that does
+# not answer.
+_bench_wdt_halted() {
+	[[ "$1" =~ ^[0-9A-Fa-f]{8}$ ]] && [ $((0x$1)) -ne $((0xFFFFFFFF)) ] &&
+		[ $((0x$1 & 0x00020003)) -eq $((0x00020003)) ]
+}
+
+# _bench_wdt_halt_word <transcript> -- the first DHCSR word behind the last `h`.
+_bench_wdt_halt_word() {
+	awk '
+	/J-Link>/ { cmd = $0; sub(/^.*J-Link>[ \t]*/, "", cmd); sub(/[ \t\r]+$/, "", cmd); if (cmd == "h") { h = 1; word = "" } next }
+	h && word == "" && /E000EDF0 = / { word = $0; sub(/^.*E000EDF0 = /, "", word); word = substr(word, 1, 8) }
+	END { print word }' "$1"
+}
+
+# _bench_wdt_held <transcript> -- the session halted the core, and J-Link took
+# $AEN_KEEP_HALTED without an error and went on, so the core stays halted.
+_bench_wdt_held() {
+	_bench_wdt_halted "$(_bench_wdt_halt_word "$1")" && AEN_LINE="$AEN_KEEP_HALTED" awk '
+	{ sub(/[ \t\r]+$/, "") }
+	/J-Link>/ { if (on) next_cmd = 1; cmd = $0; sub(/^.*J-Link>[ \t]*/, "", cmd); on = cmd == ENVIRON["AEN_LINE"]; next }
+	on && tolower($0) ~ /error|fail|unknown|not found|could not|cannot/ { bad = 1 }
+	END { exit !(next_cmd && !bad) }' "$1"
+}
+
+# bench_wdt_halt_lines -- the read-only session for bench_wdt_halt_check, on the
+# device of the write session. No reset, and nothing is written.
+bench_wdt_halt_lines() {
+	printf 'si SWD\nspeed %s\ndevice %s\nconnect\nh\nmem32 0xE000EDF0, 0x1\nexit\n' \
+		"$JLINK_SPEED" "$JLINK_DEVICE_FLASH"
+}
+
+# bench_wdt_halt_check <tag> <dir> -- before the write session: run the lines
+# above and judge DHCSR. Returns 0 only for a proven halt; 2 if the device
+# profile did not connect; else AEN_WDT_EXIT. The caller must not start the write
+# session on any other status than 0.
+bench_wdt_halt_check() {
+	local tag="$1" out="$2/halt-check.out" word
+	bench_wdt_halt_lines >"$2/halt-check.jlink" || return "$AEN_WDT_EXIT"
+	bench_jlink_run -nogui 1 -ExitOnError 1 -CommanderScript "$2/halt-check.jlink" >"$out" 2>&1 || true
+	if grep -qiE "Could not connect to the target device|Cannot connect to the probe/programmer" "$out"; then
+		echo "!! $tag: $JLINK_DEVICE_FLASH profile FAILED to connect. NOTHING was written." >&2
+		echo "   Transcript: $out" >&2
+		return 2
+	fi
+	word="$(_bench_wdt_halt_word "$out")"
+	if _bench_wdt_halted "$word"; then
+		echo ">>> $tag: halt check good (DHCSR 0x$word)" >&2
+		return 0
+	fi
+	echo "!! $tag: STOPPED BEFORE THE WRITE -- NOTHING was written, no write session was" >&2
+	echo "   started. It is not proven that the core halts (DHCSR ${word:-not read})." >&2
+	grep -iE "could not be halted|failed to halt|could not find core" "$out" | head -3 >&2 || true
+	echo "   NEXT: power-cycle the board, then run this command again. If an earlier" >&2
+	echo "   flash of this board failed, do not switch it off: only run the command again." >&2
+	echo "   Transcript: $out" >&2
+	return "$AEN_WDT_EXIT"
+}
+
+# bench_wdt_session_whole <tag> -- after bench_wdt_check: did J-Link come to the
+# `exit` of the write session? With `-ExitOnError 1` it ends at a failed
+# `loadbin`, so later images and a reset were not sent. A good read-back alone
+# does not show that.
+bench_wdt_session_whole() {
+	[ "${AEN_WDT_LAST:-}" = exit ] && return 0
+	echo "!! $1: the write session ended early, at '${AEN_WDT_LAST:-?}'. The written data may be" >&2
+	echo "   incomplete, and later commands (also a reset) were not sent." >&2
+	return 1
+}
+
+# bench_flowd_race_state <write-transcript> -- for the race message of a script
+# with the reset in its write session: what happened to the board.
+bench_flowd_race_state() {
+	if grep -qE 'J-Link>[[:space:]]*RSetType 2' "$1"; then
+		echo "   The board HAS already been written and booted (the reset ran in the same" >&2
+		echo "   session): this is a warning after the fact, not a block on the write." >&2
+	else
+		echo "   J-Link ended BEFORE the reset: the image in the MRAM may be incomplete," >&2
+		echo "   and it was not started." >&2
+	fi
 }
 
 # bench_wdt_check <tag> <command-file> <transcript> -- after the session.
 # Returns 0 only if the transcript shows, before the first `loadbin`, both gates
-# good and after them a halted core. Otherwise prints cause and next step and
-# returns AEN_WDT_EXIT. "Nothing was written" is said only if J-Link's last
-# command is one from before the first `loadbin` and shows an error.
+# good and after them a halted core, and with `loadbin ..., noreset` also no
+# reset during the write (bench_wdt_written_lines). Otherwise prints cause and
+# next step and returns AEN_WDT_EXIT. "Nothing was written" is said only if
+# J-Link's last command is one from before the first `loadbin` and shows an error.
+# Sets AEN_WDT_STATE (good, refused, unproven, reset) and AEN_WDT_LAST, J-Link's
+# last command.
 bench_wdt_check() {
 	local tag="$1" cmdfile="$2" out="$3"
 	local -a v=()
-	# Prints: state, DHCSR word after the gates, last command, its error text.
-	mapfile -t v < <(awk '
+	# Prints: state, DHCSR word after the gates, last command, its error text,
+	# is there a `noreset`, LOAD VALUE CTRL after the load.
+	mapfile -t v < <(awk -v base="${AEN_WDT_BASE#0x}" '
 	{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
 	FNR == NR {
+		if ($0 ~ /^loadbin .*, noreset$/) noreset = 1
 		if ($0 == "" || seen) next
 		if ($0 ~ /^loadbin /) { seen = 1; next }
 		before[$0] = 1
@@ -1315,6 +1434,7 @@ bench_wdt_check() {
 	/Downloading file|.loadbin.:/ { loaded = 1 }
 	/Script processing completed/ { ended = 1 }
 	tolower($0) ~ /error|fail|could not|cannot/ { why = $0; if (!loaded) bad[last] = 1 }
+	loaded && last == "mem32 0x" base ", 0x3" && index($0, base " = ") { regs = $2 == "=" ? $3 " " $4 " " $5 : "?" }
 	loaded { next }
 	$0 == "Verify successful." { good[last] = 1 }
 	/E000EDF0 = / && good[gate[1]] && good[gate[2]] { word = $0; sub(/^.*E000EDF0 = /, "", word); word = substr(word, 1, 8) }
@@ -1322,16 +1442,34 @@ bench_wdt_check() {
 		if (n == 2 && good[gate[1]] && good[gate[2]] && !bad[gate[1]] && !bad[gate[2]]) print "good"
 		else if (!loaded && ended && (last in before) && why != "") print "refused"
 		else print "unproven"
-		print word; print last; print why
+		print word; print last; print why; print noreset + 0; print regs
 	}' "$cmdfile" "$out")
 	local state="${v[0]:-unproven}" word="${v[1]:-}" last="${v[2]:-}" why="${v[3]:-}"
-	# C_DEBUGEN, C_HALT and S_HALT. All ones is a debug port that does not answer.
-	if [ "$state" = good ] && ! { [[ "$word" =~ ^[0-9A-Fa-f]{8}$ ]] && [ $((0x$word)) -ne $((0xFFFFFFFF)) ] &&
-		[ $((0x$word & 0x00020003)) -eq $((0x00020003)) ]; }; then
+	local marker="${AEN_WDT_MARKER#0x}" regs="${v[5]:-}"
+	if [ "$state" = good ] && ! _bench_wdt_halted "$word"; then
 		state=unproven
 		why="DHCSR ${word:-not read}: the core was not shown halted"
 	fi
+	# After an early end there is no read: bench_wdt_session_whole handles that.
+	if [ "$state" = good ] && [ "${v[4]:-0}" = 1 ]; then
+		if [ -z "$regs" ] && [ "$last" = exit ]; then
+			state=unproven
+			why="the registers of the watchdog after the write are not in the output"
+		elif [ -n "$regs" ] && [ "$regs" != "$marker $marker 00000000" ]; then
+			state=reset
+		fi
+	fi
+	# shellcheck disable=SC2034 # read by erase-storage.sh
+	AEN_WDT_STATE="$state"
+	AEN_WDT_LAST="$last"
 	case "$state" in
+	reset)
+		echo "!! $tag: the core was reset or its watchdog ran WHILE J-Link wrote: LOAD VALUE" >&2
+		echo "   CTRL of the watchdog are $regs after the write, not" >&2
+		echo "   $marker $marker 00000000. The written range may be incomplete, or a mix" >&2
+		echo "   of old and new data. Do not trust it. This script does not write again by" >&2
+		echo "   itself. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
+		;;
 	good)
 		echo ">>> $tag: the watchdog of the old program was off before the write" >&2
 		if [ "$last" != "exit" ]; then
@@ -1349,9 +1487,9 @@ bench_wdt_check() {
 		;;
 	*)
 		echo "!! $tag: NOT PROVEN that the core was halted and the watchdog of the old program" >&2
-		echo "   was off before the write${why:+ ($why)}." >&2
-		echo "   Data may have been written, so do not trust the board. NEXT: keep it switched" >&2
-		echo "   on and run this command again." >&2
+		echo "   was off for the write${why:+ ($why)}." >&2
+		echo "   Data may have been written, so do not trust the board." >&2
+		echo "   NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 		;;
 	esac
 	echo "   Transcript: $out" >&2
@@ -2752,8 +2890,14 @@ for e in manifest:
 # (a test, a future script) can never mistake "dry run, nothing was ever
 # written" for "proof passed" -- alp-sdk#2233 review blocker 1c: the previous
 # `return 0` here was read by callers as a real PASS.
+#
+# Optional 4th argument `hold` (#3293, erase-storage.sh): this session halts the
+# core and leaves it halted ($AEN_KEEP_HALTED); without it the session's end lets
+# the core run. Sets AEN_HELD=1 only if the transcript shows that, and says if
+# the core was running when the session came.
 bench_flowd_proof() {
-	local tag="$1" manifest="$2" read_dir="$3"
+	local tag="$1" manifest="$2" read_dir="$3" hold="${4:-}"
+	AEN_HELD=0
 	[ -n "$manifest" ] || {
 		echo "bench-env: bench_flowd_proof ($tag): no manifest -- nothing to prove" >&2
 		return 1
@@ -2773,6 +2917,9 @@ bench_flowd_proof() {
 		echo "si SWD"
 		echo "speed $JLINK_SPEED"
 		echo "connect"
+		if [ "$hold" = hold ]; then
+			printf 'mem32 0xE000EDF0, 0x1\nh\nmem32 0xE000EDF0, 0x1\n%s\n' "$AEN_KEEP_HALTED"
+		fi
 		PYTHONIOENCODING=utf-8 python3 -c "
 import json, sys
 with open(sys.argv[1], 'r', encoding='utf-8') as f:
@@ -2851,6 +2998,14 @@ for e in manifest:
 				echo "           transcript kept for inspection: $out" >&2
 				rm -f "$cmdfile"
 				return 1
+			fi
+			if [ "$hold" = hold ]; then
+				# shellcheck disable=SC2034 # read by erase-storage.sh
+				_bench_wdt_held "$out" && AEN_HELD=1
+				if ! _bench_wdt_halted "$(awk '/E000EDF0 = /{ sub(/^.*E000EDF0 = /, ""); print substr($0, 1, 8); exit }' "$out")"; then
+					echo "?? $tag: the core was not shown halted when the read-back session came: the old" >&2
+					echo "   program may have run between the write and the read-back." >&2
+				fi
 			fi
 			rm -f "$out"
 			break

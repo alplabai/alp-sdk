@@ -157,8 +157,12 @@ for a in "${APPS[@]}"; do
     echo "$a : FLASH-ABORTED (sector-pad prepare failed)" >>"$SUM"; continue
     ;;
   14)
-    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (the old program's watchdog was not proven off -- alp-sdk#3293; see the tail above)"
-    echo "$a : FLASH-WATCHDOG-NOT-OFF" >>"$SUM"; continue
+    # The next app goes to the same board, and its write would meet the same
+    # core or a half-written MRAM (alp-sdk#3293). Break, like exit 8 and 10.
+    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (halt or watchdog of the old program not proven, or a reset during the write -- alp-sdk#3293; see the tail above)"
+    echo "$a : FLASH-WATCHDOG-NOT-OFF (see the log)" >>"$SUM"
+    echo "!! ABORTING BATCH: no further write to this board. Do what the message above says first."
+    break
     ;;
   10)
     # FLOWD_DRY_RUN is a run-level setting (like exit 8's guard refusal
@@ -174,8 +178,9 @@ for a in "${APPS[@]}"; do
     break
     ;;
   11)
-    echo ">> $a : FLASH-RACE-DETECTED (aborted, but the board HAS already been written and booted --"
-    echo "   restore from the paths flash-jlink.sh printed before trusting it)"
+    echo ">> $a : FLASH-RACE-DETECTED (aborted, but the board HAS already been written, maybe not"
+    echo "   completely; the tail above says if it was booted -- restore from the paths"
+    echo "   flash-jlink.sh printed before trusting it)"
     echo "$a : FLASH-RACE-DETECTED (restore before trusting)" >>"$SUM"; continue
     ;;
   8)

@@ -5,7 +5,7 @@
 - **It is not a hardware reset.** If the Secure Enclave does not answer, the chip does not restart, and the core stays in the handler until the board is reset or power-cycled.
 - **`alp_wdt_open()` returns `ALP_ERR_NOT_READY`** in this mode if the mailboxes to the Secure Enclave are not ready.
 - **A feed or a disable at the moment of the deadline counts as in time.** It does not restart the chip.
-- **Flashing a module whose program has this watchdog running may be cut by the restart.** A flash tool that runs its own program on the core lets the core run, and the watchdog could count again then; that is not measured (#3293). The watchdog stands still while a debugger halts the core through DHCSR, so that halt does not restart the chip.
+- **Flashing a module whose program has this watchdog running may be cut by the restart.** The watchdog stands still while a debugger halts the core, but it counts while J-Link writes the MRAM. The bench scripts in `scripts/bench/aen/` (#3293) and `tan flash` switch off the watchdog of the core that they halt before they write; the watchdogs of the other cores can still restart the chip.
 
 The option is off by default, and without it nothing changes: the core stops in the handler. `ALP_WDT_INTERRUPT_ONLY` is the same with and without it, and `ALP_WDT_RESET_CPU` is still refused.
 

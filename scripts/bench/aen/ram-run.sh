@@ -39,9 +39,12 @@
 #     global alias (0x50000000 / 0x58000000), or SRAM (0x02xxxxxx) -- a DTCM
 #     address slipping through here is exactly the bug this guards against.
 #   - the watchdog of the old program is switched off after the halt and proven
-#     off before the first load (alp-sdk#3293), and again after the load, because
-#     this `loadbin` resets the core. Exit 14 if that is not proven. NOT covered:
-#     the other M55 and the A32 keep running, and so do their watchdogs.
+#     off before the first load (alp-sdk#3293). The reset of this `loadbin` lets the
+#     old program run briefly, so it can start its watchdog again. So the stop, a
+#     wait of 1 s for a restart that was already requested, and the proof come once
+#     more after the load. Exit 14 if one of them fails; the image is not started
+#     then. NOT covered: the other M55 and the A32 keep running, and so do their
+#     watchdogs.
 set -e
 
 # fd 3 -- a private copy of the ORIGINAL stderr, taken before anything else
