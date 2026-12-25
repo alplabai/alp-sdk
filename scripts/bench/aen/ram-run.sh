@@ -44,7 +44,8 @@
 #     wait of 1 s for a restart that was already requested, and the proof come once
 #     more after the load. Exit 14 if one of them fails; the image is not started
 #     then. NOT covered: the other M55 and the A32 keep running, and so do their
-#     watchdogs.
+#     watchdogs. If the halt fails, J-Link V9.74 goes on through the load and `go`
+#     (V10.16 stops); the script reports that afterwards with exit 14.
 set -e
 
 # fd 3 -- a private copy of the ORIGINAL stderr, taken before anything else

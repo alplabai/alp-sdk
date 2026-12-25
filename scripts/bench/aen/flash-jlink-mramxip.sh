@@ -379,7 +379,7 @@ FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD
 # The old program's watchdog off, and proven, before the write (#3293).
 WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
-WDT_WRITTEN_LINES="$(bench_wdt_written_lines)" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines gate "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd-mramxip.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd-mramxip.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -469,16 +469,15 @@ if ! grep -qE "^PC = [0-9A-F]{8}, CycleCnt = " "$FLOWD_WRITE_PREPROG"; then
   echo "!! HALT FAILED before programming -- the core was RUNNING for the flash."
   grep -iE "Could not find core in Coresight setup|CPU could not be halted|Failed to halt CPU|Failed to preserve target RAM" "$FLOWD_WRITE_PREPROG" | head -5
   # The halt check before this session was good, so this is a halt that failed
-  # only here. J-Link V9.74 goes on to `loadbin` then (#3293).
-  if grep -qE "J-Link>[[:space:]]*loadbin |Downloading file" "$FLOWD_WRITE_OUT" &&
-    ! grep -qiE "Failed to perform RAMCode-sided Prepare" "$FLOWD_WRITE_OUT"; then
-    echo "   J-Link went on and sent the write, so slot0 and the ATOC may be incomplete" >&2
-    echo "   or mixed. Do not trust the board. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
+  # only here. J-Link V9.74 goes on to `loadbin` then (#3293). An output without
+  # its end can hide a `loadbin`.
+  if grep -qE "J-Link>[[:space:]]*loadbin |Downloading file" "$FLOWD_WRITE_OUT" ||
+    ! grep -q "Script processing completed" "$FLOWD_WRITE_OUT"; then
+    echo "   A write may have been sent, so slot0 and the ATOC may be incomplete or mixed." >&2
+    echo "   Do not trust the board. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
     exit 5
   fi
-  echo "   With 'loadbin ..., noreset' there is no fallback reset, so the RAMCode"
-  echo "   workspace at 0x00000000-0x0001FFFF could not be preserved and both blobs"
-  echo "   were skipped.  NOTHING was written -- slot0 still holds its previous"
+  echo "   No loadbin was sent.  NOTHING was written -- slot0 still holds its previous"
   echo "   contents.  This is NOT MRAM corruption."
   exit 5
 fi

@@ -1250,7 +1250,9 @@ AEN_WDT_EXIT=14
 # for that ("J-Link Command Strings", SetRestartOnClose: "specifies whether the
 # J-Link restarts/resumes target execution on close ... default is to restart").
 # Measured in tan-cli#1743 with V9.74 and V10.16: sent behind `h`, the core is
-# still halted 60 s later; the next session without it lets the core run.
+# still halted 60 s later (`halt-check` in tan-cli
+# python/tests/fixtures/jlink_transcripts/README.md); the next session without it
+# lets the core run.
 AEN_KEEP_HALTED="exec SetRestartOnClose = 0"
 # Advice after a session that wrote. erase-storage.sh has another one.
 AEN_WDT_NEXT_WRITTEN="keep the board switched on and run this command again"
@@ -1291,15 +1293,25 @@ bench_wdt_gate_lines() {
 	printf 'mem32 0xE000EDF0, 0x1\n'
 }
 
-# bench_wdt_written_lines [restore] -- J-Link lines for behind the last
+# bench_wdt_written_lines restore | gate <dir> -- J-Link lines for behind the last
 # `loadbin ..., noreset`: read LOAD, VALUE and CTRL. bench_wdt_check sees in them
-# whether the core was reset during the write. `restore`: LOAD gets its value
-# after a restart, for a session that does not reset the chip.
+# whether the core was reset during the write.
+#   gate: for a session that boots the board next. A `verifybin` of LOAD ends the
+#     script if the core was reset, before the reset lines boot the new data. The
+#     file has a name of its own, so that it is not taken for the gate before.
+#   restore: for a session without a reset. LOAD gets its value after a restart.
 bench_wdt_written_lines() {
 	printf 'mem32 %s, 0x3\n' "$(_bench_wdt_reg 0x0)"
-	if [ "${1:-}" = restore ]; then
+	case "${1:-}" in
+	restore)
 		printf 'w4 %s %s\n' "$(_bench_wdt_reg 0x0)" "$AEN_WDT_LOAD_AT_RESET"
-	fi
+		;;
+	gate)
+		printf '\x2D\x3C\x5A\xF1' >"$2/watchdog-load-written.bin" || return 1
+		printf 'verifybin %s %s\n' "$(bench_flowd_jlink_path "$2/watchdog-load-written.bin")" "$(_bench_wdt_reg 0x0)"
+		;;
+	*) return 1 ;;
+	esac
 }
 
 # bench_wdt_after_lines <dir> -- J-Link lines for behind a `loadbin` WITHOUT
@@ -1387,6 +1399,7 @@ bench_wdt_session_whole() {
 	[ "${AEN_WDT_LAST:-}" = exit ] && return 0
 	echo "!! $1: the write session ended early, at '${AEN_WDT_LAST:-?}'. The written data may be" >&2
 	echo "   incomplete, and later commands (also a reset) were not sent." >&2
+	echo "   NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 	return 1
 }
 
@@ -1404,8 +1417,8 @@ bench_flowd_race_state() {
 
 # bench_wdt_check <tag> <command-file> <transcript> -- after the session.
 # Returns 0 only if the transcript shows, before the first `loadbin`, both gates
-# good and after them a halted core, and with `loadbin ..., noreset` also no
-# reset during the write (bench_wdt_written_lines). Otherwise prints cause and
+# good and after them a halted core, and, if the command file has the lines of
+# bench_wdt_written_lines, also no reset during the write. Otherwise prints cause and
 # next step and returns AEN_WDT_EXIT. "Nothing was written" is said only if
 # J-Link's last command is one from before the first `loadbin` and shows an error.
 # Sets AEN_WDT_STATE (good, refused, unproven, reset) and AEN_WDT_LAST, J-Link's
@@ -1414,11 +1427,11 @@ bench_wdt_check() {
 	local tag="$1" cmdfile="$2" out="$3"
 	local -a v=()
 	# Prints: state, DHCSR word after the gates, last command, its error text,
-	# is there a `noreset`, LOAD VALUE CTRL after the load.
+	# does the command file read LOAD VALUE CTRL after the load, their values.
 	mapfile -t v < <(awk -v base="${AEN_WDT_BASE#0x}" '
 	{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
 	FNR == NR {
-		if ($0 ~ /^loadbin .*, noreset$/) noreset = 1
+		if ($0 == "mem32 0x" base ", 0x3") reads = 1
 		if ($0 == "" || seen) next
 		if ($0 ~ /^loadbin /) { seen = 1; next }
 		before[$0] = 1
@@ -1442,7 +1455,7 @@ bench_wdt_check() {
 		if (n == 2 && good[gate[1]] && good[gate[2]] && !bad[gate[1]] && !bad[gate[2]]) print "good"
 		else if (!loaded && ended && (last in before) && why != "") print "refused"
 		else print "unproven"
-		print word; print last; print why; print noreset + 0; print regs
+		print word; print last; print why; print reads + 0; print regs
 	}' "$cmdfile" "$out")
 	local state="${v[0]:-unproven}" word="${v[1]:-}" last="${v[2]:-}" why="${v[3]:-}"
 	local marker="${AEN_WDT_MARKER#0x}" regs="${v[5]:-}"
@@ -1457,6 +1470,8 @@ bench_wdt_check() {
 			why="the registers of the watchdog after the write are not in the output"
 		elif [ -n "$regs" ] && [ "$regs" != "$marker $marker 00000000" ]; then
 			state=reset
+		elif [[ "$last" == *watchdog-load-written.bin* ]]; then
+			state=reset # J-Link ended at the gate behind the write
 		fi
 	fi
 	# shellcheck disable=SC2034 # read by erase-storage.sh
@@ -1465,10 +1480,16 @@ bench_wdt_check() {
 	case "$state" in
 	reset)
 		echo "!! $tag: the core was reset or its watchdog ran WHILE J-Link wrote: LOAD VALUE" >&2
-		echo "   CTRL of the watchdog are $regs after the write, not" >&2
-		echo "   $marker $marker 00000000. The written range may be incomplete, or a mix" >&2
-		echo "   of old and new data. Do not trust it. This script does not write again by" >&2
-		echo "   itself. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
+		echo "   CTRL of the watchdog are ${regs:-not read} after the write, not" >&2
+		echo "   $marker $marker 00000000. The written data may be incomplete, or a mix" >&2
+		echo "   of old and new data. Do not trust it." >&2
+		if ! grep -q '^RSetType' "$cmdfile" ||
+			{ [[ "$last" == *watchdog-load-written.bin* ]] && grep -q 'Script processing completed' "$out"; }; then
+			echo "   It was not started: no reset was sent." >&2
+		else
+			echo "   The session resets the board at its end, so it may have been started." >&2
+		fi
+		echo "   This script does not write again by itself. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 		;;
 	good)
 		echo ">>> $tag: the watchdog of the old program was off before the write" >&2

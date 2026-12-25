@@ -45,7 +45,7 @@ AFTER = [
 #: Knobs: WDT=ctrl|load (that register keeps its value), WDT=reset|ran (a reset, or
 #: counting, while J-Link writes), WDT=restart (the chip restarts in the wait behind
 #: the load), HALT=v974|v1016 (`h` fails; V9.74 goes on), HALT=second (V9.74, only in
-#: the write session), FAIL_LOAD (the first `loadbin` fails), RACE (a sector changes
+#: the write session), FAIL_LOAD=1|2 (this `loadbin` fails), RACE (a sector changes
 #: behind the pre-read), NO_KEEP (J-Link refuses SetRestartOnClose), OLD (the old
 #: program, when it runs after the write, writes its data back into the window),
 #: LOST=<regex> (these output lines, and what follows them, are lost).
@@ -135,8 +135,10 @@ for ln in lines:
     elif p[0] == "loadbin":
         a, data = int(p[2], 0), open(p[1], "rb").read()
         loads += 1
-        if os.environ.get("FAIL_LOAD") and loads == 1:
-            say("Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X" % a)
+        if os.environ.get("FAIL_LOAD") == str(loads):
+            say("Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X\n"
+                "Failed to perform RAMCode-sided Prepare()" % a if loads == 2 else
+                "Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X" % a)
             bad = True
         else:
             say("Downloading file [x]...\nO.K.")
@@ -249,7 +251,11 @@ def test_writer_switches_off_and_checks_before_the_write(tmp_path: Path, script:
     assert all(ln.endswith(", noreset") for ln in loads), "a reset would start the old program again"
     behind = lines[max(i for i, ln in enumerate(lines) if ln.startswith("loadbin ")) + 2:]
     assert behind[0] == WRITTEN
-    assert behind[1:] == [RESTORE, "exit"] if script in NO_RESET else behind[-4:] == ["RSetType 2", "r", "g", "exit"]
+    if script in NO_RESET:
+        assert behind[1:] == [RESTORE, "exit"]
+    else:
+        assert behind[1] == "verifybin watchdog-load-written.bin 0x40100000", "a gate before the reset"
+        assert behind[-4:] == ["RSetType 2", "r", "g", "exit"]
     # The session before it only halts and reads, on the same device, and resets nothing.
     sessions = [[ln.strip() for ln in part.splitlines()]
                 for part in (tmp_path / "all.log").read_text(encoding="utf-8").split("SESSION\n")]
@@ -309,8 +315,34 @@ def test_a_reset_during_the_write_is_a_failure(
     assert "WHILE J-Link wrote" in out and "may be incomplete" in out, out
     log = (tmp_path / "all.log").read_text(encoding="utf-8")
     assert log.count("MRAM-WRITE") == lines.count("MRAM-WRITE"), "the write is never repeated"
-    if script in NO_RESET:
-        assert "RSetType" not in log
+    if script in NO_RESET or wdt == "reset":  # the gate reads LOAD, which counting does not change
+        assert "RSetType" not in log and "It was not started" in out, out
+    else:
+        assert "may have been started" in out, out
+    assert "NEXT:" in out
+
+
+@r3._NEEDS_BASH
+def test_a_reset_during_the_write_counts_when_the_read_is_lost(tmp_path: Path) -> None:
+    rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="reset", LOST="^40100000 =")
+    assert rc == 14 and "not read after the write" in out and "It was not started" in out, out
+
+
+@r3._NEEDS_BASH
+def test_not_started_is_not_said_when_the_end_is_lost(tmp_path: Path) -> None:
+    rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="reset", LOST="Script processing")
+    assert rc == 14 and "may have been started" in out and "It was not started" not in out, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("env", [{"FAIL_LOAD": "2"}, {"FAIL_LOAD": "1"}, {"LOST": "."}])
+def test_mramxip_does_not_say_nothing_was_written_after_a_loadbin(tmp_path: Path, env: dict[str, str]) -> None:
+    """V9.74, the halt fails only in the write session; then the second `loadbin` fails too."""
+    script, args, build = FLOWD[2]
+    if "LOST" in env:
+        env = {"LOST": "PC = |J-Link>loadbin|Downloading|Script processing"}
+    rc, out, _lines = _flowd(tmp_path, script, args, build, HALT="second", **env)
+    assert rc == 5 and "NOTHING was written" not in out and "may be incomplete" in out, out
 
 
 @r3._NEEDS_BASH
@@ -318,6 +350,7 @@ def test_a_reset_during_the_write_is_a_failure(
 def test_a_failed_loadbin_ends_the_session(tmp_path: Path, script: str, args: list[str], build) -> None:
     rc, out, lines = _flowd(tmp_path, script, args, build, FAIL_LOAD="1")
     assert rc == 3 and "the write session ended early" in out, out
+    assert "NEXT:" in out[out.index("the write session ended early"):], out
     assert len([ln for ln in lines if ln.startswith("loadbin ")]) == 1, "the second image is not sent"
     assert "RSetType" not in (tmp_path / "all.log").read_text(encoding="utf-8")
 
@@ -418,7 +451,7 @@ def test_dry_run_shows_the_lines(tmp_path: Path, script: str, args: list[str], b
 ])
 def test_check(tmp_path: Path, transcript: str, code: int, said: str) -> None:
     script = [*OFF, "verifybin /t/watchdog-ctrl.bin 0x40100008", "verifybin /t/watchdog-load.bin 0x40100000",
-              "mem32 0xE000EDF0, 0x1", "loadbin a 0x80010000, noreset", "exit"]
+              "mem32 0xE000EDF0, 0x1", "loadbin a 0x80010000, noreset", WRITTEN, "exit"]
     (tmp_path / "s").write_text("\n".join(script) + "\n", encoding="utf-8")
     (tmp_path / "o").write_bytes(transcript.encode())
     res = _bash(f'bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
@@ -455,10 +488,11 @@ def test_ram_run_order(tmp_path: Path) -> None:
 
 
 @ram._needs_e2e
-def test_ram_run_gates_stand_before_a_preload_with_its_own_loadbin(tmp_path: Path) -> None:
+@pytest.mark.parametrize("end", ["", ", noreset"])
+def test_ram_run_gates_stand_before_a_preload_with_its_own_loadbin(tmp_path: Path, end: str) -> None:
     (tmp_path / "x.bin").write_bytes(b"x")
     preload = tmp_path / "pre.jlink"
-    preload.write_text(f"loadbin {tmp_path}/x.bin 0x02000000\n", encoding="utf-8")
+    preload.write_text(f"loadbin {tmp_path}/x.bin 0x02000000{end}\n", encoding="utf-8")
     rc, out, lines = _ram(tmp_path, preload=str(preload))
     assert rc == 0, out
     _assert_order(lines, "halt")

@@ -97,8 +97,8 @@ cores can still restart the chip during a write.
   every start restarts the chip again and again, and Linux may never come up.
 - The restart can cut a flash or MRAM write by Linux, the other M55 or a debugger.
   A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` can make single attempts to flash
-  a repaired program fail. The bench scripts and `tan flash` halt the core first and
-  write nothing if that fails
+  a repaired program fail. The bench scripts and `tan flash` first check in a
+  session of its own that the core halts, and start no write if it does not
   ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)). Flashing in such a crash
   loop is not measured.
 - If the chip does not restart, the core prints one message after about 15 s and

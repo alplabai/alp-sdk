@@ -474,9 +474,9 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 
 	  The restart can cut a flash or MRAM write by Linux, the other M55 or a
 	  debugger. A crash loop can make single attempts to flash a repaired
-	  program fail; the bench scripts (alp-sdk#3293) and "tan flash" halt
-	  the core first and write nothing if that fails. Flashing in such a
-	  loop is not measured.
+	  program fail; the bench scripts (alp-sdk#3293) and "tan flash" first
+	  check in a session of its own that the core halts, and start no write
+	  if it does not. Flashing in such a loop is not measured.
 
 	  If the chip does not restart, one message comes after about 15 s and
 	  the core goes on trying; only a reset or a power cycle helps then.

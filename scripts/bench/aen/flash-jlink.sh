@@ -183,7 +183,7 @@ FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD
 # The old program's watchdog off, and proven, before the write (#3293).
 WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
-WDT_WRITTEN_LINES="$(bench_wdt_written_lines)" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines gate "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
