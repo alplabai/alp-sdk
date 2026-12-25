@@ -281,6 +281,8 @@ def main() -> int:
                 continue
             if parts[0] == "connect":
                 print("Found SW-DP with ID 0x4C013477")
+                print("AP[3] (APAddr 0x00300000): AHB-AP (IDR: 0x34770008)")
+                print("AP[3]: Core found")
                 print("Cortex-M55 identified.")
             elif parts[0] == "mem32" and parts[1] == "0xE000EDF0,":
                 print("E000EDF0 = 00130003 ")

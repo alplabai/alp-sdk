@@ -128,8 +128,9 @@
 #      any write session is even built; kept as defense in depth, same as
 #      every other Flow D writer
 #  14  the halt, or the watchdog of the old program being off, was not proven
-#      before the write, or the core was reset during the write (alp-sdk#3293);
-#      the message says whether anything was written
+#      before the write, or the core was reset during the write (alp-sdk#3293),
+#      or the read-back was good but did not show the core that wrote; the
+#      message says whether anything was written
 #
 # WATCHDOG AND OLD PROGRAM (alp-sdk#3293): a read-only session proves that the core
 # that $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write
@@ -572,13 +573,20 @@ bench_wdt_check erase-storage "$ERASE_WRITE_JLINK" "$ERASE_WRITE_OUT" || {
 # means something ELSE touched this window and the whole picture is suspect
 # regardless of what the proof says.
 proof_failed=0
+held_unknown=0
 if ! bench_flowd_proof erase-storage "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread" hold; then
 	echo "!! READ-BACK PROOF FAILED -- the window is NOT uniformly 0x00. Do not ship this SoM."
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
 	printf 'erased: %s .. 0x%X verified all-0x00 at the time of the read-back (fresh session)\n' "$BASE" "$END"
-	if [ "$AEN_HELD" != 1 ]; then
+	if [ "$AEN_HELD" = other ]; then
+		echo "!! NOT PROVEN that the core that wrote is still halted: the read-back did not show" >&2
+		echo "   that core (see above). The window was good when it was read. The old program" >&2
+		echo "   can write its old data back if it runs. NEXT: do the last step below, then run" >&2
+		echo "   this command again." >&2
+		held_unknown=1
+	elif [ "$AEN_HELD" != 1 ]; then
 		echo "!! NOT PROVEN that the old program stands still after the read-back: it can write its" >&2
 		echo "   old data back into the window. Do not treat the window as erased." >&2
 		proof_failed=1
@@ -598,6 +606,9 @@ if [ "$race_failed" -eq 1 ]; then
 fi
 if [ "$proof_failed" -eq 1 ]; then
 	exit 3
+fi
+if [ "$held_unknown" -eq 1 ]; then
+	exit "$AEN_WDT_EXIT"
 fi
 echo "NEXT (by hand, still owed): after the power cut below, switch the module on and"
 echo "     confirm the SE boots clean on the docs/aen-provisioning.md section 2"

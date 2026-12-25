@@ -33,6 +33,9 @@ GATES = ["verifybin watchdog-ctrl.bin 0x40100008", "verifybin watchdog-load.bin 
 WRITTEN = "mem32 0x40100000, 0x3"
 RESTORE = "w4 0x40100000 0xFFFFFFFF"
 KEEP = "exec SetRestartOnClose = 0"
+#: Before `connect` in the read-back of erase-storage.sh: the access port of the M55-HE.
+PIN = ["exec InhibitConnectRetries = 1", "exec CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr=0x00300000",
+       "exec CORESIGHT_SetIndexAHBAPToUse = 0"]
 #: Behind the load of ram-run.sh, which resets the core.
 AFTER = [
     *OFF[2:],
@@ -48,7 +51,9 @@ AFTER = [
 #: the write session), FAIL_LOAD=1|2 (this `loadbin` fails), RACE (a sector changes
 #: behind the pre-read), NO_KEEP (J-Link refuses SetRestartOnClose), OLD (the old
 #: program, when it runs after the write, writes its data back into the window),
-#: LOST=<regex> (these output lines, and what follows them, are lost).
+#: LOST=<regex> (these output lines, and what follows them, are lost), BOTH (both M55
+#: cores are on: the generic device attaches to the M55-HP), NO_PIN (J-Link refuses
+#: the access port). `.core` is the state of the M55-HE.
 _STUB = r'''
 import os, re, sys
 argv = sys.argv[1:]
@@ -63,6 +68,7 @@ reg = dict(RUNNING)
 lines = open(cmd, encoding="utf-8").read().splitlines()
 state = os.path.join(M, ".core")
 halted, keep, loads = os.path.exists(state), False, 0
+device, pin, hp = "", "", False
 no_halt = halt in ("v974", "v1016") or halt == "second" and any(ln.startswith("w4 ") for ln in lines)
 log = open(os.environ["TRAP_LOG"], "a", encoding="utf-8")
 log.write("SESSION\n")
@@ -92,8 +98,27 @@ for ln in lines:
     bad = False
     if not p:
         continue
-    if p[0] == "connect":
-        say("Found SW-DP with ID 0x4C013477\nCortex-M55 identified.")
+    if p[0] == "device":
+        device = p[1]
+    elif ln.startswith("exec CORESIGHT_AddAP"):
+        if os.environ.get("NO_PIN"):
+            say("ERROR: Command string 'CORESIGHT_AddAP': Unsupported value for 'Type' parameter")
+        else:
+            pin = ln.split("Addr=")[1]
+            say("OK (returned: 0)")
+    elif p[0] == "connect":
+        say("Found SW-DP with ID 0x4C013477")
+        if "_M55_" in device:
+            say("AP map detection skipped. User specified AP map and usage.\nAP[4]: Core found")
+        elif pin:
+            say("AP map detection skipped. User specified AP map and usage.\nAP[0]: Core found")
+            hp = pin == "0x00200000"
+        else:
+            hp = bool(os.environ.get("BOTH"))
+            say("AP[2] (APAddr 0x00200000): AHB-AP (IDR: 0x34770008)\nAP[2]: Core found" if hp else
+                "AP[3] (APAddr 0x00300000): AHB-AP (IDR: 0x34770008)\nAP[3]: Core found")
+        halted = halted and not hp
+        say("Cortex-M55 identified.")
     elif p[0] in ("h", "halt"):
         halted = not no_halt
         say("PC = 08001234, CycleCnt = 0" if halted else "WARNING: CPU could not be halted")
@@ -159,7 +184,9 @@ for ln in lines:
     if bad and stop:
         break
 say("Script processing completed.")
-if halted and keep:
+if hp:
+    pass  # this session does not touch the M55-HE
+elif halted and keep:
     open(state, "w").close()
 else:
     if os.path.exists(state):
@@ -402,9 +429,69 @@ def test_erase_is_not_good_when_the_core_runs_on(tmp_path: Path) -> None:
 
 
 @r3._NEEDS_BASH
+def test_erase_read_back_attaches_to_the_core_that_wrote(tmp_path: Path) -> None:
+    rc, out, _window = _erase(tmp_path, BOTH="1")
+    assert rc == 0 and "may have run between" not in out, out
+    proof = next(part for part in (tmp_path / "all.log").read_text(encoding="utf-8").split("SESSION\n") if KEEP in part
+                 and "loadbin" not in part)
+    lines = [ln.strip() for ln in proof.splitlines()]
+    at = lines.index("connect")
+    assert lines[at - 3:at] == PIN
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("env,core", [
+    ({"BOTH": "1", "NO_PIN": "1"}, "the M55-HP"),
+    ({"LOST": "^AP|User specified|AP.*Core found"}, "a core that the J-Link output does not identify"),
+    ({"JLINK_DEVICE_FLASH": "SOME_M55"}, "the M55-HE"),
+])
+def test_erase_names_another_core_and_is_not_proven(tmp_path: Path, env: dict[str, str], core: str) -> None:
+    rc, out, _window = _erase(tmp_path, **env)
+    assert rc == 14 and f"the read-back session was on {core}." in out, out
+    assert "NOT PROVEN that the core that wrote is still halted" in out and "LAST STEP: CUT THE POWER" in out, out
+    for wrong in ("may have run between", "PROOF FAILED", "Do not treat the window as erased"):
+        assert wrong not in out, out
+
+
+#: The attach part of recorded J-Link output (tan-cli tests/fixtures/jlink_transcripts and
+#: jlink_flowd_write_m55_he_v1016.txt); the scan of the M55-HP is put together from them.
+_SCAN = ("J-Link>connect\nAP[0] (APAddr 0x00040000): AHB-AP (IDR: 0x34770008)\n"
+         "AP[1] (APAddr 0x00050000): APB-AP (IDR: 0x24770006)\n"
+         "AP[{n}] (APAddr {a}): AHB-AP (IDR: 0x34770008)\n"
+         "AP[0]: Skipped. Could not read AHB ROM register\nAP[{n}]: Core found\n")
+_PINNED = ("J-Link>exec InhibitConnectRetries = 1\n{ok}J-Link>exec CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr={a}\n{ok}"
+           "J-Link>exec CORESIGHT_SetIndexAHBAPToUse = 0\n{ok}J-Link>connect\n"
+           "AP map detection skipped. User specified AP map and usage.\nAP[0]: Core found\n")
+_HE, _HP, _OK = "0x00300000", "0x00200000", "OK (returned: 0)\n"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("transcript,ap", [
+    (_SCAN.format(n=2, a=_HP), _HP), (_SCAN.format(n=3, a=_HE), _HE),
+    (_PINNED.format(ok="", a=_HE), _HE), (_PINNED.format(ok=_OK, a=_HE), _HE),  # V9.74, V10.16
+    (_PINNED.format(ok=_OK, a=_HP).replace("\n", "\r\n"), _HP),
+    (_PINNED.format(ok="ERROR: Command not found.\n", a=_HE), ""),
+    (_PINNED.format(ok=_OK, a=_HE).replace("AP map detection skipped. User specified AP map and usage.\n", ""), ""),
+    (_PINNED.format(ok=_OK, a=_HE).replace("AP[0]: Core found\n", ""), ""),
+    (_SCAN.format(n=2, a=_HP) + _SCAN.format(n=3, a=_HE), ""),
+    ("J-Link>connect\nAP map detection skipped. User specified AP map and usage.\nAP[4]: Core found\n", ""),
+])
+def test_core_that_j_link_found(tmp_path: Path, transcript: str, ap: str) -> None:
+    (tmp_path / "o").write_bytes(transcript.encode())
+    assert _bash(f'_bench_wdt_core_ap "{tmp_path}/o"').stdout.strip() == ap
+
+
+@r3._NEEDS_BASH
+def test_the_access_port_follows_the_device_of_the_write_session() -> None:
+    names = [("AE822FA0E5597LS0_M55_HE", _HE), ("AE822FA0E5597LS0_M55_HP", _HP), ("Cortex-M55", "")]
+    for name, ap in names:
+        assert _bash(f"JLINK_DEVICE_FLASH={name}; _bench_wdt_write_ap").stdout.strip() == ap
+
+
+@r3._NEEDS_BASH
 @pytest.mark.parametrize("env", [
-    {}, {"NO_KEEP": "1"}, {"WDT": "reset"}, {"FAIL_LOAD": "1"}, {"HALT": "second"}, {"LOST": "Verify successful"},
-    {"LOST": "Reading "}])
+    {}, {"NO_KEEP": "1"}, {"NO_PIN": "1", "BOTH": "1"}, {"WDT": "reset"}, {"FAIL_LOAD": "1"}, {"HALT": "second"},
+    {"LOST": "Verify successful"}, {"LOST": "Reading "}])
 def test_the_last_text_of_an_erase_says_cut_the_power(tmp_path: Path, env: dict[str, str]) -> None:
     rc, out, _lines = _flowd(tmp_path, r3.ES, [], FLOWD[-1][2], **env)
     if "loadbin" not in (tmp_path / "all.log").read_text(encoding="utf-8"):

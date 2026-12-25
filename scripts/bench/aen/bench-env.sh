@@ -1357,8 +1357,69 @@ _bench_wdt_held() {
 	END { exit !(next_cmd && !bad) }' "$1"
 }
 
+# _bench_wdt_write_ap -- the access port of the core that $JLINK_DEVICE_FLASH
+# names, so of the core that a write session halts. Nothing for another name.
+# Addresses: tan-cli python/tan/core/probe_plan.py CORE_AP, openocd-ram-run.sh.
+_bench_wdt_write_ap() {
+	case "$JLINK_DEVICE_FLASH" in
+	*_M55_HE) echo 0x00300000 ;;
+	*_M55_HP) echo 0x00200000 ;;
+	esac
+}
+
+# _bench_wdt_core_name <access port> -- for a message.
+_bench_wdt_core_name() {
+	case "$1" in
+	0x00300000) echo "the M55-HE" ;;
+	0x00200000) echo "the M55-HP" ;;
+	"") echo "a core that the J-Link output does not identify" ;;
+	*) echo "the core at access port $1" ;;
+	esac
+}
+
+# _bench_wdt_pin_lines <access port> -- J-Link lines for before `connect`: attach
+# to this core. With both M55 cores on, the generic device attaches to the M55-HP
+# otherwise. These are the lines of `tan flash --ram` (tan-cli
+# python/tan/core/ram_run.py ap_pin_lines, recorded with V9.74 and V10.16).
+_bench_wdt_pin_lines() {
+	[ -n "$1" ] || return 0
+	printf 'exec InhibitConnectRetries = 1\nexec CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr=%s\nexec CORESIGHT_SetIndexAHBAPToUse = 0\n' "$1"
+}
+
+# _bench_wdt_core_ap <transcript> -- the access port of the one core J-Link found,
+# from its scan (`APAddr`), or from the pin lines if J-Link took them without an
+# error and says that it used them. Nothing if that is not clear.
+_bench_wdt_core_ap() {
+	awk '
+	{ sub(/[ \t\r]+$/, "") }
+	/J-Link>/ {
+		on = /J-Link>[ \t]*exec CORESIGHT_/
+		if (on && /AddAP = Index=[0-9]+ .*Addr=0x[0-9A-Fa-f]+$/) {
+			n = $0; sub(/^.*Index=/, "", n); sub(/ .*$/, "", n)
+			a = $0; sub(/^.*Addr=0x/, "", a); pin[n] = a
+		}
+		next
+	}
+	on && tolower($0) ~ /error|fail|unknown|not found|could not|cannot/ { bad = 1 }
+	/User specified AP map/ { used = 1 }
+	/^AP\[[0-9]+\] \(APAddr 0x[0-9A-Fa-f]+\)/ {
+		n = $0; sub(/^AP\[/, "", n); sub(/\].*$/, "", n)
+		a = $0; sub(/^.*APAddr 0x/, "", a); sub(/\).*$/, "", a); scan[n] = a
+	}
+	/^AP\[[0-9]+\]: Core found/ {
+		n = $0; sub(/^AP\[/, "", n); sub(/\].*$/, "", n)
+		if (!(n in found)) { found[n] = 1; count++; core = n }
+	}
+	END {
+		if (count != 1) exit
+		if (core in scan) print "0x" toupper(scan[core])
+		else if (used && !bad && (core in pin)) print "0x" toupper(pin[core])
+	}' "$1"
+}
+
 # bench_wdt_halt_lines -- the read-only session for bench_wdt_halt_check, on the
-# device of the write session. No reset, and nothing is written.
+# device of the write session, so on the same core. No reset, and nothing is
+# written.
 bench_wdt_halt_lines() {
 	printf 'si SWD\nspeed %s\ndevice %s\nconnect\nh\nmem32 0xE000EDF0, 0x1\nexit\n' \
 		"$JLINK_SPEED" "$JLINK_DEVICE_FLASH"
@@ -2914,10 +2975,14 @@ for e in manifest:
 #
 # Optional 4th argument `hold` (#3293, erase-storage.sh): this session halts the
 # core and leaves it halted ($AEN_KEEP_HALTED); without it the session's end lets
-# the core run. Sets AEN_HELD=1 only if the transcript shows that, and says if
-# the core was running when the session came.
+# the core run. It attaches to the core that wrote. Sets AEN_HELD=1 only if the
+# transcript shows that this core is held, and AEN_HELD=other, with a message, if
+# J-Link was on another core or on one it does not name; that says nothing about
+# the core that wrote. Also says if the core was running when the session came.
 bench_flowd_proof() {
 	local tag="$1" manifest="$2" read_dir="$3" hold="${4:-}"
+	local want_ap="" seen_ap=""
+	[ "$hold" != hold ] || want_ap="$(_bench_wdt_write_ap)"
 	AEN_HELD=0
 	[ -n "$manifest" ] || {
 		echo "bench-env: bench_flowd_proof ($tag): no manifest -- nothing to prove" >&2
@@ -2937,6 +3002,7 @@ bench_flowd_proof() {
 		echo "device $JLINK_DEVICE_READ"
 		echo "si SWD"
 		echo "speed $JLINK_SPEED"
+		_bench_wdt_pin_lines "$want_ap"
 		echo "connect"
 		if [ "$hold" = hold ]; then
 			printf 'mem32 0xE000EDF0, 0x1\nh\nmem32 0xE000EDF0, 0x1\n%s\n' "$AEN_KEEP_HALTED"
@@ -3020,7 +3086,14 @@ for e in manifest:
 				rm -f "$cmdfile"
 				return 1
 			fi
-			if [ "$hold" = hold ]; then
+			[ "$hold" != hold ] || seen_ap="$(_bench_wdt_core_ap "$out")"
+			if [ "$hold" = hold ] && { [ -z "$want_ap" ] || [ "$seen_ap" != "$want_ap" ]; }; then
+				# shellcheck disable=SC2034 # read by erase-storage.sh
+				AEN_HELD=other
+				echo "?? $tag: the read-back session was on $(_bench_wdt_core_name "$seen_ap")." >&2
+				echo "   The write session used $JLINK_DEVICE_FLASH. So the read-back does not show" >&2
+				echo "   whether the core that wrote is still halted." >&2
+			elif [ "$hold" = hold ]; then
 				# shellcheck disable=SC2034 # read by erase-storage.sh
 				_bench_wdt_held "$out" && AEN_HELD=1
 				if ! _bench_wdt_halted "$(awk '/E000EDF0 = /{ sub(/^.*E000EDF0 = /, ""); print substr($0, 1, 8); exit }' "$out")"; then
