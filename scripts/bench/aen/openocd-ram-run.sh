@@ -132,12 +132,19 @@
 #   alp-core-check: PASS post-load
 # and then ">>> openocd-ram-run (<core>): core state verified before load: ...".
 #
+# WATCHDOG (alp-sdk#3293): the watchdog of the selected core is switched off
+# after the core check and proven off before load_image; it stays off until the
+# new image starts it. NOT covered: the other M55 and the A32 keep running, and
+# so do their watchdogs.
+#
 # Exit codes: 0 loaded and resumed; 1 usage / bad image / temp file; 2
 # OpenOCD config or USB path unset (bench_require_openocd); 4 DPIDR preflight
 # failed; 6 core state not clean, image NOT loaded; 7 image WAS loaded but the
 # run cannot be trusted -- the post-load re-check failed (NOT resumed), or
 # OpenOCD exited 0 but the readback is missing or inconsistent (resumed), or
 # --debug-off did not switch debug off (resumed);
+# 14 the watchdog of the old program was not proven off before load_image
+# (alp-sdk#3293; the message says whether the image was loaded);
 # any other non-zero is OpenOCD's own exit code (transcript path printed).
 set -e
 
@@ -335,6 +342,10 @@ CMDS=(
 	# `shutdown error`, so no command below this line runs.
 	-c "$(bench_openocd_core_check_tcl)"
 	-c "alp_core_check"
+	# The old program's watchdog off (alp-sdk#3293), before anything else changes.
+	# It also clears a pending NMI, which the 0x0A000000 below does not.
+	-c "$(bench_openocd_wdt_tcl)"
+	-c "alp_wdt_off"
 	# Passed: the core is halted in Thread mode with nothing active. Clear the
 	# resident app's leftover core-level state before loading. SysTick off
 	# (SYST_CSR), every NVIC enable and pending, PendSV/SysTick pending
@@ -346,7 +357,9 @@ CMDS=(
 	-c "mww 0xE000ED04 0x0A000000"
 	-c "mww 0xE000ED94 0x00000000"
 	-c "mww 0xE000ED08 0x00000000"
+	-c "alp_wdt_check"
 	-c "load_image $BIN 0x0 bin"
+	-c "alp_wdt_after"
 	-c "reg msplim_s 0x00000000"
 	-c "reg msplim_ns 0x00000000"
 	# The PROCESS stack limits must be cleared too, and for a long time they
@@ -429,6 +442,10 @@ if grep -q 'alp-core-check: REFUSE ' "$RUN_OUT"; then
 	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" refused || true
 	exit "$AEN_CORE_CHECK_EXIT"
 fi
+# A watchdog proc refused in-session: nothing was loaded. Exit 14.
+if grep -aq '^alp-wdt: REFUSE ' "$RUN_OUT"; then
+	bench_openocd_wdt_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+fi
 # alp_core_postload_check stopped it: loaded, NOT resumed. Exit 7.
 if grep -q 'alp-core-check: UNSTABLE ' "$RUN_OUT"; then
 	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" unstable || true
@@ -448,6 +465,7 @@ fi
 # readback means the run is not trustworthy -- exit 7, not 6, because the
 # image did run.
 bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" loaded || exit $?
+bench_openocd_wdt_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
 if [ "$DEBUG_OFF" -eq 1 ]; then
 	bench_openocd_debug_off_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
 fi

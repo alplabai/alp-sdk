@@ -21,6 +21,11 @@
 # see the GUARD before the write, below). The package is written to MRAM only
 # when ALP_CONFIRM_DESTRUCTIVE_FLASH=yes is present. Use --package-only to
 # validate the SETOOLS package without touching the board.
+#
+# WATCHDOG (alp-sdk#3293): the write session halts the core that $JLINK_DEVICE_FLASH
+# names (the M55-HE by default) and switches its watchdog off before the write;
+# exit 14 if that is not proven. NOT covered: the M55-HP and the A32 keep running,
+# and a watchdog of theirs can still restart the chip during the write.
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -171,7 +176,10 @@ bench_flowd_prepare_write flash-update-log-dual "$FLOWD_SCRATCH" "$PKG:$ATOC_ADD
 #
 # Computed into a variable BEFORE the heredoc (#2233 review item 13c): a
 # `$(...)` inline inside a heredoc discards the command's own exit status.
-FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
+#
+# 1 = `, noreset` (#3293): the reset of a plain `loadbin` would start the old
+# program again, and with it the watchdog that was just switched off.
+FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
 	echo "!! bench_flowd_loadbin_lines failed for $FLOWD_MANIFEST -- refusing to write nothing." >&2
 	exit 9
 }
@@ -182,6 +190,10 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
 # RACE CHECK setup (#2233 review major 4) -- see bench-env.sh's "Pre-read ->
 # write RACE detection" section.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
+WDT_AFTER_LINES="$(bench_wdt_after_lines "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/firmware-update-log-dual-write.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/firmware-update-log-dual-write.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -189,8 +201,12 @@ si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_FLASH
 connect
+h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
+$WDT_AFTER_LINES
 exit
 EOF
 
@@ -216,7 +232,7 @@ fi
 # see flash-jlink.sh's identical comment for why `write_rc=0; cmd ||
 # write_rc=$?`, not a later `if ...; then ...; fi; rc=$?`.
 write_rc=0
-"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
+"${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
 	> "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
@@ -231,6 +247,7 @@ if grep -qiE "Could not connect to the target device|Cannot connect to the probe
 	echo "!! $JLINK_DEVICE_FLASH profile failed to connect" >&2
 	exit 2
 fi
+bench_wdt_check flash-update-log-dual "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 
 # RUN THE PROOF BEFORE THE RACE CHECK, PRINT BOTH (alp-sdk#2233 review round
 # 3, finding 7): an earlier version ran the race check FIRST and exited 11

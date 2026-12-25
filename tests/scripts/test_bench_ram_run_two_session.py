@@ -255,6 +255,12 @@ LOADBIN_OK_EOF
 			fi
 		fi
 		;;
+	"mem32 0xE000EDF0"*)
+		echo "E000EDF0 = 00130003 "
+		;;
+	verifybin*)
+		echo "Verify successful."
+		;;
 	setpc*)
 		if [ -n "${{FAIL_SETPC:-}}" ]; then
 			echo "Syntax: SetPC <addr>"

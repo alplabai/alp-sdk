@@ -201,6 +201,12 @@ The four bench flows are defined and compared in
 - **Flow D — J-Link MRAM flash** (built-in Alif loader, no SE-UART; the
   fast day-to-day default) → `flash-jlink.sh` / `flash-all-flowd.sh`.
 
+**The watchdog of the old program (#3293).** The Flow D writers, `erase-storage.sh`,
+`ram-run.sh` and `openocd-ram-run.sh` halt the core, switch its watchdog off and check that
+before the first write; **exit 14** means it is not proven, and the message says whether
+anything was written. Not covered: the watchdogs of the cores that keep running (the other
+M55, the A32), and Flow A, which writes over the SE-UART and halts no core.
+
 ## `west flash` (the `alif_flash` runner) = Flow A, productised
 
 These helpers are the bench harness. For the *customer* SES → MCUboot → slot0

@@ -156,6 +156,10 @@ for a in "${APPS[@]}"; do
     echo ">> $a : FLASH-ABORTED (sector-pad prepare step failed -- alp-sdk#2233 plan/pre-read/build; nothing written)"
     echo "$a : FLASH-ABORTED (sector-pad prepare failed)" >>"$SUM"; continue
     ;;
+  14)
+    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (the old program's watchdog was not proven off -- alp-sdk#3293; see the tail above)"
+    echo "$a : FLASH-WATCHDOG-NOT-OFF" >>"$SUM"; continue
+    ;;
   10)
     # FLOWD_DRY_RUN is a run-level setting (like exit 8's guard refusal
     # below), not a per-app one -- if it's set, every remaining app would

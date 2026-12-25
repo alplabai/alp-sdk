@@ -23,6 +23,11 @@
 # CONNECTS (the old J-Link PLUS fw 2023-01-30 failed this connect-under-reset -- the
 # whole reason flow A was used here). J-Link V9.46+ has the MRAM loader built in.
 #
+# WATCHDOG (alp-sdk#3293): the write session halts the core that $JLINK_DEVICE_FLASH
+# names (the M55-HE by default) and switches its watchdog off before the write;
+# exit 14 if that is not proven. NOT covered: the M55-HP and the A32 keep running,
+# and a watchdog of theirs can still restart the chip during the write.
+#
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
 set -e
@@ -153,7 +158,10 @@ bench_flowd_prepare_write flash-jlink "$FLOWD_SCRATCH" "$PKG:$ADDR" || exit 9
 # own exit status -- a failed bench_flowd_loadbin_lines would silently splice
 # in NOTHING and this script would `loadbin` nothing at all, reporting success
 # on a write that never happened. Refuse loudly instead.
-FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
+#
+# 1 = `, noreset` (#3293): the reset of a plain `loadbin` would start the old
+# program again, and with it the watchdog that was just switched off.
+FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
   echo "!! bench_flowd_loadbin_lines failed for $FLOWD_MANIFEST -- refusing to write nothing." >&2
   exit 9
 }
@@ -168,6 +176,9 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
 # "Pre-read -> write RACE detection" section for what this can and cannot
 # catch.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -175,7 +186,10 @@ si SWD
 speed $JLINK_SPEED
 device $DEV
 connect
+h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
 RSetType 2
 r
@@ -218,7 +232,7 @@ fi
 # fix in bench-env.sh for the measured proof: `if false; then :; fi; echo
 # $?` prints 0, not 1).
 write_rc=0
-"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
+"${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
   echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
   echo "   Refusing before any race check, proof, or boot." >&2
@@ -231,6 +245,7 @@ if grep -qi "Could not connect to the target device" "$FLOWD_WRITE_OUT"; then
   echo "   The MRAM was NOT written. Check the new probe's firmware / connect-under-reset behaviour."
   exit 2
 fi
+bench_wdt_check flash-jlink "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 
 # RUN THE PROOF BEFORE THE RACE CHECK, PRINT BOTH (alp-sdk#2233 review round
 # 3, finding 7): an earlier version ran the race check FIRST and exited 11

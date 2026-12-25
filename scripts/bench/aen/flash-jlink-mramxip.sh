@@ -42,6 +42,11 @@
 # check below diagnoses that case explicitly instead of guessing "itcm
 # overlay".
 #
+# WATCHDOG (alp-sdk#3293): the write session switches the watchdog of the halted
+# M55-HE off before the write; exit 14 if that is not proven. NOT covered: the
+# M55-HP and the A32 keep running, and a watchdog of theirs can still restart the
+# chip during the write.
+#
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
 set -e
@@ -368,6 +373,9 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
 # after `h` (the core is already halted here) and BEFORE the load lines --
 # see bench-env.sh's "Pre-read -> write RACE detection" section.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd-mramxip.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd-mramxip.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -377,7 +385,9 @@ device $DEV
 connect
 exec SetSkipProgOnCRCMatch = 0
 h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
 mem32 $APP_ADDR 2
 RSetType 2
@@ -407,7 +417,7 @@ fi
 # see flash-jlink.sh's identical comment for why `write_rc=0; cmd ||
 # write_rc=$?`, not a later `if ...; then ...; fi; rc=$?`.
 write_rc=0
-bench_jlink_run -nogui 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
+bench_jlink_run -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
   echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
   echo "   Refusing before any halt/loadbin check, race check, proof, or boot." >&2
@@ -450,6 +460,7 @@ if ! grep -qE "^PC = [0-9A-F]{8}, CycleCnt = " "$FLOWD_WRITE_PREPROG"; then
   exit 5
 fi
 echo "halt: core halted before programming ($(grep -oE '^PC = [0-9A-F]{8}' "$FLOWD_WRITE_PREPROG" | head -1))"
+bench_wdt_check flash-jlink-mramxip "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 
 # #1902 -- A FAILED `loadbin` IS NOT SURVIVABLE, AND (AT THE TIME) `verifybin`
 # DID NOT CATCH IT.

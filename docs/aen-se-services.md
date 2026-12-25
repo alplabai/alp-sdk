@@ -169,10 +169,11 @@ of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
   `alp_wdt_open()` or a restart, also after the debugger has gone.
 
 > **Warning: flashing a module whose program has this watchdog running may be cut
-> by the restart.** A flash tool that runs its own program on the core lets the core
-> run while it writes, and the watchdog could count again then. That is not measured
-> ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293),
-> [tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)).
+> by the restart.** The watchdog counts while J-Link programs the MRAM (measured on an
+> E1M-AEN803). The scripts in `scripts/bench/aen/`
+> ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293)) and `tan flash`
+> ([tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)) switch it off before
+> they write over the debug port, but only on the core that they halt.
 
 Without the option the core stops in the handler, as before.
 

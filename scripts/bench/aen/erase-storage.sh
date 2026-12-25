@@ -127,6 +127,13 @@
 #      FLOWD_DRY_RUN is now treated exactly like --dry-run and exits before
 #      any write session is even built; kept as defense in depth, same as
 #      every other Flow D writer
+#  14  the watchdog of the old program was not proven off before the write
+#      (alp-sdk#3293); the message says whether anything was written
+#
+# WATCHDOG (alp-sdk#3293): the write session halts the core that $JLINK_DEVICE_FLASH
+# names (the M55-HE by default) and switches its watchdog off. It stays off until
+# the cold power-cycle that follows. NOT covered: the M55-HP and the A32 keep
+# running, and a watchdog of theirs can still restart the chip during the write.
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
@@ -438,7 +445,10 @@ fi
 #
 # Computed into a variable BEFORE the heredoc (#2233 review item 13c): a
 # `$(...)` inline inside a heredoc discards the command's own exit status.
-FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
+#
+# 1 = `, noreset` (#3293): the reset of a plain `loadbin` would start the old
+# program again, and with it the watchdog that was just switched off.
+FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
 	echo "!! bench_flowd_loadbin_lines failed for $FLOWD_MANIFEST -- refusing to write nothing." >&2
 	exit 5
 }
@@ -451,6 +461,10 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
 # one script in this directory that erases a whole customer window, so a
 # race between the pre-read and the write is the highest-consequence case.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 5
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 5
+WDT_AFTER_LINES="$(bench_wdt_after_lines "$FLOWD_SCRATCH")" || exit 5
 ERASE_WRITE_JLINK="${TMPDIR:-/tmp}/aen-erase-storage.jlink"
 ERASE_WRITE_OUT="${TMPDIR:-/tmp}/aen-erase-storage.out"
 cat > "$ERASE_WRITE_JLINK" <<EOF
@@ -458,8 +472,12 @@ si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_FLASH
 connect
+h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
+$WDT_AFTER_LINES
 exit
 EOF
 
@@ -485,7 +503,7 @@ fi
 # still capturing bench_jlink_run's OWN exit code for the one case that
 # matters here: 13 means NO session ran at all.
 write_rc=0
-"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$ERASE_WRITE_JLINK" \
+"${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$ERASE_WRITE_JLINK" \
 	> "$ERASE_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
@@ -502,6 +520,7 @@ if grep -qi "Could not connect to the target device" "$ERASE_WRITE_OUT"; then
 	echo "   never unlocked. The window was NOT erased."
 	exit 2
 fi
+bench_wdt_check erase-storage "$ERASE_WRITE_JLINK" "$ERASE_WRITE_OUT" || exit $?
 
 # RUN THE PROOF BEFORE THE RACE CHECK, PRINT BOTH (alp-sdk#2233 review round
 # 3, finding 7): an earlier version ran the race check FIRST and exited 11
