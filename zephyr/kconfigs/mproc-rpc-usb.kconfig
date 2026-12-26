@@ -204,7 +204,7 @@ config ALP_SDK_USB
 	default y
 	depends on USB_DEVICE_STACK_NEXT
 	depends on $(dt_nodelabel_enabled,zephyr_udc0)
-	depends on !$(dt_nodelabel_has_compat,zephyr_udc0,$(DT_COMPAT_NATIVE_POSIX_UDC))
+	depends on "$(dt_nodelabel_has_compat,zephyr_udc0,$(DT_COMPAT_NATIVE_POSIX_UDC))" != "y"
 	help
 	  Gates the real Zephyr USBD-stack body inside
 	  src/backends/usb/zephyr_drv.c.  When OFF, the registry

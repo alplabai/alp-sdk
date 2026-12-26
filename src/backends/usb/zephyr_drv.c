@@ -106,7 +106,9 @@ USBD_DEVICE_DEFINE(alp_usbd,
 USBD_DESC_LANG_DEFINE(alp_usbd_lang);
 USBD_DESC_MANUFACTURER_DEFINE(alp_usbd_mfr, CONFIG_ALP_SDK_USB_DEVICE_MANUFACTURER);
 USBD_DESC_PRODUCT_DEFINE(alp_usbd_product, CONFIG_ALP_SDK_USB_DEVICE_PRODUCT);
-IF_ENABLED(CONFIG_HWINFO, (USBD_DESC_SERIAL_NUMBER_DEFINE(alp_usbd_serial);))
+#if defined(CONFIG_HWINFO)
+USBD_DESC_SERIAL_NUMBER_DEFINE(alp_usbd_serial);
+#endif
 
 /* bMaxPower is in units of 2 mA: 100 mA, what a device may draw before the
  * host has configured it. */
@@ -133,10 +135,14 @@ static int _usbd_add_speed(enum usbd_speed speed, struct usbd_config_node *cfg)
 
 static int _usbd_setup(void)
 {
-	struct usbd_desc_node *const descs[] = { &alp_usbd_lang,
-		                                     &alp_usbd_mfr,
-		                                     &alp_usbd_product,
-		                                     IF_ENABLED(CONFIG_HWINFO, (&alp_usbd_serial, )) };
+	struct usbd_desc_node *const descs[] = {
+		&alp_usbd_lang,
+		&alp_usbd_mfr,
+		&alp_usbd_product,
+#if defined(CONFIG_HWINFO)
+		&alp_usbd_serial,
+#endif
+	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(descs); ++i) {
 		int err = usbd_add_descriptor(&alp_usbd, descs[i]);
