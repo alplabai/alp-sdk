@@ -1,3 +1,0 @@
-### Added — the SoC specs name the watchdog of the Ensemble M55 cores (tan-cli#1754)
-
-`cores[].watchdog` in `metadata/socs/alif/ensemble/` now describes the watchdog of `m55_he` and `m55_hp` on the E8, and of `m55_hp` on the E4, so that `tan flash` can stop the old program's watchdog before it writes the MRAM without an address of its own. The block has a new optional field `type`; `"arm-cmsdk-apb"` is the Arm CMSDK APB watchdog. `base` is the address as that core sees it. A core without the block is not a core without a watchdog: it means the SDK does not state one. The E3, E5, E6 and E7 specs and the E4 `m55_he` core state none.
