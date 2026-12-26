@@ -2,7 +2,8 @@
 
 A `cores.<id>.peripherals:` entry names a peripheral kind (`adc`, `can`,
 `counter`, `dac`, `emmc`, `ethernet`, `flash`, `gpio`, `i2c`, `i2s`, `i3c`,
-`pwm`, `rtc`, `sensor`, `spi`, `uart`, `usb`, `watchdog`) that doesn't show
+`pwm`, `rtc`, `sensor`, `spi`, `uart`, `usb`, `usb_device`, `usb_host`,
+`watchdog`) that doesn't show
 up in the target SoC's own capability table
 (`metadata/socs/<vendor>/<family>/<part>.json`, resolved from the SoM's
 `silicon:` reference).

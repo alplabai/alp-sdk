@@ -74,8 +74,14 @@ on:
       - 'examples/aen/aen-evk-demo/Kconfig'
       - 'examples/aen/aen-trace-runner/Kconfig'
       - 'examples/aen/aen-trace-runner/hp_vision/Kconfig'
+      - 'examples/aen/edgeai-vision-aen/Kconfig'
+      - 'examples/aen/edgeai-vision-aen/CMakeLists.txt'
       - 'examples/camera-vision/ai-object-detection-realtime/Kconfig'
       - 'examples/multicore/microros-ros2-v2n/m33_sm/patches/**'
+      # Vendored C++ libraries with a guard for the Zephyr SDK's libc++ (#3270).
+      - 'vendors/catch2/**'
+      - 'vendors/doctest/**'
+      - 'vendors/fmt/**'
       - 'scripts/ci/twister-llvm-quarantine.yaml'
       - '.github/workflows/pr-twister-llvm.yml'
   workflow_dispatch:

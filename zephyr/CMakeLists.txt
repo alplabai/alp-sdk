@@ -1835,6 +1835,12 @@ zephyr_include_directories_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
     ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
 )
+# Clang also warns where a float is passed to a double parameter, which GCC
+# does not, and twister builds with -Werror (#3270).
+set_source_files_properties(
+    ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
+    PROPERTIES COMPILE_OPTIONS -Wno-double-promotion
+)
 # Mirrors examples/testing/catch2-selftest/CMakeLists.txt's
 # target_compile_definitions(app ...) -- both catch_amalgamated.cpp
 # (compiled here, into the alp-sdk module library) and the app's own

@@ -18,7 +18,9 @@
     "sensor": ["SENSOR"],
     "spi": ["SPI"],
     "uart": ["SERIAL"],
-    "usb": ["USB_DEVICE_STACK", "USB_HOST_STACK"],
+    "usb": ["USB_HOST_STACK"],
+    "usb_device": ["USB_DEVICE_STACK_NEXT"],
+    "usb_host": ["USB_HOST_STACK"],
     "watchdog": ["WATCHDOG"]
   }
 }

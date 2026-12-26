@@ -4526,6 +4526,8 @@ namespace detail {
     // https://github.com/catchorg/Catch2/blob/v2.13.1/include/internal/catch_debugger.cpp#L79-L102
     bool isDebuggerActive() {
         ErrnoGuard guard;
+// Alp SDK change: a libc++ without a file system has no file streams.
+#ifndef _LIBCPP_HAS_NO_FILESYSTEM
         std::ifstream in("/proc/self/status");
         for(std::string line; std::getline(in, line);) {
             static const int PREFIX_LEN = 11;
@@ -4533,6 +4535,7 @@ namespace detail {
                 return line.length() > PREFIX_LEN && line[PREFIX_LEN] != '0';
             }
         }
+#endif // _LIBCPP_HAS_NO_FILESYSTEM
         return false;
     }
 #elif defined(DOCTEST_PLATFORM_MAC)
@@ -6803,14 +6806,21 @@ int Context::run() {
     g_no_colors = p->no_colors;
     p->resetRunData();
 
+// Alp SDK change: no file streams without a file system, so --out cannot work.
+#ifndef _LIBCPP_HAS_NO_FILESYSTEM
     std::fstream fstr;
+#endif // _LIBCPP_HAS_NO_FILESYSTEM
     if(p->cout == nullptr) {
         if(p->quiet) {
             p->cout = &discardOut;
         } else if(p->out.size()) {
             // to a file if specified
+#ifndef _LIBCPP_HAS_NO_FILESYSTEM
             fstr.open(p->out.c_str(), std::fstream::out);
             p->cout = &fstr;
+#else // _LIBCPP_HAS_NO_FILESYSTEM
+            return EXIT_FAILURE;
+#endif // _LIBCPP_HAS_NO_FILESYSTEM
         } else {
 #ifndef DOCTEST_CONFIG_NO_INCLUDE_IOSTREAM
             // stdout by default
@@ -6826,8 +6836,10 @@ int Context::run() {
     auto cleanup_and_return = [&]() {
         FatalConditionHandler::freeAltStackMem();
 
+#ifndef _LIBCPP_HAS_NO_FILESYSTEM
         if(fstr.is_open())
             fstr.close();
+#endif // _LIBCPP_HAS_NO_FILESYSTEM
 
         // restore context
         g_cs               = old_cs;

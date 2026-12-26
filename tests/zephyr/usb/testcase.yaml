@@ -10,3 +10,31 @@ tests:
     tags:
       - alp-sdk
       - usb
+
+  # The device role on Zephyr's USB device stack, seen by a virtual host.
+  alp_sdk.usb.device:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=device.conf
+      - EXTRA_DTC_OVERLAY_FILE=device.overlay
+    tags:
+      - alp-sdk
+      - usb
+
+  # The current device stack on stock native_sim, whose controller has no driver
+  # for it: the image must link, and the device role reports NOSUPPORT.
+  alp_sdk.usb.device_no_controller_driver:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_USB_DEVICE_STACK_NEXT=y
+    tags:
+      - alp-sdk
+      - usb
