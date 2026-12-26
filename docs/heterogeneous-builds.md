@@ -51,8 +51,9 @@ RPMsg protocol details (OpenAMP docs).
    on a host without `tan`; both read the same
    `metadata/bootstrap.json`).  See
    [`docs/getting-started.md`](getting-started.md) §1–3.
-2. Zephyr SDK installed (1.0.1, `ZEPHYR_SDK_INSTALL_DIR` exported) for
-   the Zephyr slice's real-silicon target.  Not required for
+2. Zephyr SDK 1.0.1 for the Zephyr slice's real-silicon target.  `tan
+   bootstrap` installs it; after `scripts/bootstrap.sh`, install it by hand
+   and export `ZEPHYR_SDK_INSTALL_DIR`.  Not required for
    `native_sim/native/64` smoke builds — those use host gcc with
    `ZEPHYR_TOOLCHAIN_VARIANT=host`.
 3. Yocto build host set up (50+ GB free, Poky host packages).  See
@@ -175,7 +176,11 @@ Typically only on the A-cluster on V2N — the M33-SM doesn't carry
 networking here.
 
 **`inference`** — per-core inference tuning.  Carries only
-`default_arena_kib:` (per-model memory budget).  The dispatcher
+`default_arena_kib:` (per-model memory budget).  It sizes no buffer:
+the arena is the one the app passes to `alp_inference_open()`, or, for
+the TFLM CPU backend with none passed, a built-in one of
+`CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE` bytes (128 KiB; set
+it to `0` in an app that always passes its own).  The dispatcher
 set (which NPUs compile in) is silicon-determined by the SoM
 preset's `capabilities:` block — the SDK compiles in **every**
 NPU the SoM has, plus the TFLM CPU fallback.  Apps pick which one
@@ -466,7 +471,8 @@ the slice's other image-scoped args, `-D<image>_ZEPHYR_TOOLCHAIN_VARIANT=`
 stale `<image>_ZEPHYR_TOOLCHAIN_VARIANT` is ignored by Zephyr, and the
 `-DALP_REQUESTED_COMPILER` guard then fails the configure) /
 `-DSB_CONF_FILE=` / `west build`-appdir command args — is instead a
-literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}` token, so the
+literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${BUILD_ROOT}` /
+`${PYTHON}` token, so the
 same plan is reusable across checkouts rather than baking in this
 run's absolute paths.  `tan` substitutes these tokens at materialise
 time; a consumer implementing its own plan reader must do the same
@@ -477,6 +483,31 @@ mis-rooted.  Additive under `schemaVersion 1` — see the
 `planPathMode` field in
 [`metadata/schemas/build-plan-v1.schema.json`](../metadata/schemas/build-plan-v1.schema.json).
 
+**Sources and generated files (`${PROJECT_ROOT}` / `${BUILD_ROOT}`, #3223).**
+`${PROJECT_ROOT}` is the directory holding the `board.yaml` and names
+sources.  `${BUILD_ROOT}` is the plan's `buildRoot` under the directory the
+plan is built in, and names every generated file a command reads
+(`alp_sysbuild.conf`, each core's `alp.conf`).  The two differ when you build
+outside the project, for example
+`tan build --plan-from plan.json --execute --build-root /tmp/out`: the sources
+stay in the project and the generated files are read from `/tmp/out/build`.
+`boardYaml` is always `${PROJECT_ROOT}/<file name>`, whatever directory the
+plan was emitted from.
+
+Keep sources and signing keys out of the build root when you build elsewhere.
+A `boot.signing.key_file: build/keys/k.pem` or an `app:` under `build/` stays a
+`${PROJECT_ROOT}/build/...` path, because your file does not move with the
+build root, and `tan build --build-root` then refuses the plan with
+`build.plan-mixed-build-root`.
+
+A plan with `${BUILD_ROOT}` needs tan 0.9.0-rc4 or later.  An older tan stops
+before it writes or builds anything: with `build.plan-token-unresolved`, or in
+tan 0.8.0 and older with `build.project-root-mismatch` when `--build-root` is
+not the project directory.  A plan with only Yocto cores does not use the token
+and still builds with those versions, as long as you do not set `--build-root`.
+`tan build` without `--plan-from` is not affected: tan plans in process since
+0.5.0.
+
 **Deferred placeholders (`deferredPlaceholders`, #2696).**  A board.yaml
 value written as `${NAME}` (e.g. `ota.server.tenant: "${MENDER_TENANT_TOKEN}"`)
 is copied verbatim into a slice config artefact for the build host or the
@@ -485,7 +516,7 @@ plan does not resolve it and does not promise that anything downstream will.  Th
 lists those names (always present, `[]` when there are none) so a consumer
 leaves them alone instead of refusing them as unresolved plan tokens.  The
 emitter refuses a plan where such a name collides with a plan token
-(`SDK_ROOT`, `PROJECT_ROOT`, `PYTHON`, `TOOLCHAIN_ROOT`), is not upper-case
+(`SDK_ROOT`, `PROJECT_ROOT`, `PYTHON`, `BUILD_ROOT`, `TOOLCHAIN_ROOT`), is not upper-case
 (`[A-Z][A-Z0-9_]*`), does not appear as `${NAME}` in the project's
 board.yaml, sits in a config artefact that is not a `.conf` file (CMake would
 expand it), or appears outside `configArtefacts`.  A placeholder on a *live*

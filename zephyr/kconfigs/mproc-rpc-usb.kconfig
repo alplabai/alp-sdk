@@ -396,6 +396,25 @@ config ALP_SDK_BLE_MAX_CONNS
 	  ALP_SDK_MAX_BLE_CONN_HANDLES which sizes the dispatcher's
 	  per-handle pool.
 
+config ALP_SDK_BLE_GATT_MAX_SERVICES
+	int "Maximum GATT services an app can register"
+	default 4
+	help
+	  Services stay registered until reset, so this counts every
+	  alp_ble_gatt_register_service() call that succeeds.
+
+config ALP_SDK_BLE_GATT_MAX_CHARS
+	int "Maximum GATT characteristics in all registered services"
+	default 16
+
+config ALP_SDK_BLE_GATT_MAX_VALUE_LEN
+	int "Maximum length of a GATT characteristic value, in bytes"
+	default 64
+	range 1 512
+	help
+	  Every characteristic slot (ALP_SDK_BLE_GATT_MAX_CHARS) holds a
+	  buffer of this size.  Bluetooth limits a value to 512 bytes.
+
 config ALP_SDK_MAX_BLE_HANDLES
 	int "Maximum concurrent alp_ble_t handles (dispatcher pool)"
 	default 1
@@ -417,7 +436,8 @@ config ALP_SDK_MAX_INFERENCE_HANDLES
 	int "Maximum concurrent alp_inference_t handles"
 	default 2
 	help
-	  Each handle reserves one tensor arena (default 128 KiB
-	  static; caller-supplied via cfg.arena overrides) so the
-	  default 2 is intentionally low.  Raise only if the app
-	  genuinely runs multiple models at once.
+	  Each open handle needs its own tensor arena: cfg.arena, or the
+	  one built-in arena that the TFLM backend has for all handles
+	  (ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE).  So the default 2
+	  is intentionally low.  Raise only if the app genuinely runs
+	  multiple models at once.

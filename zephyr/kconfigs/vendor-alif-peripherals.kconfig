@@ -415,6 +415,90 @@ config ENTROPY_ALIF_SE
 	  CSPRNG (and the mbedTLS PSA core) seeds from it instead of
 	  TEST_RANDOM_GENERATOR. Thread context only: there is no ISR variant.
 
+config ALP_SDK_ALIF_SE_SOC_RESET
+	bool "Whole-chip restart request through the Secure Enclave, usable in an NMI"
+	depends on HAS_ALIF_SE_SERVICES
+	help
+	  Build alp_se_soc_reset_try() (zephyr/soc-bridge/alif/se_soc_reset.h),
+	  which asks the Secure Enclave to restart the whole chip. It can be
+	  called from a thread, a fault handler or the watchdog NMI: no mutex,
+	  no kernel time, bounded waits.
+
+	  The restart takes everything down: this core, the other M55 core and
+	  Linux on the A32, without a clean shutdown. There is no variant for one
+	  core.
+
+	  With this option a missed deadline of alp_wdt_open() with
+	  ALP_WDT_RESET_SOC restarts the chip this way. Without it the core stops
+	  in the watchdog's interrupt handler. It is not a hardware reset: if the
+	  Secure Enclave does not answer, the chip does not restart.
+
+	  The watchdog stands still while a debugger halts the core (measured
+	  for a halt through DHCSR with a program in RAM), but it counts while
+	  J-Link writes the MRAM (measured), so the restart can cut the
+	  flashing of a module whose program has the watchdog running. The
+	  bench scripts (alp-sdk#3293) and "tan flash" switch off the watchdog
+	  of the core that they halt before they write.
+
+	  sys_reboot() has its own option, ALP_SDK_ALIF_SE_SYS_REBOOT. Needs the
+	  main RAM (chosen zephyr,sram) in the core's DTCM; the build stops
+	  otherwise.
+
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM:
+	  the request, also from an NMI that interrupts another Secure Enclave
+	  call, and the watchdog path, also with an idle core (all threads
+	  blocked) and over a fault handler. A request made by a fault handler
+	  itself is tested through sys_reboot().
+	  tests/zephyr/aen_se_soc_reset is the board program.
+
+# A name with a comma has to reach a Kconfig function through a variable.
+DT_CHOSEN_ALP_MAIN_RAM := zephyr,sram
+
+config ALP_SDK_ALIF_SE_SYS_REBOOT
+	bool "sys_reboot() restarts the whole chip through the Secure Enclave"
+	depends on REBOOT && HAS_ALIF_SE_SERVICES
+	default y if "$(dt_chosen_path,$(DT_CHOSEN_ALP_MAIN_RAM))" = "$(dt_nodelabel_path,dtcm)"
+	help
+	  Without this option sys_reboot() hangs an E1M-AEN core. With it, the
+	  SDK's sys_arch_reboot() asks the Secure Enclave to restart the chip and
+	  repeats that until it does. The same holds for everything that calls
+	  sys_reboot(): `alp reboot`, the MCUmgr reset command,
+	  RESET_ON_FATAL_ERROR.
+
+	  WARM and COLD do the same. The whole chip restarts: this core, the
+	  other M55 core and Linux on the A32. Linux gets no clean shutdown and
+	  can lose data it has not written yet: shut it down first and call
+	  sys_reboot() last. The SDK does not do that. With RESET_ON_FATAL_ERROR=y a
+	  program that crashes at every start restarts the chip again and again,
+	  so Linux may never come up.
+
+	  The restart can cut a flash or MRAM write by Linux, the other M55 or a
+	  debugger. A crash loop can make single attempts to flash a repaired
+	  program fail; the bench scripts (alp-sdk#3293) and "tan flash" first
+	  check in a session of its own that the core halts, and start no write
+	  if it does not. Flashing in such a loop is not measured.
+
+	  If the chip does not restart, one message comes after about 15 s and
+	  the core goes on trying; only a reset or a power cycle helps then.
+	  After a set-up error the core prints it and stops with its interrupts
+	  locked.
+
+	  If the watchdog runs and ALP_SDK_ALIF_SE_SOC_RESET is off,
+	  sys_reboot() stops the watchdog first, because its interrupt handler
+	  would end the attempts. A deadline before that, for example while the
+	  fault handler still prints, keeps the core in that handler and nothing
+	  restarts. Set ALP_SDK_ALIF_SE_SOC_RESET=y against that; it covers a
+	  watchdog opened with alp_wdt_open() and ALP_WDT_RESET_SOC only.
+
+	  Needs the main RAM (chosen zephyr,sram) in the core's DTCM; the build
+	  stops otherwise. Say n if the application has its own
+	  sys_arch_reboot(), or the link fails with a duplicate symbol. The
+	  watchdog does not use this option; see ALP_SDK_ALIF_SE_SOC_RESET.
+
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM. Not
+	  tested: a Secure Enclave that has really stopped, a program in MRAM,
+	  other modules. tests/zephyr/aen_se_soc_reset is the board program.
+
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s
 # it (under ALIF_BLE_HOST) and uses it in add_subdirectory_ifdef. On upstream

@@ -189,6 +189,14 @@ config ALP_SDK_STORAGE_ZEPHYR_LITTLEFS
 	  alp_storage_open().  Mounts absent from alp_storage_mounts[]
 	  are not detected.
 
+config ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL
+	int "Maximum alp_storage_t handles open on the littlefs backend"
+	depends on ALP_SDK_STORAGE_ZEPHYR_LITTLEFS
+	default 2
+	help
+	  ALP_SDK_MAX_STORAGE_HANDLES limits the handles of all storage
+	  backends together, so a value above it has no effect.
+
 config ALP_SDK_STORAGE_ZEPHYR_DISK
 	bool "Zephyr disk_access backend for <alp/storage.h> (SD/MMC)"
 	depends on ALP_SDK && DISK_ACCESS

@@ -24,8 +24,13 @@ PWM0..3 share TIMER0 and PWM4..7 share TIMER7, and a period change on
 one channel retunes its siblings.  Policy: reject.  Enabling a channel
 with a period that differs from an enabled sibling returns -EBUSY; duty
 is independent, and a group's period is changed by disabling its
-channels first.  A period above 65536000 ns is rounded down to it (the
-firmware clamps it anyway) and that value is what is cached.
+channels first.  A period above 65535000 ns is rounded down to it and that
+value is what is cached.  The timer can count one tick more, 65536000 ns
+edge-aligned (this driver does not use center-aligned mode), but 100 %
+duty would then need a compare value of 65536, which does not fit the
+16-bit register; firmware v0.3.0 and later refuses that, and any longer
+period, with STATUS_OUT_OF_RANGE.  Older firmware clamped it, but predates
+protocol 0.17 and is never sent a period.
 
 Disable sends PWM_SET period 0 / duty 0.  get_state reads a stopped channel or one at 0% duty
 (the pad idles low) as disabled and adopts a channel the
@@ -36,8 +41,8 @@ Upstream-Status: Inappropriate [Alp Lab SoM-specific supervisor MCU protocol]
 
 Signed-off-by: Alp Lab AB <contact@alplab.ai>
 ---
- drivers/gpio/gpio-gd32-bridge.c | 212 ++++++++++++++++++++++++++++++++
- 1 file changed, 212 insertions(+)
+ drivers/gpio/gpio-gd32-bridge.c | 215 ++++++++++++++++++++++++++++++++
+ 1 file changed, 215 insertions(+)
 
 diff --git a/drivers/gpio/gpio-gd32-bridge.c b/drivers/gpio/gpio-gd32-bridge.c
 index 436549f..97e13ce 100644
@@ -78,7 +83,7 @@ index 436549f..97e13ce 100644
  	/*
  	 * Independent lines-18/19 resolver, NOT under state_lock (it has
  	 * nothing to do with output_mask/output_vals or the replay above) --
-@@ -1730,6 +1744,200 @@ static void gd32_bridge_irq_work(struct work_struct *work)
+@@ -1730,6 +1744,203 @@ static void gd32_bridge_irq_work(struct work_struct *work)
  				   msecs_to_jiffies(GD32_IRQ_POLL_PERIOD_MS));
  }
  
@@ -94,8 +99,8 @@ index 436549f..97e13ce 100644
 + * channel on firmware below 0.17 returns -EOPNOTSUPP, disabling one is a
 + * no-op, and get_state reads as disabled.  A silent bridge returns
 + * -EPROBE_DEFER from apply to a probing consumer (pwm-backlight is retried)
-+ * and -EAGAIN to anything else (pwm sysfs).  A period above 65536000 ns is
-+ * rounded down to it, as the firmware would clamp it anyway.
++ * and -EAGAIN to anything else (pwm sysfs).  A period above 65535000 ns is
++ * rounded down to it, the longest one the firmware accepts at every duty.
 + *
 + * Shared-period constraint: PWM0..3 ride TIMER0 and PWM4..7 ride TIMER7, so
 + * every enabled channel of a group has the same period (the firmware keeps
@@ -113,7 +118,10 @@ index 436549f..97e13ce 100644
 +#define GD32_NPWM			8
 +#define GD32_PWM_GROUP_SIZE		4
 +#define GD32_PWM_TICK_NS		1000	/* firmware timer tick: 1 us */
-+#define GD32_PWM_MAX_PERIOD_NS		65536000 /* firmware clamps above 65536 ticks */
++/* 65535 ticks, not the 65536 the timer can count: 100 % duty needs a compare
++ * value equal to the period, and that register is 16-bit.  It must not depend
++ * on the duty, because the channels of a group share one period. */
++#define GD32_PWM_MAX_PERIOD_NS		65535000
 +
 +static struct gd32_bridge_gpio *gd32_from_pwm(struct pwm_chip *chip)
 +{
@@ -179,7 +187,7 @@ index 436549f..97e13ce 100644
 +		ret = -ERANGE;
 +		goto out;
 +	}
-+	/* The firmware silently clamps a longer period, so round down to the
++	/* The firmware refuses a longer period (-ERANGE), so round down to the
 +	 * maximum here (PWM convention) and cache what the hardware really runs. */
 +	period = min_t(u64, state->period, GD32_PWM_MAX_PERIOD_NS);
 +	period -= period % GD32_PWM_TICK_NS;
@@ -279,7 +287,7 @@ index 436549f..97e13ce 100644
  /*
   * Unbind teardown, registered AFTER devm_gpiochip_add_data() so devm runs it
   * BEFORE gpiochip_remove(). Consumers (wlan-pwrseq, hci_bcm, panel reset,
-@@ -1912,6 +2120,10 @@ static int gd32_bridge_gpio_probe(struct i2c_client *client)
+@@ -1912,6 +2123,10 @@ static int gd32_bridge_gpio_probe(struct i2c_client *client)
  		/* Not fatal: the GPIO lines (panel reset, Wi-Fi REG_ON) must
  		 * not depend on the proxy adapter registering. */
  		dev_err(&client->dev, "I2C3 proxy adapter not registered (%d)\n", ret);

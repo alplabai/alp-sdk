@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Board test of the E1M-AEN watchdog's expiry through <alp/wdt.h> (#3273).
+# Build-only here: a run can hang the core on purpose.  The bench steps and the
+# expected values are in docs/bench/aen-wdt-expiry.md.
+#
+# CI builds two of them, which together compile every part for both cores; the others
+# only select other steps and are skipped.  Build one of those with `tan build`, as
+# those steps say.
+common:
+  build_only: true
+  platform_allow:
+    - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+  tags:
+    - alp-sdk
+    - wdt
+    - aen
+tests:
+  alp_sdk.wdt.aen_expiry.fast:
+    extra_configs:
+      - CONFIG_WDT_BENCH_FAST=y
+  alp_sdk.wdt.aen_expiry.race:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE=y
+  alp_sdk.wdt.aen_expiry.race_soc:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE_SOC=y
+  # race_soc with the restart built in: a feed in time must not restart the chip.
+  alp_sdk.wdt.aen_expiry.race_soc_restart:
+    extra_configs:
+      - CONFIG_WDT_BENCH_RACE_SOC=y
+      - CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y
+  alp_sdk.wdt.aen_expiry.slow:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_SLOW=y
+  alp_sdk.wdt.aen_expiry.stopped:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_STOPPED=y
+  alp_sdk.wdt.aen_expiry.driver:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_DRIVER=y
+  alp_sdk.wdt.aen_expiry.control:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_CONTROL=y
+  alp_sdk.wdt.aen_expiry.control2:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_CONTROL2=y

@@ -123,6 +123,12 @@ def main() -> int:
                     print("Cortex-M55 identified.")
                 elif stripped[0] == "h":
                     print("PC = 08001234, CycleCnt = 0")
+                elif stripped[0] == "mem32" and stripped[1] == "0xE000EDF0":
+                    print("E000EDF0 = 00130003 ")
+                elif stripped[0] == "mem32" and stripped[1] == "0x40100000":
+                    print("40100000 = F15A3C2D F15A3C2D 00000000 ")
+                elif stripped[0] == "verifybin":
+                    print("Verify successful.")
                 elif stripped[0] == "RSetType":
                     blog.write("BOOTED\n")
                 elif stripped[0] == "savebin" and len(stripped) >= 4:

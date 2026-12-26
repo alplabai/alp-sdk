@@ -40,7 +40,21 @@ This app intentionally keeps its two strong Ethos-U overrides in-app (`src/main.
 Silicon-only (board `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`); needs the
 alp-sdk, hal_alif, hal/ethos_u, and lib/tflite-micro modules plus Vela:
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` in place of the AEN801 ones below.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). tan finds the modules and
+`vela` on `PATH`; set the variables below with `-D NAME=VALUE`. For E1M-AEN803, use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# to compile the model with Alif's Vela config, add:
+#   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
+```
+
+Alif publishes `ensemble_vela.ini`; the download command is in
+[Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
+
+Or with `west build`:
 
 ```sh
 west build -p always \
@@ -48,16 +62,14 @@ west build -p always \
   examples/aen/aen-npu-inference-person-mram \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-npu-inference-person-mram/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay \
   -DAEN_NPU_VELA=<venv>/bin/vela \
-  -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
+  -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
 
 `AEN_NPU_MODEL` defaults to `person_detect.tflite` from the tflite-micro module
 (`${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/...`); `AEN_NPU_INPUT_BYTES` defaults to 9216
 (96×96×1). `gen_model.py` re-Vela's the model at configure time → `model.h`. See
-`aen-npu-inference-alif/README.md` for the full `-D` table and licensing
-(`ensemble_vela.ini` is Alif-proprietary, **alp-sdk-internal** only).
+`aen-npu-inference-alif/README.md` for the full `-D` table and licensing.
 
 ### Mixed NPU/CPU models
 
@@ -69,10 +81,10 @@ size when swapping. Bench-verified on E8 (2026-06-17) with the mixed
 keyword-spotting model (6 NPU / 9 CPU ops):
 
 ```bash
-west build ... \
-  -DAEN_NPU_MODEL=${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
-  -DAEN_NPU_MODEL_NAME=keyword_scrambled_u85 \
-  -DAEN_NPU_INPUT_BYTES=192   # [1,96] int16
+tan build ... \
+  -D AEN_NPU_MODEL=<abs>/tflite-micro/tensorflow/lite/micro/models/keyword_scrambled_8bit.tflite \
+  -D AEN_NPU_MODEL_NAME=keyword_scrambled_u85 \
+  -D AEN_NPU_INPUT_BYTES=192   # [1,96] int16
 # -> RESULT PASS: runJob=OK out_bytes=8 (the SVDF/Softmax/Quantize run on the M55)
 ```
 
@@ -85,13 +97,30 @@ ITCM overlay still layered on the build.
 
 Two blobs are written over SWD: the app at `0x80010000` and the signed ATOC near
 the top of slot0 (its address is parsed per-build, never hardcoded). The SES
-boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. The single
-`RESULT` line is read from `ram_console_buf` over SWD — see the
-`scripts/bench/aen/` helpers and `docs/aen-bench-bringup.md` §Flow D. Expected:
+boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. See
+[`docs/aen-bench-bringup.md`](../../../docs/aen-bench-bringup.md) §Flow D.
+
+The build above prints to UART5 (P3_4 / P3_5, 115200 8N1) and has no
+`ram_console_buf`. To read the text over SWD instead, without a serial adapter,
+build with the RAM console, from the root of the checkout:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
+```
+
+The text is then in `ram_console_buf` (16384 bytes), and not on UART5. The image
+still runs from MRAM, so flash it in the same way; `tan flash --ram` refuses it.
+To read it, get the address of `ram_console_buf` from `zephyr/zephyr.elf` with
+`arm-zephyr-eabi-nm`, then run `tan probe read <address> 256 --core m55_he`. That
+gives the first 1024 bytes as 32-bit words. Expected:
 
 ```
 === aen-npu-inference-person-mram (matched runtime, MRAM slot0) ===
-model      : person_detect_u85 (262768 bytes)
+model      : person_detect_u85 (<n> bytes)
 npu ready  : 1 (Ethos-U85 @0x49042000)
 RESULT PASS: NPU inference complete -- model=person_detect_u85 runJob=OK out_bytes=2
 ```
+
+`<n>` depends on Vela and its config: 262784 with Vela 5.2.0 and Alif's `ensemble_vela.ini`.

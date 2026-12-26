@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-22",
+  "generated": "2026-12-25",
   "headers": {
     "alp/adc.h": {
       "functions": {
@@ -11565,6 +11565,10 @@
         "alp_gui_lvgl_attach": {
           "hash": "d550030e741987b6",
           "signature": "alp_status_t alp_gui_lvgl_attach(alp_display_t *display);"
+        },
+        "alp_gui_lvgl_detach": {
+          "hash": "1015e1e9e8e4d47f",
+          "signature": "alp_status_t alp_gui_lvgl_detach(alp_display_t *display);"
         }
       },
       "macros": {},
@@ -12045,6 +12049,10 @@
         "alp_mqtt_loop": {
           "hash": "c1b2a52fb8ced50e",
           "signature": "alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t timeout_ms);"
+        },
+        "alp_mqtt_message_size": {
+          "hash": "127febc8dce9733c",
+          "signature": "size_t alp_mqtt_message_size(const alp_mqtt_t *m);"
         },
         "alp_mqtt_open": {
           "hash": "9a4054a30c37321a",
@@ -15519,8 +15527,8 @@
           "value": "0"
         },
         "ALP_VERSION_STRING": {
-          "hash": "7b06ac967c5895fc",
-          "value": "\"0.19.0-rc2\""
+          "hash": "a3a4328c8576ced7",
+          "value": "\"0.19.0-rc3\""
         }
       },
       "typedefs": {},

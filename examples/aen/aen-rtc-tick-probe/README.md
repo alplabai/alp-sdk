@@ -197,10 +197,15 @@ with TEST A having already shown a kernel-timebase mismatch.
 
 ## Build
 
-Standalone Zephyr app (no `alp_project.py` `board.yaml` flow), same target as
-`aen-rtc-control2-probe`:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), same target as
+`aen-rtc-control2-probe`. For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout. For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+```sh
+tan build --project examples/aen/aen-rtc-tick-probe \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \

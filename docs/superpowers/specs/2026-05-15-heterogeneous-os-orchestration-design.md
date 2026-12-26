@@ -443,6 +443,11 @@ rebuilds.
 };
 ```
 
+The example is for RZ/V2N, whose Cortex-A55 runs 64-bit Linux. A SoC that
+declares `linux_phys_addr_bits: 32` (the Cortex-A32 Alif Ensemble parts) gets
+`#address-cells = <1>; #size-cells = <1>;` and a two-word `reg`, to match its
+base device tree.
+
 - Linux side: a new bitbake recipe `alp-dts-reservations` includes this
   `.dtsi` into the kernel DT under `IMAGE_BOOT_FILES` for every `e1m-<sku>-a*`
   MACHINE.

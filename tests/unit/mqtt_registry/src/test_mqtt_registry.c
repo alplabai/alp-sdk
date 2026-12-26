@@ -81,6 +81,11 @@ ZTEST(alp_mqtt_registry, test_mqtt_capabilities_returns_null_for_null_handle)
 	zassert_is_null(alp_mqtt_capabilities(NULL));
 }
 
+ZTEST(alp_mqtt_registry, test_mqtt_message_size_is_zero_for_null_handle)
+{
+	zassert_equal(alp_mqtt_message_size(NULL), 0u);
+}
+
 /* ---------- Registry inventory test -------------------------------- */
 
 ZTEST(alp_mqtt_registry, test_backend_count_for_mqtt)

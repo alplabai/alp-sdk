@@ -260,6 +260,15 @@ blocked until the remediation is met. Tracked in #855.
    un-tokened as that anchor) before diffing against the frozen absolute-path
    `97ad481b` oracle.
 
+   **(2026-12-22, #3223)** Two additions. Generated files under the build root
+   are named `${BUILD_ROOT}/...`, no longer `${PROJECT_ROOT}/build/...`, so a
+   consumer building elsewhere substitutes one token instead of rewriting
+   paths. `boardYaml` is now `${PROJECT_ROOT}/<file name>`; the seam-1
+   comparator takes the project directory from the board.yaml path it emitted
+   for. `schemaVersion` stays 1: an older `tan` refuses the unknown token
+   (`build.plan-token-unresolved`) before it writes or runs anything. Consumer:
+   tan-cli #1669, first published in tan 0.9.0-rc4.
+
 6. **(2026-07-27) Point 2 above is itself now stale, on two counts — corrected
    here rather than edited in place, so the record shows what changed.**
    First, "the Python `alp` console script" was never the right name for what

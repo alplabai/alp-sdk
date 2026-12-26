@@ -1,0 +1,156 @@
+SEGGER J-Link Commander V10.16 (Compiled Dec 22 2026 14:34:55)
+DLL version V10.16, compiled Dec 22 2026 14:27:13
+
+J-Link Commander will now exit on Error
+
+J-Link Command File read successfully.
+Processing script file...
+J-Link>exec DisableAutoUpdateFW
+OK (returned: 0)
+J-Link>connect
+J-Link connection not established yet but required for command.
+Connecting to J-Link ...O.K.
+Firmware: J-Link V13 compiled Aug 26 2026 13:07:02
+Hardware version: V13.00
+J-Link uptime (since boot): 0d 00h 00m 00s
+S/N: 000000000
+License(s): RDI,FlashBP,FlashDL,JFlash,GDB
+USB speed mode: High speed (480 MBit/s)
+VTref=1.780V
+Device "CORTEX-M55" selected.
+
+
+Connecting to target via SWD
+Found SW-DP with ID 0x4C013477
+DPIDR: 0x4C013477
+CoreSight SoC-600 or later (DPv3 detected)
+Detecting available APs
+APSpace base (BASEPTR0): 0x00000000
+APSpace size (DPIDR1.ASIZE): 32-bit (4 GB)
+Top-level ROM table, that describes AP map, found
+Scanning top-level ROM table and nested ones to find APs
+AP[0] (APAddr 0x00040000): AHB-AP (IDR: 0x34770008)
+AP[1] (APAddr 0x00050000): APB-AP (IDR: 0x24770006)
+AP[2] (APAddr 0x00070000): AXI-AP (IDR: 0x34770017)
+AP[3] (APAddr 0x00300000): AHB-AP (IDR: 0x34770008)
+Iterating through AP map to find AHB-AP to use
+AP[0]: Skipped. Could not read CPUID register
+AP[1]: Skipped. Not an AHB-AP
+AP[2]: Skipped. Not an AHB-AP
+AP[3]: Core found
+AP[3]: AHB-AP ROM base: 0xE00FF000
+CPUID register: 0x411FD220. Implementer code: 0x41 (ARM)
+Feature set: Mainline
+Cache: L1 I/D-cache present
+Found Cortex-M55 r1p0, Little endian.
+FPUnit: 8 code (BP) slots and 0 literal slots
+Security extension: implemented
+Secure debug: enabled
+PACBTI extension: not implemented
+CoreSight components:
+ROMTbl[0] @ E00FF000
+[0][0]: E000E000 CID B105900D PID 000BBD22 DEVARCH 47702A04 DEVTYPE 00 ???
+[0][1]: E0001000 CID B105900D PID 000BBD22 DEVARCH 47711A02 DEVTYPE 00 DWT
+[0][2]: E0002000 CID B105900D PID 000BBD22 DEVARCH 47701A03 DEVTYPE 00 FPB
+[0][3]: E0000000 CID B105900D PID 000BBD22 DEVARCH 47701A01 DEVTYPE 43 ITM
+[0][5]: E0041000 CID B105900D PID 003BBD22 DEVARCH 47754A13 DEVTYPE 13 ETM
+[0][6]: E0003000 CID B105900D PID 000BBD22 DEVARCH 47700A06 DEVTYPE 16 ???
+[0][7]: E0042000 CID B105900D PID 000BBD22 DEVARCH 47701A14 DEVTYPE 14 CSS600-CTI
+I-Cache L1: 32 KB, 512 Sets, 32 Bytes/Line, 2-Way
+D-Cache L1: 32 KB, 256 Sets, 32 Bytes/Line, 4-Way
+Memory zones:
+  Zone: "Default" Description: Default access mode
+Cortex-M55 identified.
+J-Link>halt
+OK
+PC = 800118E2, CycleCnt = 08B495B4
+R0 = 90075427, R1 = 002AFB5F, R2 = 0030C9A6, R3 = 20000040
+R4 = 90017A80, R5 = 00000000, R6 = 00000000, R7 = F0FFEBC0
+R8 = 00000000, R9 = 00000008, R10= FFFFFFFF, R11= FFFFFFFF
+R12= 20001428
+SP(R13)= 20001360, MSP= 20000EA0, PSP= 20001360, R14(LR) = 800117D1
+XPSR = 21000000: APSR = nzCvq, EPSR = 01000000, IPSR = 000 (NoException)
+CFBP = 02000100, CONTROL = 02, FAULTMASK = 00, BASEPRI = 01, PRIMASK = 00
+MSPLIM = 200006A0
+PSPLIM = 20000FE0
+
+Security extension regs:
+MSP_S = 20000EA0, MSP_NS = FFFFFFFC
+MSPLIM_S = 200006A0, MSPLIM_NS = 00000000
+PSP_S = 20001360, PSP_NS = FFFFFFFC
+PSPLIM_S = 20000FE0, PSPLIM_NS = 00000000
+CONTROL_S  = 02, FAULTMASK_S  = 00, BASEPRI_S  = 01, PRIMASK_S  = 00
+CONTROL_NS = 00, FAULTMASK_NS = 00, BASEPRI_NS = 00, PRIMASK_NS = 00
+
+FPS0 = 00000000, FPS1 = 00000000, FPS2 = 00000000, FPS3 = 00000000
+FPS4 = 00000000, FPS5 = 00000000, FPS6 = 00000000, FPS7 = 00000000
+FPS8 = 00000000, FPS9 = 00000000, FPS10= 00000000, FPS11= 00000000
+FPS12= 00000000, FPS13= 00000000, FPS14= 00000000, FPS15= 00000000
+FPS16= 00000000, FPS17= 00000000, FPS18= 00000000, FPS19= 00000000
+FPS20= 00000000, FPS21= 00000000, FPS22= 00000000, FPS23= 00000000
+FPS24= 00000000, FPS25= 00000000, FPS26= 00000000, FPS27= 00000000
+FPS28= 00000000, FPS29= 00000000, FPS30= 00000000, FPS31= 00000000
+FPSCR= 00040000
+J-Link>mem32 0xE000EDF0, 0x1
+E000EDF0 = 00130003 
+J-Link>mem32 0x40100008, 0x1
+40100008 = 00000001 
+J-Link>w4 0x40100C00 0x1ACCE551
+Writing 1ACCE551 -> 40100C00
+J-Link>w4 0x40100008 0x0
+Writing 00000000 -> 40100008
+J-Link>w4 0x4010000C 0x1
+Writing 00000001 -> 4010000C
+J-Link>w4 0xE000ED04 0x40000000
+Writing 40000000 -> E000ED04
+J-Link>w4 0x40100000 0xF15A3C2D
+Writing F15A3C2D -> 40100000
+J-Link>Sleep 1000
+Sleep(1000 ms)
+J-Link>verifybin @DIR@/watchdog-ctrl.bin 0x40100008
+Loading binary file @DIR@/watchdog-ctrl.bin
+Reading 4 bytes data from target memory @ 0x40100008.
+Verify successful.
+J-Link>verifybin @DIR@/watchdog-load.bin 0x40100000
+Loading binary file @DIR@/watchdog-load.bin
+Reading 4 bytes data from target memory @ 0x40100000.
+Verify successful.
+J-Link>mem32 0xE000EDF0, 0x1
+E000EDF0 = 00130003 
+J-Link>loadbin @BIN@ 0x0
+'loadbin': Performing implicit reset & halt of MCU.
+Reset type: NORMAL (https://kb.segger.com/J-Link_Reset_Strategies)
+Reset: ARMv8M core with Security Extension enabled detected. Switch to secure domain.
+Reset: Halt core after reset via DEMCR.VC_CORERESET.
+Reset: Reset device via AIRCR.SYSRESETREQ.
+Downloading file [@BIN@]...
+O.K.
+J-Link>w4 0x40100C00 0x1ACCE551
+Writing 1ACCE551 -> 40100C00
+J-Link>w4 0x40100008 0x0
+Writing 00000000 -> 40100008
+J-Link>w4 0x4010000C 0x1
+Writing 00000001 -> 4010000C
+J-Link>w4 0xE000ED04 0x40000000
+Writing 40000000 -> E000ED04
+J-Link>w4 0x40100000 0xF15A3C2D
+Writing F15A3C2D -> 40100000
+J-Link>Sleep 1000
+Sleep(1000 ms)
+J-Link>verifybin @DIR@/watchdog-ctrl-after.bin 0x40100008
+Loading binary file @DIR@/watchdog-ctrl-after.bin
+Reading 4 bytes data from target memory @ 0x40100008.
+Verify successful.
+J-Link>verifybin @DIR@/watchdog-load-after.bin 0x40100000
+Loading binary file @DIR@/watchdog-load-after.bin
+Reading 4 bytes data from target memory @ 0x40100000.
+Verify successful.
+J-Link>w4 0x40100000 0xFFFFFFFF
+Writing FFFFFFFF -> 40100000
+J-Link>setpc 0xE34
+J-Link>go
+Memory map 'after startup completion point' is active
+OK
+J-Link>exit
+
+Script processing completed.

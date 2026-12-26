@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: aen-inference-latency
+  description: |
+    Cycles and milliseconds per inference on the Ethos-U85, and the tensor
+    arena high-water mark. CI has no Alif Vela system config, so this
+    proves the build, not the bench command stream.
+
+tests:
+  alp_sdk.examples.aen.inference_latency.aen:
+    platform_allow:
+      - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - npu
+      - ethos-u
+      - vendor-ext
+    build_only: true

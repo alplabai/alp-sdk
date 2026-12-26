@@ -48,8 +48,20 @@ a speaker-to-mic loopback on silicon (issue #2133 round 4f, E1M-AEN803 serial
 only, never acoustically tested. Full-scale headroom at the provisional
 gain default is unmeasured; see issue #2143.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout.
-The commands target E1M-AEN801; for E1M-AEN803 (where the bench evidence below was taken) use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
+The commands target E1M-AEN801; for E1M-AEN803 (where the bench evidence below was taken) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+# default (48 kHz, in spec):
+tan build --project examples/aen/aen-pdm-mic-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# prove the out-of-spec guard (expect RESULT FAIL: configure rc=-22):
+tan build --project examples/aen/aen-pdm-mic-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CFLAGS="-DSAMPLE_RATE_HZ=16000"
+```
+
+Or with `west build`:
 
 ```sh
 # default (48 kHz, in spec):

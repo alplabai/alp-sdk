@@ -281,7 +281,15 @@ def main() -> int:
                 continue
             if parts[0] == "connect":
                 print("Found SW-DP with ID 0x4C013477")
+                print("AP[3] (APAddr 0x00300000): AHB-AP (IDR: 0x34770008)")
+                print("AP[3]: Core found")
                 print("Cortex-M55 identified.")
+            elif parts[0] == "mem32" and parts[1] == "0xE000EDF0,":
+                print("E000EDF0 = 00130003 ")
+            elif parts[0] == "mem32" and parts[1] == "0x40100000,":
+                print("40100000 = F15A3C2D F15A3C2D 00000000 ")
+            elif parts[0] == "verifybin":
+                print("Verify successful.")
             elif parts[0] == "savebin" and len(parts) >= 4:
                 dest, addr_s, size_s = parts[1], parts[2], parts[3]
                 addr = int(addr_s, 0)
@@ -294,7 +302,7 @@ def main() -> int:
                 # per-savebin success-count gate.
                 print(f"Reading {size} bytes from addr 0x{addr:08X} into file...O.K.")
             elif parts[0] == "loadbin" and len(parts) >= 3:
-                src, addr_s = parts[1], parts[2]
+                src, addr_s = parts[1], parts[2].rstrip(",")
                 addr = int(addr_s, 0)
                 with open(src, "rb") as f:
                     data = f.read()

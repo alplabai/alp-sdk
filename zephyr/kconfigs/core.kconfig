@@ -159,6 +159,36 @@ config ALP_SDK_FAST_MEMCPY
 	  recursion hung the board for real (bench run 227, before the
 	  network came up).
 
+config ALP_SDK_FAST_MEMSET
+	bool "Override memset() with a doubleword loop (issue #3205)"
+	default y
+	depends on CPU_CORTEX_M55
+	depends on FPU
+	depends on SPEED_OPTIMIZATIONS
+	depends on PICOLIBC_USE_TOOLCHAIN
+	help
+	  With the FPU on, an -O2 image links a build of the toolchain's
+	  picolibc whose memset() is an assembly routine that stores one
+	  word at a time. On a Cortex-M55 it is slower than the C memset()
+	  of an image with the FPU off: 28733 against 20549 cycles for
+	  64 KiB with GCC and the hard-float ABI
+	  (docs/bench/cpu-benchmarks.md, table 3). GCC links that routine
+	  for the softfp ABI too; Clang then links a memset() that stores
+	  one byte at a time.
+
+	  This replaces memset(), __aeabi_memset*() and __aeabi_memclr*()
+	  with a C loop that stores eight bytes at a time
+	  (src/zephyr/fast_memset.c), with GCC and with Clang. It
+	  uses no FP or MVE register, so it is safe in early boot and in
+	  interrupt handlers.
+
+	  An image that is size-optimised or has the FPU off gets a
+	  different picolibc build and is not changed. Not covered: an image
+	  that compiles picolibc from its Zephyr module
+	  (CONFIG_PICOLIBC_USE_MODULE=y). It keeps picolibc's memset().
+
+	  Say n to get picolibc's memset() back.
+
 config ALP_STATUS_DESCRIPTIONS
 	bool "Compile alp_status_description() string table"
 	default y
@@ -435,6 +465,9 @@ config ALP_SDK_CONSOLE_CMD_REBOOT
 	default y
 	help
 	  Compile the `alp reboot` sub-command (warm reset, UNSAFE only).
+	  On E1M-AEN it restarts the whole chip, Linux on the A32 included,
+	  with ALP_SDK_ALIF_SE_SYS_REBOOT; without that option it hangs the
+	  core.
 
 config ALP_SDK_CONSOLE_CMD_COMPANION
 	bool "alp companion command (GD32 on V2N / CC3501E on Alif)"

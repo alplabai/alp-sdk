@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 from check_i2c_address_uniqueness import (  # noqa: E402
     find_carrier_som_problems,
     find_problems,
+    main,
 )
 
 
@@ -293,6 +294,81 @@ def test_allowlist_does_not_excuse_a_duplicate_label_claimant(tmp_path, monkeypa
     problems = find_problems(tmp_path)
     assert len(problems) == 1, problems
     assert "3 devices" in problems[0]
+
+
+_WAIVED_REL = "metadata/e1m_modules/E1M-WAIVED.yaml"
+_WAIVED_KEY = (_WAIVED_REL, "brd_i2c", "0x48")
+
+
+def _seed_waived(root: Path, monkeypatch, second_addr: str = "0x48") -> None:
+    """Two devices on brd_i2c, plus an ALLOWLIST entry excusing the pair at
+    0x48. They collide only when @p second_addr is 0x48."""
+    import check_i2c_address_uniqueness as mod
+
+    _seed(
+        root,
+        _WAIVED_REL,
+        f"""\
+        on_module:
+          i2c_devices:
+            brd_i2c:
+              devices:
+                - {{ chip: aaa, role: one, address_7bit: "0x48" }}
+                - {{ chip: bbb, role: two, address_7bit: "{second_addr}" }}
+        """,
+    )
+    monkeypatch.setattr(mod, "ALLOWLIST", {
+        _WAIVED_KEY: (("chip=aaa role=one", "chip=bbb role=two"),
+                      "strap undecided (#9999)"),
+    })
+
+
+def test_waived_collision_prints_a_note_and_passes(tmp_path, monkeypatch, capsys):
+    """#3246: an excused collision stays visible in the output."""
+    _seed_waived(tmp_path, monkeypatch)
+    assert main(["--root", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    assert out.startswith(f"NOTE: {_WAIVED_REL}: bus 'brd_i2c' address 0x48 ")
+    assert "role=one" in out and "role=two" in out
+    assert "strap undecided (#9999)" in out
+    assert err == ""
+
+
+def test_stale_waiver_fails(tmp_path, monkeypatch, capsys):
+    """#3246: the collision is fixed but its ALLOWLIST entry is still there."""
+    _seed_waived(tmp_path, monkeypatch, second_addr="0x49")
+    assert main(["--root", str(tmp_path)]) == 1
+    out, err = capsys.readouterr()
+    assert "NOTE:" not in out
+    assert "bus 'brd_i2c' address 0x48 is stale" in err
+    assert "strap undecided (#9999)" in err
+
+
+def test_waiver_for_a_missing_file_is_stale(tmp_path, monkeypatch, capsys):
+    """A renamed or deleted preset must not leave its entry behind."""
+    _seed_waived(tmp_path, monkeypatch)
+    (tmp_path / _WAIVED_REL).unlink()
+    assert main(["--root", str(tmp_path)]) == 1
+    assert "is stale" in capsys.readouterr().err
+
+
+def test_waiver_with_other_claimants_is_a_collision_not_stale(
+        tmp_path, monkeypatch, capsys):
+    """The collision still exists, so removing the entry is the wrong advice."""
+    import check_i2c_address_uniqueness as mod
+
+    _seed_waived(tmp_path, monkeypatch)
+    monkeypatch.setitem(mod.ALLOWLIST, _WAIVED_KEY,
+                        (("chip=aaa role=one", "chip=ccc role=three"), "old"))
+    assert main(["--root", str(tmp_path)]) == 1
+    out, err = capsys.readouterr()
+    assert "NOTE:" not in out
+    assert "is claimed by 2 devices" in err
+    assert "is stale" not in err
+
+
+def test_shipped_allowlist_has_no_stale_entry() -> None:
+    assert main(["--root", str(REPO)]) == 0
 
 
 def test_partial_audio_codec_entry_is_reported_not_skipped(tmp_path):

@@ -16,8 +16,9 @@ sample:
   description: |
     Core micro-benchmarks for the E1M-AEN803 (Alif Ensemble E8) M55-HE and
     M55-HP: memcpy/memset at 64 B / 1 KiB / 64 KiB aligned and misaligned,
-    CRC-32 table vs bitwise, f32 and q15 multiply-add, k_sem ping-pong.  DWT
-    cycle counts, best and median of 20, one checksummed BENCH line per result.
+    memset at 12 sizes from 1 to 256 B and offsets 0, 1 and 3, CRC-32 table
+    vs bitwise, f32 and q15 multiply-add, k_sem ping-pong.  DWT cycle counts,
+    best and median of 20, one checksummed BENCH line per result.
     The fixed app for the #3205 build-configuration matrix.
 
 tests:

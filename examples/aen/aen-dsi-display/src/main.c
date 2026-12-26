@@ -48,7 +48,7 @@
  * was tried: correct colour bars, but a much higher intermittent init-stall
  * rate (5/10 cold boots versus 1/10 at 40 MHz) and read stalls (4/10 versus
  * 0/10), so it is not the shield default (#2199,
- * changelog.d/2199-aen-panel-init-intermittent.md).  The SoC glue's CDC
+ * numbers in src/zephyr/panel_init_retry.c).  The SoC glue's CDC
  * divider and the DSI host's lane timing both derive from clock-frequency.
  *
  * WHERE EACH PIECE LIVES (this app only USES the chain):
@@ -237,9 +237,9 @@ int main(void)
 	bool panel_ok = dev_ready("panel", panel);
 
 	if (!panel_ok) {
-		/* Known defect #2199: hx8394_init() -EIO on ~1-in-8-10 cold boots, no re-init path. */
-		printk("KNOWN ISSUE: panel init failed -- see #2199, changelog.d/"
-		       "2199-aen-panel-init-intermittent.md (retry or power-cycle the board)\n");
+		/* Known defect #2199: hx8394_init() can return -EIO; the SDK already retried it. */
+		printk("KNOWN ISSUE: panel init failed -- see #2199, "
+		       "src/zephyr/panel_init_retry.c (power-cycle the board)\n");
 	}
 
 	printk("%-8s: level=%d\n", "backlight", gpio_pin_get_dt(&bl_gpio));

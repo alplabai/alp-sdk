@@ -142,6 +142,30 @@ def test_deferred_placeholders_is_not_diffed():
     assert not _fails(oracle, mutated)
 
 
+def test_build_root_token_and_board_yaml_anchor_match_the_oracle():
+    """#3223: `${BUILD_ROOT}/x` is the oracle's `<project>/build/x`, and
+    `${PROJECT_ROOT}/board.yaml` its repo-relative `boardYaml`. A wrong
+    location or file name behind either token still fails."""
+    oracle = _load("connectivity_iot-fleet-ota")
+    board = oracle["boardYaml"]
+    project = f"{s._discover_sdk_root(oracle)}/{board.rsplit('/', 1)[0]}"
+    text = json.dumps(oracle).replace(f"{project}/build/", "${BUILD_ROOT}/")
+    text = text.replace(s._discover_sdk_root(oracle), "${SDK_ROOT}")
+    assert "${BUILD_ROOT}/alp_sysbuild.conf" in text
+
+    def fails(live_text: str, board_yaml: str = "${PROJECT_ROOT}/board.yaml") -> bool:
+        live = {**json.loads(live_text), "planPathMode": "tokened",
+                "boardYaml": board_yaml}
+        _, failing = s.diff_plans(s.normalize_plan(oracle),
+                                  s.normalize_plan(live, board))
+        return bool(failing)
+
+    assert not fails(text)
+    assert fails(text.replace("${BUILD_ROOT}/alp_sysbuild.conf",
+                              "${BUILD_ROOT}/generated/alp_sysbuild.conf"))
+    assert fails(text, "${PROJECT_ROOT}/other.yaml")
+
+
 def test_other_new_top_level_key_still_fails():
     """Dropping `deferredPlaceholders` must not become a blanket rule."""
     oracle = _load("multicore_rpmsg-aen")

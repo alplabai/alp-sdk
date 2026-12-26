@@ -16,8 +16,8 @@
 #   ethosu_callback.c) is deliberately NOT used by either app; see prj.conf.
 #   This app additionally supports Vela-compiling with the ALIF system-config
 #   (--config <ensemble_vela.ini> --system-config Ethos_U85_SRAM_Only
-#   --memory-mode Sram_Only) via -DAEN_NPU_VELA_CONFIG, to match the
-#   bench-validated command-stream layout exactly -- see gen_model.py for why
+#   --memory-mode Sram_Only) via -DAEN_NPU_VELA_CONFIG, so that Vela knows the
+#   model and arena are in on-chip SRAM -- see gen_model.py for why
 #   that config is NOT itself the ethosu_invoke=1 fix.  The overlay
 #   re-`compatible`s the itcm/dtcm nodes onto alif,itcm/alif,dtcm and adds the
 #   global_base props local_to_global() needs.
@@ -32,11 +32,11 @@
 #   - lib/ethosu_utils/{inference_process.cpp,.hpp} + include/ethosu/InferenceRunner.h
 #     are Apache-2.0 (Arm) -> VENDORED into this example (Tier-2, provenance hdr).
 #   - The Alif Vela config (ensemble_vela.ini) + the subsys/modules/ethosu glue
-#     are ALIF PROPRIETARY -> NOT vendored and NOT redistributed by alp-sdk.
-#     Obtain ensemble_vela.ini from alp-sdk-internal and pass it explicitly:
-#       -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
-#     Without it Vela falls back to its built-in system-config and the emitted
-#     command stream will NOT match the bench-validated E8 RTSS-HE runtime.
+#     are published by Alif in github.com/alifsemi/sdk-alif -> alp-sdk does not
+#     copy them; their terms are in that repository.  Download ensemble_vela.ini
+#     (command: ../README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
+#     Without it Vela falls back to its built-in system-config, which gives a
+#     different command stream.
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -55,16 +55,16 @@ set(AEN_NPU_MODEL  "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/fixtures/models/t
 set(AEN_NPU_MODEL_NAME "tiny_int8_fixture"
     CACHE STRING   "Embedded model identity string")
 
-# ALIF PROPRIETARY Vela config -- NOT redistributed by alp-sdk.  Obtain it from
-# alp-sdk-internal and pass it via -DAEN_NPU_VELA_CONFIG=<path>/ensemble_vela.ini.
-# When unset, Vela uses its built-in system-config (does NOT match the bench).
+# Alif's Vela config, published in github.com/alifsemi/sdk-alif (download command:
+# ../README.md).  Pass it via -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
+# When unset, Vela uses its built-in system-config.
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Path to the Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 if(NOT AEN_NPU_VELA_CONFIG)
 	message(WARNING
-		"aen-npu-inference-alif: AEN_NPU_VELA_CONFIG unset -- Vela will use its "
-		"built-in system-config and the emitted command stream will NOT match the "
-		"bench-validated E8 runtime.  Pass -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/ensemble_vela.ini.")
+		"aen-npu-inference-alif: AEN_NPU_VELA_CONFIG unset -- Vela will use its built-in "
+		"system-config, not the one for the Alif Ensemble.  Download ensemble_vela.ini "
+		"(examples/aen/README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.")
 endif()
 set(AEN_NPU_SYSTEM_CONFIG "Ethos_U85_SRAM_Only"
     CACHE STRING   "Vela --system-config (HE core, single SRAM region)")
@@ -82,11 +82,11 @@ set(_gen_args
 	--build-dir     ${AEN_NPU_GEN_DIR}
 	--out           ${AEN_NPU_MODEL_H}
 )
-# --system-config/--memory-mode name sections that live ONLY in the Alif
-# proprietary ensemble_vela.ini (e.g. Ethos_U85_SRAM_Only) -- pass them ONLY
+# --system-config/--memory-mode name sections that live ONLY in
+# Alif's ensemble_vela.ini (e.g. Ethos_U85_SRAM_Only) -- pass them ONLY
 # when that config is supplied, else Vela errors "Section ... not found" against
 # its built-in vela.ini.  Without the Alif config Vela falls back to its default
-# system-config (the build succeeds; the command stream just won't match bench).
+# system-config (the build succeeds; the command stream differs).
 if(AEN_NPU_VELA_CONFIG)
 	list(APPEND _gen_args --config ${AEN_NPU_VELA_CONFIG}
 	     --system-config ${AEN_NPU_SYSTEM_CONFIG} --memory-mode ${AEN_NPU_MEMORY_MODE})

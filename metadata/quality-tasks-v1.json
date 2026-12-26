@@ -350,7 +350,7 @@
     },
     {
       "id": "delay-us-literal",
-      "description": "No chips/**.c passes a fixed literal >= 1000 to the non-yielding alp_delay_us() -- use alp_delay_ms() so the calling thread yields (#1621).",
+      "description": "No alp_delay_us() call under chips/ passes a literal or named constant >= 1000 -- use alp_delay_ms() so the calling thread yields (#1621). An argument the script cannot evaluate needs an entry in its REVIEWED list (#3252).",
       "runner": "check-script",
       "script": "scripts/check_delay_us_literal.py",
       "gate": true,
@@ -583,6 +583,20 @@
       "ci": "pr-metadata-validate.yml:validate"
     },
     {
+      "id": "example-board-coverage",
+      "description": "Every example application has a testcase.yaml scenario for a real board the twister CI jobs build (LEGS in scripts/select_aen_twister.py), or an EXEMPT entry with a reason; a stale exemption is an error (issue #3256).",
+      "runner": "check-script",
+      "script": "scripts/check_example_board_coverage.py",
+      "gate": true,
+      "profiles": [
+        "pr",
+        "full",
+        "release"
+      ],
+      "output": "none",
+      "ci": "pr-metadata-validate.yml:validate"
+    },
+    {
       "id": "example-board-overlay-content-parity",
       "description": "Same-PCB SKU board overlays in an example (e.g. alp_e1m_aen801_* vs alp_e1m_aen803_*) carry identical devicetree/Kconfig content, comments and each file's own SKU name excluded, bar an explicit BOM-population allowlist; an alp_e1m_<sku>_ file with no resolvable SoM preset, or an app CMakeLists.txt naming one SKU's paired file outside an if() on that SKU, is an error (issue #2198).",
       "runner": "check-script",
@@ -730,6 +744,20 @@
       "description": "A `#NNNN` cited inside a driver_status-family YAML comment block or an `@par Driver status:` header paragraph must not name a closed/merged issue as an apparent open blocker (#1950); checked offline against the committed metadata/issue-state-snapshot.json (refreshed manually via scripts/refresh_issue_state_snapshot.py), degrading to a non-blocking warning only when the snapshot is entirely missing/unparsable or has no record of the cited number yet -- a stale-but-present snapshot still enforces every citation it can resolve.",
       "runner": "check-script",
       "script": "scripts/check_issue_citations.py",
+      "gate": true,
+      "profiles": [
+        "pr",
+        "full",
+        "release"
+      ],
+      "output": "none",
+      "ci": "pr-metadata-validate.yml:validate"
+    },
+    {
+      "id": "kconfig-symbols-defined",
+      "description": "Every CONFIG_ALP_SDK_* option named in src/, include/ and chips/ has a Kconfig definition under zephyr/, so prj.conf can set it (#3266).",
+      "runner": "check-script",
+      "script": "scripts/check_kconfig_symbols_defined.py",
       "gate": true,
       "profiles": [
         "pr",

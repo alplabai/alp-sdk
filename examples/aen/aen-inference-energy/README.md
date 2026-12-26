@@ -62,22 +62,48 @@ remains useful as a fast, non-destructive check that the pipeline is intact.
 
 ## Build + run — real model, Flow D (the measuring configuration)
 
-This app has no `board.yaml`, so there is no `tan build` path yet; it builds through the SDK-internal bench wrapper `scripts/bench/aen/build.sh`, from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
+The paths of the two `flowd/` files are relative to the example; the model path must be absolute.
+
+```sh
+tan build --project examples/aen/aen-inference-energy \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_DTC_OVERLAY_FILE=flowd/mram-slot0.overlay \
+  -D EXTRA_CONF_FILE=flowd/mram-slot0.conf \
+  -D AEN_NPU_MODEL=<abs>/tflite-micro/tensorflow/lite/micro/models/person_detect.tflite \
+  -D AEN_NPU_MODEL_NAME=person_detect_u85
+```
+
+Or build with the SDK-internal bench script `scripts/bench/aen/build.sh`:
+
+```sh
+A=$PWD/examples/aen/aen-inference-energy
+
+scripts/bench/aen/build.sh "$A" \
+  -DEXTRA_DTC_OVERLAY_FILE="$A/flowd/mram-slot0.overlay" \
+  -DEXTRA_CONF_FILE="$A/flowd/mram-slot0.conf" \
+  -DAEN_NPU_MODEL=<abs>/tflite-micro/tensorflow/lite/micro/models/person_detect.tflite \
+  -DAEN_NPU_MODEL_NAME=person_detect_u85
+```
+
+Set `BUILD` to the build directory for this and all later steps:
+
+```sh
+BUILD=$PWD/examples/aen/aen-inference-energy/build/m55_he-zephyr/build
+# bench script: BUILD=$BENCH_ROOT/build/aen-inference-energy
+```
+
+The real model and the tiny model below share this directory, both with tan and with the bench
+script: it holds the image you built last. Build the one you need right before you flash or run it.
+
+Then flash:
 
 ```sh
 export PATH="$ZEPHYR_SDK_INSTALL_DIR/gnu/arm-zephyr-eabi/bin:$PATH"
 export LG_PLACE=<your-bench-place>       # you must already hold this place's reservation
 export LG_COORDINATOR=<host>:<port>
 export SETOOLS_DIR=<...>/app-release-exec-linux
-A=$PWD/examples/aen/aen-inference-energy
-
-scripts/bench/aen/build.sh "$A" \
-  -DEXTRA_DTC_OVERLAY_FILE="$A/flowd/mram-slot0.overlay" \
-  -DEXTRA_CONF_FILE="$A/flowd/mram-slot0.conf" \
-  -DAEN_NPU_MODEL=<tflite-micro>/tensorflow/lite/micro/models/person_detect.tflite \
-  -DAEN_NPU_MODEL_NAME=person_detect_u85
-
-scripts/bench/aen/flash-jlink-mramxip.sh "$BENCH_ROOT/build/aen-inference-energy"
+scripts/bench/aen/flash-jlink-mramxip.sh "$BUILD"
 ```
 
 **Then let it run undisturbed and read afterwards.** The flash helper ends with a
@@ -101,7 +127,7 @@ qc
 EOF
 bench_jlink_run -device Cortex-M55 -if SWD -speed 4000 -nogui 1 -CommanderScript /tmp/rst.jlink
 sleep 45                                                  # default build runs ~8 s; 45 s is ample
-scripts/bench/aen/reread.sh "$BENCH_ROOT/build/aen-inference-energy" 0x10000
+scripts/bench/aen/reread.sh "$BUILD" 0x10000
 ```
 
 The read size you pass to `reread.sh`/`ram-run.sh` and this app's
@@ -124,8 +150,20 @@ read comes back complete.
 ## Fast iteration — tiny model, Flow C (no MRAM write)
 
 ```sh
-scripts/bench/aen/build.sh "$A"
-scripts/bench/aen/ram-run.sh "$BENCH_ROOT/build/aen-inference-energy" 20000 0x10000
+tan build --project examples/aen/aen-inference-energy \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or build with the bench script:
+
+```sh
+scripts/bench/aen/build.sh "$PWD/examples/aen/aen-inference-energy"
+```
+
+Then run it, with `BUILD` set as above:
+
+```sh
+scripts/bench/aen/ram-run.sh "$BUILD" 20000 0x10000
 ```
 
 Expect `RESULT PASS` or `RESULT FAIL: delta not resolvable` depending on board
@@ -178,7 +216,7 @@ byte-identical while measuring something else):
 | `AEN_ENERGY_EMIT_SAMPLES` | 1 | Set 0 for long windows: energy is integrated in flight, so window length stops being bounded by the console buffer. That build is summary-only and NOT parseable by the host re-integrator. |
 | `AEN_ENERGY_RAIL_ADDR` | auto | Pin a monitor by 7-bit address (e.g. `0x4A`, the EVK's whole +5V rail — SoM + LCD + carrier, not module-isolated) when you know which rail actually carries the workload's current and it does not move measurably. |
 | `AEN_NPU_MODEL` / `AEN_NPU_MODEL_NAME` | tiny_int8 fixture | Swap the model. |
-| `AEN_NPU_VELA_CONFIG` | unset | The Alif proprietary `ensemble_vela.ini` (from `alp-sdk-internal`). Unset still runs on the NPU — this app pins every region to the SRAM AXI port — but the command stream is not the bench-matched one. |
+| `AEN_NPU_VELA_CONFIG` | unset | Absolute path of Alif's `ensemble_vela.ini`; the download command is in [Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples). Unset still runs on the NPU — this app pins every region to the SRAM AXI port — but the command stream is a different one. |
 
 Whole-board cross-check configuration (~17.9 s per phase, one pair -- kept
 under the 26.8 s cycle-counter wrap, above which `span_cycles` is meaningless):

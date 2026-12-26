@@ -55,13 +55,29 @@ core was genuinely Non-Secure and its write to the Secure log window was rejecte
 ## Running (non-destructive — Flow C RAM-run)
 
 The probe is ITCM-linked, so it runs from a J-Link RAM load and never touches
-MRAM (the canonical slot0 image is preserved). Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout.
+MRAM (the canonical slot0 image is preserved).
+
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+tan build --project examples/aen/aen-tz-secure-log-probe \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or build with the bench script:
 
 ```
 scripts/bench/aen/build.sh   $PWD/examples/aen/aen-tz-secure-log-probe
+```
+
+Then run:
+
+```
 export BENCH_PLACE=<your-bench-place>               # your held labgrid-client place
 export AEN_JLINK_RUN=<board-farm>/bin/jlink-run.sh
-scripts/bench/aen/ram-run.sh "$BENCH_ROOT/build/aen-tz-secure-log-probe"
+BUILD=$PWD/examples/aen/aen-tz-secure-log-probe/build/m55_he-zephyr/build
+                                                    # bench script: BUILD=$BENCH_ROOT/build/aen-tz-secure-log-probe
+scripts/bench/aen/ram-run.sh "$BUILD"
 # then read the beacon at 0x02001100 over SWD (see the table above)
 ```
 

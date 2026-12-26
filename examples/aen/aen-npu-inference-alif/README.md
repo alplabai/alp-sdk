@@ -41,7 +41,21 @@ Silicon-only example (board target
 `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`). It needs four modules and the
 Vela toolchain at build time:
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` in place of the AEN801 ones below.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). tan finds the modules and
+`vela` on `PATH`; set the variables in the table below with `-D NAME=VALUE`. For E1M-AEN803, use
+`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# to compile the model with Alif's Vela config, add:
+#   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
+```
+
+Alif publishes `ensemble_vela.ini`; the download command is in
+[Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
+
+Or with `west build`:
 
 ```sh
 west build -p always \
@@ -49,9 +63,8 @@ west build -p always \
   examples/aen/aen-npu-inference-alif \
   -- \
   -DEXTRA_ZEPHYR_MODULES="<alp-sdk>;<hal_alif>;<hal/ethos_u>;<lib/tflite-micro>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-npu-inference-alif/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay \
   -DAEN_NPU_VELA=<venv>/bin/vela \
-  -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/.../ensemble_vela.ini
+  -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
 
 `-D` cache overrides (see `CMakeLists.txt` for defaults):
@@ -59,7 +72,7 @@ west build -p always \
 | Var | Purpose |
 | --- | --- |
 | `AEN_NPU_VELA` | Vela executable (default: `vela` on `PATH`). |
-| `AEN_NPU_VELA_CONFIG` | **Alif-proprietary** `ensemble_vela.ini` — see *Licensing*. |
+| `AEN_NPU_VELA_CONFIG` | Absolute path of Alif's `ensemble_vela.ini` (default: unset). |
 | `AEN_NPU_MODEL` | Input `.tflite` (default: the repo `tiny_int8.tflite` fixture). |
 | `AEN_NPU_ACCEL` / `AEN_NPU_SYSTEM_CONFIG` / `AEN_NPU_MEMORY_MODE` | Vela target (`ethos-u85-256` / `Ethos_U85_SRAM_Only` / `Sram_Only`). |
 
@@ -77,15 +90,34 @@ correct-signature cache hooks from upstream `ethos_u_common.c`
 
 ## Run (bench)
 
-This board has no app UART on USB, so the single `RESULT` line is read from the
-RAM console (`ram_console_buf`) over SWD. Flash via **Flow D** (J-Link direct
-MRAM) or the SETOOLS direct-ATOC path, then read back — see
-`docs/aen-bench-bringup.md` and `scripts/bench/aen/`. Expected:
+You need only the module and a J-Link: build with the RAM console, run the image
+from RAM, and tan reads the text (`ram_console_buf`) over SWD. MRAM is not
+written. From the root of the checkout:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
+tan flash --project examples/aen/aen-npu-inference-alif \
+  --ram --core m55_he --ram-console --wait 5 --confirm --format json
+```
+
+The text is in `ramConsole.text`. Expected:
 
 ```
 ethosu_wait(): Inference finished successfully
 RESULT PASS
 ```
+
+Linux must not be in the board's boot list: this example uses SRAM0, which Linux
+uses too, and `tan flash --ram` (tan 0.9.0 or later) refuses the image as long as
+Linux is in the list, also when Linux is stopped. Flash a boot package without
+Linux, restart the board and try again. See
+[On-chip SRAM belongs to Linux](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-linux).
+
+The other way: without `EXTRA_CONF_FILE`, the same text goes to UART5
+(P3_4 / P3_5, 115200 8N1) and the image has no `ram_console_buf`; for that, boot
+it from MRAM as in [`docs/aen-bench-bringup.md`](../../../docs/aen-bench-bringup.md).
 
 The fixture is an ITCM RAM-run image (≤256 KiB). **Real** models that overflow
 ITCM once Vela'd (e.g. `person_detect`, ~263 KiB) link into the MRAM slot0 boot
@@ -95,7 +127,7 @@ path instead — see the MRAM-resident variant.
 
 - `ethosu_utils/inference_process.{cpp,hpp}` — **Apache-2.0 (Arm)**, vendored
   Tier-2 with the provenance header intact.
-- `ensemble_vela.ini` — **Alif-proprietary**, *not* redistributed by alp-sdk.
-  Obtain it from **alp-sdk-internal** and pass it via `-DAEN_NPU_VELA_CONFIG`.
-  Without it, Vela uses its built-in system-config and the emitted command
-  stream will **not** match the bench-validated E8 runtime.
+- `ensemble_vela.ini` — published by Alif in
+  [`alifsemi/sdk-alif`](https://github.com/alifsemi/sdk-alif). alp-sdk does not
+  copy it; its terms are in that repository. Without it, Vela uses its built-in
+  system-config, which gives a different command stream.

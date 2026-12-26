@@ -25,6 +25,10 @@ that will replace this page with per-release tables is #3205.
   that is about 40 % slower than its own generic C version on the M55. A
   faster routine, 3.1 times the speed of the current one, is submitted
   upstream (picolibc/picolibc#1521); alp-sdk images do not contain it yet.
+  `-O2` M55 images with the FPU on use the SDK's own `memset` instead
+  (table 4).
+- Link-time optimisation (LTO) brings little on this benchmark: 3 of 54 results
+  changed by more than 2 % with GCC and 1 of 54 with Clang (table 5).
 
 ## Hardware
 
@@ -37,7 +41,8 @@ that will replace this page with per-release tables is #3205.
 | Code placement | ITCM, RAM-run (table 1; table 2's app links its M55-HE image into ITCM) or TCM (table 3). No XIP from MRAM in any table |
 
 Each table below names its own toolchain, Zephyr revision and method,
-because the three measurements were taken separately.
+because the measurements were taken separately. The hardware for tables 4 and 5
+is in their setup paragraphs.
 
 ## Table 1: Clang vs GCC on the same C source (#3200)
 
@@ -148,7 +153,13 @@ measured here, 0.601 of GCC's. The issue is reported upstream as
 
 We submitted a faster bulk loop: eight `strd` per 64 bytes, the last one
 post-indexed. It is open for review upstream and is **not** in the Zephyr SDK's
-picolibc, so an alp-sdk image still gets the routine measured above.
+picolibc.
+
+Until it is, `CONFIG_ALP_SDK_FAST_MEMSET` replaces the routine measured above
+with the SDK's own C loop. It is on by default in an `-O2` M55 image with
+`CONFIG_ALP_SDK=y` and `CONFIG_FPU=y` (see
+[board-config-features.md](../board-config-features.md)). Table 4 has its
+timings; it is not one of the versions in the table below.
 
 Measured on an E1M-AEN803 M55-HE (160 MHz configured), Zephyr v4.5.0, GCC
 14.3.0, hard-float ABI, code in ITCM, data in DTCM, instruction and data caches
@@ -166,6 +177,57 @@ separate runs and equal to SysTick:
 Generic C here is picolibc's `memset.c` built with `-O2` for the M55, without
 Helium in the first C column. It is not the prebuilt FPU-off library of table 3,
 so its cycle count differs from the 20549 there. Only the M55-HE was timed.
+
+## Table 4: the SDK's `memset` (`CONFIG_ALP_SDK_FAST_MEMSET`)
+
+**Setup.** `aen-core-microbench` at commit `24f678c8` on an E1M-AEN803 M55-HE,
+Zephyr v4.5.0, `-O2`, `CONFIG_ALP_SDK=y`, `CONFIG_FPU=y`, hard-float ABI, code
+in ITCM, data in DTCM, instruction and data caches on (read back from the
+core's `CCR`). GCC 14.3.0 and Clang 19.1.7. DWT cycles, minimum of 20 runs,
+identical in three separate captures. "picolibc" is the same image with the
+option set to `n`. "Misaligned" is 3 bytes past a 32-byte boundary.
+
+| Fill | GCC, picolibc | GCC, SDK | Clang, picolibc | Clang, SDK |
+|---|---|---|---|---|
+| 64 B aligned | 89 | 65 | 93 | 74 |
+| 64 B misaligned | 111 | 83 | 115 | 85 |
+| 1 KiB aligned | 509 | 201 | 513 | 212 |
+| 1 KiB misaligned | 531 | 233 | 535 | 237 |
+| 64 KiB aligned | 28733 | 9273 | 28737 | 9284 |
+| 64 KiB misaligned | 28755 | 9305 | 28759 | 9309 |
+
+Short fills are timed as 100 calls in a loop, and their cycles per call
+include the loop and call cost. The app measures 12 sizes from 1 to 256 bytes,
+each at offsets 0, 1 and 3 from a 32-byte boundary. Up to 48 bytes the SDK's
+`memset` is 2 to 33 cycles per call faster with either compiler, and at 64, 128
+and 256 bytes 19 to 80 cycles. The one exception is 8 bytes at offset 3, a tie:
+55 cycles for both versions with GCC and 54 with Clang.
+
+GCC with the softfp ABI gave the same `memset` numbers as with hard-float.
+Clang with softfp was not timed. The option adds 220 B of text to this image
+with GCC and 160 B with Clang.
+
+## Table 5: link-time optimisation (#3205)
+
+**Setup.** `aen-core-microbench` at commit `99a06f2f` on an E1M-AEN803 M55-HE,
+Zephyr v4.5.0, `-O2`, FPU off, code in ITCM, data in DTCM. GCC 14.3.0 and
+Clang 19.1.7. DWT cycles, minimum of 20 runs, identical in five separate
+captures; every checksum matched. The LTO rows add `CONFIG_LTO=y` and
+`CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, so they show both options together.
+
+Of 54 results, only these changed by more than 2 %:
+
+| Compiler | Workload | `-O2` | `-O2` + LTO | Change |
+|---|---|---|---|---|
+| GCC | `k_sem` give/take round trip | 2000 | 1903 | -4.8 % |
+| GCC | bitwise CRC-32, 64 KiB | 2818072 | 2752536 | -2.3 % |
+| GCC | empty call (`overhead`) | 11 | 12 | +1 cycle |
+| Clang | `k_sem` give/take round trip | 2098 | 1906 | -9.2 % |
+
+`memcpy` and `memset` do not gain: they come from the toolchain's prebuilt C
+library. The image file shrinks from 29272 to 28136 bytes with GCC and grows
+from 41256 to 41668 bytes with Clang; RAM use does not grow. Compare the image
+file and not `.text`: with LTO, `size` counts read-only data as `.data`.
 
 ## What this means for your build
 
@@ -259,7 +321,7 @@ table 1), and the run used for table 2 is not published as a capture file.
 ## References
 
 - [#3200](https://github.com/alplabai/alp-sdk/issues/3200): build Cortex-M C with LLVM; table 1 and the rollout plan.
-- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; table 2.
+- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; tables 2 and 5.
 - [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
 - [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.

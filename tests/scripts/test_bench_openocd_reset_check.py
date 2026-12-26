@@ -370,7 +370,7 @@ def test_script_no_longer_writes_sysresetreq_and_names_the_mask_registers() -> N
 
 # --- whole script against a fake openocd -------------------------------------
 
-def _fake_tree(tmp_path: Path, mode: str) -> tuple[Path, dict[str, str]]:
+def _fake_tree(tmp_path: Path, mode: str, extra: str = "") -> tuple[Path, dict[str, str]]:
     bench = tmp_path / "bench"
     bench.mkdir()
     for src in (ENV, OPENOCD_RAM_RUN):
@@ -388,6 +388,7 @@ def _fake_tree(tmp_path: Path, mode: str) -> tuple[Path, dict[str, str]]:
         "refuse": f'echo "{_readback(FORCED_HF).strip()}"\n'
                   'echo "alp-core-check: REFUSE attempt 1: sticky, cannot clear by running on: IPSR=3"\nexit 1\n',
         "pass": f'echo "{clean}"\necho "alp-core-check: PASS attempt=1"\n'
+                'echo "alp-wdt: PASS ctrl=0x00000000 load=0xF15A3C2D dhcsr=0x00130003"\n'
                 'echo "64 bytes written at address 0x00000000"\n'
                 f'echo "{_postload().strip()}"\necho "alp-core-check: PASS post-load"\nexit 0\n',
         "unstable": f'echo "{clean}"\necho "alp-core-check: PASS attempt=1"\n'
@@ -404,7 +405,7 @@ def _fake_tree(tmp_path: Path, mode: str) -> tuple[Path, dict[str, str]]:
         'case "$*" in\n'
         '  *alp_core_check*) ;;\n'
         '  *) echo "Info : SWD DPIDR 0x4c013477"; exit 0 ;;\n'
-        "esac\n" + tails[mode],
+        "esac\n" + "".join(f'echo "{ln}"\n' for ln in extra.splitlines()) + tails[mode],
         encoding="utf-8",
     )
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -416,12 +417,13 @@ def _fake_tree(tmp_path: Path, mode: str) -> tuple[Path, dict[str, str]]:
     return build, env | {"_CFG": cfg.as_posix(), "_FAKEBIN": fakebin.as_posix(), "_BENCH": bench.as_posix()}
 
 
-def _run_script(tmp_path: Path, mode: str) -> subprocess.CompletedProcess[str]:
-    build, env = _fake_tree(tmp_path, mode)
+def _run_script(tmp_path: Path, mode: str, option: str = "", extra: str = "") -> subprocess.CompletedProcess[str]:
+    """`extra` is more transcript text for the fake openocd's main session."""
+    build, env = _fake_tree(tmp_path, mode, extra)
     cmd = (
         # cd + pwd, not the raw path: a Windows "C:/..." breaks PATH's colons.
         f'PATH="$(cd "{env["_FAKEBIN"]}" && pwd):$PATH"; export PATH; '
-        f'bash "{env["_BENCH"]}/openocd-ram-run.sh" "{build.as_posix()}" he "{env["_CFG"]}"'
+        f'bash "{env["_BENCH"]}/openocd-ram-run.sh" {option} "{build.as_posix()}" he "{env["_CFG"]}"'
     )
     return subprocess.run(
         ["bash", "-c", cmd], env=env, capture_output=True,
@@ -489,3 +491,115 @@ def test_script_orders_gate_clears_load_and_post_load_check(tmp_path: Path) -> N
     ]
     assert order == sorted(order), order
     assert not any(a.startswith("mww 0xE000ED0C") for a in argv), "no SYSRESETREQ write"
+    assert not any("debug_off" in a for a in argv), "debug stays on unless --debug-off is given"
+
+
+# --- --debug-off (alp-sdk#3273) ----------------------------------------------
+
+DEBUG_IS_OFF = 0x01010000  # S_REGRDY and S_RETIRE_ST only
+
+
+def _debug_off_lines(hp: int = DEBUG_IS_OFF, he: int = DEBUG_IS_OFF) -> str:
+    return (f"alp-debug-off: core=M55-HE dhcsr=0x{he:08X}\n"
+            f"alp-debug-off: core=M55-HP dhcsr=0x{hp:08X}\n")
+
+
+def _run_debug_off_tcl(tmp_path: Path, core: str, dhcsr: dict[str, int | None]) -> list[str]:
+    """Run alp_debug_off under tclsh. `dhcsr` is what each core reads back
+    after the write; None makes its accesses fail."""
+    gen = subprocess.run(
+        ["bash", "-c", "unset LG_PLACE LG_COORDINATOR LG_SWD_PATH; source ./bench-env.sh >/dev/null 2>&1; "
+         f"bench_openocd_debug_off_tcl {core}"],
+        cwd=BENCH, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert gen.returncode == 0, gen.stderr
+    assert "FAILED" not in gen.stdout, "the grepped token must not be in the -c text"
+    (tmp_path / "off.tcl").write_text(gen.stdout, encoding="utf-8")
+    vals = " ".join(f"{t} {'ERR' if v is None else format(v, '08x')}" for t, v in dhcsr.items())
+    driver = tmp_path / "driver.tcl"
+    driver.write_text(
+        f"array set S {{{vals}}}\n"
+        "set CUR none\n"
+        "proc echo {s} { puts $s }\n"
+        'proc shutdown {args} { puts "SHUTDOWN $args" }\n'
+        'proc poll {v} { puts "POLL $v" }\n'
+        "proc targets {t} { global CUR; set CUR $t }\n"
+        'proc alif.m55hp {c} { puts "HP $c" }\n'
+        'proc alif.m55he {c} { puts "HE $c" }\n'
+        'proc mww {a v} { global CUR S; puts "MWW $CUR $a $v"; if {$S($CUR) eq "ERR"} { error "no access" } }\n'
+        'proc mdw {a} { global CUR S; return "[string tolower $a]: $S($CUR) " }\n'
+        "source [lindex $argv 0]\n"
+        'puts "RC [catch {alp_debug_off}]"\n',
+        encoding="utf-8",
+    )
+    res = subprocess.run(
+        ["tclsh", str(driver), str(tmp_path / "off.tcl")],
+        capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert res.returncode == 0, res.stderr
+    return res.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("core", "order"),
+    [
+        ("he", ["MWW alif.m55he 0xE000EDF0 0xA05F0000", "alp-debug-off: core=M55-HE dhcsr=0x01010000",
+                "MWW alif.m55hp 0xE000EDF0 0xA05F0000", "alp-debug-off: core=M55-HP dhcsr=0x01010000"]),
+        # An HP session has not examined the HE yet.
+        ("hp", ["MWW alif.m55hp 0xE000EDF0 0xA05F0000", "alp-debug-off: core=M55-HP dhcsr=0x01010000",
+                "HE arp_examine",
+                "MWW alif.m55he 0xE000EDF0 0xA05F0000", "alp-debug-off: core=M55-HE dhcsr=0x01010000"]),
+    ],
+)
+@_NEEDS_BASH
+@_NEEDS_TCLSH
+def test_debug_off_tcl_covers_both_cores_the_loaded_one_first(tmp_path: Path, core: str, order: list[str]) -> None:
+    out = _run_debug_off_tcl(tmp_path, core, {"alif.m55hp": DEBUG_IS_OFF, "alif.m55he": DEBUG_IS_OFF})
+    assert out == ["POLL off", *order, "RC 0"]
+
+
+@pytest.mark.parametrize("bad", [0x01010001, 0x01030000, None])
+@pytest.mark.parametrize("target", ["alif.m55hp", "alif.m55he"])
+@_NEEDS_BASH
+@_NEEDS_TCLSH
+def test_debug_off_tcl_fails_if_either_core_is_still_in_debug(tmp_path: Path, target: str, bad: int | None) -> None:
+    state: dict[str, int | None] = {"alif.m55hp": DEBUG_IS_OFF, "alif.m55he": DEBUG_IS_OFF}
+    state[target] = bad
+    out = _run_debug_off_tcl(tmp_path, "he", state)
+    assert sum(ln.startswith("MWW ") for ln in out) == 2, "one bad core must not keep the other in debug"
+    assert any(ln.startswith("alp-debug-off: FAILED ") and target[-2:].upper() in ln for ln in out), out
+    assert out[-2:] == ["SHUTDOWN error", "RC 1"]
+
+
+@_NEEDS_BASH
+def test_script_debug_off_runs_between_resume_and_shutdown(tmp_path: Path) -> None:
+    res = _run_script(tmp_path, "pass", "--debug-off", _debug_off_lines())
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "debug is off on both M55 cores" in res.stderr
+    argv = (tmp_path / "argv.log").read_text(encoding="utf-8").splitlines()
+    assert argv.index("resume") < argv.index("alp_debug_off") < argv.index("shutdown")
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "",
+        "alp-debug-off: core=M55-HE dhcsr=0x01010000\n",  # nothing from the HP
+        _debug_off_lines(hp=0x01010001),
+        _debug_off_lines(he=0x01030000),
+        _debug_off_lines(he=0x01010001) + "alp-debug-off: FAILED M55-HE: C_DEBUGEN or S_HALT still set\n",
+    ],
+)
+@_NEEDS_BASH
+def test_script_exits_7_when_debug_is_not_off(tmp_path: Path, lines: str) -> None:
+    res = _run_script(tmp_path, "pass", "--debug-off", lines)
+    assert res.returncode == 7, res.stdout + res.stderr
+    assert "debug is NOT off" in res.stderr
+
+
+@_NEEDS_BASH
+def test_script_refuses_an_unknown_option(tmp_path: Path) -> None:
+    res = _run_script(tmp_path, "pass", "--debug-of")
+    assert res.returncode == 1
+    assert "unknown option" in res.stderr and "[--debug-off]" in res.stderr
+    assert not (tmp_path / "argv.log").exists(), "the probe must not be touched"

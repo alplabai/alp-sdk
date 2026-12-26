@@ -103,14 +103,14 @@ It does **not** prove:
 | `<alp/i3c.h>`                     | `tests/zephyr/conformance/` only (no `tests/unit/i3c_registry/`) + `examples/aen/aen-i3c-regcheck/` — no portable `examples/peripheral-io/` sibling yet, and the regcheck is not observable under a Flow C RAM-run (#935) | AEN bench                     |
 | `<alp/audio.h>` (Zephyr)          | `tests/zephyr/audio/` + `examples/audio/audio-loopback/`                                                                     | AEN bench                     |
 | `<alp/audio.h>` (Yocto, ALSA)     | `tests/yocto/audio_alsa.c` — 11 failure paths                                                                          | Yocto bench                           |
-| `<alp/iot.h>` — MQTT cleartext    | `tests/yocto/iot_mqtt.c` (parse + open) + `tests/zephyr/iot/`                                                          | Yocto bench + AEN bench       |
+| `<alp/iot.h>` — MQTT cleartext    | `tests/yocto/iot_mqtt.c` (parse + open + message size) + `tests/zephyr/iot/` + `tests/zephyr/mqtt_peer_length/`         | Yocto bench + AEN bench       |
 | `<alp/iot.h>` — MQTT TLS          | `tests/yocto/iot_mqtt.c` (5 TLS tests: default / pinned-CA / missing-CA / insecure / default-port-8883)                | Yocto bench                           |
 | `<alp/security.h>` (Zephyr)       | `tests/zephyr/security/`                                                                                               | AEN bench                     |
 | `<alp/security.h>` (Yocto, OpenSSL) | `tests/yocto/security_openssl.c` — 16 tests: SHA-256 NIST `"abc"` KAT, SHA-384/512 length, AEAD round-trip, tag-mismatch, key-length / NULL refusals, TRNG fill | meta-alp-sdk image build (flips ✅)      |
 | `<alp/ble.h>`                     | `tests/zephyr/ble/`                                                                                                    | AEN bench                     |
 | `<alp/mproc.h>` — shmem/mbox/hwsem | `tests/zephyr/mproc/` (`smoke` scenario)                                                                              | AEN bench                     |
 | `<alp/mproc.h>` — IPC framing     | `tests/zephyr/mproc/` (`nanopb_framing` scenario, 9 ZTESTs)                                                            | AEN bench                     |
-| `<alp/inference.h>`               | `tests/zephyr/inference/` + `tests/yocto/inference_dispatcher.c`                                                       | AEN bench + Yocto bench       |
+| `<alp/inference.h>`               | `tests/zephyr/inference/` + `tests/zephyr/inference_marker/` + `tests/yocto/inference_dispatcher.c`                    | AEN bench + Yocto bench       |
 | `<alp/usb.h>`                     | `tests/zephyr/usb/`                                                                                                    | AEN bench                     |
 | `<alp/hw_info.h>`                 | `tests/zephyr/hw_info/`                                                                                                | AEN bench + production-test bench |
 | `<alp/display.h>` / `<alp/gui.h>` / `<alp/camera.h>` / `<alp/storage.h>` | compile-only via `tests/smoke.c` + headers-include test                                              | (real impls pending)                  |

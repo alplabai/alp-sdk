@@ -105,3 +105,31 @@ ZTEST(alp_dsp_registry, test_backend_count_for_dsp)
      * inventory change. */
 	zassert_equal(alp_backend_count("dsp"), 1u);
 }
+
+/* ---------- Pool size ------------------------------------------------ */
+
+ZTEST(alp_dsp_registry, test_pool_size_follows_kconfig)
+{
+	/* testcase.yaml runs this with the default of 2 and with 3 (#3266). */
+	const alp_dsp_stage_t stage = {
+		.kind  = ALP_DSP_STAGE_FFT,
+		.u.fft = { .n_points = 64, .output_format = ALP_DSP_FFT_OUTPUT_MAGNITUDE },
+	};
+	alp_dsp_chain_t *h[CONFIG_ALP_SDK_MAX_DSP_HANDLES];
+
+	for (size_t i = 0; i < ARRAY_SIZE(h); i++) {
+		h[i] = alp_dsp_chain_open(&stage, 1);
+	}
+	alp_dsp_chain_t *extra     = alp_dsp_chain_open(&stage, 1);
+	alp_status_t     extra_err = alp_last_error();
+
+	for (size_t i = 0; i < ARRAY_SIZE(h); i++) {
+		alp_dsp_chain_close(h[i]);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(h); i++) {
+		zassert_not_null(h[i], "handle %u did not open", (unsigned int)i);
+	}
+	zassert_is_null(extra, "the pool is larger than its Kconfig size");
+	zassert_equal(extra_err, ALP_ERR_NOMEM);
+}

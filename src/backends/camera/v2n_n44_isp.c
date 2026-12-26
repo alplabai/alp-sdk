@@ -117,14 +117,6 @@ LOG_MODULE_REGISTER(alp_camera_v2n_n44_isp, CONFIG_LOG_DEFAULT_LEVEL);
 #include "alp_slot_claim.h"
 #include "alp_sliced_wait.h"
 
-#ifndef CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT
-#define CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT 2
-#endif
-
-#ifndef CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
-#define CONFIG_ALP_SDK_MAX_CAMERA_HANDLES 2
-#endif
-
 #define ALP_V2N_CAM_DEV_OR_NULL(idx) \
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_ALIAS(_CONCAT(alp_camera, idx)), okay), \
 	            (DEVICE_DT_GET(DT_ALIAS(_CONCAT(alp_camera, idx)))), \

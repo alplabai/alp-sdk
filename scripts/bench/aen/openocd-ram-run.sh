@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
-# scripts/bench/aen/openocd-ram-run.sh <build-dir> [core] [openocd_cfg]
+# scripts/bench/aen/openocd-ram-run.sh [--debug-off] <build-dir> [core] [openocd_cfg]
+#
+# --debug-off (default: off, alp-sdk#3273): after `resume`, switch debug off on
+# BOTH M55 cores (DHCSR 0xE000EDF0 = 0xA05F0000) and check it. OpenOCD 0.12.0
+# sets C_DEBUGEN when it examines a core and never clears it, so without this
+# option the image always runs with debug enabled. Two side effects: a core that
+# an earlier session left halted starts to run, and with core=hp the HE is
+# examined too, which fails if the HE has no power. Exit 7 if either core still
+# reads C_DEBUGEN (bit 0) or S_HALT (bit 17) set, or cannot be read.
 #
 # Cross-platform scope: Linux-side bench helper (drives OpenOCD against the
 # board-farm's shared SWD config). Runs under WSL2 on Windows. See
@@ -124,23 +132,51 @@
 #   alp-core-check: PASS post-load
 # and then ">>> openocd-ram-run (<core>): core state verified before load: ...".
 #
+# WATCHDOG (alp-sdk#3293): the watchdog of the selected core is switched off
+# after the core check and proven off before load_image; it stays off until the
+# new image starts it. NOT covered: the other M55 and the A32 keep running, and
+# so do their watchdogs.
+#
 # Exit codes: 0 loaded and resumed; 1 usage / bad image / temp file; 2
 # OpenOCD config or USB path unset (bench_require_openocd); 4 DPIDR preflight
 # failed; 6 core state not clean, image NOT loaded; 7 image WAS loaded but the
-# run cannot be trusted -- either the post-load re-check failed (NOT resumed)
-# or OpenOCD exited 0 but the readback is missing or inconsistent (resumed);
+# run cannot be trusted -- the post-load re-check failed (NOT resumed), or
+# OpenOCD exited 0 but the readback is missing or inconsistent (resumed), or
+# --debug-off did not switch debug off (resumed);
+# 14 the watchdog of the old program was not proven off before load_image
+# (alp-sdk#3293; the message says whether the image was loaded);
 # any other non-zero is OpenOCD's own exit code (transcript path printed).
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/bench-env.sh"
 
-BD="$1"
-CORE="${2:-hp}"
-CFG="${3:-$AEN_OPENOCD_CFG}"
+usage() {
+	echo "usage: openocd-ram-run.sh [--debug-off] <build-dir> [core: hp(default)|he] [openocd_cfg]" >&2
+	echo "  --debug-off  after resume, switch debug (DHCSR.C_DEBUGEN) off on both M55 cores" >&2
+}
+
+DEBUG_OFF=0
+ARGS=()
+for _arg in "$@"; do
+	case "$_arg" in
+		--debug-off) DEBUG_OFF=1 ;;
+		-*)
+			echo "openocd-ram-run: unknown option '$_arg'" >&2
+			usage
+			exit 1
+			;;
+		*) ARGS+=("$_arg") ;;
+	esac
+done
+unset _arg
+
+BD="${ARGS[0]:-}"
+CORE="${ARGS[1]:-hp}"
+CFG="${ARGS[2]:-$AEN_OPENOCD_CFG}"
 
 if [ -z "$BD" ]; then
-	echo "usage: openocd-ram-run.sh <build-dir> [core: hp(default)|he] [openocd_cfg]" >&2
+	usage
 	exit 1
 fi
 case "$CORE" in
@@ -270,6 +306,13 @@ bench_jlink_assert_aen_dpidr "$PREFLIGHT_OUT" "openocd-ram-run preflight ($NAMEF
 # is exactly when the operator needs the file left behind to read.
 rm -f "$PREFLIGHT_OUT"
 
+# --debug-off: runs between `resume` and `shutdown`. A failure ends OpenOCD
+# with an error; the image is running by then.
+DEBUG_OFF_CMDS=()
+if [ "$DEBUG_OFF" -eq 1 ]; then
+	DEBUG_OFF_CMDS=(-c "$(bench_openocd_debug_off_tcl "$CORE")" -c "alp_debug_off")
+fi
+
 # One command per -c, NOT one semicolon-joined string on a single -c: OpenOCD
 # suppresses its own command_print output (the "NNN bytes written at address
 # ..." line from load_image, and the register echoes from `reg`) when a whole
@@ -299,6 +342,10 @@ CMDS=(
 	# `shutdown error`, so no command below this line runs.
 	-c "$(bench_openocd_core_check_tcl)"
 	-c "alp_core_check"
+	# The old program's watchdog off (alp-sdk#3293), before anything else changes.
+	# It also clears a pending NMI, which the 0x0A000000 below does not.
+	-c "$(bench_openocd_wdt_tcl)"
+	-c "alp_wdt_off"
 	# Passed: the core is halted in Thread mode with nothing active. Clear the
 	# resident app's leftover core-level state before loading. SysTick off
 	# (SYST_CSR), every NVIC enable and pending, PendSV/SysTick pending
@@ -310,7 +357,9 @@ CMDS=(
 	-c "mww 0xE000ED04 0x0A000000"
 	-c "mww 0xE000ED94 0x00000000"
 	-c "mww 0xE000ED08 0x00000000"
+	-c "alp_wdt_check"
 	-c "load_image $BIN 0x0 bin"
+	-c "alp_wdt_after"
 	-c "reg msplim_s 0x00000000"
 	-c "reg msplim_ns 0x00000000"
 	# The PROCESS stack limits must be cleared too, and for a long time they
@@ -369,6 +418,7 @@ CMDS=(
 	# stops OpenOCD here with the image loaded but NOT resumed (exit 7).
 	-c "alp_core_postload_check"
 	-c "resume"
+	"${DEBUG_OFF_CMDS[@]}"
 	-c "shutdown"
 )
 
@@ -392,9 +442,18 @@ if grep -q 'alp-core-check: REFUSE ' "$RUN_OUT"; then
 	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" refused || true
 	exit "$AEN_CORE_CHECK_EXIT"
 fi
+# A watchdog proc refused in-session: nothing was loaded. Exit 14.
+if grep -aq '^alp-wdt: REFUSE ' "$RUN_OUT"; then
+	bench_openocd_wdt_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+fi
 # alp_core_postload_check stopped it: loaded, NOT resumed. Exit 7.
 if grep -q 'alp-core-check: UNSTABLE ' "$RUN_OUT"; then
 	bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" unstable || true
+	exit "$AEN_CORE_CHECK_LOADED_EXIT"
+fi
+# alp_debug_off stopped it: loaded and resumed, debug still on. Exit 7.
+if [ "$DEBUG_OFF" -eq 1 ] && grep -q 'alp-debug-off: FAILED ' "$RUN_OUT"; then
+	bench_openocd_debug_off_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || true
 	exit "$AEN_CORE_CHECK_LOADED_EXIT"
 fi
 if [ "$OCD_RC" -ne 0 ]; then
@@ -406,4 +465,8 @@ fi
 # readback means the run is not trustworthy -- exit 7, not 6, because the
 # image did run.
 bench_openocd_core_check_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" loaded || exit $?
+bench_openocd_wdt_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+if [ "$DEBUG_OFF" -eq 1 ]; then
+	bench_openocd_debug_off_verdict "$RUN_OUT" "openocd-ram-run ($NAMEFMT)" || exit $?
+fi
 rm -f "$RUN_OUT"

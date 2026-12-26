@@ -129,7 +129,7 @@ def _validate_generated(board_yaml: Path, validator: jsonschema.Draft202012Valid
     try:
         plan_json = emit_build_plan(
             load_board_yaml(board_yaml), board_yaml=board_yaml,
-            build_root=REPO / "build")
+            build_root=Path("build"))
     except OrchestratorError as e:
         print(f"FAIL {board_yaml}: {e}")
         return 1

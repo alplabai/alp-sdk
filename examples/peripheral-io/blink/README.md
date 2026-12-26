@@ -74,12 +74,10 @@ tan flash
 see [`docs/getting-started.md`](../../../docs/getting-started.md)).
 The **first run bootstraps automatically** (fetches its own pinned
 tool state); after that it validates `board.yaml`, generates the
-build config, and delegates to `west build`.  You still need a
-**Zephyr SDK toolchain** on `PATH` / `ZEPHYR_SDK_INSTALL_DIR` for a
-real-silicon build -- if `tan build` fails looking for it, that's
-this exact gap (tracked as
-[tan-cli#160](https://github.com/alplabai/tan-cli/issues/160)); run
-`tan doctor` to confirm what's missing before re-running.
+build config, and delegates to `west build`.  A real-silicon
+build also needs the **Zephyr SDK toolchain**, which `tan bootstrap`
+installs.  If `tan build` cannot find it, run `tan doctor` to see what is
+missing.
 
 To target a different SoM / board, edit `board.yaml` -- nothing else
 needs to change. For example, this app already ships an E1M-AEN803

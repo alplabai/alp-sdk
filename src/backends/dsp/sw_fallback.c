@@ -17,9 +17,9 @@
  * convolution, DF1 biquad loop, radix-2 FFT and sqrtf magnitudes.
  *
  * @par Cost: ROM varies with CMSIS-DSP linkage (8-30 KB).  RAM =
- *      sizeof(struct dsp_be) per backend slot = ~17 KB worst case
- *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 2 floats scratch
- *      + one window-sample buffer); two pool slots = ~34 KB static.
+ *      sizeof(struct dsp_be) per backend slot = ~19 KB worst case
+ *      (per-stage state + ALP_DSP_MAX_FFT_POINTS * 3 floats scratch
+ *      + one window-sample buffer); two pool slots = ~38 KB static.
  *      Helium builds with CMSIS-DSP add the biquad kernel's 1 KB
  *      rearranged-coefficient table to every stage slot (about +5.4 KB
  *      across the pool); the FIR's extra 32-float Helium scratch block
@@ -170,12 +170,8 @@ struct dsp_be {
 	bool  in_use;
 };
 
-/* Static backend-data pool.  Same shape + size as the legacy
- * ALP_DSP_CHAIN_POOL_SIZE = 2; the dispatcher's pool is independent
- * but defaults to the same count so the worst-case footprint is
- * unchanged from the v0.3 build. */
-#define DSP_BE_POOL_SIZE 2u
-static struct dsp_be g_be_pool[DSP_BE_POOL_SIZE];
+/* Static backend-data pool, one slot per dispatcher handle. */
+static struct dsp_be g_be_pool[CONFIG_ALP_SDK_MAX_DSP_HANDLES];
 
 /* issue #1115: this used to be a plain `if (!in_use) return &slot;` scan
  * that returned a pointer WITHOUT claiming it -- in_use was only set
@@ -190,7 +186,7 @@ static struct dsp_be g_be_pool[DSP_BE_POOL_SIZE];
  * again until it is released. */
 static struct dsp_be *acquire_be_slot(void)
 {
-	for (size_t i = 0u; i < DSP_BE_POOL_SIZE; i++) {
+	for (size_t i = 0u; i < (size_t)CONFIG_ALP_SDK_MAX_DSP_HANDLES; i++) {
 		if (alp_slot_try_claim(&g_be_pool[i].in_use)) {
 			return &g_be_pool[i];
 		}

@@ -94,6 +94,12 @@ for ln in lines:
         print("Cortex-M55 identified.")
     elif p[0] == "h":
         print("PC = 08001234, CycleCnt = 0")
+    elif p[0] == "verifybin":
+        print("Verify successful.")
+    elif p[0] == "mem32" and p[1] == "0xE000EDF0":
+        print("E000EDF0 = 00130003 ")
+    elif p[0] == "mem32" and p[1] == "0x40100000":
+        print("40100000 = F15A3C2D F15A3C2D 00000000 ")
     elif p[0] == "mem32":
         print("%08X = 11111111 22222222 33333333 44444444" % int(p[1], 0))
     elif p[0] == "RSetType":

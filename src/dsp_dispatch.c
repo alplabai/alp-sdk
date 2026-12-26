@@ -21,7 +21,7 @@
  * backend without change.
  *
  * Pool default: 2 chains (CONFIG_ALP_SDK_MAX_DSP_HANDLES).  Bumping
- * the cap costs ~9 KB per slot (FFT scratch + window samples +
+ * the cap costs ~19 KB per slot (FFT scratch + window samples +
  * per-stage state) so apps that need more should size the Kconfig
  * deliberately.
  *
@@ -69,10 +69,6 @@ ALP_BACKEND_DEFINE_CLASS(dsp);
 ALP_BACKEND_ANCHOR(dsp);
 
 #include "alp_z_last_error.h"
-
-#ifndef CONFIG_ALP_SDK_MAX_DSP_HANDLES
-#define CONFIG_ALP_SDK_MAX_DSP_HANDLES 2
-#endif
 
 static struct alp_dsp_chain _pool[CONFIG_ALP_SDK_MAX_DSP_HANDLES];
 

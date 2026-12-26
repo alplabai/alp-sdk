@@ -36,24 +36,33 @@ for what to build.
 
 ## Build (one image per camera shield)
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The bench result below was taken on an E1M-AEN803, so
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The bench result below was taken on an E1M-AEN803, so
 the M55-HE build for that SoM is `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`;
 the command below shows the AEN801 target.
+
+```bash
+tan build --project examples/aen/aen-camera-firstlight \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D SHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_1"   # OV5647, RAW10 640x480
+
+# M55-HP instead of M55-HE (E8), or the E4 (compile-only):
+#   --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+#   --board alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp
+
+# ... or:
+#   -D SHIELD="e1m_evk_rpi_csi innomaker_cam_ov9281"            # OV9281, GREY8 640x400
+#   -D SHIELD="e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" # IMX296, RAW10 1456x1088
+#   -D SHIELD="e1m_evk_rpi_csi innomaker_cam_imx335"            # IMX335, RAW10 1296x972 (2x2-binned)
+```
+
+Or with `west build`:
 
 ```bash
 ZEPHYR_BASE=<zephyr> west build \
   -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-camera-firstlight -- \
   "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-  -DSHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_1"   # OV5647, RAW10 640x480
-
-# M55-HP instead of M55-HE (E8), or the E4 (compile-only):
-#   -b alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
-#   -b alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp
-
-# ... or:
-  -DSHIELD="e1m_evk_rpi_csi innomaker_cam_ov9281"            # OV9281, GREY8 640x400
-  -DSHIELD="e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" # IMX296, RAW10 1456x1088
-  -DSHIELD="e1m_evk_rpi_csi innomaker_cam_imx335"            # IMX335, RAW10 1296x972 (2x2-binned)
+  -DSHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_1"
+# the other targets (`-b`) and shields (`-DSHIELD=`) are the same as above
 ```
 
 Which shield is stacked selects the capture format at **compile time**: exactly

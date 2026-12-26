@@ -164,6 +164,11 @@
       }
     },
 
+    "linux_phys_addr_bits": {
+      "type": "integer",
+      "enum": [32, 64],
+      "description": "Address width of the Linux kernel that runs on this SoC's Cortex-A cluster, as its base device tree expresses it: 32 when the root node uses `#address-cells = <1>` and `#size-cells = <1>`, 64 when it uses two cells for each. The generated `reserved-memory` fragment (`--emit dts-reservations`) uses the same cell counts, because Linux ignores a `/reserved-memory` node whose counts differ from the root node's. Declare it on every SoC with a Cortex-A cluster; omit it on a SoC without one. The emitter uses two cells when it is absent."
+    },
     "soc_ram_kb":  {
       "type": "integer",
       "description": "Maximum on-die SRAM in KB across all variants. Per-variant overrides go into variants[].sram_kb."
@@ -450,8 +455,9 @@
           "type": "object",
           "required": ["base", "size", "counting_clock_hz"],
           "additionalProperties": false,
-          "description": "The watchdog this core owns and can reach as a memory-mapped block (e.g. the RZ/V2N WDT0 'WDT for CM33'). Consumed by `--emit zephyr-board` to emit the core's watchdog devicetree node + the `alp-wdt0` alias; omit for cores whose watchdog the SoC devicetree already declares or that own none.",
+          "description": "The watchdog this core owns and can reach as a memory-mapped block (e.g. the RZ/V2N WDT0 'WDT for CM33', or the Alif Ensemble M55's own watchdog). Optional: an absent block means \"not known\", never \"this core has no watchdog\". Read by `--emit zephyr-board` for RZ/V2N (watchdog devicetree node + `alp-wdt0` alias), and by tools that must stop the watchdog a running program armed (tan-cli#1754).",
           "properties": {
+            "type": { "type": "string", "enum": ["arm-cmsdk-apb"], "description": "Register layout of the block. \"arm-cmsdk-apb\" is the Arm CMSDK APB watchdog (devicetree compatible \"arm,cmsdk-watchdog\"), whose registers Arm documents publicly. Absent means the layout is not stated here: a tool must not assume one." },
             "base": { "type": "string", "pattern": "^0x[0-9a-f]+$", "description": "Register window base address as seen by this core, lowercase 0x-prefixed hex." },
             "size": { "type": "string", "pattern": "^0x[0-9a-f]+$", "description": "Register window size in bytes, lowercase 0x-prefixed hex." },
             "counting_clock_hz": { "type": "integer", "minimum": 1, "description": "Frequency in Hz of the clock that drives the watchdog's down-counter, BEFORE the watchdog's own divider (RZ/V2N: WDT_0_clk_loco from the 24 MHz main oscillator, hardware manual Table 4.4-2)." }

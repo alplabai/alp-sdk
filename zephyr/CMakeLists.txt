@@ -210,6 +210,31 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_FAST_MEMCPY
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memcpy.c
 )
 
+# Doubleword memset() override for -O2 Cortex-M55 images with the FPU on,
+# hard-float or softfp ABI (issue #3205).
+if(CONFIG_ALP_SDK_FAST_MEMSET)
+    set(_alp_fast_memset_source ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memset.c)
+    zephyr_library_sources(${_alp_fast_memset_source})
+    # memset() runs before the FPU/MVE, the stack canary and thread-local
+    # storage are set up, so it may use none of them, and it must never store
+    # to an unaligned address.  No LTO: the compiler creates memset() calls
+    # after LTO has already decided which symbols to keep.
+    # tests/scripts/test_fast_memset_build_guard.py compiles with the same
+    # flags; change them together.
+    if(COMPILER STREQUAL "clang")
+        set(_alp_fast_memset_no_fp -mno-implicit-float)
+    else()
+        set(_alp_fast_memset_no_fp -mgeneral-regs-only)
+    endif()
+    set_property(SOURCE ${_alp_fast_memset_source} APPEND PROPERTY COMPILE_OPTIONS
+        ${_alp_fast_memset_no_fp}
+        -mno-unaligned-access
+        -fomit-frame-pointer
+        -fno-stack-protector
+        -fno-lto
+    )
+endif()
+
 # JPEG software baseline fallback (Task 2): portable TooJpeg-derived
 # encoder, silicon_ref="*" priority 50 -- outranks the NOT_IMPLEMENTED
 # stub above on every board.  Default y (see zephyr/kconfigs/jpeg.kconfig)
@@ -439,6 +464,25 @@ zephyr_library_sources_ifdef(CONFIG_MBOX_ALIF_MHUV2
 # zephyr/dts/bindings/entropy/alif,se-trng.yaml.
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alif_se.c)
+
+# Alif Ensemble whole-chip restart request to the Secure Enclave, usable in an
+# NMI (#3273) -- Tier 1.5 glue over hal_alif's protocol headers + ipm_arm_mhuv2.c.
+# The watchdog and sys_reboot() use it, each with its own option.
+if(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET OR CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    zephyr_library_sources(
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+endif()
+zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_sys_reboot.c)
+if((CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
+   AND CONFIG_REBOOT AND NOT CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    message(WARNING "sys_reboot() hangs the core in this build, because "
+        "CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT is off. It needs the Secure Enclave "
+        "services (CONFIG_HAS_ALIF_SE_SERVICES) and the main RAM in DTCM (chosen "
+        "zephyr,sram). Ignore this if the program never calls sys_reboot() or has "
+        "its own sys_arch_reboot(). CONFIG_RUNTIME_NMI, which the watchdog needs, "
+        "also switches CONFIG_REBOOT on. See alp-sdk#3273.")
+endif()
 
 # GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
 # the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.
@@ -1273,7 +1317,7 @@ endif()
 # Dispatcher + sw_fallback ship unconditionally -- they ARE the
 # production code on every SoC.  CONFIG_ALP_SDK_DSP is the opt-in
 # feature gate; when off, neither file is linked so the static
-# cost (~17 KB pool slot) is paid only by apps that use the chain
+# cost (~19 KB per pool slot) is paid only by apps that use the chain
 # API.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_DSP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/dsp_dispatch.c

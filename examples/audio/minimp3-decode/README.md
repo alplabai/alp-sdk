@@ -6,8 +6,14 @@ prints the sample count + RMS of the decoded audio. Pure compute --
 no I2S/codec hardware required, so this builds and runs identically
 on `native_sim` and real silicon.
 
-**[UNTESTED]** -- native_sim build+run verified locally (see
-"Verified" below); no on-silicon / HIL bench validation yet.
+Runs on `native_sim` (see "Verified" below) and on the M55-HE of an
+E1M-AEN803, built with GCC and with Clang. The M55-HP that `board.yaml`
+selects has only been built, not run.
+
+The decoder needs a large stack: `main()` and `mp3dec_decode_frame()` use
+about 28 KB together, so `prj.conf` sets `CONFIG_MAIN_STACK_SIZE=32768`.
+Do the same in your own app, or run the decoder in a thread with such a
+stack.
 
 ## What this shows
 

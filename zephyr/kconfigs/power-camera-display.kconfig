@@ -28,11 +28,18 @@ config ALP_SDK_DSP
 	  AEN once the wave-2 bridge stabilises) pre-empt the
 	  sw_fallback transparently when registered at higher priority.
 
-	  Static cost: ~30 KB for the chain pool (two concurrent
+	  Static cost: ~38 KB for the chain pool (two concurrent
 	  chains sized to ALP_DSP_MAX_FIR_TAPS / IIR_SECTIONS /
 	  FFT_POINTS).  Pulls in math.h transcendentals (sinf, cosf,
 	  sqrtf, lrintf).  Off by default to keep tight firmware
 	  images lean.
+
+config ALP_SDK_MAX_DSP_HANDLES
+	int "Maximum concurrent alp_dsp_chain_t handles"
+	default 2
+	help
+	  Each handle costs about 19 KB of RAM (FFT buffers, window
+	  samples and filter state).
 
 config ALP_SDK_POWER
 	bool "Enable <alp/power.h> system-power-mode surface"
@@ -107,6 +114,20 @@ config ALP_SDK_CAMERA_V2N_N44_ISP
 
 	  Off on non-V2N builds; the zephyr_video backend remains
 	  the default on every other supported SoC.
+
+config ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT
+	int "Frame buffers the V2N N44 ISP camera backend allocates per open"
+	depends on ALP_SDK_CAMERA_V2N_N44_ISP
+	default 2
+	range 1 8
+	help
+	  Number of frame buffers src/backends/camera/v2n_n44_isp.c queues
+	  at alp_camera_open().  They come from the Zephyr video buffer
+	  pool (CONFIG_VIDEO_BUFFER_POOL_HEAP_SIZE).
+
+config ALP_SDK_MAX_CAMERA_HANDLES
+	int "Maximum concurrent alp_camera_t handles"
+	default 2
 
 config ALP_SDK_CAMERA_ZEPHYR_VIDEO_VBUF_COUNT
 	int "Frame buffers the zephyr_video camera backend allocates per open"
@@ -204,6 +225,20 @@ config ALP_SDK_DISPLAY_ZEPHYR_DRV
 
 	  Depends on CONFIG_DISPLAY so the display_* symbols are
 	  visible at link time.
+
+config ALP_SDK_MAX_DISPLAY_HANDLES
+	int "Maximum concurrent alp_display_t handles"
+	default 2
+
+config ALP_SDK_DISPLAY_CLEAR_CHUNK_BYTES
+	int "Bytes the display backend writes at a time in a software clear"
+	depends on ALP_SDK_DISPLAY_ZEPHYR_DRV
+	default 256
+	range 4 65535
+	help
+	  alp_display_clear() on a panel driver without its own clear
+	  writes zeros in pieces of this size.  A larger value clears
+	  faster and takes that much more read-only memory.
 
 config ALP_SDK_POWER_PM_POLICY
 	bool "Compile the real Zephyr pm_policy_* power backend"

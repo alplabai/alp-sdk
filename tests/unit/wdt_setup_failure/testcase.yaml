@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+tests:
+  alp.unit.wdt_setup_failure:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    tags:
+      - alp
+      - wdt
+      - backend
+      - unit
+
+  # The driver that ignores a window, the pause flags (issue #3271) and the
+  # reset mode, and leaves its interrupt pending (issue #3273).
+  alp.unit.wdt_setup_failure.cmsdk:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    extra_args: WDT_TEST_CMSDK=y
+    tags:
+      - alp
+      - wdt
+      - backend
+      - unit
+
+  # The same driver with CONFIG_ALP_SDK_ALIF_SE_SOC_RESET: a missed deadline in
+  # ALP_WDT_RESET_SOC asks a fake Secure Enclave for a restart (issue #3273).
+  alp.unit.wdt_setup_failure.cmsdk_se_reset:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    extra_args:
+      - WDT_TEST_CMSDK=y
+      - WDT_TEST_SE_RESET=y
+    tags:
+      - alp
+      - wdt
+      - backend
+      - unit

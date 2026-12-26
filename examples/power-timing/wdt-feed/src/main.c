@@ -12,6 +12,13 @@
  * their data; production firmware combines WDT with a clean
  * boot-time fault log so the post-mortem is actionable.
  *
+ * E1M-AEN is the exception: its watchdog did not reset anything on the M55-HE, and a
+ * reset by it is not confirmed on the M55-HP.  Set
+ * CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y there, and a missed deadline
+ * restarts the whole chip through the Secure Enclave, Linux on the A32
+ * included.  Without it the core stops in the watchdog's interrupt
+ * handler (alp-sdk#3273), so do not rely on it for recovery.
+ *
  * In CI we exercise the install + feed loop only -- never the
  * timeout -- because letting the WDT actually reset the runner
  * would terminate the test harness uncleanly.  Real product
@@ -69,9 +76,12 @@ int main(void)
 
 	/* on_timeout = ALP_WDT_RESET_SOC asks for a full SoC reset on
      * miss-feed.  Alternatives are RESET_CPU (core reset only,
-     * peripherals retain state -- useful for soft-fault recovery)
+     * peripherals retain state -- useful for soft-fault recovery;
+     * E1M-AEN refuses it with ALP_ERR_NOSUPPORT)
      * and INTERRUPT_ONLY (fires an IRQ; you'd capture state in the
-     * handler before manually triggering a reset).  wdt_id selects
+     * handler, then reset from there with sys_reboot(), which on
+     * E1M-AEN restarts the whole chip, Linux on the A32 included, and
+     * needs CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT).  wdt_id selects
      * the watchdog instance (ALP_E1M_WDT0 = 0 on every E1M SoM). */
 	alp_wdt_t *wdt = alp_wdt_open(&(alp_wdt_config_t){
 	    .wdt_id     = ALP_E1M_WDT0,

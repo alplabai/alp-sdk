@@ -1556,7 +1556,7 @@
         ],
         "path": "examples/multicore/microros-ros2-v2n",
         "som": "E1M-V2N101",
-        "summary": "> **Status: M33 slice builds and boots; no ROS 2 round-trip yet.** The A55 > bridge compiles warning-free on a Linux host; the M33 firmware builds to > `zephyr.elf` for the V2M101 and V2N101 CM33 targets on Zephyr 4.4.1 / > zephyr-sdk 1.0.1 (picolibc) with two carried patches to > `micro_ros_zephyr_module` (`m33_sm/patches/`). On an E1M-V2M103 > (2026-10-07) the image booted on the CM33 and `main()` wrote the resource > table (rsctbl v1, 1 RPMSG vdev, vrings at `0x4f800000`), no SError. Not > proven: a ROS 2 topic round-trip with a micro-ROS agent. See > [What is untested](#what-is-untested)."
+        "summary": "> **Status: M33 slice builds and boots; no ROS 2 round-trip yet.** The A55 > bridge compiles warning-free on a Linux host; the M33 firmware builds to > `zephyr.elf` for the V2N101 CM33 target on Zephyr 4.5 / zephyr-sdk 1.0.1 > (picolibc; the V2M101 target last on Zephyr 4.4.1) with carried patches to > `micro_ros_zephyr_module` (`m33_sm/patches/`). On an E1M-V2M103 > (2026-10-07) the image booted on the CM33 and `main()` wrote the resource > table (rsctbl v1, 1 RPMSG vdev, vrings at `0x4f800000`), no SError. Not > proven: a ROS 2 topic round-trip with a micro-ROS agent. See > [What is untested](#what-is-untested)."
       },
       {
         "board": "e1m-evk",
@@ -2494,7 +2494,7 @@
           "chips": false,
           "ipc": false,
           "models": false,
-          "peripherals": true
+          "peripherals": false
         },
         "name": "usb-host-storage",
         "osSet": [
@@ -3492,7 +3492,7 @@
       "script": "scripts/check_cross_platform.py"
     },
     {
-      "purpose": "Reject a fixed-literal `alp_delay_us(N)` with N >= 1000 under chips/.",
+      "purpose": "Reject an `alp_delay_us()` wait of 1 ms or more under chips/, given as a literal or a named constant.",
       "script": "scripts/check_delay_us_literal.py"
     },
     {
@@ -3552,6 +3552,10 @@
       "script": "scripts/check_emit_snapshots.py"
     },
     {
+      "purpose": "CI gate: every example is built for a real board in CI.",
+      "script": "scripts/check_example_board_coverage.py"
+    },
+    {
       "purpose": "CI gate: same-PCB SKU board overlays in an example must say the same thing.",
       "script": "scripts/check_example_board_overlay_content_parity.py"
     },
@@ -3594,6 +3598,10 @@
     {
       "purpose": "Flag a closed/merged GitHub issue cited as an open blocker in a driver-status prose block (issue #1950).",
       "script": "scripts/check_issue_citations.py"
+    },
+    {
+      "purpose": "Every `CONFIG_ALP_SDK_*` option named in the C sources has a Kconfig definition.",
+      "script": "scripts/check_kconfig_symbols_defined.py"
     },
     {
       "purpose": "Recipe-vs-west pin-parity gate (issue #1281).",
@@ -3924,7 +3932,8 @@
     },
     {
       "functions": [
-        "alp_gui_lvgl_attach"
+        "alp_gui_lvgl_attach",
+        "alp_gui_lvgl_detach"
       ],
       "header": "include/alp/gui.h"
     },
@@ -3991,6 +4000,7 @@
         "alp_mqtt_close",
         "alp_mqtt_connect",
         "alp_mqtt_loop",
+        "alp_mqtt_message_size",
         "alp_mqtt_open",
         "alp_mqtt_publish",
         "alp_mqtt_subscribe",

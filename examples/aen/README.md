@@ -8,22 +8,104 @@ per-example `board.yaml` (11 of the 91 directories here), that
 file carries the exact SKU + board.
 
 Examples with a `board.yaml` build from their own directory with `tan build`.
-The rest are standalone Zephyr apps with no `board.yaml`. A single-image app of
-that kind (one Zephyr image, built from its own `prj.conf` and `boards/` files)
-builds with `tan build --board <qualified-target>`, for example
-`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`. Apps that need sysbuild or
-an extra Kconfig/devicetree fragment (`EXTRA_CONF_FILE` / `EXTRA_DTC_OVERLAY_FILE`),
-such as `aen-mcuboot-smoke`, `aen-inference-latency`, `aen-inference-energy`,
-`aen-isp-capture` and `aen-power-stop`, give their own build recipe in their README;
-follow that. Some READMEs still give the older `west build` recipe, which works from an
-alp-sdk checkout only. Where a `board.yaml` declares only the M55-HE
+Where a `board.yaml` declares only the M55-HE
 core, `tan` also builds the SDK's idle `alp-stock-shim` image for the M55-HP;
 see [`docs/heterogeneous-builds.md`](../../docs/heterogeneous-builds.md).
+
+The rest are standalone Zephyr apps, see the next section.
 
 Apps tagged **bench** are on-silicon RAM-run validations read over SWD via the
 RAM console; **regcheck/staging** apps prove a driver binds + programs its
 registers (often bind-only where external wiring is HW-blocked); the rest are
 full reference applications over the portable `<alp/*>` or standard Zephyr APIs.
+
+### Build without a `board.yaml`
+
+Build these examples from an alp-sdk checkout with
+`tan build --board <qualified-target>` (tan 0.7.0 or later). Set up the checkout and its
+workspace once first, with `tan bootstrap`; see
+[`docs/getting-started.md`](../../docs/getting-started.md).
+
+```sh
+tan build --project examples/aen/aen-power-stop \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+- **Build directory:** `<example>/build/<core>-zephyr/build`, so
+  `examples/aen/aen-power-stop/build/m55_he-zephyr/build` for the command above and
+  `m55_hp-zephyr` for an M55-HP target. The image is `zephyr/zephyr.bin` (and `.elf`) in it.
+  A script that takes a build directory takes this one.
+- **One directory per core:** every build of the same example and core uses the same
+  directory and replaces the image before it. The build stops if the directory was made for
+  another board (E1M-AEN801 or E1M-AEN803); add `--pristine` to wipe it first.
+- **Options:** `-D NAME=VALUE` passes a CMake option. The README of each example gives the
+  options it needs.
+- **Paths in options:** a relative path in `EXTRA_CONF_FILE` or `EXTRA_DTC_OVERLAY_FILE` starts
+  at the example's directory. Give every other path as an absolute path (`AEN_NPU_MODEL`,
+  `AEN_NPU_VELA`, `AEN_NPU_VELA_CONFIG`, `TR_A32_LAUNCH_H`): CMake resolves those from its own
+  working directory, not from the example or from yours.
+- **PowerShell:** the commands are written for a POSIX shell. In PowerShell, replace the `\`
+  at a line end by a backtick, and write `\"` inside a value in PowerShell's own quoting.
+
+`aen-mcuboot-smoke` is the exception: it needs sysbuild, which `tan build --board <target>` cannot
+start, so it builds with `west build --sysbuild`.
+
+### Alif Vela config for the NPU examples
+
+The NPU examples compile their model with Arm's Vela
+(`pip install ethos-u-vela==5.2.0`, the version alp-sdk pins). Vela needs a description of the chip's
+memory to do that well. Alif publishes one for the Ensemble chips: `ensemble_vela.ini`, in
+[`alifsemi/sdk-alif`](https://github.com/alifsemi/sdk-alif/blob/fd265af626cee512b12780981407c25763a3bf76/samples/modules/executorch/ensemble_vela.ini).
+alp-sdk does not copy the file; its terms are in that repository. Download it from the root of
+your alp-sdk checkout (git ignores it there):
+
+```sh
+curl -fLo ensemble_vela.ini https://raw.githubusercontent.com/alifsemi/sdk-alif/fd265af626cee512b12780981407c25763a3bf76/samples/modules/executorch/ensemble_vela.ini
+```
+
+The command is the same on Linux and Windows; in PowerShell, write `curl.exe` instead of `curl`.
+Then add the file to the build with its absolute path:
+
+```sh
+tan build --project examples/aen/aen-npu-inference \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+```
+
+Each example selects its own sections of the file, so you do not have to set them:
+
+| Example | System config | Memory mode |
+|---|---|---|
+| `aen-npu-inference`, `-alif`, `-person-mram`, `-alp`, `aen-inference-energy`, `aen-inference-latency` (Ethos-U85) | `Ethos_U85_SRAM_Only` | `Sram_Only` |
+| `aen-npu-inference-alp-u55` on the M55-HE (Ethos-U55, 128-MAC) | `RTSS_HE_SRAM_Only` | `Sram_Only` |
+| `aen-npu-inference-alp-u55` on the M55-HP (Ethos-U55, 256-MAC) | `RTSS_HP_SRAM_Only` | `Sram_Only` |
+
+**Without the file** the examples still build. Vela then uses its built-in default, which describes
+a different memory layout, so the commands it makes for the NPU can differ.
+
+`aen-npu-inference-alp` (M55-HE only) and `aen-npu-inference-alp-u55` (M55-HE or M55-HP) have no
+README of their own. Both build for E1M-AEN801 and E1M-AEN803 and run from MRAM, so
+`tan flash --ram` refuses them. Writing them needs a J-Link and Alif's SETOOLS:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alp-u55 \
+  --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+tan flash --project examples/aen/aen-npu-inference-alp-u55 --core m55_hp \
+  --setools-dir <setools> --confirm --atoc-unqueryable
+```
+
+For the M55-HE (`aen-npu-inference-alp` runs only there), use the board
+`alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `--core m55_he` in all commands.
+
+**This write replaces the whole boot table (ATOC):** entries for Linux or the other M55 core are
+removed. The output, with one `RESULT` line, is not on a serial port. It is in RAM, in
+`ram_console_buf` (2048 bytes): get its address from `zephyr/zephyr.elf` with `arm-zephyr-eabi-nm`,
+then read it over SWD with `tan probe read <address> 256 --core m55_hp`. That gives the first
+1024 bytes as 32-bit words; add `0x400` to the address for the rest.
+
+The bench results in these examples are older than this download link. It is not recorded that
+they were made with this version of the file.
 
 ### Flagship + system
 

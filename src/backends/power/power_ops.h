@@ -30,6 +30,9 @@
 #include <alp/peripheral.h>
 #include <alp/power.h>
 
+/** Open handles at a time (one PMU). */
+#define ALP_POWER_HANDLES 1
+
 typedef struct alp_power_ops alp_power_ops_t;
 
 /** Backend-owned per-handle state.  The dispatcher mirrors the

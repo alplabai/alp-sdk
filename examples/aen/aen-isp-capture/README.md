@@ -22,43 +22,47 @@ the `CHANGELOG.md` entries tagged (#2287) for the IMX296 bring-up's bench histor
 | AE envelope | hal_alif patch 0011 | hal_alif patch 0013 |
 | Bench status | bench-verified (see `docs/camera-shields.md`) | data path bench-verified (run 297, ISP-Pico + AE, runs 298-310); colour uncalibrated, image quality not verified |
 
-Standalone Zephyr bench app (no `board.yaml`, so it is not buildable with `tan build`); the commands below only work from an alp-sdk checkout. Targets shown are E1M-AEN803; the AEN801 overlay also exists (use `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`).
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). Targets shown are E1M-AEN803; the AEN801 overlay also exists (use `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`).
 
 ```bash
 # OV5647 (default):
+tan build --project examples/aen/aen-isp-capture \
+    --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+    -D SHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_1"
+
+# IMX296, AE off (one frame, manual-control captures possible -- see below):
+tan build --project examples/aen/aen-isp-capture \
+    --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+    -D SHIELD="e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" \
+    -D AEN_ISP_IMX296=ON -D EXTRA_CONF_FILE=overlay-no-ae.conf
+
+# IMX296, AE on (60 frames, hal_alif patch 0013's envelope):
+tan build --project examples/aen/aen-isp-capture \
+    --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+    -D SHIELD="e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" \
+    -D AEN_ISP_IMX296=ON
+# flash + run per docs/aen-bench-bringup.md.
+
+# IMX335, AE off (issue #2327 Stage B, AE-off variant, BUILD-ONLY -- not bench-run):
+tan build --project examples/aen/aen-isp-capture \
+    --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+    -D SHIELD="e1m_evk_rpi_csi innomaker_cam_imx335" \
+    -D AEN_ISP_IMX335=ON -D EXTRA_CONF_FILE=overlay-no-ae.conf
+
+# IMX335, AE on (hal_alif patch 0014's envelope; bench-verified, run 332 and again 2026-10-07: 60 YUV420 1280x960 frames, `ae_stable=1` from f45, Y mean 146):
+tan build --project examples/aen/aen-isp-capture \
+    --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+    -D SHIELD="e1m_evk_rpi_csi innomaker_cam_imx335" \
+    -D AEN_ISP_IMX335=ON
+```
+
+Or with `west build`, with the same options after `--`:
+
+```bash
 west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
     examples/aen/aen-isp-capture -- \
     "-DEXTRA_ZEPHYR_MODULES=<path-to-alp-sdk>;<path-to-hal_alif>" \
     "-DSHIELD=e1m_evk_rpi_csi raspberry_pi_camera_module_1"
-
-# IMX296, AE off (one frame, manual-control captures possible -- see below):
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
-    examples/aen/aen-isp-capture -- \
-    "-DEXTRA_ZEPHYR_MODULES=<path-to-alp-sdk>;<path-to-hal_alif>" \
-    "-DSHIELD=e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" \
-    "-DAEN_ISP_IMX296=ON" "-DEXTRA_CONF_FILE=overlay-no-ae.conf"
-
-# IMX296, AE on (60 frames, hal_alif patch 0013's envelope):
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
-    examples/aen/aen-isp-capture -- \
-    "-DEXTRA_ZEPHYR_MODULES=<path-to-alp-sdk>;<path-to-hal_alif>" \
-    "-DSHIELD=e1m_evk_rpi_csi raspberry_pi_global_shutter_camera" \
-    "-DAEN_ISP_IMX296=ON"
-# flash + run per docs/aen-bench-bringup.md.
-
-# IMX335, AE off (issue #2327 Stage B, AE-off variant, BUILD-ONLY -- not bench-run):
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
-    examples/aen/aen-isp-capture -- \
-    "-DEXTRA_ZEPHYR_MODULES=<path-to-alp-sdk>;<path-to-hal_alif>" \
-    "-DSHIELD=e1m_evk_rpi_csi innomaker_cam_imx335" \
-    "-DAEN_ISP_IMX335=ON" "-DEXTRA_CONF_FILE=overlay-no-ae.conf"
-
-# IMX335, AE on (hal_alif patch 0014's envelope; bench-verified, run 332 and again 2026-10-07: 60 YUV420 1280x960 frames, `ae_stable=1` from f45, Y mean 146):
-west build -b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
-    examples/aen/aen-isp-capture -- \
-    "-DEXTRA_ZEPHYR_MODULES=<path-to-alp-sdk>;<path-to-hal_alif>" \
-    "-DSHIELD=e1m_evk_rpi_csi innomaker_cam_imx335" \
-    "-DAEN_ISP_IMX335=ON"
 ```
 
 ## IMX335 (`-DAEN_ISP_IMX335=ON`, issue #2327 Stage B) — bench-verified, run 332 (AE-on scenario)

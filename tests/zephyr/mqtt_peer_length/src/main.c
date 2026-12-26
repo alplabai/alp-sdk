@@ -229,6 +229,69 @@ static void on_msg(const char *topic, const uint8_t *payload, size_t len, void *
 	cap->len = len;
 }
 
+/* ---- Two messages around the buffer size (#3253) ------------------- */
+
+#define BROKER_PORT_SIZES 18832
+
+/* The first message fills rx_buf exactly, the second is one byte larger.
+ * Both reach the callback with the same len, so only
+ * alp_mqtt_message_size() can tell them apart. */
+#define EXACT_LEN    ((size_t)CONFIG_ALP_SDK_MQTT_BUF_SIZE)
+#define ONE_OVER_LEN (EXACT_LEN + 1u)
+
+static void send_publish(int sock, size_t payload_len)
+{
+	static uint8_t pkt[1 + 4 + 2 + sizeof(TOPIC) - 1 + ONE_OVER_LEN];
+	const size_t   topic_len = sizeof(TOPIC) - 1;
+	uint8_t       *p         = pkt;
+
+	*p++ = 0x30; /* PUBLISH, QoS 0 */
+	p += encode_remaining_length(p, (uint32_t)(2u + topic_len + payload_len));
+	*p++ = 0x00;
+	*p++ = (uint8_t)topic_len;
+	memcpy(p, TOPIC, topic_len);
+	p += topic_len;
+	memset(p, 'x', payload_len);
+	p += payload_len;
+	send_all(sock, pkt, (size_t)(p - pkt));
+}
+
+static void broker_thread_entry_sizes(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	int client_sock = zsock_accept(broker_listen_sock, NULL, NULL);
+
+	zassert_true(client_sock >= 0, "broker accept failed, errno=%d", errno);
+	g_broker_client_sock = client_sock;
+
+	send_all(client_sock, connack_bytes, sizeof(connack_bytes));
+	send_publish(client_sock, EXACT_LEN);
+	send_publish(client_sock, ONE_OVER_LEN);
+}
+
+struct size_capture {
+	alp_mqtt_t *client;
+	int         count;
+	size_t      len[2];
+	size_t      full[2];
+};
+
+static void on_msg_size(const char *topic, const uint8_t *payload, size_t len, void *user)
+{
+	struct size_capture *cap = (struct size_capture *)user;
+
+	ARG_UNUSED(topic);
+	ARG_UNUSED(payload);
+	if (cap->count < 2) {
+		cap->len[cap->count]  = len;
+		cap->full[cap->count] = alp_mqtt_message_size(cap->client);
+	}
+	cap->count++;
+}
+
 ZTEST_SUITE(alp_mqtt_peer_length, NULL, NULL, NULL, NULL, NULL);
 
 ZTEST(alp_mqtt_peer_length, test_oversized_publish_does_not_wedge_the_connection)
@@ -318,6 +381,73 @@ ZTEST(alp_mqtt_peer_length, test_oversized_publish_does_not_wedge_the_connection
 	              "wedged: remaining_payload was left > 0 after the oversized publish (#1645)",
 	              (int)rc2,
 	              (int)ALP_ERR_BUSY);
+
+	alp_mqtt_close(m);
+
+	if (g_broker_client_sock >= 0) zsock_close(g_broker_client_sock);
+	zsock_close(broker_listen_sock);
+}
+
+/* #3253: a payload of exactly rx_buf's size and one that is a byte larger
+ * arrive with the same len; the callback must still be able to tell the
+ * complete message from the truncated one. */
+ZTEST(alp_mqtt_peer_length, test_callback_can_tell_truncated_from_complete)
+{
+	g_broker_client_sock = -1;
+
+	struct sockaddr_in bind_addr = {
+		.sin_family = AF_INET,
+		.sin_port   = htons(BROKER_PORT_SIZES),
+	};
+	zassert_equal(zsock_inet_pton(AF_INET, "127.0.0.1", &bind_addr.sin_addr), 1);
+
+	broker_listen_sock = zsock_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	zassert_true(broker_listen_sock >= 0, "broker socket() failed, errno=%d", errno);
+	zassert_equal(zsock_bind(broker_listen_sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)),
+	              0,
+	              "broker bind() failed, errno=%d",
+	              errno);
+	zassert_equal(
+	    zsock_listen(broker_listen_sock, 1), 0, "broker listen() failed, errno=%d", errno);
+
+	k_thread_create(&broker_thread_data,
+	                broker_stack,
+	                BROKER_STACK_SIZE,
+	                broker_thread_entry_sizes,
+	                NULL,
+	                NULL,
+	                NULL,
+	                K_PRIO_COOP(7),
+	                0,
+	                K_NO_WAIT);
+
+	alp_mqtt_t *m = alp_mqtt_open(&(alp_mqtt_config_t){
+	    .broker_uri    = "mqtt://127.0.0.1:" STRINGIFY(BROKER_PORT_SIZES),
+	    .client_id     = "alp-3253-test",
+	    .keepalive_s   = 60,
+	    .clean_session = true,
+	});
+	zassert_not_null(m, "alp_mqtt_open failed, alp_last_error=%d", (int)alp_last_error());
+	zassert_equal(alp_mqtt_connect(m, 3000), ALP_OK);
+
+	struct size_capture cap = { .client = m };
+
+	zassert_equal(alp_mqtt_subscribe(m, TOPIC, ALP_MQTT_QOS_0, on_msg_size, &cap), ALP_OK);
+	zassert_equal(alp_mqtt_message_size(m), 0u, "no message is being delivered yet");
+
+	zassert_equal(alp_mqtt_loop(m, 2000), ALP_OK);
+	zassert_equal(alp_mqtt_loop(m, 2000), ALP_OK);
+	zassert_equal(cap.count, 2, "expected both messages, got %d", cap.count);
+
+	/* Exactly the buffer size: complete. */
+	zassert_equal(cap.len[0], EXACT_LEN);
+	zassert_equal(cap.full[0], EXACT_LEN, "full size %zu", cap.full[0]);
+
+	/* One byte more: same len, but the full size shows the cut. */
+	zassert_equal(cap.len[1], EXACT_LEN);
+	zassert_equal(cap.full[1], ONE_OVER_LEN, "full size %zu", cap.full[1]);
+
+	zassert_equal(alp_mqtt_message_size(m), 0u, "size must be cleared after the callback");
 
 	alp_mqtt_close(m);
 

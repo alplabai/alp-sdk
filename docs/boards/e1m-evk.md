@@ -191,10 +191,13 @@ responder to 0 and back with `CAM_EN`.
   hardware-strapped on r2 (not software-drivable — the default is the
   microSD slot); r1 can drive it from firmware over the CC3501E GPIO
   proxy, but doing so while header P18's jumper is fitted is a
-  hardware hazard. **Disabled on 2626-R2 (#2051):** `sdhc0` stays
-  `status = "disabled"` in the shared SoC dtsi rather than fight the
-  mux's held-low/contending pads with the SoC's own drivers; see
-  `examples/aen/aen-sdhc-probe`'s README.
+  hardware hazard. **Off by default (#2051):** on a stock 2626-R2,
+  `sdhc0` stays `status = "disabled"` in the shared SoC dtsi rather than
+  fight the mux's held-low/contending pads with the SoC's own drivers;
+  see `examples/aen/aen-sdhc-probe`'s README. On a board whose U38/U39
+  are the reworked 74LV3257 switches the slot works: build with the
+  `e1m_evk_microsd` shield, and see `examples/aen/aen-sdcard-file`.
+  Reset and error notes are in "Troubleshooting: microSD" below.
 - **Camera:** three options — Raspberry-Pi-compatible 15-pin CSI,
   standard MIPI B2B 34-pin, parallel DVP 24-pin — multiplexed via
   the **PI3WVR626XEBEX** 2:1 MIPI CSI mux.  Camera rails
@@ -449,6 +452,37 @@ responder to 0 and back with `CAM_EN`.
 lacks alp-sdk's `zephyr/patches.yml` patches. Run `bash scripts/bootstrap.sh`
 (or `west patch --dst-module zephyr apply`) and rebuild; full write-up in
 [`docs/camera-shields.md`](../camera-shields.md).
+
+## Troubleshooting: microSD
+
+These notes apply to a board with the reworked 74LV3257 mux and the
+`e1m_evk_microsd` shield.
+
+- **Do not pulse `SD_RST` (`P14_2`) to reset the card.** The signal does
+  not reach the microSD socket, and an SD card has no reset pin. With the
+  mux select low (header P18 open, microSD selected), U39 channel 2
+  connects it to `M2E_SDIO_RSTn`, the reset of the M.2 E-key connector. A
+  pulse would reset a fitted M.2 module.
+- **`disk_access_init()` returning `-134` (`-ENOTSUP`) does not say whether
+  a card answered.** When CMD8 gets no valid answer, Zephyr goes on as if a
+  legacy card were fitted, and a later failure ends in the same `-ENOTSUP`.
+  The log decides. Build with `CONFIG_LOG=y` and
+  `CONFIG_SD_LOG_LEVEL_DBG=y`:
+  - `Found SDHC with CMD8 support`: a card answered, so look for the fault
+    after CMD8.
+  - `SD CMD8 failed with error ...` on every try: no valid answer to CMD8.
+    The error number does not say why, because the SD host driver returns
+    `-EIO` for every error the controller reports. Look at the driver's own
+    line, `CMD error event: 0x...`:
+    - Bit 16 (`0x00010000`) is a command timeout: nothing answered. Check
+      the card, the mux enable (`IO20` low) and P18. An old SD 1.x card
+      gives the same result, because it does not know CMD8.
+    - Bit 17 (`0x00020000`) is a CRC error: an answer arrived but was
+      corrupted. Check the signal quality.
+- **A failing `DISK_IOCTL_GET_CARD_CID` does not prove a broken bus.** On a
+  native SD host (as here), Zephyr sends CMD2 (`SD_ALL_SEND_CID`) again for
+  this call. A card only answers CMD2 during identification, and after
+  initialisation it has left that state. Read a sector to test the bus.
 
 ## Known design notes (to track)
 

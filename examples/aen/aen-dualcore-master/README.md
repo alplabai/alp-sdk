@@ -22,9 +22,17 @@ The partner is the `aen-dualcore-probe` build for the other core, packaged
 HE-peer direction shown here it works fine with the DEFAULT config
 (bench-proven 2026-06-17 and re-confirmed 2026-08-01).
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The same commands work for E1M-AEN803 with
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The same commands work for E1M-AEN803 with
 `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+# master (HP) + the HE probe as the released core:
+tan build --project examples/aen/aen-dualcore-master --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+tan build --project examples/aen/aen-dualcore-probe --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 # master (HP) + the HE probe as the released core:
