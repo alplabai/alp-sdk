@@ -5,16 +5,20 @@ These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 
 **State: two faults were found on the board and are fixed in the SDK. Both fixes have passed on
 the M55-HE of an E1M-AEN803** (2026-12-23): every run gave the expected values, race and
-race_soc three times each, after a fault in this program was corrected. On the M55-HP only
-race_soc_restart has been run, and it passed. No other module has been tested. The watchdog
-hardware did not reset anything on the M55-HE; that is not part of these fixes.
+race_soc three times each, after a fault in this program was corrected. No other module has been
+tested. The watchdog hardware did not reset anything on the M55-HE; that is not part of these
+fixes.
+
+**A close in the callback (alp-sdk#3285) has passed on both M55 cores** (2026-12-27), three runs
+each; without the fix both cores hung. Race, and fast with one change, passed once more on both
+cores; see "The close in the callback" below.
 
 **The restart through the Secure Enclave** (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`) **has passed on
 both M55 cores** (2026-12-24), with mode R7 of `tests/zephyr/aen_se_soc_reset` and the run
 race_soc_restart; see "The restart through the Secure Enclave" below.
 
-Target: E1M-AEN803, M55-HE. The M55-HP board builds too; only race_soc_restart has been run
-there. The program runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
+Target: E1M-AEN803, M55-HE and M55-HP. On the M55-HP only race_soc_restart, close, race and the
+changed fast have been run. The program runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
 
 **What it looks for.** At a missed deadline the watchdog raises an NMI. Zephyr's handler
 checks the interrupt status first. If the status is already 0, it calls `sys_reboot()`.
@@ -134,6 +138,36 @@ words 195..203. The edge is the offset that leaves the fewest tries on the wrong
 odd try cannot move it. Every other try that comes out wrong far from the edge is counted in
 words 191..194 and fails the step.
 
+### The close in the callback
+
+E1M-AEN803, both M55 cores, program in RAM, 2026-12-27, record of version 9. Linux on the A32 cores
+was shut down.
+
+| Run | M55-HE | M55-HP |
+|---|---|---|
+| close, with `alp_wdt_close()` as it was before alp-sdk#3285 | hangs | hangs |
+| close, 3 runs | pass | pass |
+| fast, with interrupt-only opens instead of the two with a reset mode | pass | pass |
+| race | pass | pass |
+
+The three close runs of a core gave the same numbers:
+
+| Words | M55-HE | M55-HP |
+|---|---|---|
+| 219, 226 (rounds with a feed, with a disable) | 6010, 6010 | 6010, 6010 |
+| 221, 222 (feed: deferred, at once) | 160, 5850 | 130, 5880 |
+| 228, 229 (disable: deferred, at once) | 160, 1140 | 130, 1150 |
+| 225, 232 (calls with the old pointer, refused) | 80, 80 | 80, 80 |
+| 223, 224, 230, 231 (faults) | 0 | 0 |
+
+**The run without the fix** stopped at the first NMI that hit a feed: the callback did not return,
+two reads 5 s apart were equal, the NMI was still active (ICSR `0x1440F802`) and the watchdog was off
+(CTRL 0). It never came to the disable half, so the old fault is shown on the board for a feed only.
+
+**Not covered:** fast ran with `ALP_WDT_INTERRUPT_ONLY` in place of `ALP_WDT_RESET_SOC`, so feed and
+disable in a reset mode were not run again with this change. A core has one watchdog, so the close of
+another handle has only the unit test.
+
 ### The restart through the Secure Enclave
 
 E1M-AEN803, both M55 cores, 2026-12-24, commit `e830bd96f`, programs in RAM, debug off, Linux
@@ -233,7 +267,7 @@ tan build --sdk-root <alp-sdk> --project "$T" \
 | race | `CONFIG_WDT_BENCH_RACE=y` | d | about 70 s |
 | race_soc | `CONFIG_WDT_BENCH_RACE_SOC=y` | l | about 70 s |
 | race_soc_restart | race_soc and `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` | l | about 70 s |
-| close | `CONFIG_WDT_BENCH_CLOSE=y` | m | about 30 s; never run yet |
+| close | `CONFIG_WDT_BENCH_CLOSE=y` | m | about 30 s |
 | stopped | `CONFIG_WDT_BENCH_STOPPED=y` | j | about 3 s |
 | slow | `CONFIG_WDT_BENCH_SLOW=y` | f | about 95 s |
 | driver | `CONFIG_WDT_BENCH_DRIVER=y` | k | about 3 s |
