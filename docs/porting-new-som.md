@@ -738,7 +738,11 @@ west build \
 > `zephyr_peripherals_dtsi` naming the devicetree overlay that declares
 > THAT SoC's peripheral and NPU node set.  And in the SoM preset: a
 > `topology.<core>.zephyr_full_name` string, plus the console pad's row
-> in `metadata/pinmux/aen.yaml`.  alp-sdk ships exactly one peripherals
+> in `metadata/pinmux/aen.yaml`.  A core whose board includes an
+> `ensemble_rtss_{he,hp}_wdog.dtsi` also restates that node in
+> `cores[].watchdog`, for tools that must stop a running program's
+> watchdog; `tests/scripts/test_gen_zephyr_board.py` compares the two.
+> alp-sdk ships exactly one peripherals
 > overlay today (`zephyr/dts/alif/ensemble_e8_peripherals.dtsi`), so a
 > non-E8 Ensemble part must add its own and declare it: the generator
 > REFUSES rather than falling back to the E8's, whose node set is

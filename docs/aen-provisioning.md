@@ -510,8 +510,10 @@ is a sector-padded `loadbin` of a zero-filled file through the part-number
 device profile (`AE822FA0E5597LS0_M55_HE`) — the same mechanism Flow D uses
 to write MRAM. The zero file is also what the fresh-session read-back proof
 compares against, so "erased" is a byte-compare rather than a claim. The
-script does **not** reset or boot the board; when it exits 0, cold
-power-cycle by hand and re-run the §2 listener. The ATOC band was not
+script does **not** reset or boot the board. **Cut the power as soon as it
+ends, before anything else:** the old program is only halted and still has its
+old storage data in RAM, which it can write back into the window if it runs on.
+When the script exited 0, switch the board on again and re-run the §2 listener. The ATOC band was not
 touched, so the banner must still show your image booting — **not**
 `No ATOC`. Every pre-write sector read is also kept under
 `$BENCH_ROOT/flowd-backup/<timestamp>-erase-storage/`, printed at run time —

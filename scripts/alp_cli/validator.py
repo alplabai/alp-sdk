@@ -736,6 +736,9 @@ _PERIPHERAL_KIND_ALIASES: dict[str, tuple[str, ...]] = {
     # I2C/SPI sensors; no dedicated silicon peripheral block required.
     # Always allow it -- the I2C/SPI bus is the actual constraint.
     "sensor": (),  # empty tuple = unconditionally present
+    # The two USB roles share one controller entry (usb_2, usb_3_2_gen2, ...).
+    "usb_device": ("usb",),
+    "usb_host": ("usb",),
 }
 
 

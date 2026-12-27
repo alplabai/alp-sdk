@@ -770,6 +770,40 @@ class TestAenHardwareFactsComeFromMetadata(unittest.TestCase):
             dts = next(v for k, v in files.items() if k.endswith(".dts"))
         self.assertNotIn("_wdog.dtsi", dts)
 
+    def test_soc_spec_cmsdk_watchdog_matches_the_board_devicetree(self) -> None:
+        """`cores[].watchdog` restates the `wdog0` node for tools that read no
+        devicetree (tan-cli#1754): every board that includes a
+        `_wdog.dtsi` has the same base, size and clock in its SoC spec, and no
+        spec declares a CMSDK watchdog that no board uses."""
+        used: set[tuple[str, str]] = set()
+        for dts in BOARDS_ROOT.glob("*/*.dts"):
+            match = re.search(r"#include <alif/(ensemble_rtss_(he|hp)_wdog\.dtsi)>",
+                              dts.read_text(encoding="utf-8"))
+            if not match:
+                continue
+            node = (REPO / "zephyr/dts/alif" / match[1]).read_text(encoding="utf-8")
+            base, size = re.search(r"reg = <(0x[0-9a-f]+) (0x[0-9a-f]+)>;", node).groups()
+            clock = int(re.search(r"clock-frequency = <(\d+)>;", node)[1])
+            self.assertIn('compatible = "arm,cmsdk-watchdog";', node)
+            # alp_e1m_aen801_..._ae822fa0e5597ls0_rtss_he -> E8 (order code AE8..)
+            part = "e" + re.search(r"_ae(\d)\d+f", dts.name)[1]
+            core_id = f"m55_{match[2]}"
+            soc = json.loads((METADATA_ROOT / f"socs/alif/ensemble/{part}.json")
+                             .read_text(encoding="utf-8"))
+            with self.subTest(board=dts.parent.name):
+                self.assertEqual(
+                    gzb._find_core(soc, core_id).get("watchdog"),
+                    {"type": "arm-cmsdk-apb", "base": base, "size": size,
+                     "counting_clock_hz": clock})
+            used.add((part, core_id))
+        declared = {
+            (path.stem, core["id"])
+            for path in (METADATA_ROOT / "socs/alif/ensemble").glob("*.json")
+            for core in json.loads(path.read_text(encoding="utf-8"))["cores"]
+            if core.get("watchdog", {}).get("type") == "arm-cmsdk-apb"
+        }
+        self.assertEqual(declared, used)
+
     def test_rtc_alarm_risk_is_scoped_to_the_part_it_was_evidenced_against(
             self) -> None:
         """`on_module_links.rtc_alarm.risk` is a per-part map, keyed by the

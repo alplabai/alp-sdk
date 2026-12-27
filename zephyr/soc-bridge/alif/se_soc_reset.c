@@ -7,8 +7,9 @@
  *
  * Tested on both M55 cores of an E1M-AEN803: a request from a thread, from the
  * watchdog NMI over a busy loop, over irq_lock() and over a running SE call, and
- * from sys_arch_reboot() restarted the chip every time. Not tested: a request
- * from a fault handler.
+ * from the test's own sys_arch_reboot() restarted the chip every time. Not tested:
+ * a request from a fault handler, and the SDK's sys_arch_reboot()
+ * (se_sys_reboot.c).
  *
  * Alif Ensemble: whole-chip restart through the Secure Enclave (SE), usable
  * from an NMI (alp-sdk#3273). API and return values: se_soc_reset.h.
@@ -79,8 +80,9 @@
  * on these modules and could overwrite the request.
  */
 BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_sram), DT_NODELABEL(dtcm)),
-	     "CONFIG_ALP_SDK_ALIF_SE_SOC_RESET: the main RAM (chosen zephyr,sram) must be "
-	     "the core's own DTCM, because the SE reads the reset request from there");
+	     "CONFIG_ALP_SDK_ALIF_SE_SOC_RESET and CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT: the main "
+	     "RAM (chosen zephyr,sram) must be the core's own DTCM, because the SE reads the "
+	     "reset request from there");
 
 /* The SE reads this layout from memory. */
 BUILD_ASSERT(sizeof(service_header_t) == 8, "unexpected SE request header size");

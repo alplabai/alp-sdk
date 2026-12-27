@@ -32,7 +32,7 @@ _META = _ROOT / "metadata"
 #: `[Memory_Mode.*]` section names shipped in Arm's own vela.ini, verbatim
 #: (ethos-u-vela 5.2.0, `<venv>/lib/python3.12/site-packages/ethosu/
 #: config_files/Arm/vela.ini`).  A memory_mode outside this set exists only in
-#: a proprietary vendor config -- and memory_mode is the flag that fixes the
+#: a separate vendor config -- and memory_mode is the flag that fixes the
 #: footprint, so it has to work for a customer who has no vendor config at all.
 _BUILTIN_MEMORY_MODES = {
     "Sram_Only",
@@ -57,7 +57,7 @@ _DRAM_BACKED_MEMORY_MODES = {
 
 #: `[System_Config.*]` section names shipped in the same Arm vela.ini.
 #: Anything else (Alif's `Ethos_U85_SRAM_Only`, `RTSS_HE_SRAM_Only`) lives only
-#: in the proprietary `ensemble_vela.ini`; passing one without `--config` is a
+#: in Alif's `ensemble_vela.ini`; passing one without `--config` is a
 #: hard vela rc=1 -- "Section System_Config.<name> not found in Vela config
 #: file" -- not a degradation.
 _BUILTIN_SYSTEM_CONFIGS = {
@@ -136,8 +136,8 @@ def test_every_ethos_u_soc_declares_a_vela_memory_mode():
 
 
 def test_declared_memory_modes_are_arm_builtins():
-    # memory_mode must never need the proprietary .ini -- it is the flag that
-    # fixes the footprint, so it has to work for an unlicensed customer.
+    # memory_mode must never need the vendor .ini -- it is the flag that
+    # fixes the footprint, so it has to work for a customer without that file.
     for path, spec in _socs_with_ethos_u():
         mode = _vela(spec)["memory_mode"]
         assert mode in _BUILTIN_MEMORY_MODES, (

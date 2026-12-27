@@ -388,6 +388,7 @@ def _fake_tree(tmp_path: Path, mode: str, extra: str = "") -> tuple[Path, dict[s
         "refuse": f'echo "{_readback(FORCED_HF).strip()}"\n'
                   'echo "alp-core-check: REFUSE attempt 1: sticky, cannot clear by running on: IPSR=3"\nexit 1\n',
         "pass": f'echo "{clean}"\necho "alp-core-check: PASS attempt=1"\n'
+                'echo "alp-wdt: PASS ctrl=0x00000000 load=0xF15A3C2D dhcsr=0x00130003"\n'
                 'echo "64 bytes written at address 0x00000000"\n'
                 f'echo "{_postload().strip()}"\necho "alp-core-check: PASS post-load"\nexit 0\n',
         "unstable": f'echo "{clean}"\necho "alp-core-check: PASS attempt=1"\n'

@@ -41,16 +41,18 @@
 #define ALP_SE_SOC_RESET_ANSWER_WAIT_US 1000
 
 /*
- * How long a caller keeps trying at least, before it gives up.
+ * How long sys_reboot() tries before it prints that the chip has not restarted.
+ * It goes on trying after that (se_sys_reboot.c).
  *
- * It is meant to cover two attempts of the longest kind. They take 2.3 s on the
- * M55-HE (measured, see above), so the value has a wide margin: it was chosen
- * when a read was thought to take 50 cycles, not 11. Nothing in the SDK uses it
- * yet.
+ * Two attempts of the longest kind take 2.3 s on the M55-HE (measured, see
+ * above), so the value has a wide margin. All times here are measured with the
+ * code in ITCM. sys_reboot() switches the caches off, so code in MRAM takes
+ * longer; that is not measured. The time is checked between two attempts, so the
+ * message can come later by one long attempt.
  *
  * Measure it in steps: the 32-bit cycle counter wraps after 10.7 s at 400 MHz.
  */
-#define ALP_SE_SOC_RESET_GIVE_UP_MIN_MS 15000
+#define ALP_SE_SOC_RESET_REPORT_MS 15000
 
 /*
  * Make ONE attempt to hand the "reset the SoC" request to the SE.
@@ -83,12 +85,11 @@
  *
  * Each attempt ends with a bounded wait, so a caller needs no delay of its own.
  * The watchdog handler (src/backends/wdt/zephyr_drv.c) repeats for ever,
- * whatever this returns. Nothing rescues a core from there if the SE never
- * answers, not the watchdog and not sys_reboot(): it stands still until an
- * external reset or a power cycle. A caller that gives up does so after a
- * minimum TIME, not after a number of tries: a try can take anything from
- * microseconds (an old answer was waiting) up to about 1.2 s. That time is
- * ALP_SE_SOC_RESET_GIVE_UP_MIN_MS.
+ * whatever this returns; sys_reboot() (se_sys_reboot.c) does too, but stops
+ * the core after a set-up error. Nothing rescues a core from there if the SE never answers: it
+ * stays there until an external reset or a power cycle. A caller that limits its
+ * tries should limit the TIME, not the number: a try can take anything from
+ * microseconds (an old answer was waiting) up to about 1.2 s.
  *
  * It uses no kernel object, no kernel time and no logging.
  *

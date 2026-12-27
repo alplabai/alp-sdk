@@ -4,20 +4,8 @@
 # passed to twister with --quarantine-list.  Twister skips each entry and
 # gives the comment as the reason, so any other failure turns a shard red.
 # Each one builds with GCC.  docs/ci/README.md ("Known failures in the Clang
-# job") lists the same builds; change both together, and remove an entry once
+# job") describes the same builds; change both together, and remove an entry once
 # its issue is fixed.
 
-- scenarios:
-    - alp_sdk.example.catch2_selftest.aen
-    - alp_sdk.example.doctest_selftest.aen
-    - alp_sdk.example.fmt_formatting.aen
-  platforms:
-    - alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
-  comment: "the Zephyr SDK's libc++ lacks what the library needs (alp-sdk#3270)"
-
-- scenarios:
-    - alp_sdk.example.edgeai_vision_aen.aen
-  platforms:
-    - alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
-    - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
-  comment: "the Clang image does not fit the 256 KB ITCM, also not at -Oz (alp-sdk#3270)"
+# No known failures.
+[]

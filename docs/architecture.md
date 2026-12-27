@@ -518,7 +518,7 @@ in [`docs/test-plan.md`](test-plan.md), not duplicated here.
 | CAN / CAN-FD     | `alp/can.h`         | `can_*` (FD via `CAN_MODE_FD`)                |
 | RTC              | `alp/rtc.h`         | `rtc_*`                                       |
 | Watchdog         | `alp/wdt.h`         | `wdt_*` + `wdt_install_timeout`               |
-| USB              | `alp/usb.h`         | `usb_*` device stack                          |
+| USB              | `alp/usb.h`         | `usbd_*` device stack, `usbh_*` host stack    |
 | Power            | `alp/power.h`       | `pm_*` (Zephyr power management subsystem)    |
 
 See [ADR 0003](adr/0003-peripheral-coverage.md) for why this list and

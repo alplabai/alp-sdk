@@ -42,6 +42,14 @@
 # check below diagnoses that case explicitly instead of guessing "itcm
 # overlay".
 #
+# WATCHDOG (alp-sdk#3293): a read-only session proves that the M55-HE halts (exit 5
+# if not); then the write session halts it and switches its watchdog off before the
+# write. Exit 14 if that is not proven, or if the core was reset during the write.
+# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
+# still restart the chip during the write. If the halt works in the first session
+# and fails only in the second, J-Link V9.74 writes although the old program runs
+# (V10.16 stops); the script reports that afterwards with exit 5 or 14.
+#
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
 set -e
@@ -368,6 +376,10 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
 # after `h` (the core is already halted here) and BEFORE the load lines --
 # see bench-env.sh's "Pre-read -> write RACE detection" section.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines gate "$FLOWD_SCRATCH")" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/flowd-mramxip.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/flowd-mramxip.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -377,8 +389,11 @@ device $DEV
 connect
 exec SetSkipProgOnCRCMatch = 0
 h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
+$WDT_WRITTEN_LINES
 mem32 $APP_ADDR 2
 RSetType 2
 r
@@ -392,6 +407,8 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
   # alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
   # -- the read-only DPIDR preflight above already opened one.
   echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+  bench_wdt_halt_lines
+  echo "--- write session, only if the session above proves the halt (#3293) ---"
   cat "$FLOWD_WRITE_JLINK"
   exit 10
 fi
@@ -406,8 +423,16 @@ fi
 # CAPTURE THE WRITE-SESSION STATUS (alp-sdk#2233 review round 3, finding 3) --
 # see flash-jlink.sh's identical comment for why `write_rc=0; cmd ||
 # write_rc=$?`, not a later `if ...; then ...; fi; rc=$?`.
+#
+# First a session that cannot write: J-Link V9.74 goes on to `loadbin` after a
+# failed `h`, so the halt is proven before the write session starts (#3293). Exit
+# 5, as for the halt check behind the write session below.
+halt_rc=0
+bench_wdt_halt_check flash-jlink-mramxip "$FLOWD_SCRATCH" || halt_rc=$?
+[ "$halt_rc" -ne "$AEN_WDT_EXIT" ] || exit 5
+[ "$halt_rc" -eq 0 ] || exit "$halt_rc"
 write_rc=0
-bench_jlink_run -nogui 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
+bench_jlink_run -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
   echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
   echo "   Refusing before any halt/loadbin check, race check, proof, or boot." >&2
@@ -443,13 +468,21 @@ awk '/Downloading file/{exit} {print}' "$FLOWD_WRITE_OUT" > "$FLOWD_WRITE_PREPRO
 if ! grep -qE "^PC = [0-9A-F]{8}, CycleCnt = " "$FLOWD_WRITE_PREPROG"; then
   echo "!! HALT FAILED before programming -- the core was RUNNING for the flash."
   grep -iE "Could not find core in Coresight setup|CPU could not be halted|Failed to halt CPU|Failed to preserve target RAM" "$FLOWD_WRITE_PREPROG" | head -5
-  echo "   With 'loadbin ..., noreset' there is no fallback reset, so the RAMCode"
-  echo "   workspace at 0x00000000-0x0001FFFF could not be preserved and both blobs"
-  echo "   were skipped.  NOTHING was written -- slot0 still holds its previous"
+  # The halt check before this session was good, so this is a halt that failed
+  # only here. J-Link V9.74 goes on to `loadbin` then (#3293). An output without
+  # its end can hide a `loadbin`.
+  if grep -qE "J-Link>[[:space:]]*loadbin |Downloading file" "$FLOWD_WRITE_OUT" ||
+    ! grep -q "Script processing completed" "$FLOWD_WRITE_OUT"; then
+    echo "   A write may have been sent, so slot0 and the ATOC may be incomplete or mixed." >&2
+    echo "   Do not trust the board. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
+    exit 5
+  fi
+  echo "   No loadbin was sent.  NOTHING was written -- slot0 still holds its previous"
   echo "   contents.  This is NOT MRAM corruption."
   exit 5
 fi
 echo "halt: core halted before programming ($(grep -oE '^PC = [0-9A-F]{8}' "$FLOWD_WRITE_PREPROG" | head -1))"
+bench_wdt_check flash-jlink-mramxip "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 
 # #1902 -- A FAILED `loadbin` IS NOT SURVIVABLE, AND (AT THE TIME) `verifybin`
 # DID NOT CATCH IT.
@@ -513,13 +546,17 @@ if [ "$proof_failed" -eq 0 ]; then
   fi
 fi
 
+# A session that ended at a failed `loadbin` did not reset the board (#3293).
+bench_wdt_session_whole flash-jlink-mramxip || proof_failed=1
+
 # RACE CHECK (#2233 review major 4): compare the prewrite savebin (captured
 # right after `h`, before either loadbin, in THIS session) against the
 # original pre-read, on the host.
 race_failed=0
 if ! bench_flowd_check_race flash-jlink-mramxip "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/sectors" "$FLOWD_SCRATCH/prewrite" "$FLOWD_WRITE_OUT"; then
   echo "!! RACE DETECTED -- restore from $FLOWD_SCRATCH/sectors and $FLOWD_SCRATCH/prewrite" >&2
-  echo "   before trusting this board. The board HAS already been written and booted." >&2
+  echo "   before trusting this board." >&2
+  bench_flowd_race_state "$FLOWD_WRITE_OUT"
   race_failed=1
 fi
 

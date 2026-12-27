@@ -32,7 +32,7 @@ third entry).  Common slip-ups:
 * `cores.<id>.peripherals:` entries must be lowercase strings from
   the allowed set (`adc`, `can`, `counter`, `emmc`, `ethernet`,
   `flash`, `gpio`, `i2c`, `i2s`, `pwm`, `rtc`, `sensor`, `spi`,
-  `uart`, `usb`, `watchdog`).  Note: under v2 `peripherals:` lives
+  `uart`, `usb`, `usb_device`, `usb_host`, `watchdog`).  Note: under v2 `peripherals:` lives
   per-core under `cores.<id>:`, not at top level; and `watchdog`
   (not `wdt`) is the canonical name.
 * `som.sku` follows `E1M-{AEN,V2N,V2M}\d{3}` (case-sensitive).

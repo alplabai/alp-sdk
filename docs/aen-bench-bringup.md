@@ -548,6 +548,11 @@ exit
 > at minimum confirm with a fresh-session `savebin`/cold-cycle read as the "Confirm
 > with a cold-cycle read, never with `verifybin` alone" guidance elsewhere in this
 > doc set already says.
+>
+> The raw session also does not stop the watchdog of the program that is on the board, which
+> can restart the chip in the middle of the write. The scripts in `scripts/bench/aen/` halt
+> the core, switch its watchdog off and check that before they write (alp-sdk#3293; exit 14
+> if it is not proven).
 
 Invoke: `JLinkExe -CommanderScript <script>` (Linux) / `JLink.exe -CommandFile <script>`
 (Windows). On success J-Link prints `Program & Verify` + `Verify successful.` for both blobs and

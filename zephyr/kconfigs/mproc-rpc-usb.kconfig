@@ -195,21 +195,57 @@ config ALP_SDK_RPC_TX_FRAME_MAX
 	  small JSON snippets, and the v0.7 protobuf-framing upgrade
 	  comfortably.  Sends that don't fit return ALP_ERR_NOMEM.
 
+# native_sim labels its old-stack controller zephyr_udc0 too, and no driver of
+# the current stack binds to it.
+DT_COMPAT_NATIVE_POSIX_UDC := zephyr,native-posix-udc
+
 config ALP_SDK_USB
 	bool "Real USB device stack for <alp/usb.h>"
-	default y if USB_DEVICE_STACK
-	depends on USB_DEVICE_STACK
+	default y
+	depends on USB_DEVICE_STACK_NEXT
+	depends on $(dt_nodelabel_enabled,zephyr_udc0)
+	depends on "$(dt_nodelabel_has_compat,zephyr_udc0,$(DT_COMPAT_NATIVE_POSIX_UDC))" != "y"
 	help
 	  Gates the real Zephyr USBD-stack body inside
 	  src/backends/usb/zephyr_drv.c.  When OFF, the registry
 	  backend still links (so the dispatcher resolves) but
-	  every device-side op returns ALP_ERR_NOSUPPORT.
+	  every device-side op returns ALP_ERR_NOSUPPORT.  Needs a USB
+	  device controller labelled zephyr_udc0 in the devicetree; no
+	  E1M SoM has a Zephyr driver for one yet.
 
 	  After Slice 4b the dispatcher (src/usb_dispatch.c) and its
 	  Zephyr backend (src/backends/usb/zephyr_drv.c) are compiled
 	  unconditionally; this symbol now gates only the body of the
 	  Zephyr backend, not what gets linked.  See
 	  ALP_SDK_USB_SW_FALLBACK for the software-backend opt-in.
+
+if ALP_SDK_USB
+
+config ALP_SDK_USB_DEVICE_VID
+	hex "USB vendor ID"
+	range 0x0000 0xFFFF
+	default 0x2FE3
+	help
+	  Vendor ID the device role enumerates with.  The default belongs to
+	  the Zephyr project and is for tests only: set your own in a product.
+
+config ALP_SDK_USB_DEVICE_PID
+	hex "USB product ID"
+	range 0x0000 0xFFFF
+	default 0x0100
+	help
+	  Product ID the device role enumerates with.  Set your own in a
+	  product.
+
+config ALP_SDK_USB_DEVICE_MANUFACTURER
+	string "USB manufacturer string"
+	default "ZEPHYR"
+
+config ALP_SDK_USB_DEVICE_PRODUCT
+	string "USB product string"
+	default "USB-DEV"
+
+endif # ALP_SDK_USB
 
 config ALP_SDK_USB_SW_FALLBACK
 	bool "Software USB fallback (no-op stub)"

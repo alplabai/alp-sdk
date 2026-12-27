@@ -42,10 +42,11 @@ def vela_compile(vela: str, accel: str, model: str, out_dir: str,
 		vela,
 		"--accelerator-config", accel,
 	]
-	# The Alif Vela config (ensemble_vela.ini) is ALIF PROPRIETARY and is NOT
-	# redistributed by alp-sdk -- it is injected at build time from
-	# alp-sdk-internal via the app's -DAEN_NPU_VELA_CONFIG cache var (see
-	# CMakeLists.txt).  --system-config/--memory-mode only resolve to the Alif
+	# Alif publishes its Vela config (ensemble_vela.ini) in
+	# github.com/alifsemi/sdk-alif; alp-sdk does not copy it.  Its path comes in
+	# via the app's -DAEN_NPU_VELA_CONFIG cache var (see CMakeLists.txt; the
+	# download command is in ../README.md).
+	# --system-config/--memory-mode only resolve to the Alif
 	# region model when --config is also given, so gate all three together
 	# (matches the aen-npu-inference-alif sibling's pattern) instead of always
 	# passing --memory-mode Sram_Only: measured 2026-07-28, that flag alone is
@@ -165,8 +166,8 @@ def main() -> int:
 	ap.add_argument("--out", required=True, help="output model.h path")
 	ap.add_argument("--name", default=None, help="embedded model name")
 	ap.add_argument("--config", default="",
-	                help="vela --config .ini path (Alif-proprietary "
-	                     "ensemble_vela.ini from alp-sdk-internal; omitted if empty)")
+	                help="vela --config .ini path (Alif's ensemble_vela.ini, "
+	                     "download: examples/aen/README.md; omitted if empty)")
 	ap.add_argument("--system-config", default="", help="vela --system-config")
 	ap.add_argument("--memory-mode", default="", help="vela --memory-mode")
 	ap.add_argument("--arena-bytes", type=int, default=256 * 1024)

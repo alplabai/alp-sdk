@@ -98,12 +98,12 @@ extern "C" {
  *    - The watchdog stands still while a debugger halts the core, and goes on
  *      with it: a 5 s halt at a timeout of 2 s did not restart the chip.  This
  *      is measured on both M55 cores of an E1M-AEN803, for a halt through the
- *      core's DHCSR register and a program in RAM.  The halt of a flash tool is
- *      not measured.
- *    - @b Flashing a module whose program has this watchdog running may be cut
- *      by the restart: a flash tool that runs its own program on the core lets
- *      the core run, and the watchdog could count again then.  That is not
- *      measured (alp-sdk#3293, tan-cli#1754).
+ *      core's DHCSR register and a program in RAM.
+ *    - @b Flashing a module whose program has this watchdog running can be cut
+ *      by the restart: the watchdog counts while J-Link writes the MRAM
+ *      (measured).  The bench scripts (alp-sdk#3293) and `tan flash`
+ *      (tan-cli#1754) switch off the watchdog of the core that they halt before
+ *      they write; those of the other cores can still restart the chip.
  *    - Writing 0 to the watchdog's control register (0x40100008) while the core
  *      is halted stops the watchdog.  It is then off until the next successful
  *      @ref alp_wdt_open or a restart, also after the debugger has gone. */

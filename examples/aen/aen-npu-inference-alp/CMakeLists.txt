@@ -9,11 +9,11 @@
 # (src/backends/inference/ethos_u_aen.cpp) supplies the NPU AXI address-remap +
 # SRAM-port config-select overrides.  ~263 KiB Vela model -> MRAM slot0, Flow D.
 #
-# LICENSING: a bench-matching Vela command stream needs Alif's PROPRIETARY
-# ensemble_vela.ini (in alp-sdk-internal, NOT redistributed by alp-sdk); pass it
-# with -DAEN_NPU_VELA_CONFIG=<internal>/ensemble_vela.ini.  Without it Vela uses
-# its built-in system-config (a build-only check; the emitted command stream
-# will NOT match the bench-validated E8 runtime).
+# VELA CONFIG: Alif publishes ensemble_vela.ini in github.com/alifsemi/sdk-alif;
+# alp-sdk does not copy it, and its terms are in that repository.  Download it
+# (command: ../README.md, "Alif Vela config for the NPU examples") and pass
+# -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.  Without it Vela uses its
+# built-in system-config, which gives a different command stream.
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -32,12 +32,12 @@ set(AEN_NPU_MODEL  "${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/tensorflow/lite/micro/mode
 set(AEN_NPU_MODEL_NAME "person_detect_u85"
     CACHE STRING   "Embedded model identity string")
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 if(NOT AEN_NPU_VELA_CONFIG)
 	message(WARNING
-		"aen-npu-inference-alp: AEN_NPU_VELA_CONFIG unset -- Vela will use its "
-		"built-in system-config and the emitted command stream will NOT match the "
-		"bench-validated E8 runtime.  Pass -DAEN_NPU_VELA_CONFIG=<alp-sdk-internal>/ensemble_vela.ini.")
+		"aen-npu-inference-alp: AEN_NPU_VELA_CONFIG unset -- Vela will use its built-in "
+		"system-config, not the one for the Alif Ensemble.  Download ensemble_vela.ini "
+		"(examples/aen/README.md) and pass -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.")
 endif()
 set(AEN_NPU_SYSTEM_CONFIG "Ethos_U85_SRAM_Only" CACHE STRING "Vela --system-config")
 set(AEN_NPU_MEMORY_MODE   "Sram_Only"           CACHE STRING "Vela --memory-mode")

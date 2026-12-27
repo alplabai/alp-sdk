@@ -2494,7 +2494,7 @@
           "chips": false,
           "ipc": false,
           "models": false,
-          "peripherals": false
+          "peripherals": true
         },
         "name": "usb-host-storage",
         "osSet": [
