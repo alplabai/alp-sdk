@@ -150,8 +150,12 @@ typedef struct alp_wdt alp_wdt_t;
  *     the same @c wdt_id returns NULL with @ref ALP_ERR_BUSY.  Otherwise the
  *     instance is free as soon as the close returns.
  *   - The close does not stop the watchdog.  Call @ref alp_wdt_disable first.
- *   - Inside the first call that comes before @ref alp_wdt_open has returned,
- *     the close does nothing, because the handle is not open yet.
+ *   - Inside a call that comes before @ref alp_wdt_open has returned, the close
+ *     normally does nothing, because the handle is not open yet.  If the open
+ *     was just finishing, the close works, and @ref alp_wdt_open returns a
+ *     handle that is already closed.
+ *   - An @ref alp_wdt_open in the callback changes the @ref alp_last_error that
+ *     the interrupted thread reads.
  * After the close no thread may use the handle any more.  A call that the
  * interrupt hit just before it began returns @ref ALP_ERR_NOT_READY, also after
  * a reopen.  Only if the same @c wdt_id is reopened twice before that call goes
