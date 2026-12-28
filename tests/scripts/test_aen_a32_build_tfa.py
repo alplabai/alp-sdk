@@ -8,11 +8,13 @@ the Makefile writes a "BL32" of the size that a test asks for.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -298,16 +300,53 @@ def test_process_1_is_busybox_init():
 
     inittab = (root / "etc" / "inittab").read_text(encoding="utf-8").splitlines()
     assert "ttyS0::respawn:/bin/sh" in inittab  # no "press Enter" question
-    build = BUILD.read_text(encoding="utf-8")
-    for action, script in (("sysinit", "rcS"), ("shutdown", "rcK")):
-        assert f"::{action}:/etc/init.d/{script}" in inittab
-        assert (root / "etc" / "init.d" / script).is_file()
-        assert f"rootfs/etc/init.d/{script}\"" in build
+    assert "::sysinit:/etc/init.d/rcS" in inittab
 
 
-def test_failed_poweroff_cannot_become_a_restart():
-    script = (FW / "rootfs" / "etc" / "init.d" / "rcK").read_text(encoding="utf-8")
-    assert script.index("echo 0 >/proc/sys/kernel/panic") < script.index("\numount -a -r")
+BUSYBOX_MAKEFILE = """\
+oldconfig:
+\tmkdir -p include && touch include/autoconf.h
+install:
+\tmkdir -p $(CONFIG_PREFIX)/bin $(CONFIG_PREFIX)/sbin $(CONFIG_PREFIX)/usr/sbin
+\techo the real busybox > $(CONFIG_PREFIX)/bin/busybox
+\tfor a in sbin/init sbin/halt sbin/poweroff; do ln -s ../bin/busybox $(CONFIG_PREFIX)/$$a; done
+\tln -s ../../bin/busybox $(CONFIG_PREFIX)/usr/sbin/poweroff
+"""
+
+
+@needs_tools
+def test_poweroff_is_a_script_that_halts(tree):
+    """The module cannot switch itself off. Runs the rootfs step on a stand-in
+    BusyBox, with the image tool replaced."""
+    sdk_fw = tree / "sdk" / "firmware" / "aen-a32-linux"
+    shutil.copytree(FW / "rootfs", sdk_fw / "rootfs")
+    src, work, shim = tree / "busybox-src", tree / "work", tree / "shim"
+    for d in (src, work, shim):
+        d.mkdir()
+    (src / "Makefile").write_text(BUSYBOX_MAKEFILE, encoding="utf-8")
+    ball = work / "busybox-1.36.1.tar.bz2"
+    with tarfile.open(ball, "w:bz2") as tar:
+        tar.add(src, "busybox-1.36.1")
+    pins = (sdk_fw / "pins.env").read_text(encoding="utf-8")
+    digest = hashlib.sha256(ball.read_bytes()).hexdigest()
+    (sdk_fw / "pins.env").write_text(
+        re.sub(r"(?m)^BUSYBOX_SHA256=.*$", f"BUSYBOX_SHA256={digest}", pins), encoding="utf-8")
+    fakeroot = shim / "fakeroot"
+    fakeroot.write_text('#!/bin/sh\nfor out; do :; done\n: >"$out"\n', encoding="utf-8")
+    fakeroot.chmod(0o755)
+
+    r = subprocess.run(
+        ["bash", str(tree / "sdk" / "scripts" / "aen_a32" / "build.sh"), "rootfs"],
+        env={**os.environ, "PATH": f"{shim}:{os.environ['PATH']}", "WORK_DIR": str(work),
+             "ALP_AEN_A32_HW": "aen803-r3", "OUT_DIR": str(tree / "out"), "JOBS": "1"},
+        capture_output=True, encoding="utf-8", check=False)
+    assert r.returncode == 0, r.stderr
+    root = tree / "out" / "rootfs"
+    assert (root / "bin" / "busybox").read_text(encoding="utf-8") == "the real busybox\n"
+    script = root / "sbin" / "poweroff"
+    assert list(root.rglob("poweroff")) == [script] and not script.is_symlink()
+    assert os.access(script, os.X_OK)
+    assert script.read_text(encoding="utf-8").splitlines()[-1] == 'exec /sbin/halt "$@"'
 
 
 def test_restart_patch_only_changes_the_bsd_platform_files():

@@ -215,7 +215,10 @@ build_rootfs() {
 	mkdir -p "$root"/{dev,proc,root,sys,tmp,etc/init.d}
 	install -m 0775 "$FW/rootfs/init" "$root/init"
 	install -m 0664 "$FW/rootfs/etc/inittab" "$root/etc/inittab"
-	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$FW/rootfs/etc/init.d/rcK" "$root/etc/init.d/"
+	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$root/etc/init.d/rcS"
+	# Remove the link first: writing through it would overwrite busybox.
+	find "$root" -name poweroff -delete
+	install -m 0775 "$FW/rootfs/sbin/poweroff" "$root/sbin/poweroff"
 	# /init hands over to this one; without it the kernel panics at boot.
 	[ -L "$root/sbin/init" ] || die "BusyBox did not install /sbin/init; set CONFIG_INIT=y"
 	find "$root" -type d -exec chmod 0775 {} +

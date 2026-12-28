@@ -1,4 +1,4 @@
 ::sysinit:/etc/init.d/rcS
 ttyS0::respawn:/bin/sh
 ::ctrlaltdel:/sbin/reboot
-::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

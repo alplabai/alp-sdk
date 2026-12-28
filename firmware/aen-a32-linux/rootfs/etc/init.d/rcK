@@ -1,8 +1,0 @@
-#!/bin/sh
-# Runs before reboot, halt and poweroff.
-#
-# Nothing switches this module off, so poweroff comes back from the kernel.
-# Then process 1 ends and the kernel panics. Without this line, panic=N on the
-# kernel command line would turn that into a restart.
-echo 0 >/proc/sys/kernel/panic
-umount -a -r
