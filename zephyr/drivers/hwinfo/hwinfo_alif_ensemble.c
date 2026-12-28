@@ -30,7 +30,7 @@
 #include "reset_mark.h"
 #include "se_soc_reset.h"
 
-/* Each core uses only its own word, so the two need no lock. */
+/* Each core uses only its own word, so the marks need no lock. */
 #if defined(CONFIG_SOC_AE822FA0E5597LS0_RTSS_HE) || defined(CONFIG_SOC_AE822FA0E5597BS0_RTSS_HE)
 #define MARK_OFF ALP_BKRAM_RESET_MARK_HE_OFF
 #elif defined(CONFIG_SOC_AE822FA0E5597LS0_RTSS_HP) || defined(CONFIG_SOC_AE822FA0E5597BS0_RTSS_HP)
@@ -45,7 +45,13 @@ BUILD_ASSERT(MARK_OFF % 4U == 0U && MARK_OFF >= ALP_BKRAM_TEST_RECORD_END &&
 	     "the mark must not share its place in the BKRAM");
 
 /* BKRAM_CKEN, the clock gate of the BKRAM. It is off after a chip restart through
- * the Secure Enclave, and Linux on the A32 can leave it off too. */
+ * the Secure Enclave, and Linux on the A32 can leave it off too.
+ *
+ * Both cores share the register, and its other bits belong to other drivers: 31
+ * IPCLK_FORCE (set by spi_dw_alif.c), 30 PCLK_FORCE, 9 PDM_SEL, 8 PDM_CKEN. The
+ * read and the write in bkram_clock_on() are not locked against the other core or
+ * Linux, so a change they make in between is lost. The write happens only while
+ * the clock is off, so normally once, early in the boot. */
 #define BKRAM_CLOCK_REG 0x4902F000U
 #define BKRAM_CLOCK_BIT BIT(4)
 

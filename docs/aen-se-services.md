@@ -211,6 +211,8 @@ first attempt returns `-EBUSY` and the restart comes with the next one. That was
 
 **Why did the module restart?** On the Ensemble E8 a program can ask that with Zephyr's
 `hwinfo` API. Set `CONFIG_HWINFO=y`; one of the two restart options above has to be on.
+Without one of them, on another chip, or with the devicetree node `bkram` disabled there is
+no driver, and the calls return `-ENOSYS`.
 
 ```c
 #include <zephyr/drivers/hwinfo.h>
@@ -251,12 +253,21 @@ watchdog deadline falls into a running `sys_reboot()`, the first mark stays. The
 - **A program without this driver does not clear the mark.** The next program with the
   driver, on the same core, then reports it. MCUboot has no driver on purpose: it would
   take the cause away from the application.
+- **A mark from an earlier program is reported even if this build does not list that cause
+  as supported.** For example, a build without `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET` can
+  report `RESET_WATCHDOG` once, right after it has replaced a program that had the option.
 - Cause 0 never proves a power-on. If the backup RAM cannot be used, the mark is lost and
   the cause is 0 too.
 - Linux and the other M55 core can write to the backup RAM. Use the cause for diagnosis,
   not for a security decision.
 - `hwinfo_get_device_id()` is not implemented and returns `-ENOSYS`.
-- Without `CONFIG_HWINFO=y` nothing is written or read.
+- The driver switches the clock of the backup RAM on in a register that both M55 cores and
+  Linux share (`0x4902F000`), without a lock. If the other core changes another bit there at
+  the same moment, for example an SPI or PDM clock, that change can be lost. The driver
+  writes the register only while the clock is off, normally once, early in the boot.
+- Without `CONFIG_HWINFO=y` nothing is written or read. Other options can switch it on:
+  Zephyr's secure storage (`CONFIG_SECURE_STORAGE=y`) does so by default. The driver does
+  not change how secure storage derives its keys.
 
 **Measured on a board: nothing yet.** The logic is tested on the host
 (`tests/unit/hwinfo_alif_ensemble`). `tests/zephyr/aen_se_soc_reset` prints the cause at
