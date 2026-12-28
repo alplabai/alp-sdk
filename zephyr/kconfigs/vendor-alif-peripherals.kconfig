@@ -499,6 +499,26 @@ config ALP_SDK_ALIF_SE_SYS_REBOOT
 	  tested: a Secure Enclave that has really stopped, a program in MRAM,
 	  other modules. tests/zephyr/aen_se_soc_reset is the board program.
 
+config HWINFO_ALIF_ENSEMBLE
+	bool "Alif Ensemble E8 reset cause (hwinfo)"
+	default y
+	depends on HWINFO && !MCUBOOT
+	depends on SOC_SERIES_E8
+	depends on ALP_SDK_ALIF_SE_SYS_REBOOT || ALP_SDK_ALIF_SE_SOC_RESET
+	depends on $(dt_nodelabel_enabled,bkram)
+	select HWINFO_HAS_DRIVER
+	help
+	  hwinfo_get_reset_cause() for an M55 core of the Ensemble E8.
+	  RESET_SOFTWARE: this core called sys_reboot(). RESET_WATCHDOG: it
+	  missed the deadline of alp_wdt_open() with ALP_WDT_RESET_SOC (needs
+	  ALP_SDK_ALIF_SE_SOC_RESET). Everything else gives cause 0, "unknown":
+	  power-on, the reset pin, a debugger, a wake from STOP, Linux and the
+	  other M55 core.
+
+	  The core writes a mark into the backup RAM before it asks for the
+	  restart, and the next boot reads and clears it. There is no device id.
+	  See docs/aen-se-services.md. Not tested on a board yet.
+
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s
 # it (under ALIF_BLE_HOST) and uses it in add_subdirectory_ifdef. On upstream

@@ -7,9 +7,9 @@
  *
  * Tested on both M55 cores of an E1M-AEN803: a request from a thread, from the
  * watchdog NMI over a busy loop, over irq_lock() and over a running SE call, and
- * from the test's own sys_arch_reboot() restarted the chip every time. Not tested:
- * a request from a fault handler, and the SDK's sys_arch_reboot()
- * (se_sys_reboot.c).
+ * from sys_reboot(), also in a fault handler (se_sys_reboot.c), restarted the chip
+ * every time. Not tested: a Secure Enclave that has really stopped, a program in
+ * MRAM and other modules. docs/aen-se-services.md has the results.
  *
  * Alif Ensemble: whole-chip restart through the Secure Enclave (SE), usable
  * from an NMI (alp-sdk#3273). API and return values: se_soc_reset.h.
