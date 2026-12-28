@@ -1,0 +1,15 @@
+/*
+ * Copyright 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * native_sim has a simulated CAN controller, can_loopback0, that hands sent
+ * frames back to the receive filters.  Pointing alp-can0 at it makes CI run
+ * the example's whole send / receive / compare path.  It simulates no bit
+ * timing and no pins.
+ */
+
+/ {
+	aliases {
+		alp-can0 = &can_loopback0;
+	};
+};

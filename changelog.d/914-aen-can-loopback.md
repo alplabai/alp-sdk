@@ -1,0 +1,11 @@
+### Added — `can-loopback` checks what it receives, and runs CAN-FD on the E1M-AEN801 and E1M-AEN803 (#914)
+
+**`examples/peripheral-io/can-loopback` now gives a verdict.** It used to send one classic frame, never looked at the received data and ended the same way after a failure. It now compares ID, flags, length and payload, and prints `[can] RESULT PASS`, `RESULT FAIL` or `RESULT SKIP`.
+
+- **CAN-FD:** builds with `CONFIG_CAN_FD_MODE=y` also send a 64-byte frame with the bit-rate switch, at 500 kbit/s and 2 Mbit/s.
+- **AEN boards:** the example now enables CAN0 on the E1M-AEN801 and E1M-AEN803, for both M55 cores. Before, `alp_can_open()` returned no handle there.
+- **Real bus:** `CONFIG_CAN_EXAMPLE_NORMAL_MODE=y` turns loopback off, sends one frame per second and counts the frames of other nodes. It needs a transceiver and a second node, and gives no verdict.
+- **CI runs the whole path:** on `native_sim` the example now uses Zephyr's simulated CAN controller instead of stopping at open.
+- The hardware test `tests/hil/_common/can-loopback.yaml` expected a line that the example never printed. It now matches, and needs `RESULT PASS`.
+
+The new example has not been run on an AEN board yet, and no frame has been exchanged with a second CAN node.
