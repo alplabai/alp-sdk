@@ -120,14 +120,20 @@ Enclave to restart the chip.
 |---|---|
 | `reboot` | ends all programs, unmounts the file systems and restarts the chip after about 2 s |
 | `reboot -f` | restarts the chip at once, without ending the programs first |
-| kernel panic | restarts the chip after `N` seconds if `panic=N` is on the kernel command line. Without it, Linux stops, as before |
+| kernel panic | restarts the chip after `N` seconds if `panic=N` is on the kernel command line, also during a `reboot` or `halt`. Without it, Linux stops, as before |
 | `echo b > /proc/sysrq-trigger` | not in this kernel (`CONFIG_MAGIC_SYSRQ` is off). With that option it restarts the chip |
-| `halt` | stops Linux. The chip does not restart |
-| `poweroff` | stops Linux, but does **not** switch the module off. The chip does not restart. `Kernel panic - not syncing: Attempted to kill init!` after `Power down` is expected |
+| `halt`, `halt -f` | stops Linux. The chip does not restart; press reset or switch the power off and on |
+| `poweroff`, `poweroff -f` | the same as `halt`. This module cannot switch itself off, so `/sbin/poweroff` is a small script that calls `halt` |
 
-`reboot`, `halt` and `poweroff` were tried with this root file system on a PC,
-in an emulator, up to the request to the kernel. The rest of the table comes
-from the source code.
+`reboot`, `halt` and `poweroff`, with and without `-f`, were tried with this
+root file system on a PC, in an emulator, up to the request to the kernel. The
+rest of the table comes from the source code.
+
+**Do not ask the kernel for a real power-off,** for example with `kill -USR2 1`,
+`busybox poweroff` or a call from your own program. The request comes back from
+BL32 without any effect. After `kill -USR2 1` process 1 ends and the kernel
+panics, and with `panic=N` the chip then restarts. After a call from another
+program Linux goes on half stopped, and a later `reboot` waits for ever.
 
 Before #3289 `reboot`, `halt` and `poweroff` without `-f` did nothing, because
 process 1 was a shell.
@@ -174,7 +180,7 @@ tree keeps out of the Linux RAM.
 |---|---|---|
 | TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | restart from Linux: this repo, `firmware/aen-a32-linux/tfa/`, applied first. Board support: **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
 | Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/0001-arm-dts-alif-add-alp-e1m-aen-evk.patch` (carrier DTS, GPL) and `alp-aen-a32.cfg` |
-| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
+| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`, `poweroff`) |
 | ATOC config | generated | `scripts/aen_a32/gen_atoc.py` |
 
 ### TF-A HyperRAM init (#1970)
@@ -222,9 +228,9 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-The root file system has the sha256 `7dec1700...` since #3289, with the cramfs
+The root file system has the sha256 `c69f9e43...` since #3289, with the cramfs
 ownership fixed to 1000:1000 with `fakeroot`. The bench-proven one was
-`b346190a...`; only `/init` and the files in `/etc` differ.
+`b346190a...`; only `/init`, `/etc/init.d/rcS` and `/sbin/poweroff` differ.
 
 Reproducible against the bench-proven images (2026-12-15): the rootfs before
 #3289, the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
