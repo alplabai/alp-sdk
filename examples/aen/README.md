@@ -120,12 +120,22 @@ MRAM, so `tan flash --ram` refuses them. Writing them needs a J-Link and Alif's 
   replaces what is there, including a Linux image.
 - The new boot list (ATOC) starts only the program that you flash. Linux and programs on the other
   M55 core no longer start.
-- From tan v0.9.0 on, tan reads the board's boot list first. If a program would no longer start, or
-  tan cannot tell, it asks, and only `yes` goes on. Without a terminal it stops and writes nothing.
-- tan v0.8.0 does not read the list. It needs `--confirm --atoc-unqueryable` at the end of the
-  `tan flash` command. It also does not switch a running watchdog off before a write, and the
-  watchdog could restart the chip in the middle of it: use the bench scripts (`scripts/bench/aen/`),
-  or tan v0.9.0-rc5.
+- tan does not keep a copy of the program that it replaces, and does not put the old boot list
+  back. To get Linux back, write the Linux images and their boot list again from your own files.
+  Check that you have them before you write. The steps are in
+  [`docs/aen-a32-linux.md`](../../docs/aen-a32-linux.md).
+- From tan v0.9.0-rc5 on, `tan flash` writes without `--confirm`, and `--dry-run` only previews.
+  tan reads the board's boot list first. If a program would no longer start, or tan cannot tell,
+  it asks, and only `yes` goes on. Without a terminal it stops and writes nothing. Do not add
+  `--atoc-unqueryable`: it answers that question with yes. v0.9.0-rc5 is a pre-release; the tan
+  installer still installs v0.8.0.
+- tan v0.8.0 and v0.9.0-rc1 to rc4 need `--confirm --atoc-unqueryable` at the end of the
+  `tan flash` command. They do not read the boot list, and they do not switch off a running
+  watchdog before a write, so the watchdog could restart the chip in the middle of it. Instead:
+  - M55-HE: use tan v0.9.0-rc5 or later, or
+    `scripts/bench/aen/flash-jlink-mramxip.sh <build-dir>` (see
+    [`scripts/bench/aen/README.md`](../../scripts/bench/aen/README.md)).
+  - M55-HP: use tan v0.9.0-rc5 or later. No bench script writes this image.
 
 `aen-npu-inference-alp` on the E1M-AEN803:
 

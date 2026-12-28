@@ -134,13 +134,21 @@ The SES boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots the app
   Linux image.
 - The new boot list starts only this program. Linux and programs on the M55-HP no
   longer start.
-- From tan v0.9.0 on, tan reads the board's boot list first. If a program would no
-  longer start, or tan cannot tell, it asks, and only `yes` goes on. Without a
-  terminal it stops and writes nothing.
-- tan v0.8.0 does not read the list. It needs `--confirm --atoc-unqueryable` at the
-  end of the `tan flash` command. It also does not switch a running watchdog off
-  before a write, and the watchdog could restart the chip in the middle of it: use
-  the bench scripts (`scripts/bench/aen/`), or tan v0.9.0-rc5.
+- tan does not keep a copy of the program that it replaces, and does not put the old
+  boot list back. To get Linux back, write the Linux images and their boot list again
+  from your own files. Check that you have them before you write. The steps are in
+  [`docs/aen-a32-linux.md`](../../../docs/aen-a32-linux.md).
+- From tan v0.9.0-rc5 on, `tan flash` writes without `--confirm`, and `--dry-run` only
+  previews. tan reads the board's boot list first. If a program would no longer start,
+  or tan cannot tell, it asks, and only `yes` goes on. Without a terminal it stops and
+  writes nothing. Do not add `--atoc-unqueryable`: it answers that question with yes.
+  v0.9.0-rc5 is a pre-release; the tan installer still installs v0.8.0.
+- tan v0.8.0 and v0.9.0-rc1 to rc4 need `--confirm --atoc-unqueryable` at the end of
+  the `tan flash` command. They do not read the boot list, and they do not switch off
+  a running watchdog before a write, so the watchdog could restart the chip in the
+  middle of it. Instead, use tan v0.9.0-rc5 or later, or
+  `scripts/bench/aen/flash-jlink-mramxip.sh <build-dir>` (see
+  [`scripts/bench/aen/README.md`](../../../scripts/bench/aen/README.md)).
 
 Writing needs a J-Link and Alif's SETOOLS. The command is the same for both modules;
 it writes the program that you built last:
@@ -178,8 +186,11 @@ gives the first 1024 bytes as 32-bit words. Expected:
 ```
 === aen-npu-inference-person-mram (matched runtime, MRAM slot0) ===
 model      : person_detect_u85 (<n> bytes)
+arena      : 262144 bytes @ SRAM0 (<address>)
 npu ready  : 1 (Ethos-U85 @0x49042000)
-RESULT PASS: NPU inference complete -- model=person_detect_u85 runJob=OK out_bytes=2
+input      : 9216 bytes (zero-filled, SRAM0)
+output     : 2 bytes, argmax=<i> (val=<v>), first[0..1]=<xx> <xx>
+RESULT PASS: NPU inference complete -- model=person_detect_u85 runJob=OK out_bytes=2 argmax=<i> npu_ready=1
 ```
 
 `<n>` depends on Vela and its config: 262784 with Vela 5.2.0 and Alif's `ensemble_vela.ini`.
