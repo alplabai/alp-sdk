@@ -184,6 +184,8 @@ into the topic-specific docs.
   for a tier-2 bench-measured model-perf point
   (`metadata/model_perf/<SKU>/<hash>.yaml`); the contract ships in
   #1520, `metadata/model_perf/` stays empty until a real capture runs.
+- [bench/aen-fix-probes.md](bench/aen-fix-probes.md) — board steps for
+  the E1M-AEN probes of three earlier fixes (#1618, #1619, #1637).
 - [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md) — published CPU
   cycle counts on the E1M-AEN803 M55-HE: Clang vs GCC, `-O2` vs `-Os`,
   picolibc `memset` with the FPU on and off, and what they mean for
