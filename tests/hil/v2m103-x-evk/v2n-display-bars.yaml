@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# V2M103 HiL smoke for examples/v2n/v2n-display-bars: eight colour bars
+# through <alp/display.h> on the A55, so it runs over ssh
+# (flash_method: ssh-run).
+#
+# NOT bench-run.  The PASS line only proves that KMS accepted the mode and the
+# frame.  A person or a camera MUST confirm the panel: eight bars, left to
+# right white, yellow, cyan, green, magenta, red, blue, black.  A MIPI-DSI
+# connector can report "connected" with no panel fitted.
+#
+# The program takes over the screen.  Stop Weston (or any other DRM master) on
+# the target first, or the open fails with ALP_ERR_BUSY.  The binary is not in
+# any image; build it beforehand and pass it with --artifact-dir.
+
+schema_version: 1
+name: v2n-display-bars
+description: |
+  Colour-bar frame through <alp/display.h> and DRM/KMS on V2M103.  The panel
+  itself is checked by eye, not by this spec.
+
+example: examples/v2n/v2n-display-bars
+flash_method: ssh-run
+
+serial:
+  # Longer than the program's 20 s hold.
+  duration_s: 40
+  expect_contains:
+    - "[display] PASS frame accepted by KMS, check the panel by eye"
+  expect_absent:
+    - "[display] FAIL"

@@ -77,8 +77,10 @@ meta-alp-sdk/
 │   │   └── alp-edgeai_0.6.bb            # End-to-end EdgeAI demo (camera → NPU → display).
 │   ├── alp-lvgl-dashboard/
 │   │   └── alp-lvgl-dashboard_0.6.bb    # LVGL dashboard on the X-EVK MIPI-DSI panel.
-│   └── alp-drpai-inference/
-│       └── alp-drpai-inference_0.6.bb   # DRP-AI3 still-frame inference exhibition demo.
+│   ├── alp-drpai-inference/
+│   │   └── alp-drpai-inference_0.6.bb   # DRP-AI3 still-frame inference exhibition demo.
+│   └── alp-display-bars/
+│       └── alp-display-bars_0.6.bb      # Colour bars through <alp/display.h>; in no image by default.
 ├── recipes-renesas/
 │   └── mera2-drpai-tvm/
 │       └── mera2-drpai-tvm_2.8.0+hotfix2.bb  # Stages + compiles the MERA2/TVM runtime from a builder-supplied RUHMI checkout.
