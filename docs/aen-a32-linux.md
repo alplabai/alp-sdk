@@ -147,7 +147,7 @@ process 1 was a shell.
 **To get this on a module that already runs this Linux,** write a new BL32, a
 new root file system and a new boot package, which holds their hashes. The new
 boot package replaces the whole old one, so read the section
-[Flash](#flash) first.
+"Flash" below first.
 
 - **The M55 programs restart too, without a warning.** Bring motors and other
   outputs to a safe state first. A program that was loaded into RAM is lost;
