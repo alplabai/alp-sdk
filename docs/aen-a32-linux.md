@@ -40,7 +40,9 @@ cycles gave one clean boot each, both M55 cores kept running, and more than ten
 minutes brought no new kernel warning. Linux reports the smaller window, its
 hash of the flash device equals the root file system image, and opening the
 device for writing is refused. After shutdown the whole MRAM was as written,
-the boot package included. A crash of this kernel was not tested.
+the boot package included. A crash of this kernel was
+tested once, for #3289: it restarted. Whether a crash changes the MRAM was not
+checked.
 
 ## What it is
 
@@ -54,7 +56,9 @@ the boot package included. A crash of this kernel was not tested.
 
 Console: UART5 (`P3_4`/`P3_5`, alternate function 2), 115200 8N1, `ttyS0`
 (UART2 is disabled in the DT so it cannot steal `ttyS0`).
-`init=/init`; the rootfs `/init` mounts proc/sysfs/devtmpfs and execs `sh`.
+`init=/init`; the rootfs `/init` starts BusyBox init as process 1.
+`/etc/init.d/rcS` mounts proc/sysfs/devtmpfs and prints the banner, and then a
+shell starts on `ttyS0`. After `exit`, a new shell starts.
 
 ### The flash window
 
@@ -129,18 +133,93 @@ The kernel finds its RAM through `CONFIG_PHYS_OFFSET`, before it reads the
 device tree. `scripts/aen_a32/ram_map.py` stops the build when the two do not
 agree, or when the device tree still has memory in SRAM0.
 
+### Restart from Linux
+
+> **Tested on one E1M-AEN803** (2026-12-28), with BL32, root file system and
+> boot package written to MRAM. `reboot` and `reboot -f` restarted the module
+> 10 out of 10 times each. Every time Linux came back and both M55 cores had
+> been reset. `halt` and `poweroff` stopped Linux without a restart, and the
+> M55 cores were not reset. A kernel panic with `kernel.panic` set to 1
+> restarted the module (one run). No other module was tested.
+>
+> From `reboot` to the prompt it takes 3.8 s, from `reboot -f` 1.8 s.
+
+Linux asks BL32 for the restart (PSCI `SYSTEM_RESET`), and BL32 asks the Secure
+Enclave to restart the chip.
+
+| In Linux | What it does with this BL32 |
+|---|---|
+| `reboot` | ends all programs, unmounts the file systems and restarts the chip after about 2 s |
+| `reboot -f` | restarts the chip at once, without ending the programs first |
+| kernel panic | restarts the chip after `N` seconds if `panic=N` is on the kernel command line, also during a `reboot` or `halt`. Without it, Linux stops, as before |
+| `echo b > /proc/sysrq-trigger` | not in this kernel (`CONFIG_MAGIC_SYSRQ` is off). With that option it restarts the chip |
+| `halt`, `halt -f` | stops Linux. The chip does not restart; press reset or switch the power off and on |
+| `poweroff`, `poweroff -f` | the same as `halt`. This module cannot switch itself off, so `/sbin/poweroff` is a small script that calls `halt` |
+
+`halt -f` was tried once on the board. `poweroff -f` was tried only on a PC, in
+an emulator, up to the request to the kernel. The SysRq row, `panic=N` on the command line and a panic
+during a `reboot` or `halt` come from the source code.
+
+**Do not ask the kernel for a real power-off,** for example with `kill -USR2 1`,
+`busybox poweroff` or a call from your own program. BL32 returns from this
+request without any effect. From the source code, this happens next:
+
+- **`kill -USR2 1` and `busybox poweroff`:** process 1 ends and the kernel
+  panics. With `panic=N` the chip then restarts.
+- **`busybox poweroff -f` and a call from another program:** Linux goes on half
+  stopped, and a later `reboot` waits for ever.
+
+Before #3289 `reboot`, `halt` and `poweroff` without `-f` did nothing, because
+process 1 was a shell.
+
+**To get this on a module that already runs this Linux,** write a new BL32, a
+new root file system and a new boot package, which holds their hashes. The new
+boot package replaces the whole old one, so read the section
+"Flash" below first.
+
+- **The M55 programs restart too, without a warning.** Bring motors and other
+  outputs to a safe state first. A program that was loaded into RAM is lost;
+  the cores start what the boot package lists.
+- **Do not restart during a flash write.** Linux does not know when an M55
+  program or a tool writes to MRAM or external flash. The restart can cut that
+  write and leave damaged data.
+- **Keep UART5 and its clock on.** BL32 prints to the console before it sends
+  the request, and it waits for the UART without a limit. A product whose Linux
+  turns UART5 or its clock off can hang there, and the chip does not restart.
+- **If the Secure Enclave does not react,** BL32 repeats the request every
+  second and prints this on the console after about 15 s. The A32 does not
+  return to Linux:
+
+  ```text
+  ERROR:   The Secure Enclave did not restart the chip. Still trying; press reset or switch the power off and on.
+  ```
+
+**To turn it off,** for a product where Linux must not restart the M55 cores,
+build BL32 with `ALP_A32_REBOOT=0`:
+
+```sh
+ALP_A32_REBOOT=0 scripts/aen_a32/build.sh tfa
+```
+
+A restart from Linux then ends with `Reboot failed -- System halted`, as before.
+This only removes the BL32 call. It does not protect the mailbox: a root user
+in Linux can still write to it.
+
+BL32 puts the request into the 4 KiB page at `0x027fe000`, which the device
+tree keeps out of the Linux RAM.
+
 ## Where each part comes from
 
 | Part | Source | Where the patch lives |
 |---|---|---|
-| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
+| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | restart from Linux: this repo, `firmware/aen-a32-linux/tfa/`, applied first. Board support: **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
 | Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/`: two patches with the carrier device trees (GPL), `alp-aen-a32.cfg` and `alp-hyperram-only.cfg` |
-| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
+| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`, `poweroff`) |
 | ATOC config | generated | `scripts/aen_a32/gen_atoc.py` |
 
 ### TF-A HyperRAM init (#1970)
 
-The TF-A patch adds a HyperBus driver for the Infineon `S80KS5122` on OSPI0
+The internal TF-A patch adds a HyperBus driver for the Infineon `S80KS5122` on OSPI0
 SS0 (TF-A had none for it) plus the UART5 console knobs. Settings that
 matter, all bench-proven:
 
@@ -183,15 +262,20 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-Reproducible against the bench-proven images (2026-12-15): the rootfs
-(sha256 `b346190a...`, cramfs ownership fixed to 1000:1000 with `fakeroot`),
-the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
+The root file system has the sha256 `c69f9e43...` since #3289, with the cramfs
+ownership fixed to 1000:1000 with `fakeroot`. The bench-proven one was
+`b346190a...`; only `/init`, `/etc/init.d/rcS` and `/sbin/poweroff` differ.
+
+Reproducible against the bench-proven images (2026-12-15): the rootfs before
+#3289, the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
 was byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
 padding) when built with the proven banner identity, but it differs since
 #3275 because the flash window is smaller. The kernel and the DTB with Linux in
 the HyperRAM only are new; these comparisons are for `ALP_A32_LINUX_SRAM=1`.
-`bl32-hr.bin` differs in
-the `Built: <time>, <date>` banner. The kernel build identity defaults to
+`bl32-hr.bin` differed only in
+the `Built : <time>, <date>` banner (set `SOURCE_DATE_EPOCH` to fix that), and
+differs in code since #3289. It must stay below the device tree at
+`0x80010000`; the build stops if it does not. The kernel build identity defaults to
 `alp@alp`, which only changes the banner text; export `KBUILD_BUILD_USER` and
 `KBUILD_BUILD_HOST` to change it. The proven-banner values and the exact
 hashes are in the internal repository.
