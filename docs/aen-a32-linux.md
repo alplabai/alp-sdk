@@ -80,7 +80,7 @@ a power of two, because the kernel rounds the flash size down to one.
 
 ### On-chip SRAM belongs to the M55 cores
 
-> **Tested on one E1M-AEN803 on its EVK** (2026-12-28), at room temperature.
+> **Tested on one E1M-AEN803 on its EVK** (2026-12-28); the temperature was not measured.
 > Other E1M-AEN modules were not measured. The results are at the end of this
 > section. Test results in other sections are from the layout before it, in
 > which Linux also uses the on-chip SRAM.
@@ -102,6 +102,10 @@ tables and data start at the bottom of that range.
   After such a crash on one board, saved kernel registers were found inside the
   boot package, and no M55 core started any more. In Linux, `/proc/iomem` shows
   the layout: the new one has no `System RAM` below `0xa0000000`.
+- **`tan flash --ram` still refuses a program that has code or data in SRAM0**
+  when the boot list of the module starts Linux
+  (`flash.ram-memory-used-by-a32`). tan cannot tell the new layout from the old
+  one. A program that you write to the flash is not checked for this.
 - **Keep M55 programs out of all of SRAM1.** This is a precaution. Linux does not
   use the lower part any more, but nobody has measured on a board that an M55
   program there leaves BL32 alone.
