@@ -136,8 +136,9 @@ The SES boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots the app
   longer start.
 - tan does not keep a copy of the program that it replaces, and does not put the old
   boot list back. To get Linux back, write the Linux images and their boot list again
-  from your own files. Check that you have them before you write. The steps are in
-  [`docs/aen-a32-linux.md`](../../../docs/aen-a32-linux.md).
+  from your own files. Check that you have them before you write: BL32 cannot be built
+  from this repository alone. The steps for the E1M-AEN803 are in
+  [`docs/aen-a32-linux.md`](../../../docs/aen-a32-linux.md); they need the SE-UART.
 - From tan v0.9.0-rc5 on, `tan flash` writes without `--confirm`, and `--dry-run` only
   previews. tan reads the board's boot list first. If a program would no longer start,
   or tan cannot tell, it asks, and only `yes` goes on. Without a terminal it stops and
@@ -148,7 +149,9 @@ The SES boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots the app
   a running watchdog before a write, so the watchdog could restart the chip in the
   middle of it. Instead, use tan v0.9.0-rc5 or later, or
   `scripts/bench/aen/flash-jlink-mramxip.sh <build-dir>` (see
-  [`scripts/bench/aen/README.md`](../../../scripts/bench/aen/README.md)).
+  [`scripts/bench/aen/README.md`](../../../scripts/bench/aen/README.md)). The script needs
+  `SETOOLS_DIR`. Without `SE_UART` it stops until you add `--atoc-unqueryable`, and then it
+  replaces the boot list without reading it.
 
 Writing needs a J-Link and Alif's SETOOLS. The command is the same for both modules;
 it writes the program that you built last:
