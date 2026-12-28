@@ -80,11 +80,10 @@ a power of two, because the kernel rounds the flash size down to one.
 
 ### On-chip SRAM belongs to the M55 cores
 
-> **Not run on a board yet.** The kernel and the device tree of this section
-> were built, and the kernel started in an emulator with memory at the same
-> addresses. Speed and stability on the module are not known. Every test
-> result elsewhere on this page is from the layout before it, in which Linux
-> also uses the on-chip SRAM.
+> **Tested on one E1M-AEN803 on its EVK** (2026-12-28), at room temperature.
+> Other E1M-AEN modules were not measured. The results are at the end of this
+> section. Test results in other sections are from the layout before it, in
+> which Linux also uses the on-chip SRAM.
 
 Linux uses only the 64 MiB HyperRAM, `0xa0000000` to `0xa3ffffff`. Its page
 tables and data start at the bottom of that range.
@@ -125,16 +124,17 @@ tables and data start at the bottom of that range.
   removed. Add them again, outside SRAM0, before you enable one of the two in
   Linux.
 
-**To move a module to this layout,** you need a new kernel, a new device tree and
-a new boot package, which holds their hashes. The new boot package replaces the
-whole old one, so read the section "Flash" below first. When you write the
-images one by one:
+**To move a module to this layout,** build BL32 (TF-A), the kernel and the device
+tree again, together, and make a new boot package, which holds their hashes. An
+image from before #3289 also needs the new root file system. Mixing old and new
+images is not supported. The new boot package replaces the whole old one, so read
+the section "Flash" below first. When you write the images one by one:
 
-1. Keep the old kernel, the old device tree and the old boot package. They are
-   the way back, and they only work together.
+1. Keep the old BL32, kernel, device tree, root file system and boot package.
+   They are the way back, and they only work together.
 2. Stop Linux.
-3. Write the kernel, then the device tree, then the boot package, in one session.
-   A new BL32 or root file system goes before the boot package too.
+3. Write BL32 and the root file system, then the kernel, then the device tree, and
+   the boot package last, in one session.
 4. Do not reset or switch off the module before all of them are written.
 
 **Never use the new device tree with an old kernel:** that kernel puts its data
@@ -150,6 +150,28 @@ The kernel finds its RAM through `CONFIG_PHYS_OFFSET`, before it reads the
 device tree. `scripts/aen_a32/ram_map.py` stops the build when the two do not
 agree, when the device tree still has memory in SRAM0, or when Linux would get
 the memory of BL32.
+
+What was measured on the board:
+
+- **Memory:** `MemTotal` is 64528 kB; before it was 55784 kB. `/proc/iomem` shows
+  no `System RAM` in the on-chip SRAM.
+- **Starts:** 35 of 35 were good: 20 times `reboot -f`, 5 times `reboot` and 10
+  cold power cycles. The memory check of BL32 found 0 errors each time. The
+  prompt came 2.87 s after a reset with the reset pin.
+- **Load:** in 60 minutes Linux hashed 45 MiB of random files 926 times, with 0
+  mismatches and no kernel error or warning. For 30 of these minutes a program
+  on the M55-HE wrote and checked all 4 MiB of SRAM0: 2587 passes, 0 wrong words.
+- **Flash:** after the starts and after the load, the whole MRAM was as written.
+
+| Speed (median) | Linux also in the on-chip SRAM | Linux in the HyperRAM only |
+|---|---|---|
+| shell loop, 1000000 steps | 31.2 s | 30.93 s |
+| `sha256sum` of 8 MiB | 0.68 s | 0.68 s |
+| 200 process starts | 0.41 s | 0.43 s (1.05 times, the slowest of all tests) |
+
+The old layout probably ran user programs from the HyperRAM already. So these
+numbers mainly show what it costs to move the kernel, not how fast a program runs
+in the HyperRAM compared with the on-chip SRAM.
 
 ### Restart from Linux
 
@@ -355,8 +377,7 @@ Traps, all measured:
 Expected boot (UART5): `Linux version 6.12.6+`, `psci: PSCIv1.1 detected in
 firmware`, a `Normal` zone from `0xa0000000` to `0xa3ffffff` and an empty
 HighMem zone, `physmap platform flash device: [mem 0x80380000-0x8047ffff]` and
-a shell. `MemTotal` in `/proc/meminfo` should be about 64000 kB (from the
-emulator). An image with `ALP_A32_LINUX_SRAM=1` has a HighMem zone to
+a shell. `MemTotal` in `/proc/meminfo` is 64528 kB. An image with `ALP_A32_LINUX_SRAM=1` has a HighMem zone to
 `0xa3ffffff` and `MemTotal: 55784 kB`. The SE boot table
 (`gettoc`) lists `BOOTLOAD` as `u VB` and `A32_APP` as `u V`.
 
