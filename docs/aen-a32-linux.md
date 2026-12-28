@@ -252,7 +252,8 @@ matter, all bench-proven:
   write check in the boot probe catches a regression.
 - `CR0` is written once at boot (`0x8F2D`) after the part is identified.
 - `ALP_HYPERRAM_DIAG_ONLY=0` arms XIP; the default `1` only identifies the
-  part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer.
+  part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer or
+  fails its memory test.
 - BL32 maps `0xA1000000..0xA1FFFFFF` cacheable (A32 cached-access test).
 
 The M55-HE can reach the OSPI0 controller at `0x83000000` too, once its clock is
