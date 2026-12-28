@@ -192,8 +192,21 @@ RESULT PASS: NPU inference via alp_inference_open -- model=person_detect_u85 out
 `-alp-u55` prints the same lines, with `Ethos-U55` in the first line and `person_detect_u55` as the
 model.
 
-The bench results in these examples are older than this download link. It is not recorded that
-they were made with this version of the file.
+**Run on a board with this file:** on 2026-12-28, `aen-npu-inference-alp`, unchanged and built with
+the linked `ensemble_vela.ini` and Vela 5.2.0, ran on one E1M-AEN803. It printed the following after
+the write and again after a cold power cycle:
+
+```
+output     : 2 bytes, argmax=0 (val=72), first=48 b8
+RESULT PASS: NPU inference via alp_inference_open -- model=person_detect_u85 out_bytes=2 argmax=0
+```
+
+The same model gives the same two bytes on a PC, without the NPU. The test is weak all the same: the
+input is all zeros, so the run says nothing about real pictures or speed. UART5 shows only a shell
+prompt, not this text.
+
+The other examples have not been run with this version of the file. Their bench results are older
+than the download link, and it is not recorded which version they used.
 
 ### Flagship + system
 

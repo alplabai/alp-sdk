@@ -37,6 +37,9 @@
 #                    ../alp-sdk-internal next to this checkout); needed by `tfa`
 #   TFA_SRC/LINUX_SRC  use an existing clone instead of fetching (it is
 #                    reset to the pinned commit in a private worktree copy)
+#   ALP_A32_LINUX_SRAM  0 (default): Linux uses only the HyperRAM and leaves
+#                    the on-chip SRAM to the M55 cores. 1: Linux also uses
+#                    SRAM0 and SRAM1, as before #3275. Used by `kernel`.
 #   ALP_A32_REBOOT   1 (default): a restart from Linux restarts the whole chip,
 #                    both M55 cores included. 0: Linux cannot restart the chip.
 #                    Used by `tfa` (#3289).
@@ -156,7 +159,16 @@ build_tfa() {
 }
 
 build_kernel() {
-	local dir o
+	local dir o sram="${ALP_A32_LINUX_SRAM:-0}" dts ram_cfg=() ram_check=()
+	case "$sram" in
+	0)
+		dts=e1m-aen-evk-hyperram
+		ram_cfg=("$FW/linux/alp-hyperram-only.cfg")
+		ram_check=(--no-sram0)
+		;;
+	1) dts=e1m-aen-evk ;;
+	*) die "ALP_A32_LINUX_SRAM is '$sram'; set it to 0 (Linux leaves the on-chip SRAM alone) or 1." ;;
+	esac
 	dir="$(source_tree linux "$LINUX_REPO" "$LINUX_BASE" "${LINUX_SRC:-}")"
 	apply_patches "$dir" "$FW/linux"
 	o="$OUT_DIR/linux-build"
@@ -166,7 +178,7 @@ build_kernel() {
 	# The flash window is the root file system slot from pins.env (#3275).
 	python3 "$HERE/mram_map.py" fragment --out "$o/alp-mram-window.cfg"
 	(cd "$o" && "$dir/scripts/kconfig/merge_config.sh" -m -O "$o" .config \
-		"$FW/linux/alp-aen-a32.cfg" alp-mram-window.cfg >/dev/null)
+		"$FW/linux/alp-aen-a32.cfg" alp-mram-window.cfg "${ram_cfg[@]}" >/dev/null)
 	"${mk[@]}" olddefconfig
 	python3 "$HERE/mram_map.py" check --config "$o/.config"
 	# Reproducibility. linux_banner is compiled with a temporary UTS_VERSION
@@ -183,10 +195,11 @@ build_kernel() {
 	PATH="$SHIM:$PATH" KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-alp}" \
 		KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-alp}" \
 		"${mk[@]}" -j"$JOBS" xipImage dtbs
+	local dtb="$o/arch/arm/boot/dts/alif/ensemble/devkit/$dts.dtb"
+	python3 "$HERE/ram_map.py" check --config "$o/.config" --dtb "$dtb" "${ram_check[@]}"
 	mkdir -p "$IMG"
 	cp "$o/arch/arm/boot/xipImage" "$IMG/xipImage.bin"
-	cp "$o/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dtb" \
-		"$IMG/aen-evk-hr-dtb.bin"
+	cp "$dtb" "$IMG/aen-evk-hr-dtb.bin"
 	# xipImage must stay below the cramfs window.
 	local sz limit
 	sz="$(stat -c %s "$IMG/xipImage.bin")"

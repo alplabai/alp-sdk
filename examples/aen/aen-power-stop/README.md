@@ -9,6 +9,10 @@ image), so a RAM-run image would not come back.
 > procedure ready. If the entry sequence is wrong the Secure Enclave can keep the
 > module until it is power-cycled.
 
+> **Do not run this while Linux runs on the A32 of the E1M-AEN803.** STOP and
+> STANDBY hold the HyperRAM in reset, and the whole kernel is in there. See
+> [On-chip SRAM belongs to the M55 cores](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-the-m55-cores).
+
 See [`docs/aen-power-domains.md`](../../../docs/aen-power-domains.md) for the model.
 
 ## M55-HP (STOP bench-proven HP-only on the E1M-AEN803)

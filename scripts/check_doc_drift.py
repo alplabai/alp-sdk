@@ -137,8 +137,9 @@ _ALLOWLIST: set[str] = {
     # in headers, Kconfig or generators.
     "ALP_GATE_STAGE_JOBS",
     # scripts/aen_a32/build.sh environment knobs documented in
-    # docs/aen-a32-linux.md (#1972, #3289): shell-only, never in headers,
-    # Kconfig or generators.
+    # docs/aen-a32-linux.md (#1972, #3275, #3289): shell-only, never in
+    # headers, Kconfig or generators.
+    "ALP_A32_LINUX_SRAM",
     "ALP_A32_REBOOT",
     "ALP_AEN_A32_HW",
     "ALP_SDK_INTERNAL",
