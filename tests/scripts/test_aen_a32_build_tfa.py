@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the `tfa` step of scripts/aen_a32/build.sh (#3289).
+"""Tests for the restart of the AEN A32 Linux chain (#3289): the `tfa` step of
+scripts/aen_a32/build.sh, the restart patch, and the root file system scripts.
 
-The real step needs the vendor TF-A tree, a cross compiler and the internal
-patch. Here it runs on a tiny stand-in repository: the patches add one line
-each to a log, and the Makefile writes a "BL32" of the size that a test asks for.
+The real `tfa` step needs the vendor TF-A tree, a cross compiler and the internal
+patch. Here it runs on a tiny stand-in repository: each patch adds one file, and
+the Makefile writes a "BL32" of the size that a test asks for.
 """
 from __future__ import annotations
 
@@ -115,14 +116,205 @@ def test_unknown_restart_switch_is_refused(tree):
     assert r.returncode != 0 and "ALP_A32_REBOOT" in r.stderr
 
 
+# --- the restart handler itself --------------------------------------------
+#
+# The handler's code is cut out of the patch and compiled for the host, with a
+# pretend mailbox. The register map is written down here a second time on
+# purpose, so that a wrong register in the patch is noticed.
+
+HARNESS = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define __dead2 __attribute__((noreturn))
+#define U(x) x##U
+#define SYS_COUNTER_FREQ_IN_TICKS 100000000UL
+#define CPU_INTR_S_STAT 0x00
+#define CPU_INTR_S_SET 0x0C
+#define PLAT_SDK700_MHU0_SEND 0x1B800000U
+#define PLAT_SDK700_MHU0_RECV 0x1B810000U
+#define MHU_V2_ACCESS_REQUEST(a) mmio_write_32((a) + 0xF88, 0x1)
+#define MHU_V2_IS_ACCESS_READY(a) (mmio_read_32((a) + 0xF8C) & 0x1)
+#define ERROR(...) printf("ERROR %llu\n", (unsigned long long)(now / 100000000ULL))
+#define console_flush() ((void)0)
+#define dsb() printf("dsb\n")
+
+static uint64_t now;		/* 100 MHz ticks */
+static uint32_t word;		/* the unread word in the channel */
+static uint64_t busy_until, ready_at;
+static int se_reads, se_restarts;
+
+/* One counter read takes 1 us here. */
+static uint64_t read_cntpct_el0(void)
+{
+	now += 100;
+	if (now > 40ULL * 100000000ULL) {
+		exit(0);
+	}
+	return now;
+}
+
+static uint32_t mmio_read_32(uintptr_t a)
+{
+	if (a == 0x1B800F8C) {
+		return now >= ready_at;
+	}
+	if (a == 0x1B800000) {
+		if (busy_until != 0 && now >= busy_until) {
+			busy_until = 0;
+			word = 0;
+		}
+		return word;
+	}
+	printf("bad read %lx\n", (unsigned long)a);
+	exit(1);
+}
+
+static void mmio_write_32(uintptr_t a, uint32_t v)
+{
+	printf("%08lx=%08x\n", (unsigned long)a, v);
+	if (a == 0x1B80000C) {
+		if (word != 0) {
+			printf("posted over an unread word\n");
+			exit(1);
+		}
+		word = v;
+		if (se_reads) {
+			word = 0;
+		}
+		if (se_restarts) {
+			exit(0);
+		}
+	}
+}
+
+@CODE@
+
+int main(int argc, char **argv)
+{
+	const char *mode = argv[argc - 1];
+
+	se_restarts = !strcmp(mode, "restart") || !strcmp(mode, "busy") || !strcmp(mode, "late");
+	se_reads = !strcmp(mode, "ignored");
+	if (!strcmp(mode, "busy")) {
+		word = 0x1234;
+		busy_until = 5000000;	/* 50 ms */
+	}
+	if (!strcmp(mode, "late")) {
+		ready_at = 5000000;
+	}
+	if (!strcmp(mode, "never-ready")) {
+		ready_at = UINT64_MAX;
+	}
+	ensemble_system_reset();
+}
+"""
+
+PAGE = 0x027FE000
+CLEAR, REQUEST = "1b810008=ffffffff", "1b800f88=00000001"
+POST = f"1b80000c={PAGE:08x}"
+MESSAGE = [f"{PAGE:08x}=000001f8", f"{PAGE + 4:08x}=00000000", "dsb", POST]
+
+
+def _patch() -> str:
+    return "".join(p.read_text(encoding="utf-8") for p in sorted((FW / "tfa").glob("*.patch")))
+
+
+def _added(text: str) -> str:
+    return "\n".join(line[1:] for line in text.splitlines()
+                     if line.startswith("+") and not line.startswith("+++"))
+
+
+@pytest.fixture(scope="module")
+def handler(tmp_path_factory):
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None or sys.platform == "win32":
+        pytest.skip("needs a host C compiler")
+    added = _added(_patch())
+    page = re.search(r"#if ALIF_SOC_E8\n(#define MHU0_PAYLOAD_ADDR.*)", added).group(1)
+    code = re.search(r"#if ALIF_PSCI_SYSTEM_RESET\n(#define.*?)\n#endif /\*", added, re.S).group(1)
+    d = tmp_path_factory.mktemp("handler")
+    (d / "h.c").write_text(HARNESS.replace("@CODE@", page + "\n" + code), encoding="utf-8")
+    subprocess.run([cc, "-O2", "-Wall", "-Werror", "-o", str(d / "h"), str(d / "h.c")], check=True)
+
+    def run(mode: str) -> "list[str]":
+        r = subprocess.run([str(d / "h"), mode], capture_output=True, encoding="utf-8",
+                           timeout=60, check=False)
+        assert r.returncode == 0, r.stdout[-300:]
+        return r.stdout.splitlines()
+    return run
+
+
+@pytest.mark.parametrize("mode", ["restart", "busy", "late"])
+def test_handler_sends_the_restart_request(handler, mode):
+    """Also when the mailbox is busy with an older word, or ready only later:
+    then nothing is written before the channel is free."""
+    assert handler(mode) == [CLEAR, REQUEST, *MESSAGE]
+
+
+def test_handler_never_posts_over_an_unread_word(handler):
+    out = handler("unread")
+    assert out.count(POST) == 1 and out.count(MESSAGE[0]) == 1
+
+
+def test_handler_repeats_a_request_that_was_read(handler):
+    assert 30 <= handler("ignored").count(POST) <= 40  # in 40 s
+
+
+@pytest.mark.parametrize("mode", ["unread", "ignored", "never-ready"])
+def test_handler_reports_once_and_goes_on(handler, mode):
+    out = handler(mode)
+    errors = [int(line.split()[1]) for line in out if line.startswith("ERROR")]
+    assert len(errors) == 1 and 14 <= errors[0] <= 18
+    assert REQUEST in out[out.index(f"ERROR {errors[0]}"):]
+    if mode == "never-ready":
+        assert POST not in out
+
+
+def test_message_page_is_right_above_bl32():
+    """BL32 has 0x20000 bytes of SRAM, and the page follows it. Linux uses the
+    memory below BL32, so no other place is free."""
+    pins = (FW / "pins.env").read_text(encoding="utf-8")
+    base = int(re.search(r"^TRUSTED_SRAM_BASE=(\S+)$", pins, re.MULTILINE).group(1), 0)
+    page = re.search(r"#if ALIF_SOC_E8\n#define MHU0_PAYLOAD_ADDR\s+(\S+)", _added(_patch()))
+    assert int(page.group(1), 0) == base + 0x20000 == PAGE
+
+
+def test_handler_is_the_psci_reset_hook():
+    assert ("#if ALIF_PSCI_SYSTEM_RESET\n\t.system_reset = ensemble_system_reset,\n#endif"
+            in _added(_patch()))
+
+
+# --- the root file system --------------------------------------------------
+
+def test_process_1_is_busybox_init():
+    """BusyBox reboot, halt and poweroff only send process 1 a signal."""
+    root = FW / "rootfs"
+    assert (root / "init").read_text(encoding="utf-8").splitlines()[-1] == "exec /sbin/init"
+    config = (root / "busybox.config").read_text(encoding="utf-8").splitlines()
+    assert {"CONFIG_INIT=y", "CONFIG_FEATURE_USE_INITTAB=y"} <= set(config)
+
+    inittab = (root / "etc" / "inittab").read_text(encoding="utf-8").splitlines()
+    assert "ttyS0::respawn:/bin/sh" in inittab  # no "press Enter" question
+    build = BUILD.read_text(encoding="utf-8")
+    for action, script in (("sysinit", "rcS"), ("shutdown", "rcK")):
+        assert f"::{action}:/etc/init.d/{script}" in inittab
+        assert (root / "etc" / "init.d" / script).is_file()
+        assert f"rootfs/etc/init.d/{script}\"" in build
+
+
+def test_failed_poweroff_cannot_become_a_restart():
+    script = (FW / "rootfs" / "etc" / "init.d" / "rcK").read_text(encoding="utf-8")
+    assert script.index("echo 0 >/proc/sys/kernel/panic") < script.index("\numount -a -r")
+
+
 def test_restart_patch_only_changes_the_bsd_platform_files():
     """Other files of the vendor tree have a licence that does not let us
     publish changes to them."""
-    patches = sorted((FW / "tfa").glob("*.patch"))
-    assert patches
-    text = "".join(p.read_text(encoding="utf-8") for p in patches)
     board = "plat/alif/board/devkit_e7/"
-    assert set(re.findall(r"^diff --git a/(\S+) b/\S+$", text, re.MULTILINE)) == {
+    assert set(re.findall(r"^diff --git a/(\S+) b/\S+$", _patch(), re.MULTILINE)) == {
         board + "common/devkit_e7_pm.c",
         board + "common/include/platform_def.h",
         board + "platform.mk",
