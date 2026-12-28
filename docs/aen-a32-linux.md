@@ -40,7 +40,9 @@ cycles gave one clean boot each, both M55 cores kept running, and more than ten
 minutes brought no new kernel warning. Linux reports the smaller window, its
 hash of the flash device equals the root file system image, and opening the
 device for writing is refused. After shutdown the whole MRAM was as written,
-the boot package included. A crash of this kernel was not tested.
+the boot package included. A crash of this kernel was
+tested once, for #3289: it restarted. Whether a crash changes the MRAM was not
+checked.
 
 ## What it is
 
@@ -109,7 +111,7 @@ page tables and data start at the bottom of that range.
 > boot package written to MRAM. `reboot` and `reboot -f` restarted the module
 > 10 out of 10 times each. Every time Linux came back and both M55 cores had
 > been reset. `halt` and `poweroff` stopped Linux without a restart, and the
-> M55 cores went on running. A kernel panic with `kernel.panic` set to 1
+> M55 cores were not reset. A kernel panic with `kernel.panic` set to 1
 > restarted the module (one run). No other module was tested.
 >
 > From `reboot` to the prompt it takes 3.8 s, from `reboot -f` 1.8 s.
@@ -126,15 +128,18 @@ Enclave to restart the chip.
 | `halt`, `halt -f` | stops Linux. The chip does not restart; press reset or switch the power off and on |
 | `poweroff`, `poweroff -f` | the same as `halt`. This module cannot switch itself off, so `/sbin/poweroff` is a small script that calls `halt` |
 
-`halt -f` and `poweroff -f` were tried only on a PC, in an emulator, up to the
-request to the kernel. The SysRq row, `panic=N` on the command line and a panic
+`halt -f` was tried once on the board. `poweroff -f` was tried only on a PC, in
+an emulator, up to the request to the kernel. The SysRq row, `panic=N` on the command line and a panic
 during a `reboot` or `halt` come from the source code.
 
 **Do not ask the kernel for a real power-off,** for example with `kill -USR2 1`,
-`busybox poweroff` or a call from your own program. The request comes back from
-BL32 without any effect. After `kill -USR2 1` process 1 ends and the kernel
-panics, and with `panic=N` the chip then restarts. After a call from another
-program Linux goes on half stopped, and a later `reboot` waits for ever.
+`busybox poweroff` or a call from your own program. BL32 returns from this
+request without any effect. From the source code, this happens next:
+
+- **`kill -USR2 1` and `busybox poweroff`:** process 1 ends and the kernel
+  panics. With `panic=N` the chip then restarts.
+- **`busybox poweroff -f` and a call from another program:** Linux goes on half
+  stopped, and a later `reboot` waits for ever.
 
 Before #3289 `reboot`, `halt` and `poweroff` without `-f` did nothing, because
 process 1 was a shell.
