@@ -185,6 +185,7 @@ project's `chips:`. A name that is not in the preset's `populated:` block
 stops the build. Only `populated:` changes: `i2c_devices:`,
 `overlay_pins:` and `mux_enums:` are the same for every revision, so the
 generated header still defines the address macros of an absent part.
+`tan build` needs a tan version that knows `populated_overrides`.
 
 ## Modular SoM: optional chip populations
 

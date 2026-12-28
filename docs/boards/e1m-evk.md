@@ -51,6 +51,11 @@ preview: no R3 board has been tested. The build then changes these things:
 | `EVK_PIN_ENCODER_SW`, `BOARD_PIN_ENCODER_SW` | Not defined. The board has no encoder push switch. |
 | RGB LED | Red, green and blue are on other PWM pads. |
 
+`tan build` follows this table only from the tan version that knows the
+preset key `populated_overrides`. An older tan still enables the four
+drivers. Examples that use one of these parts, such as
+`examples/aen/aen-bmi323-regcheck`, are for r2.
+
 Everything else is assumed to be the same as on r2. These parts of the SDK
 are not correct or not known for r3 yet:
 
