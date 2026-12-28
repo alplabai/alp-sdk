@@ -130,8 +130,8 @@
  * G6 it is not a pass: the request was down, or the SE took longer than
  * CONFIG_BENCH_RETRY_WAIT_MS; repeat with a longer wait. After G4 it is a fail.
  *
- * Cause of the last restart (zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c). Not run
- * on a board yet. The program prints it at every start, before the first marker:
+ * Cause of the last restart (zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c). Results
+ * in docs/aen-se-services.md. Printed at every start, before the first marker:
  *   "SE3273 cause 0x<cause> of 0x<supported> cleared 0x<cause after a clear>"
  * and keeps the three words at the end of bench_rec, also in X, which has no UART.
  * The restart starts the programs in flash. If they are built without this driver,
@@ -146,8 +146,8 @@
  *   X, while the other core restarts the chip    0
  *   none: power cycle, reset button, or this
  *     program loaded twice without a restart     0
- *   Q or D, then nRESET without a power cycle    0x00000002 if the backup RAM keeps
- *     it: a request that the SE never acted on. Write down what comes.
+ *   Q or D, then nRESET without a power cycle    0x00000002 (seen with Q on
+ *     both cores): the old request, which the SE never acted on.
  *
  * Load every run into RAM with debug switched off again, which has to happen
  * within CONFIG_BENCH_START_DELAY_MS:

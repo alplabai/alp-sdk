@@ -7,8 +7,9 @@
  * fake clock gate.
  *
  * NOT covered here: that the backup RAM keeps the mark over a real restart, and
- * that the accesses cannot fault (tests/zephyr/aen_se_soc_reset on a board). The
- * calls of the driver are tested in alif_se_sys_reboot and wdt_setup_failure.
+ * that the accesses cannot fault (tests/zephyr/aen_se_soc_reset on a board;
+ * results in docs/aen-se-services.md). The calls of the driver are tested in
+ * alif_se_sys_reboot and wdt_setup_failure.
  */
 #include <setjmp.h>
 #include <string.h>

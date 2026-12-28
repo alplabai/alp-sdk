@@ -3,14 +3,15 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * ===== ADR-0017-ADJACENT (no upstream or hal_alif reset-cause driver), BENCH-UNVERIFIED =====
+ * ===== ADR-0017-ADJACENT (no upstream or hal_alif reset-cause driver), BENCH-VERIFIED =====
  *
  * Alif Ensemble E8, M55-HE and M55-HP: hwinfo reset cause (alp-sdk#3273).
  *
  * It reports what this core itself asked for: sys_reboot() and a missed watchdog
  * deadline leave a mark in the backup RAM (BKRAM) directly before they ask the
  * Secure Enclave for the restart, and the next boot reads and clears it.
- * Everything else is cause 0, "unknown".
+ * Everything else is cause 0, "unknown". Tested with the program in RAM only; see
+ * docs/aen-se-services.md.
  *
  * RTSS_HE_RESET and RTSS_HP_RESET are not used: the values seen on the board do
  * not fit the SVD, and the power layer clears them. There is no device id either.
@@ -41,8 +42,8 @@
 #define MARK_ADDR (DT_REG_ADDR(DT_NODELABEL(bkram)) + MARK_OFF)
 
 BUILD_ASSERT(MARK_OFF % 4U == 0U && MARK_OFF >= ALP_BKRAM_TEST_RECORD_END &&
-	     MARK_OFF + 4U <= ALP_BKRAM_SELFTEST_OFF,
-	     "the mark must not share its place in the BKRAM");
+                 MARK_OFF + 4U <= ALP_BKRAM_SELFTEST_OFF,
+             "the mark must not share its place in the BKRAM");
 
 /* BKRAM_CKEN, the clock gate of the BKRAM. It is off after a chip restart through
  * the Secure Enclave, and Linux on the A32 can leave it off too.
@@ -143,6 +144,6 @@ int z_impl_hwinfo_clear_reset_cause(void)
 int z_impl_hwinfo_get_supported_reset_cause(uint32_t *supported)
 {
 	*supported = (IS_ENABLED(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT) ? RESET_SOFTWARE : 0U) |
-		     (IS_ENABLED(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET) ? RESET_WATCHDOG : 0U);
+	             (IS_ENABLED(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET) ? RESET_WATCHDOG : 0U);
 	return 0;
 }

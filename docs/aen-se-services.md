@@ -249,7 +249,8 @@ watchdog deadline falls into a running `sys_reboot()`, the first mark stays. The
 
 - **The mark means "a restart was requested", not "the restart worked".** If the Secure
   Enclave never acts on the request and somebody then resets the board, the next boot can
-  report the old request. A full power cycle loses the mark.
+  report the old request (seen on the board, see the table below). A full power cycle
+  loses the mark.
 - **A program without this driver does not clear the mark.** The next program with the
   driver, on the same core, then reports it. MCUboot has no driver on purpose: it would
   take the cause away from the application.
@@ -269,9 +270,32 @@ watchdog deadline falls into a running `sys_reboot()`, the first mark stays. The
   Zephyr's secure storage (`CONFIG_SECURE_STORAGE=y`) does so by default. The driver does
   not change how secure storage derives its keys.
 
-**Measured on a board: nothing yet.** The logic is tested on the host
-(`tests/unit/hwinfo_alif_ensemble`). `tests/zephyr/aen_se_soc_reset` prints the cause at
-every start; that run on an E1M-AEN803 is still to be done.
+**The cause is tested on both M55 cores of an E1M-AEN803** (2026-12-28, program in RAM, no
+debugger active on the cores), with `tests/zephyr/aen_se_soc_reset`. After each run the marks
+were read first. Then a program with the driver was started on the same core and printed the
+cause:
+
+| What happened | Runs per core | Mark of this core | Cause at the next start |
+|---|---|---|---|
+| `sys_reboot()`: 5 from a thread, 1 each with `SYS_REBOOT_WARM`, during another SE call, from the fault handler, with `alp reboot`, and while the other M55 made SE calls | 10 | `0x9D3AC65E` | `RESET_SOFTWARE` |
+| missed deadline of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` | 5 | `0x62B1395C` | `RESET_WATCHDOG` |
+| control: the test misses a deadline on purpose, and its own NMI handler asks for the restart without a mark | 1 | 0 | 0 |
+| the test asks for the restart from a thread, without a mark | 1 | 0 | 0 |
+| the other M55 core restarted the chip | 1 | 0 | 0 |
+| reset pin, no request before | 1 | 0 | 0 |
+| simulated SE that does not answer `sys_reboot()`, then the reset pin | 1 | `0x9D3AC65E` | `RESET_SOFTWARE`, the old request |
+| cold power cycle, with the marks of both cores set | 1, both cores together | gone | 0 |
+
+No run changed the word of the other core. After every chip restart the clock of the backup
+RAM was off, and the driver switched it on before it read the mark. In one more watchdog
+run on the M55-HE the chip restarted, but the test script stopped before the mark and the
+cause were read, so that run is not in the table.
+
+Not tested on a board: a program that starts from MRAM, a wake from STOP, a restart by
+Linux, the reset command of MCUmgr, a watchdog deadline during `sys_reboot()`, a mark that is
+written while the clock of the backup RAM is off, and another module. The host test
+`tests/unit/hwinfo_alif_ensemble` covers the deadline during `sys_reboot()` and the clock,
+over fakes.
 
 The SE backends for storage key provisioning, peer-core boot, power, power
 profiles, SoC identity and random numbers turn these results into an

@@ -527,7 +527,9 @@ config HWINFO_ALIF_ENSEMBLE
 	  devicetree node `bkram` enabled, and not in MCUboot. Otherwise, and on the other Ensemble
 	  chips, the calls return -ENOSYS.
 
-	  See docs/aen-se-services.md. Not tested on a board yet.
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM.
+	  Not tested: a program in MRAM, a wake from STOP, other modules. See
+	  docs/aen-se-services.md.
 
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s
