@@ -130,6 +130,7 @@ HARNESS = r"""
 #include <stdlib.h>
 #include <string.h>
 
+#undef __dead2 /* the macOS headers have one too */
 #define __dead2 __attribute__((noreturn))
 #define U(x) x##U
 #define SYS_COUNTER_FREQ_IN_TICKS 100000000UL
