@@ -27,8 +27,8 @@
  *   It proves the full matched path: a Vela-compiled .tflite ->
  *   InferenceProcess::runJob -> tflite::GetModel() -> MicroMutableOpResolver
  *   with AddEthosU() -> MicroInterpreter::Invoke() -> ethosu_invoke -> the NPU.
- *   A runJob()==false (success) + a populated output tensor is the "real
- *   inference ran on the NPU" evidence.
+ *   A runJob()==false (success) and a not-all-zero output do not prove on
+ *   their own that the NPU wrote the output (see the PASS comment in main()).
  *
  *   It does NOT validate model *accuracy* -- the embedded model is the in-tree
  *   FIXTURE tiny_int8.tflite (Vela: 1 NPU op, 100% NPU, 8 MACs), chosen so the
@@ -235,9 +235,9 @@ int main(void)
 	printk("\n");
 
 	/*
-	 * PASS = inference completed AND the NPU actually produced a result.
-	 * any_nonzero guards the silent-failure case (an all-zero output despite a
-	 * runJob success would mean the NPU did not really write the tensor).
+	 * PASS = runJob reported no error AND the output is not all zero.  That does
+	 * not prove that the NPU wrote it, or that it is right: the output tensor is
+	 * not cleared before the run, so old bytes in SRAM0 pass the check too.
 	 */
 	bool ok = (!failed) && (out_bytes > 0) && any_nonzero;
 	if (ok) {

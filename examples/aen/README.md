@@ -123,7 +123,9 @@ MRAM, so `tan flash --ram` refuses them. Writing them needs a J-Link and Alif's 
 - From tan v0.9.0 on, tan reads the board's boot list first. If a program would no longer start, or
   tan cannot tell, it asks, and only `yes` goes on. Without a terminal it stops and writes nothing.
 - tan v0.8.0 does not read the list. It needs `--confirm --atoc-unqueryable` at the end of the
-  `tan flash` command.
+  `tan flash` command. It also does not switch a running watchdog off before a write, and the
+  watchdog could restart the chip in the middle of it: use the bench scripts (`scripts/bench/aen/`),
+  or tan v0.9.0-rc5.
 
 `aen-npu-inference-alp` on the E1M-AEN803:
 
