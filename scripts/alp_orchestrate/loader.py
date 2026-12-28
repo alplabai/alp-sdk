@@ -880,6 +880,10 @@ def _resolve_board_impl(project: dict[str, Any],
     board_name = board_preset.get("name")
     board_hw_rev = (project.get("hw_rev")
                       or board_preset.get("default_hw_rev"))
+    try:
+        board_preset = sdk_compat.board_at_revision(board_preset, board_hw_rev)
+    except ValueError as e:
+        raise OrchestratorError(str(e)) from e
 
     return (sku, hw_rev, som_preset, silicon, soc_spec, board_preset,
             board_name, board_hw_rev)

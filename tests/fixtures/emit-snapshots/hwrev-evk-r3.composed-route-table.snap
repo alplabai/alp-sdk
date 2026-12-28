@@ -81,16 +81,6 @@
       "som_doc": "CC3501E GPIO_13."
     },
     {
-      "e1m": "E1M_GPIO_IO15",
-      "board_category": "gpio",
-      "board_macro": "EVK_PIN_BMI323_INT1",
-      "board_role": null,
-      "board_doc": "BMI323 INT1 (data-ready / motion / FIFO); CC3501E GPIO14.",
-      "dispatch": "cc3501e",
-      "dispatch_pin": 14,
-      "som_doc": "CC3501E GPIO_14."
-    },
-    {
       "e1m": "E1M_GPIO_IO16",
       "board_category": "gpio",
       "board_macro": "EVK_PIN_W_DISABLE2",
@@ -418,6 +408,15 @@
       "board_role": null,
       "board_doc": "PEC11R-4215K-S0024 rotary encoder (designator E1, 2626-R2 EVK schematic netlist): ENC0_X = A phase, ENC0_Y = B phase, 24 PPR; push switch on EVK_PIN_ENCODER_SW (E1M_GPIO_IO4).",
       "dispatch": "direct"
+    },
+    {
+      "e1m": "E1M_GPIO_IO15",
+      "board_category": null,
+      "board_macro": null,
+      "board_role": null,
+      "dispatch": "cc3501e",
+      "dispatch_pin": 14,
+      "som_doc": "CC3501E GPIO_14."
     }
   ]
 }

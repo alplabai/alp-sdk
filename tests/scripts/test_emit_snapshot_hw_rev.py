@@ -244,6 +244,119 @@ def test_carrier_r3_pins_refuse_a_removed_macro(tmp_path, macro):
         _load(_pins_board(tmp_path, {"e1m": pad, "macro": macro}))
 
 
+# ---------------------------------------------------------------------
+# Carrier revision: populated parts (#3155)
+# ---------------------------------------------------------------------
+
+EVK_R3_ABSENT = {"bmi323", "icm42670", "bmp581", "tcal9538"}
+
+
+def _chip_lines(project) -> dict[str, str]:
+    from alp_orchestrate.kconfig import _slice_alp_conf
+    conf = _slice_alp_conf(project, project.cores["m55_hp"])
+    return dict(line.split("=", 1) for line in conf.splitlines()
+                if line.startswith(("CONFIG_ALP_SDK_CHIP_", "CONFIG_ALP_SDK_BLOCK_")))
+
+
+def test_evk_r3_disables_exactly_the_absent_parts():
+    r2, r3 = _load(EVK_R2_BOARD), _load(EVK_R3_BOARD)
+    before, after = _chip_lines(r2), _chip_lines(r3)
+    assert before.keys() == after.keys()
+    changed = {k for k in before if before[k] != after[k]}
+    assert changed == {f"CONFIG_ALP_SDK_CHIP_{c.upper()}" for c in EVK_R3_ABSENT}
+    assert all((before[k], after[k]) == ("y", "n") for k in changed)
+
+
+def test_evk_r3_bom_drops_exactly_the_absent_parts():
+    """The carrier-netlist path resolves the board through the other loader."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_project_emit.bom_netlist import _carrier_bom_rows
+    from alp_project_loader import _resolve_inline_or_preset_board
+
+    def parts(hw_rev):
+        board = _resolve_inline_or_preset_board(
+            {"preset": "e1m-evk", "hw_rev": hw_rev}, REPO / "metadata")
+        return {r["item_id"] for r in _carrier_bom_rows(board, REPO / "metadata")}
+
+    assert parts("r2") - parts("r3") == EVK_R3_ABSENT
+    assert parts("r3") < parts("r2")
+    assert parts(None) == parts("r2")
+
+
+def test_project_chips_turns_an_absent_r3_part_back_on(tmp_path):
+    board = tmp_path / "board.yaml"
+    board.write_text(EVK_R3_BOARD.read_text(encoding="utf-8")
+                     + "\nchips: [bmi323]\n", encoding="utf-8")
+    lines = _chip_lines(_load(board))
+    assert lines["CONFIG_ALP_SDK_CHIP_BMI323"] == "y"
+    assert lines["CONFIG_ALP_SDK_CHIP_BMP581"] == "n"
+
+
+def test_board_at_revision_leaves_the_preset_unchanged():
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.sdk_compat import board_at_revision
+    preset = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))
+    r3 = board_at_revision(preset, "r3")
+    assert r3["populated"]["bmi323"] is False
+    assert preset == yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))
+    # No override, no revision and an unknown one (refused elsewhere): as is.
+    for rev in ("r2", None, "r9"):
+        assert board_at_revision(preset, rev) is preset
+
+
+def _metadata_with_r3_override(tmp_path: Path, override: str) -> Path:
+    import shutil
+    root = tmp_path / "metadata"
+    shutil.copytree(REPO / "metadata", root)
+    preset = root / "boards" / "e1m-evk.yaml"
+    text = preset.read_text(encoding="utf-8")
+    assert text.count("    populated_overrides:\n") == 1
+    preset.write_text(text.replace("    populated_overrides:\n",
+                                   f"    populated_overrides:\n      {override}\n"),
+                      encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("override,message", [
+    ("bmi232: false", "bmi232: not in the board's `populated:` block"),
+    ("bme280: 1", "bme280: must be true or false"),
+])
+def test_bad_populated_override_is_refused(tmp_path, override, message):
+    """Both board loaders and validate_metadata.py refuse it; r2 still loads."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    import validate_metadata
+    from alp_orchestrate import load_board_yaml
+    from alp_orchestrate.models import OrchestratorError
+    from alp_project_loader import _resolve_inline_or_preset_board
+
+    root = _metadata_with_r3_override(tmp_path, override)
+    with pytest.raises(OrchestratorError) as orch:
+        load_board_yaml(EVK_R3_BOARD, metadata_root=root)
+    assert message in str(orch.value)
+    with pytest.raises(SystemExit) as legacy:
+        _resolve_inline_or_preset_board({"preset": "e1m-evk", "hw_rev": "r3"}, root)
+    assert message in str(legacy.value)
+    assert load_board_yaml(EVK_R2_BOARD, metadata_root=root).board_hw_rev == "r2"
+
+    [(_, msgs)] = validate_metadata._check_board_populated_overrides(
+        [root / "boards" / "e1m-evk.yaml"])
+    assert any(message in m for m in msgs)
+    assert not validate_metadata._check_board_populated_overrides(
+        sorted((REPO / "metadata" / "boards").glob("*.yaml")))
+
+
+def test_schema_types_populated_overrides():
+    import jsonschema
+    schema = json.loads((REPO / "metadata" / "schemas" / "board-preset.schema.json")
+                        .read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    doc = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))
+    assert not list(validator.iter_errors(doc))
+    for bad in ({"bmi323": "no"}, ["bmi323"]):
+        doc["hw_revisions"]["r3"]["populated_overrides"] = bad
+        assert list(validator.iter_errors(doc))
+
+
 def test_rev_selector_define_maps_a_dashed_rev_key():
     """A schema-legal rev key with `-` still yields a C identifier, and the
     generated header keys its block on the same spelling."""

@@ -164,6 +164,28 @@ still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
 so in a reused plain-CMake build directory dropping the `-D` keeps the old
 revision; reconfigure from a clean build directory when you change it.
 
+The carrier revision also applies its parts from that field. A
+`hw_revisions.<rN>` entry can carry `populated_overrides:`, a map of part
+to `true` or `false` that replaces those entries of the preset's
+`populated:` block:
+
+```yaml
+hw_revisions:
+  r3:
+    status: preview
+    populated_overrides:
+      bmi323: false
+      tcal9538: false
+```
+
+With `hw_rev: r3` the build then writes `CONFIG_ALP_SDK_CHIP_BMI323=n`,
+and `--emit carrier-netlist` leaves the part out of the carrier BOM. To
+use such a part anyway, for example on an external module, list it in the
+project's `chips:`. A name that is not in the preset's `populated:` block
+stops the build. Only `populated:` changes: `i2c_devices:`,
+`overlay_pins:` and `mux_enums:` are the same for every revision, so the
+generated header still defines the address macros of an absent part.
+
 ## Modular SoM: optional chip populations
 
 The SoM YAML carries a per-chip **`assembled:`** flag for every entry

@@ -38,6 +38,29 @@ not share a board.
 E1M-X SoMs (`E1M-V2N101/102`, `E1M-V2M101/102`) target the separate
 [E1M-X Development Board](e1m-x-evk.md), not this one.
 
+## Board revisions
+
+This page describes the 2626-R2 board (`hw_rev: r2`, the default). For the
+2641-R3 board, set the top-level `hw_rev: r3` in `board.yaml`. `r3` is a
+preview: no R3 board has been tested. The build then changes these things:
+
+| Item | r3 |
+|------|----|
+| BMI323, ICM-42670-P, BMP581, TCAL9538 | Not on the board. The build turns their drivers off. If you connect one yourself, list it in `chips:`. |
+| `EVK_PIN_BMI323_INT1`, `BOARD_PIN_BMI323_INT1` | Not defined. |
+| `EVK_PIN_ENCODER_SW`, `BOARD_PIN_ENCODER_SW` | Not defined. The board has no encoder push switch. |
+| RGB LED | Red, green and blue are on other PWM pads. |
+
+Everything else is assumed to be the same as on r2. These parts of the SDK
+are not correct or not known for r3 yet:
+
+- On r2 the TCAL9538 drives the LCD power enable, the LCD reset, the touch
+  reset and the camera enable. How r3 connects these signals is unknown. Do
+  not use `EVK_IOEXP_*`, `EVK_PIN_IO_EXP_INT` or `EVK_PIN_IO_EXP_RST` on
+  r3, and do not expect displays or cameras that need them to work.
+- The header still defines the I2C addresses of the four absent parts.
+- The wiring of the SD card mux on r3 is not described.
+
 ## Power and rails
 
 - **Primary power input:** barrel jack `+V_BRL`, 7 V – 15 V.
