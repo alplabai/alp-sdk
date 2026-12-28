@@ -102,12 +102,22 @@ tan flash --project examples/aen/aen-npu-inference-alif \
   --ram --core m55_he --ram-console --wait 5 --confirm --format json
 ```
 
-The text is in `ramConsole.text`. Expected:
+The text is in `ramConsole.text`. Expected, with numbers and addresses in place of `<...>`:
 
 ```
-ethosu_wait(): Inference finished successfully
-RESULT PASS
+=== aen-npu-inference-alif (matched runtime) ===
+model      : tiny_int8_fixture (<n> bytes)
+arena      : 262144 bytes @ SRAM0 (<address>)
+npu ready  : 1 (Ethos-U85 @0x49042000)
+input      : 4 bytes (zero-filled, SRAM0)
+output     : 2 bytes, argmax=<i> (val=<v>), first[0..1]=<xx> <xx>
+RESULT PASS: NPU inference complete -- model=tiny_int8_fixture runJob=OK out_bytes=2 argmax=<i> npu_ready=1
 ```
+
+**`RESULT PASS` does not prove a right answer.** It means only that `runJob` reported no error and
+that the output is not all zero. The input is all zeros, the output is not compared with an expected
+result, and the output tensor is not cleared before the run, so old bytes in SRAM0 count as "not
+zero" too.
 
 Linux must not be in the board's boot list: this example uses SRAM0, which older
 Linux images use too. `tan flash --ram` (tan 0.9.0 or later) cannot tell them

@@ -68,7 +68,7 @@ def vela_compile(vela: str, accel: str, model: str, out_dir: str,
 	]
 	# Surface the exact command in the build log so a HIL operator can
 	# reproduce the compile by hand.
-	print("aen-npu-inference-alif: vela:", " ".join(cmd), file=sys.stderr)
+	print("aen-npu-inference-alp-u55: vela:", " ".join(cmd), file=sys.stderr)
 	subprocess.run(cmd, check=True)
 
 	stem = os.path.splitext(os.path.basename(model))[0]
@@ -154,7 +154,7 @@ def emit_header(vela_tflite: str, out_h: str, model_name: str,
 	os.makedirs(os.path.dirname(out_h), exist_ok=True)
 	with open(out_h, "w", encoding="utf-8") as f:
 		f.write("\n".join(lines))
-	print("aen-npu-inference-alif: wrote", out_h,
+	print("aen-npu-inference-alp-u55: wrote", out_h,
 	      "(%d network bytes, arena %d B)" % (len(data), arena_bytes),
 	      file=sys.stderr)
 
