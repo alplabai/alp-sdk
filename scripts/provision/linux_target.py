@@ -1212,6 +1212,46 @@ def net_carrier(t, name: str) -> bool:
     return r.rc == 0 and r.stdout.strip() == "1"
 
 
+# First byte of a SPI-NOR JEDEC id -> vendor name, as in the Linux and U-Boot spi-nor id tables.
+# It only names the vendor of the fitted part; it is not a list of approved vendors.
+JEDEC_MANUFACTURERS = {
+    0x01: "Infineon (Spansion)", 0x0B: "XTX", 0x1C: "EON", 0x1F: "Adesto (Atmel)",
+    0x20: "Micron (ST) or XMC",        # both use 0x20
+    0x2C: "Micron", 0x34: "Infineon (Cypress)", 0x5E: "Zbit", 0x8C: "ESMT", 0x9D: "ISSI",
+    0xBF: "SST", 0xC2: "Macronix", 0xC8: "GigaDevice", 0xEF: "Winbond",
+}
+
+
+def jedec_manufacturer(jedec_id: str) -> str:
+    """Vendor name for a `0x<mfr><type><capacity>...` JEDEC id, or `unknown (0x<mfr>)`."""
+    mfr = int(jedec_id[2:4], 16)
+    return JEDEC_MANUFACTURERS.get(mfr, f"unknown ({mfr:#04x})")
+
+
+# 512 bytes: the density word sits where the SFDP header points, not at a fixed offset.
+SFDP_READ_LEN = 512
+SFDP_READ_CMD = ("f=$(ls /sys/bus/spi/devices/*/spi-nor/sfdp 2>/dev/null | head -n1); "
+                 f"[ -n \"$f\" ] && python3 -c 'import sys;print(open(sys.argv[1],\"rb\").read({SFDP_READ_LEN}).hex())'"
+                 ' "$f" 2>/dev/null; true')
+
+
+def sfdp_density_bytes(raw: bytes) -> int | None:
+    """Flash capacity in bytes from the start of an SFDP image (JESD216 basic flash parameter
+    table, DWORD 2), or None when `raw` does not hold a valid one."""
+    if len(raw) < 16 or raw[:4] != b"SFDP" or (raw[8], raw[15]) != (0x00, 0xFF):
+        return None                                 # parameter header 0 is always the basic table
+    dw2 = int.from_bytes(raw[12:15], "little") + 4
+    if len(raw) < dw2 + 4:
+        return None
+    val = int.from_bytes(raw[dw2:dw2 + 4], "little")
+    if val >> 31:                                   # bit 31 set: the rest is log2(bits)
+        val &= 0x7FFFFFFF
+        if not 3 <= val <= 63:                      # Linux refuses > 63 too; also stops a huge shift
+            return None
+        return 1 << (val - 3)
+    return (val + 1) // 8 if val and (val + 1) % 8 == 0 else None
+
+
 def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None = None,
            emmc: str | None = None, dxm1_present: bool = True,
            rtc_addr: int | None = None,
@@ -1281,14 +1321,25 @@ def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None
         jedec = t.run("cat /sys/bus/spi/devices/*/spi-nor/jedec_id 2>/dev/null | head -n1", check=False).stdout.strip()
         if re.fullmatch(r"[0-9a-f]{6,}", jedec):
             facts["xspi_jedec_id"] = "0x" + jedec
+            facts["xspi_manufacturer"] = jedec_manufacturer(facts["xspi_jedec_id"])
         else:
             notes.append("xspi_jedec_id: no spi-nor/jedec_id in sysfs")
-        # ponytail: sum of NOR partitions = flash size only when the partitions
-        # tile the whole part; read the SFDP density if they ever stop doing so.
-        out = t.run('for m in /sys/class/mtd/mtd*; do [ "$(cat $m/type)" = nor ] && cat $m/size; done; true').stdout
-        total = sum(int(x) for x in out.split())
-        if total:
-            facts["xspi_size_bytes"] = str(total)
+        # The part's own SFDP density is its size. Linux shows the sfdp file only when it parsed
+        # the table, which it does not do for every part, so a missing file is normal: then use the
+        # partition sum, which is smaller than the part when the layout does not cover all of it.
+        sfdp = re.search(r"^(?:[0-9a-f]{2})+\r?$", t.run(SFDP_READ_CMD, check=False).stdout, re.M)
+        size = sfdp_density_bytes(bytes.fromhex(sfdp[0].strip())) if sfdp else None
+        if size:
+            facts["xspi_size_bytes"] = str(size)
+        else:
+            out = t.run('for m in /sys/class/mtd/mtd*; do [ "$(cat $m/type)" = nor ] && cat $m/size; done; true').stdout
+            total = sum(int(x) for x in out.split())
+            if total:
+                facts["xspi_size_bytes"] = str(total)
+                notes.append(f"xspi_size_bytes: no valid SFDP in sysfs, {total} is the sum of the NOR "
+                             "partitions (a lower bound), not the size of the part")
+            else:
+                notes.append("xspi_size_bytes: no valid SFDP in sysfs and no NOR partition")
         for key, mtd, off, role in (("xspi_bl2_md5", 0, 0, "bl2"), ("xspi_fip_md5", 1, 0, "fip"),
                                     ("xspi_cm33_md5", 1, CM33_REGION_OFFSET, "cm33")):
             if role in sizes:

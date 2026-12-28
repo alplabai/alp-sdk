@@ -615,13 +615,20 @@ lock frame, only a re-read with bit 1 set counts.
   on the PHY regulator output (a fault on one SoM revision) draws about 0.45 A as soon as
   the PHYs leave reset, against 0.17 to 0.29 A normal. Labgrid and manual power have no
   meter: the keys are absent. A failed query records `psu_current_a: unread (<error>)`.
+- **xSPI size and vendor.** The xSPI NOR can come from more than one vendor.
+  `xspi_manufacturer` is the vendor name for the first byte of `xspi_jedec_id`, or
+  `unknown (0x<byte>)`. `xspi_size_bytes` is the capacity from the part's own SFDP table
+  (`/sys/bus/spi/devices/*/spi-nor/sfdp`, read with python3). Linux shows that file only when
+  its driver parsed the table, and for some parts it does not. Then `xspi_size_bytes` is the sum
+  of the NOR partitions, as before, and the step detail says so: the real part can be bigger
+  than this value. A missing SFDP table does not fail the step or block the unit.
 
 These keys reach the unit ledger only if the private catalogue lists them as `auto`. An
 `unread (...)` value never satisfies a `ship_required` key in the ship check.
 
 Not yet confirmed by a run of this code on a bench: the MII values `0x001c` / `0xc916` (seen
-on this SoM revision outside the tool), the 0.40 A threshold, the `MEAS:CURR?` reply format
-and the sysfs `phydev/phy_id` path.
+on this SoM revision outside the tool), the 0.40 A threshold, the `MEAS:CURR?` reply format,
+the sysfs `phydev/phy_id` path and the xSPI size from the sysfs `spi-nor/sfdp` file.
 
 ## Functional test coverage
 

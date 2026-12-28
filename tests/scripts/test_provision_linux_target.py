@@ -697,6 +697,19 @@ def test_dxm1_fw_version_is_none_without_dxrt_cli():
 CID = "d6" + "01" + "00" + "454d4d433031" + "10" + "12345678" + "9a" + "01"
 
 
+def sfdp_image(density_word: int, table: int = 0x30) -> bytes:
+    """Smallest useful SFDP image: header, one parameter header, and the basic table at `table`."""
+    raw = bytearray(b"\xff" * (table + 8))
+    raw[0:8] = b"SFDP" + bytes([6, 1, 0, 0xFF])
+    raw[8:16] = bytes([0x00, 6, 1, 16]) + table.to_bytes(3, "little") + b"\xff"
+    raw[table + 4:table + 8] = density_word.to_bytes(4, "little")
+    return bytes(raw)
+
+
+def _density_word(size_bytes: int) -> int:
+    return size_bytes * 8 - 1
+
+
 def _census_responses(array: bytes = b"\xff" * 128):
     pmic_regs = {0x10: 0x88, 0x00: 0x03, 0x01: 0x00, 0x06: 0x00, 0x07: 0x03, 0x08: 0x00,
                  0x09: 0x00, 0x0A: 0x46, 0x0B: 0x46, 0x0C: 0x46, 0x0D: 0x46, 0x19: 0x92,
@@ -725,6 +738,7 @@ def _census_responses(array: bytes = b"\xff" * 128):
         (r"mmcblk1boot0 bs=1 skip=512 count=100 ", "11" * 16 + "  -\n"),
         (r"mmcblk1boot0 bs=1 skip=393216 count=200 ", "22" * 16 + "  -\n"),
         (r"spi-nor/jedec_id", "aabbcc\n"),
+        (r"spi-nor/sfdp", sfdp_image(_density_word(32 << 20)).hex() + "\n"),
         (r"pci/devices/0000:01:00\.0/device", "0x0000\n"),
         (r"^dxrt-cli -s$", DXRT_CLI_S.read_text(encoding="utf-8")),
         (r"mtd\*; do", "393216\n66715648\n"),
@@ -782,7 +796,8 @@ def test_census_collects_ledger_keys_read_only():
     assert (facts["emmc_ext_csd_177"], facts["emmc_ext_csd_179"]) == ("0x02", "0x08")
     assert facts["emmc_boot1_bl2_md5"] == "11" * 16 and facts["emmc_boot1_fip_md5"] == "22" * 16
     assert (facts["dxm1_pcie_device"], facts["dxm1_fw_version"]) == ("0x0000", "2.4.0")
-    assert facts["xspi_jedec_id"] == "0xaabbcc" and facts["xspi_size_bytes"] == str(393216 + 66715648)
+    assert facts["xspi_jedec_id"] == "0xaabbcc" and facts["xspi_size_bytes"] == str(32 << 20)
+    assert facts["xspi_manufacturer"] == "unknown (0xaa)"
     assert (facts["xspi_bl2_md5"], facts["xspi_fip_md5"], facts["xspi_cm33_md5"]) == \
         ("33" * 16, "44" * 16, "55" * 16)
     assert facts["act88760_gpio_regs"] == "0x10=0x88"
@@ -812,6 +827,80 @@ def test_census_manifest_crc():
     assert facts["manifest_crc32"] == f"0x{zlib.crc32(body):08x}"
     assert not [n for n in notes if "crc" in n]
     assert "xspi_bl2_md5" not in facts            # no sizes -> no md5 keys
+
+
+@pytest.mark.parametrize("size", [32 << 20, 64 << 20, 128 << 20])
+@pytest.mark.parametrize("table", [0x30, 0x80, 0x100])
+def test_sfdp_density_is_the_size_of_the_part(size, table):
+    assert lt.sfdp_density_bytes(sfdp_image(_density_word(size), table)) == size
+
+
+def test_sfdp_density_exponent_form():
+    assert lt.sfdp_density_bytes(sfdp_image(0x80000000 | 32)) == 512 << 20      # 2**32 bits
+    assert lt.sfdp_density_bytes(sfdp_image(0x80000000 | 64)) is None
+    assert lt.sfdp_density_bytes(sfdp_image(0xFFFFFFFF)) is None                # erased word: no huge shift
+
+
+@pytest.mark.parametrize("raw", [
+    b"", b"SFDP", b"\xff" * 128, b"\x00" * 128,
+    sfdp_image(_density_word(32 << 20))[:-1],                   # cut inside the density word
+    b"XXXX" + sfdp_image(_density_word(32 << 20))[4:],
+    sfdp_image(0), sfdp_image(_density_word(32 << 20) - 1),     # not a whole number of bytes
+])
+def test_sfdp_density_refuses_bad_data(raw):
+    assert lt.sfdp_density_bytes(raw) is None
+
+
+@pytest.mark.parametrize("jedec, name", [
+    ("0xc22539", "Macronix"), ("0xc86819", "GigaDevice"), ("0xef6019", "Winbond"), ("0x9d7019", "ISSI"),
+    ("0x2c5b1a", "Micron"), ("0x20bb19", "Micron (ST) or XMC"), ("0x123456", "unknown (0x12)"),
+])
+def test_jedec_manufacturer(jedec, name):
+    assert lt.jedec_manufacturer(jedec) == name
+
+
+def _xspi_census(*first):
+    t, fake = target([*first, *_census_responses()])
+    facts, notes = lt.census(t, {"eeprom": 0, "pmic": 8, "brd": 8})
+    return facts, [n for n in notes if n.startswith("xspi_")], fake
+
+
+def test_census_prefers_sfdp_over_the_partition_sum():
+    facts, notes, fake = _xspi_census(
+        (r"spi-nor/jedec_id", "c8681a\n"), (r"spi-nor/sfdp", sfdp_image(_density_word(64 << 20)).hex() + "\r\n"))
+    assert (facts["xspi_size_bytes"], facts["xspi_manufacturer"]) == (str(64 << 20), "GigaDevice")
+    assert notes == [] and not [c for c in fake.commands if "/sys/class/mtd/mtd*" in c]
+
+
+@pytest.mark.parametrize("sfdp", ["", "ff" * 128 + "\n", "not hex\n"])
+def test_census_without_a_valid_sfdp_keeps_the_partition_sum_and_says_so(sfdp):
+    facts, notes, _ = _xspi_census((r"spi-nor/jedec_id", "c22539\n"), (r"spi-nor/sfdp", sfdp))
+    assert facts["xspi_size_bytes"] == str(393216 + 66715648)
+    assert facts["xspi_manufacturer"] == "Macronix"
+    assert len(notes) == 1 and "sum of the NOR partitions (a lower bound)" in notes[0]
+
+
+def test_census_notes_when_no_xspi_fact_can_be_read():
+    facts, notes, _ = _xspi_census((r"spi-nor/jedec_id", ""), (r"spi-nor/sfdp", ""), (r"mtd\*; do", ""))
+    assert not [k for k in facts if k.startswith("xspi_")]
+    assert notes == ["xspi_jedec_id: no spi-nor/jedec_id in sysfs",
+                     "xspi_size_bytes: no valid SFDP in sysfs and no NOR partition"]
+
+
+@pytest.mark.skipif(not (shutil.which("sh") and shutil.which("python3")), reason="needs sh and python3")
+def test_sfdp_read_command_in_a_real_shell(tmp_path):
+    cmd = lt.SFDP_READ_CMD.replace("/sys/bus/spi/devices", tmp_path.as_posix())
+    assert cmd != lt.SFDP_READ_CMD
+
+    def run():
+        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True)
+        assert p.stderr == ""
+        return p.stdout
+    assert run() == ""                                          # no such file: empty, rc 0
+    (tmp_path / "spi0.0" / "spi-nor").mkdir(parents=True)
+    raw = sfdp_image(_density_word(32 << 20)) + b"\x5a" * 1000
+    (tmp_path / "spi0.0" / "spi-nor" / "sfdp").write_bytes(raw)
+    assert bytes.fromhex(run()) == raw[:lt.SFDP_READ_LEN]
 
 
 def test_parse_emmc_cid_rejects_garbage():
