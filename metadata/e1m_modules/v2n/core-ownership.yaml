@@ -403,6 +403,17 @@ assignable:
       - { peripheral: "UART1_RXD1", pad: "P53" }
       - { peripheral: "UART1_TXD1", pad: "P52" }
     note: "Audit IO-M3 / CM33-01."
+  e1m_i2c2:
+    soc_instance: "RIIC2"
+    # No `linux_enable`: only a camera build uses the bus.  The generated
+    # e1m-x-evk-cam0-*.dtsi fragments (ALP_CAMERA_CAM0) enable &i2c2 with its
+    # pins themselves; without one the node keeps the vendor status.
+    default: "a55"
+    candidates: ["a55"]
+    rows:
+      - { peripheral: "RIIC2_SCL2", pad: "P35" }
+      - { peripheral: "RIIC2_SDA2", pad: "P34" }
+    note: "E1M I2C2 (E63/E64), the CAM0 sensor bus on the E1M-X EVK. Linux ran it on E1M-V2M103: IMX296 with the generated fragment 2026-10-08, OV5647 2026-12-18 (docs/v2n-camera-csi.md, #1149)."
   e1m_spi0:
     soc_instance: "RSPI0"
     # P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1).

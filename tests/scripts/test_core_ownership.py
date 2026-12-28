@@ -35,7 +35,7 @@ def _project(tmp_path, ownership=None):
 def test_defaults_are_a55_for_every_assignable_instance():
     got = resolve_ownership(DOC)
     assert set(got) == {"e1m_uart0", "e1m_uart1", "e1m_spi0", "e1m_spi1", "e1m_spi2", "e1m_i3c0",
-                       "e1m_can0", "e1m_can1"}
+                       "e1m_i2c2", "e1m_can0", "e1m_can1"}
     assert set(got.values()) == {"a55"}
 
 
@@ -46,7 +46,7 @@ def test_restating_the_default_is_accepted_and_fixed_rows_unaffected():
     assert DOC["core_ownership"] == before
     # the default is never frozen as a fixed row
     fixed = {r["pad"] for r in DOC["core_ownership"]}
-    assert not fixed & {"P50", "P51", "P52", "P53", "P84", "P85", "P86", "P87",
+    assert not fixed & {"P34", "P35", "P50", "P51", "P52", "P53", "P84", "P85", "P86", "P87",
                         "P90", "P91", "P92", "P93", "P94"}
 
 
