@@ -124,7 +124,7 @@ build_tfa() {
 	apply_patches "$dir" "$FW/tfa"
 	apply_patches "$dir" "$pdir"
 	# Settings of the bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003).
-	# The restart patch (#3289) is newer and has not run on a board. Knob notes:
+	# The restart patch (#3289) is newer; it ran on one E1M-AEN803 (2026-12-28). Knob notes:
 	#  - ARM_LINUX_KERNEL_AS_BL33 + ARM_PRELOADED_DTB_BASE: BL32 jumps into
 	#    the XIP kernel with the DTB pointer in r2; without them no boot.
 	#  - UART5 console on P3_4/P3_5 alt func 2 (the E1M EVK carrier).

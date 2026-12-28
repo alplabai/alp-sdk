@@ -105,13 +105,14 @@ page tables and data start at the bottom of that range.
 
 ### Restart from Linux
 
-> **Not run on a board yet.** BL32 with this restart and the root file system
-> that belongs to it (#3289) are built, but no board has started them. What was
-> measured on one E1M-AEN803 (2026-12-28), with the images from before:
-> `reboot -f` stopped after 1 s with
-> `Reboot failed -- System halted`. The same restart request, written to the
-> mailbox by hand from the Linux shell, restarted the whole chip, both M55
-> cores included. The first boot text came 0.22 s later. That was one run.
+> **Tested on one E1M-AEN803** (2026-12-28), with BL32, root file system and
+> boot package written to MRAM. `reboot` and `reboot -f` restarted the module
+> 10 out of 10 times each. Every time Linux came back and both M55 cores had
+> been reset. `halt` and `poweroff` stopped Linux without a restart, and the
+> M55 cores went on running. A kernel panic with `kernel.panic` set to 1
+> restarted the module (one run). No other module was tested.
+>
+> From `reboot` to the prompt it takes 3.8 s, from `reboot -f` 1.8 s.
 
 Linux asks BL32 for the restart (PSCI `SYSTEM_RESET`), and BL32 asks the Secure
 Enclave to restart the chip.
@@ -125,9 +126,9 @@ Enclave to restart the chip.
 | `halt`, `halt -f` | stops Linux. The chip does not restart; press reset or switch the power off and on |
 | `poweroff`, `poweroff -f` | the same as `halt`. This module cannot switch itself off, so `/sbin/poweroff` is a small script that calls `halt` |
 
-`reboot`, `halt` and `poweroff`, with and without `-f`, were tried with this
-root file system on a PC, in an emulator, up to the request to the kernel. The
-rest of the table comes from the source code.
+`halt -f` and `poweroff -f` were tried only on a PC, in an emulator, up to the
+request to the kernel. The SysRq row, `panic=N` on the command line and a panic
+during a `reboot` or `halt` come from the source code.
 
 **Do not ask the kernel for a real power-off,** for example with `kill -USR2 1`,
 `busybox poweroff` or a call from your own program. The request comes back from
