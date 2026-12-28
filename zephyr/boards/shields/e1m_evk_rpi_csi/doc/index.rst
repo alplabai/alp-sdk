@@ -70,3 +70,7 @@ Set ``-DSHIELD="e1m_evk_rpi_csi innomaker_cam_ov9281"`` (carrier shield
 first, camera shield second). Any sensor shield that follows the same
 label contract works in place of ``innomaker_cam_ov9281``, e.g. upstream's
 ``raspberry_pi_camera_module_2`` or the other two shields listed above.
+
+``raspberry_pi_camera_module_2`` (IMX219) with this connector **builds only
+and has not been tested on hardware**, and no frame is expected with the
+Zephyr v4.5.0 driver (see the IMX219 section of ``docs/camera-shields.md``).

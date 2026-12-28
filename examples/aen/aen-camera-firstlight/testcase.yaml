@@ -14,7 +14,10 @@
 # frame shows one `E: Fatal Interrupt due to incorrect frame sequence for a
 # specific VC. status - 0x1` = SEQ_FRAME_FATAL, per stream start); frame rate/fps, ISP/AE/colour and
 # full-resolution mode are NOT bench-verified, see metadata/chips/imx335.yaml
-# and zephyr/boards/shields/innomaker_cam_imx335/doc/index.rst).
+# and zephyr/boards/shields/innomaker_cam_imx335/doc/index.rst).  IMX219
+# (issue #3245) is a compile proof ONLY: never run on hardware, and the
+# Zephyr v4.5.0 driver is expected to deliver no frame (see
+# docs/camera-shields.md's IMX219 section).
 #
 # Twister's extra_args SHIELD value carries BOTH shields as one
 # space-separated string (the carrier connector shield first, the camera
@@ -147,6 +150,25 @@ tests:
       - video
       - csi
     build_only: true # issue #2327 -- raw 1296x972 capture bench-verified (runs 316-330); build-only here since twister has no bench access, see docs/camera-shields.md.
+
+  # Raspberry Pi Camera Module 2 (IMX219) on Zephyr's UPSTREAM shield and
+  # driver (issue #3245).  Compile proof ONLY: never run on hardware.  The
+  # pinned driver programs a lane rate that does not match the link frequency
+  # it reports, so do not expect a frame -- see docs/camera-shields.md.
+  alp_sdk.examples.aen.camera_firstlight.imx219:
+    platform_allow:
+      - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    extra_args:
+      - SHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_2"
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - camera
+      - video
+      - csi
+    build_only: true # never run on hardware.
 
   # M55-HP builds of the same IMX335 shield (E1M-AEN401 = Ensemble E4, plus the
   # E8 HP targets), issue #2803.  E8 HP bench-verified 2026-10-09 (E1M-AEN803
