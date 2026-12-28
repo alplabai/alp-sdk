@@ -215,7 +215,9 @@ build_rootfs() {
 	mkdir -p "$root"/{dev,proc,root,sys,tmp,etc/init.d}
 	install -m 0775 "$FW/rootfs/init" "$root/init"
 	install -m 0664 "$FW/rootfs/etc/inittab" "$root/etc/inittab"
-	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$root/etc/init.d/rcS"
+	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$FW/rootfs/etc/init.d/rcK" "$root/etc/init.d/"
+	# /init hands over to this one; without it the kernel panics at boot.
+	[ -L "$root/sbin/init" ] || die "BusyBox did not install /sbin/init; set CONFIG_INIT=y"
 	find "$root" -type d -exec chmod 0775 {} +
 	# cramfs records uid/gid; fix them to 1000:1000 (the proven image's
 	# values) so the bytes do not depend on who builds. Irrelevant to boot
