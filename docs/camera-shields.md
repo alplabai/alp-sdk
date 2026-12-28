@@ -1190,8 +1190,8 @@ from the 24 MHz oscillator, which works out to 24 / 3 * 50 = 400 Mbit/s per
 lane, not 912 Mbit/s. The CSI-2 receiver programs its D-PHY from the reported
 value. Upstream Zephyr corrected this after v4.5.0 (commits `f4cf2bb39c11`,
 "correct the output PLL", and `211938ceaa93`, "read the pixel array out at the
-link rate"). A later upstream commit, `ba898d8c4dd`, also changes the reported
-Bayer order from BGGR to RGGB. This SDK carries none of them. All of this is
+link rate"). An earlier upstream commit, also after v4.5.0, `ba898d8c4dd`,
+changes the reported Bayer order from BGGR to RGGB. This SDK carries none of them. All of this is
 read from the source and the upstream commit messages; nothing was run.
 
 **Pixel clock**, for the reported 456 MHz:
