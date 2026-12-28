@@ -13,7 +13,7 @@ modules without the DEEPX DX-M1 NPU).
 | `gd32-io-mcu-map.tsv`             | `peripheral \t gd32_pad`                   |
 | `gd32-io-mcu-map.csv`             | `row, peripheral, gd32_pad`                |
 | `hw-revisions.yaml`               | Per-rev SDK-version compatibility window   |
-| `core-ownership.yaml`             | `core_ownership:` FIXED `(peripheral, pad) -> core` facts, cited; `assignable:` per-product choices by E1M instance; `a55_only_resources` for blocks with no TSV row |
+| `core-ownership.yaml`             | `core_ownership:` FIXED `(peripheral, pad) -> core` facts, cited; `assignable:` per-product choices by E1M instance; `m33_irqsel:` CM33 interrupt slots reserved for assignable instances; `a55_only_resources` for blocks with no TSV row |
 | `supervisor-links.yaml`           | `supervisor-links-v1`                      |
 
 E1M IO15 and IO26 are routed to GD32 PB4 and PC2 and are bridge GPIO bits 21/22

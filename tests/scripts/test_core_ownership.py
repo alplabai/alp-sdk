@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Per-product core ownership: assignable defaults, board.yaml override,
 rejection of bad cores / instances, fixed rows untouched, manifest key."""
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -14,7 +15,8 @@ sys.path.insert(0, str(REPO / "scripts"))
 from alp_orchestrate import emit_system_manifest, load_board_yaml  # noqa: E402
 from alp_orchestrate.models import OrchestratorError  # noqa: E402
 from alp_orchestrate.ownership import (load_ownership_doc, ownership_doc_rel, pad_pfc,  # noqa: E402
-                                       resolve_ownership, validate_assignable)
+                                       resolve_ownership, validate_assignable,
+                                       validate_m33_irqsel)
 
 DOC = load_ownership_doc(REPO / "metadata", "v2n")
 SRC = REPO / "examples" / "multicore" / "rpmsg-v2n"
@@ -144,6 +146,46 @@ def test_validate_assignable_checks_cs_gpio_pads():
     assert "pad P2 already used by a" in msgs or "row pad P2 already used by a" in msgs
     assert "linux_cs_gpios" not in "\n".join(validate_assignable(
         {"assignable": {"a": ent("P1", ["P3"])}}, pm, {"cortex-a55"}))
+
+
+# --- m33_irqsel: CM33 interrupt slots reserved for CAN-FD (#1146) ---
+
+SOC = json.loads((REPO / "metadata/socs/renesas/rzv2n/n44.json").read_text(encoding="utf-8"))
+
+
+def _irqsel(*events, instances=("e1m_can0",)):
+    return {"assignable": {"e1m_can0": {}},
+            "m33_irqsel": [{"instances": list(instances), "evidence": "t",
+                            "events": [{"name": n, "event": e, "irq": i} for n, e, i in events]}]}
+
+
+def test_canfd_slots_are_reserved_and_valid():
+    assert validate_m33_irqsel(DOC, SOC) == []
+    got = {ev["event"]: (ev["irq"], tuple(entry["instances"]))
+           for entry in DOC["m33_irqsel"] for ev in entry["events"]}
+    ch2, ch3, both = ("e1m_can1",), ("e1m_can0",), ("e1m_can0", "e1m_can1")
+    assert got == {356: (454, ch2), 357: (455, ch3), 362: (456, ch2), 363: (457, ch3),
+                   366: (458, both), 367: (459, both), 370: (460, ch2), 371: (461, ch3)}
+
+
+@pytest.mark.parametrize("events, message", [
+    ([("a", 356, 352)], "irq 352 is outside the CM33 SELECT slots 353..479"),
+    ([("a", 356, 480)], "irq 480 is outside the CM33 SELECT slots 353..479"),
+    ([("a", 356, 454), ("b", 357, 454)], "m33_irqsel.b: irq 454 is already reserved for a"),
+    ([("a", 356, 454), ("b", 356, 455)], "m33_irqsel.b: event 356 is already routed as a"),
+    ([("a", 356, 406)], "irq 406 is already used by gpt0"),
+    ([("a", 356, 453)], "irq 453 is already used by"),
+    ([("a", 356, 403)], "irq 403 is already used by adc0"),
+    ([("a", 356, 384)], "irq 384 is already used by tint31"),  # the GD32 ATTN route
+])
+def test_bad_irqsel_reservation_is_rejected(events, message):
+    msgs = validate_m33_irqsel(_irqsel(*events), SOC)
+    assert len(msgs) == 1 and message in msgs[0]
+
+
+def test_irqsel_for_an_unknown_instance_is_rejected():
+    msgs = validate_m33_irqsel(_irqsel(("a", 356, 454), instances=("e1m_can9",)), SOC)
+    assert msgs == ["m33_irqsel: 'e1m_can9' is not an assignable instance"]
 
 
 # --- Zephyr emit: assignable nodes disabled on the board, enabled per project ---

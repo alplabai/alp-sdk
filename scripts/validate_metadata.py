@@ -2118,8 +2118,9 @@ def _check_supervisor_links_cross_refs(supervisor_links_files) -> list:
 def _check_core_ownership(path: Path) -> list:
     """core-ownership.yaml `assignable:` cross-checks the schema cannot
     express: rows exist in metadata/pinmux/v2n.yaml, are not also FIXED
-    rows, default is a candidate, candidates are cores of the V2N SoC."""
-    from alp_orchestrate.ownership import validate_assignable
+    rows, default is a candidate, candidates are cores of the V2N SoC, and
+    the `m33_irqsel` interrupt slots are free and reserved once."""
+    from alp_orchestrate.ownership import validate_assignable, validate_m33_irqsel
     rel = path.relative_to(REPO).as_posix()
     doc = strict_yaml_load(path.read_text(encoding="utf-8"), source=path)
     pm = strict_yaml_load((REPO / "metadata" / "pinmux" / "v2n.yaml").read_text(encoding="utf-8"),
@@ -2131,6 +2132,7 @@ def _check_core_ownership(path: Path) -> list:
     soc = json.loads(resolve_soc_path(str(preset["silicon"]), SOM_PRESETS.parent).read_text(encoding="utf-8"))
     types = {c.get("type") for c in _dict_entries(soc.get("cores"))}
     msgs = validate_assignable(doc, pairs, types, soc.get("linux_dt") or {})
+    msgs += validate_m33_irqsel(doc, soc)
     if msgs:
         print(f"FAIL {rel}")
         for m in msgs:
