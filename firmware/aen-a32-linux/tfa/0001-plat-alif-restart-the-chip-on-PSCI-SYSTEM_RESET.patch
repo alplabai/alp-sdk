@@ -1,4 +1,4 @@
-From c98b2cc3945866eb55aa828bdf4c5abc4c67ed73 Mon Sep 17 00:00:00 2001
+From d537bcba808071d2f42add15077d5a7b5918a881 Mon Sep 17 00:00:00 2001
 From: Alp Lab AB <contact@alplab.ai>
 Date: Mon, 28 Dec 2026 00:24:06 +0000
 Subject: [PATCH] plat: alif: restart the chip on PSCI SYSTEM_RESET
@@ -13,8 +13,11 @@ the word before, and it posts even if the mailbox never became ready.
 - The whole chip restarts, the M55 cores included.
 - The handler never returns. It repeats the request every second and prints
   one error after about 15 seconds.
-- Every wait has a limit. Time comes from the system counter (CNTPCT),
-  because the platform registers no timer for udelay().
+- Every wait in the handler has a limit. Time comes from the system counter
+  (CNTPCT), because the platform registers no timer for udelay().
+- Before it calls the handler, the generic PSCI code prints to the console and
+  flushes it. That part has no limit: with the UART or its clock off, it can
+  hang before the request is sent.
 - The message page moves from 0x02380000, which is Linux RAM, to 0x027FE000
   on E8. The Linux device tree reserves that page. It stays mapped as device
   memory, so no cache maintenance is needed.
