@@ -30,6 +30,17 @@ order.
 
 ## Build and run
 
+From this directory, or from your own copy of it:
+
+```bash
+tan build
+```
+
+`board.yaml` names the `alp-display-bars` recipe for the A55, so read the note
+on the recipe's pin below first. This build path has not been tried.
+
+### Yocto and standalone builds
+
 No image recipe installs this program. Add the `alp-display-bars` recipe to your
 image (`IMAGE_INSTALL:append = " alp-display-bars"`), or cross-compile it: see
 the comment in [`CMakeLists.txt`](CMakeLists.txt).
