@@ -5,6 +5,10 @@ unit U5) on the **E1M-AEN803** (Alif Ensemble E8, M55-HE). It runs the quiesce
 -> hold -> restore cycle in RUN mode (no STOP, no wake source, no cold boot) and
 checks that every chip answers again afterwards.
 
+> **Do not run this while Linux runs on the A32 of the E1M-AEN803.** It holds
+> the HyperRAM in reset for 5 s, and the whole kernel is in there. See
+> [On-chip SRAM belongs to the M55 cores](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-the-m55-cores).
+
 See [`docs/aen-power-domains.md`](../../../docs/aen-power-domains.md) for the model.
 
 ## What it does

@@ -8,6 +8,10 @@
  * M55-HE), via the bench RAM-run + RAM-console flow.  Mirrors
  * aen-isp-regcheck.
  *
+ * DO NOT RUN THIS WHILE LINUX RUNS ON THE A32 of the E1M-AEN803: it sets up the
+ * OSPI0 controller again, and the whole kernel is in the HyperRAM behind it
+ * (docs/aen-a32-linux.md).
+ *
  * WHAT THIS APP VALIDATES (and what it deliberately does NOT):
  *
  *   The Alif Ensemble OSPI/HexSPI is an octal-SPI controller that also drives

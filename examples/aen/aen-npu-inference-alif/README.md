@@ -109,11 +109,12 @@ ethosu_wait(): Inference finished successfully
 RESULT PASS
 ```
 
-Linux must not be in the board's boot list: this example uses SRAM0, which Linux
-uses too, and `tan flash --ram` (tan 0.9.0 or later) refuses the image as long as
-Linux is in the list, also when Linux is stopped. Flash a boot package without
-Linux, restart the board and try again. See
-[On-chip SRAM belongs to Linux](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-linux).
+Linux must not be in the board's boot list: this example uses SRAM0, which older
+Linux images use too. `tan flash --ram` (tan 0.9.0 or later) cannot tell them
+from newer ones, so it refuses the image as long as Linux is in the list, also
+when Linux is stopped. Flash a boot package without Linux, restart the board and
+try again. See
+[On-chip SRAM belongs to the M55 cores](../../../docs/aen-a32-linux.md#on-chip-sram-belongs-to-the-m55-cores).
 
 The other way: without `EXTRA_CONF_FILE`, the same text goes to UART5
 (P3_4 / P3_5, 115200 8N1) and the image has no `ram_console_buf`; for that, boot

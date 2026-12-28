@@ -1,0 +1,77 @@
+From a5b394f04c7d18582315b9e8e84997bc78941592 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Mon, 28 Dec 2026 02:21:35 +0000
+Subject: [PATCH] arm: dts: alif: add an Alp E1M-AEN EVK tree with Linux in
+ HyperRAM only
+
+The Alp E1M-AEN EVK tree gives Linux the on-chip SRAM and the HyperRAM.
+SRAM0 is also the memory that the Cortex-M55 programs use for DMA buffers,
+so the two cannot run at the same time.
+
+Add a second tree on top of it in which the HyperRAM is the only memory
+bank. It has no camera buffer in SRAM0 and no reserved memory for the
+disabled Ethos-U85. It needs a kernel with CONFIG_PHYS_OFFSET=0xa0000000.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+ .../boot/dts/alif/ensemble/devkit/Makefile    |  3 +-
+ .../ensemble/devkit/e1m-aen-evk-hyperram.dts  | 36 +++++++++++++++++++
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk-hyperram.dts
+
+diff --git a/arch/arm/boot/dts/alif/ensemble/devkit/Makefile b/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
+index e88369c55..d150fbf5d 100644
+--- a/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
++++ b/arch/arm/boot/dts/alif/ensemble/devkit/Makefile
+@@ -3,4 +3,5 @@ dtb-$(CONFIG_ARCH_ENSEMBLE) += \
+ 	devkit-e6.dtb \
+ 	devkit-e8-unicore.dtb \
+ 	devkit-e8.dtb \
+-	e1m-aen-evk.dtb
++	e1m-aen-evk.dtb \
++	e1m-aen-evk-hyperram.dtb
+diff --git a/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk-hyperram.dts b/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk-hyperram.dts
+new file mode 100644
+index 000000000..0830d5e1b
+--- /dev/null
++++ b/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk-hyperram.dts
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: (GPL-2.0+)
++/*
++ * Copyright (C) 2026 Alp Lab AB
++ *
++ * Alp E1M-AEN EVK with Linux in the HyperRAM only: the on-chip SRAM is left
++ * to the Cortex-M55 cores.
++ *
++ * The kernel must be built with CONFIG_PHYS_OFFSET=0xa0000000. An XIP kernel
++ * puts its page tables and data at that address before it reads this file.
++ */
++#include "e1m-aen-evk.dts"
++
++/* These two banks start at 0x02000000, in SRAM0. */
++/delete-node/ &mem_stitch;
++/delete-node/ &mem_hyp_stitch;
++
++/* A camera buffer in SRAM0. The camera is disabled. */
++/delete-node/ &cpi_buf;
++
++&cpi {
++	/delete-property/ memory-region;
++};
++
++/*
++ * The buffers of the Ethos-U85 take 16 MiB + 384 KiB out of the only RAM
++ * bank, and "no-map" hides them from Linux even though the NPU is disabled.
++ * Add them again before you enable the NPU.
++ */
++/delete-node/ &ethosu_reserved;
++/delete-node/ &ethosu_sram;
++
++&ethosu_npu {
++	/delete-property/ memory-region;
++	/delete-property/ sram;
++	/delete-property/ dma-ranges;
++};
+-- 
+2.53.0
+
