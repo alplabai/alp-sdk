@@ -237,7 +237,7 @@ Each core learns only what it did itself, as the last thing before the restart:
 |---|---|---|
 | this core called `sys_reboot()`; also `alp reboot`, the reset command of MCUmgr, and a crash with `CONFIG_RESET_ON_FATAL_ERROR=y`. The cause does not tell these apart | `RESET_SOFTWARE` | `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=y` (default) |
 | this core missed the deadline of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` | `RESET_WATCHDOG` | `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` |
-| power-on, the reset pin, a debugger, a wake from STOP, a restart by Linux or by the other M55 core | 0, unknown | |
+| power-on, the reset pin or a debugger (unless an unanswered request came before, see the limits), a wake from STOP, a restart by Linux or by the other M55 core | 0, unknown | |
 | the application's own `sys_arch_reboot()`, or a direct call of `alp_se_soc_reset_try()` | 0, unknown | |
 
 `hwinfo_get_supported_reset_cause()` returns the causes whose option is on in this
@@ -257,6 +257,8 @@ watchdog deadline falls into a running `sys_reboot()`, the first mark stays. The
 - **A mark from an earlier program is reported even if this build does not list that cause
   as supported.** For example, a build without `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET` can
   report `RESET_WATCHDOG` once, right after it has replaced a program that had the option.
+  In the board runs below, the reading program was built without
+  `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT` and still reported `RESET_SOFTWARE`.
 - Cause 0 never proves a power-on. If the backup RAM cannot be used, the mark is lost and
   the cause is 0 too.
 - Linux and the other M55 core can write to the backup RAM. Use the cause for diagnosis,
@@ -282,18 +284,28 @@ cause:
 | control: the test misses a deadline on purpose, and its own NMI handler asks for the restart without a mark | 1 | 0 | 0 |
 | the test asks for the restart from a thread, without a mark | 1 | 0 | 0 |
 | the other M55 core restarted the chip | 1 | 0 | 0 |
-| reset pin, no request before | 1 | 0 | 0 |
+| `sys_reboot()` with `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`: the core hung in Zephyr's own version and wrote no mark; then the reset pin | 1 | 0 | 0 |
 | simulated SE that does not answer `sys_reboot()`, then the reset pin | 1 | `0x9D3AC65E` | `RESET_SOFTWARE`, the old request |
 | cold power cycle, with the marks of both cores set | 1, both cores together | gone | 0 |
 
-No run changed the word of the other core. After every chip restart the clock of the backup
-RAM was off, and the driver switched it on before it read the mark. In one more watchdog
-run on the M55-HE the chip restarted, but the test script stopped before the mark and the
-cause were read, so that run is not in the table.
+No run changed the word of the other core. When the marks were read, after the restart and
+with Linux started and halted again, the clock of the backup RAM was off. So the driver had
+to switch it on before it could read the mark. In one more watchdog run on the M55-HE the
+chip restarted, but the test script stopped before the mark and the cause were read, so that
+run is not in the table.
 
-Not tested on a board: a program that starts from MRAM, a wake from STOP, a restart by
-Linux, the reset command of MCUmgr, a watchdog deadline during `sys_reboot()`, a mark that is
-written while the clock of the backup RAM is off, and another module. The host test
+Not tested on a board:
+
+- a program that starts from MRAM, and a board without a debug probe attached
+- a wake from STOP, a restart by Linux, a reset by a debugger, and the reset command of MCUmgr
+- a Secure Enclave that has really stopped (it was simulated)
+- a watchdog deadline during `sys_reboot()`
+- a mark that is written while the clock of the backup RAM is off
+- the other core changing `0x4902F000` at the same moment
+- secure storage together with this driver
+- another module
+
+The host test
 `tests/unit/hwinfo_alif_ensemble` covers the deadline during `sys_reboot()` and the clock,
 over fakes.
 

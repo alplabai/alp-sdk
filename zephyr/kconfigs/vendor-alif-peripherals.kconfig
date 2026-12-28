@@ -517,7 +517,8 @@ config HWINFO_ALIF_ENSEMBLE
 	  missed the deadline of alp_wdt_open() with ALP_WDT_RESET_SOC (needs
 	  ALP_SDK_ALIF_SE_SOC_RESET). Everything else gives cause 0, "unknown":
 	  power-on, the reset pin, a debugger, a wake from STOP, Linux and the
-	  other M55 core.
+	  other M55 core. If the Secure Enclave did not answer a request, a later
+	  reset by the pin or a debugger can still report that request.
 
 	  The core writes a mark into the backup RAM before it asks for the
 	  restart, and the next boot reads and clears it. There is no device id.

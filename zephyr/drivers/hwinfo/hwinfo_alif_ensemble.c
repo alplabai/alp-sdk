@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * ===== ADR-0017-ADJACENT (no upstream or hal_alif reset-cause driver), BENCH-VERIFIED =====
+ * ===== ADR-0017-ADJACENT (no upstream or hal_alif reset-cause driver), PARTIALLY BENCH-VERIFIED =====
  *
  * Alif Ensemble E8, M55-HE and M55-HP: hwinfo reset cause (alp-sdk#3273).
  *
