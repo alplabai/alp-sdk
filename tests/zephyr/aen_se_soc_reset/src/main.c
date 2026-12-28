@@ -130,6 +130,25 @@
  * G6 it is not a pass: the request was down, or the SE took longer than
  * CONFIG_BENCH_RETRY_WAIT_MS; repeat with a longer wait. After G4 it is a fail.
  *
+ * Cause of the last restart (zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c). Not run
+ * on a board yet. The program prints it at every start, before the first marker:
+ *   "SE3273 cause 0x<cause> of 0x<supported> cleared 0x<cause after a clear>"
+ * and keeps the three words at the end of bench_rec, also in X, which has no UART.
+ * The restart starts the programs in flash. If they are built without this driver,
+ * they leave the mark alone: so load any mode of this program again on the same
+ * core, and the line tells about the run before. "cleared" always has to be 0.
+ *   last run on this core                        cause
+ *   R m e F A, chip restarted                    0x00000002 (RESET_SOFTWARE)
+ *   R7, chip restarted                           0x00000010 (RESET_WATCHDOG)
+ *   T B L a b c d G: the test makes the request
+ *     itself, without a mark                     0
+ *   K, then a reset of the board                 0
+ *   X, while the other core restarts the chip    0
+ *   none: power cycle, reset button, or this
+ *     program loaded twice without a restart     0
+ *   Q or D, then nRESET without a power cycle    0x00000002 if the backup RAM keeps
+ *     it: a request that the SE never acted on. Write down what comes.
+ *
  * Load every run into RAM with debug switched off again, which has to happen
  * within CONFIG_BENCH_START_DELAY_MS:
  *   scripts/bench/aen/openocd-ram-run.sh --debug-off <build-dir> he|hp
@@ -199,8 +218,8 @@
  * takes 11 cycles; a whole attempt with a silent SE 1164 ms on the M55-HE and
  * 472 ms on the M55-HP. 2026-12-24, with the random delay: all four states of R3
  * passed 3 of 3 runs on each core. R6 was another program then: its own
- * sys_arch_reboot(), with the recording mailboxes. The R6 cases of today have not
- * run yet. The characters were 'W' then '6' (R3a), '4'
+ * sys_arch_reboot(), with the recording mailboxes. The R6 cases of today gave
+ * the expected result in 56 of 56 runs. The characters were 'W' then '6' (R3a), '4'
  * (R3b), '<' (R3c) and '6' (R3d). R7, 2026-12-24: all 68 runs with a missed
  * deadline restarted the chip, 34 per core, every case included, o too; with
  * CONFIG_BENCH_RETRY_WAIT_MS=0 R3a and R3c passed 3 of 3 runs on each core.
@@ -218,6 +237,7 @@
 #include <errno.h>
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/hwinfo.h>
 #include <zephyr/drivers/ipm.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/watchdog.h>
@@ -233,6 +253,7 @@
 #include <alp/peripheral.h>
 #include <alp/wdt.h>
 
+#include <bkram_layout.h>
 #include <ipm_arm_mhuv2.h>
 #include <se_service.h>
 #include <se_soc_reset.h>
@@ -299,15 +320,18 @@ struct bench_record {
 	uint32_t se_calls;
 	int32_t  se_last_ret;
 	uint32_t gone; /* R3: state found, but gone before the post */
+	/* hwinfo, at the start; UINT32_MAX: the call failed. */
+	uint32_t cause;
+	uint32_t cause_supported;
+	uint32_t cause_cleared; /* read again after hwinfo_clear_reset_cause() */
 };
 
 volatile struct bench_record bench_rec;
 
 /*
  * The part that should survive the restart, in the 4 KB backup RAM. The SDK
- * keeps its sleep record at the start of it (som_power_record.c, below 0xE00)
- * and tests the words from 0xF00 on; this lies in between. Nothing in the SDK
- * clears it. All fields are 32-bit words, in this order.
+ * has other places in it (bkram_layout.h), and nothing in the SDK clears this one.
+ * All fields are 32-bit words, in this order.
  */
 #define KEPT_MAGIC   0x4B455054U /* "KEPT" */
 #define MAX_KEPT     5
@@ -329,8 +353,11 @@ struct kept_record {
 	uint32_t misses; /* the same */
 };
 
-#define KEPT ((volatile struct kept_record *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + 0xE00U))
+#define KEPT \
+	((volatile struct kept_record *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + ALP_BKRAM_TEST_RECORD_OFF))
 BUILD_ASSERT(sizeof(struct kept_record) == 76, "the file header says 19 words");
+BUILD_ASSERT(sizeof(struct kept_record) <= ALP_BKRAM_TEST_RECORD_END - ALP_BKRAM_TEST_RECORD_OFF,
+             "the kept record must not reach the restart marks");
 
 /* BKRAM_CKEN, the clock gate of the backup RAM; see som_power_record.c. */
 #define BKRAM_CLOCK_REG 0x4902F000U
@@ -405,16 +432,51 @@ static void put_char(char c)
 	uart_poll_out(DEVICE_DT_GET(DT_NODELABEL(uart5)), c);
 }
 
+static void put_text(const char *text)
+{
+	for (; *text != '\0'; text++) {
+		put_char(*text);
+	}
+}
+
+/* ---- The cause of the last restart ---- */
+
+static void read_cause(void)
+{
+	uint32_t cause     = UINT32_MAX;
+	uint32_t supported = UINT32_MAX;
+	uint32_t cleared   = UINT32_MAX;
+
+	(void)hwinfo_get_reset_cause(&cause);
+	(void)hwinfo_get_supported_reset_cause(&supported);
+	(void)hwinfo_clear_reset_cause();
+	(void)hwinfo_get_reset_cause(&cleared);
+	bench_rec.cause           = cause;
+	bench_rec.cause_supported = supported;
+	bench_rec.cause_cleared   = cleared;
+}
+
+static void print_cause(void)
+{
+	char line[80];
+
+	snprintk(line,
+	         sizeof(line),
+	         "SE3273 cause 0x%08x of 0x%08x cleared 0x%08x\r\n",
+	         bench_rec.cause,
+	         bench_rec.cause_supported,
+	         bench_rec.cause_cleared);
+	put_text("\r\n");
+	put_text(line);
+	printk("%s", line);
+}
+
 static void marker(enum bench_phase phase)
 {
-	static const char prefix[] = "\r\nSE3273 ";
-
 	bench_rec.phase = phase;
 	KEPT->phase     = phase;
 	KEPT->dhcsr     = DCB->DHCSR;
-	for (const char *p = prefix; *p != '\0'; p++) {
-		put_char(*p);
-	}
+	put_text("\r\nSE3273 ");
 	put_char((char)bench_rec.mode);
 	put_char((char)('0' + phase));
 	put_char(' ');
@@ -1257,6 +1319,7 @@ int main(void)
 	bench_rec.magic = BENCH_MAGIC;
 	bench_rec.mode  = (uint32_t)mode_letter();
 	bench_rec.dhcsr = DCB->DHCSR;
+	read_cause();
 	if (IS_ENABLED(CONFIG_BENCH_MODE_PARTNER)) {
 		/* The UART and the kept record belong to the other core. */
 		se_caller(NULL, NULL, NULL);
@@ -1266,6 +1329,7 @@ int main(void)
 	       CONFIG_BOARD_TARGET,
 	       mode_letter(),
 	       (void *)&bench_rec);
+	print_cause();
 	marker(PHASE_WAIT);
 	spin_us(CONFIG_BENCH_START_DELAY_MS * 1000U);
 
