@@ -1,0 +1,46 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * aen-io-microbench, E1M-AEN803 M55-HE: ITCM RAM-run, plus uart3 and spi0 in
+ * their controllers' internal loopback.
+ *
+ * NO PINCTRL ON PURPOSE.  Neither uart3 nor spi0 gets a `pinctrl-0`, so no
+ * pad is muxed to either controller and nothing is driven on the carrier.
+ * This matters on the E1M-EVK: the SPI0 pads are also wired to the audio
+ * amplifiers (chip-select = their enable, MISO = their fault line) and to two
+ * Arduino header pins (metadata/boards/e1m-evk.yaml).
+ *
+ * i2c2 (the on-module EEPROM bus, alias alp-i2c0) is already enabled and
+ * muxed by the board devicetree.
+ */
+
+/ {
+	chosen {
+		/* PATH-REFERENCE form: <&itcm> would leave FLASH_SIZE at 0. */
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+
+	aliases {
+		/* E1M UART1 is Alif uart3 (metadata/e1m_modules/aen/from-alif.tsv). */
+		alp-uart1 = &uart3;
+	};
+};
+
+&uart3 {
+	status = "okay";
+	current-speed = <115200>;
+	loopback; /* sets the 16550 MCR LOOP bit: TX feeds RX inside the UART */
+};
+
+&spi0 {
+	status = "okay";
+	/*
+	 * The SSI input clock the driver divides to make SCLK.  200 MHz is the
+	 * figure recorded for the SSI functional clock in the CC3501E overlays
+	 * (spi1); it has not been measured on spi0.  The throughput line is
+	 * checked against it (README).
+	 */
+	clock-frequency = <200000000>;
+};

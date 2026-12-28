@@ -1,0 +1,3 @@
+### Added — `aen-io-microbench`: UART, SPI and I2C bulk-transfer benchmark for the AEN803 M55-HE (#3205)
+
+**New `examples/aen/aen-io-microbench` times a 4 KiB `alp_uart_write()`, a 4 KiB SPI transfer and a 4 KiB I2C EEPROM read, and reports wall time, bytes per second and the CPU time left to another thread, with the data checked.** UART (uart3) and SPI (spi0) run in the controller's internal loopback with no pad muxed; the on-module 24C128 is only read. It is the baseline for an asynchronous UART transmit path; no backend changes here. Built for `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; not yet run on a board.
