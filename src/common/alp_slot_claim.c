@@ -78,6 +78,29 @@ bool alp_handle_begin_close_blocking(uint8_t *lifecycle, uint32_t *active_ops)
 	return true;
 }
 
+/* See alp_slot_claim.h's "Close from an interrupt (issue #3285)". */
+
+bool alp_in_interrupt(void)
+{
+#if defined(__ZEPHYR__)
+	return k_is_in_isr();
+#else
+	return false;
+#endif
+}
+
+bool alp_handle_begin_close_any_context(uint8_t *lifecycle, uint32_t *active_ops)
+{
+	if (!alp_in_interrupt()) {
+		return alp_handle_begin_close_blocking(lifecycle, active_ops);
+	}
+	if (!alp_lifecycle_cas(lifecycle, ALP_HANDLE_LC_OPEN, ALP_HANDLE_LC_CLOSING)) {
+		return false;
+	}
+	__atomic_fetch_or(active_ops, ALP_HANDLE_OPS_CLOSE_MARK, __ATOMIC_ACQ_REL);
+	return alp_handle_take_marked_close(active_ops);
+}
+
 /* See alp_slot_claim.h's "Reentrant self-close guard (issue #756)"
  * block comment for the full contract these two functions implement. */
 

@@ -15,6 +15,9 @@ config WDT_BENCH_RACE
 config WDT_BENCH_RACE_SOC
 	bool "Step l: the same with ALP_WDT_RESET_SOC"
 
+config WDT_BENCH_CLOSE
+	bool "Step m: the callback closes the handle during a feed or disable"
+
 config WDT_BENCH_SLOW
 	bool "Step f: 2000 ms period for 60 s, close, reopen"
 

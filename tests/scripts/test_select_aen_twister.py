@@ -62,7 +62,7 @@ def test_full_roots_exist_and_are_in_the_path_filter():
 
 
 def test_ci_builds_only_two_of_the_watchdog_programs():
-    """The nine scenarios differ only in the steps they run (#3273)."""
+    """The ten scenarios differ only in the steps they run (#3273)."""
     yaml = pytest.importorskip("yaml")
     text = (REPO / "tests/zephyr/wdt_aen_expiry/testcase.yaml").read_text(encoding="utf-8")
     built = [n.rsplit(".", 1)[1] for n, t in yaml.safe_load(text)["tests"].items() if not t.get("skip")]

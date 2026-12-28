@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+common:
+  timeout: 60 # a close that waits in the interrupt must not hang the suite (#3285)
 tests:
   alp.unit.wdt_setup_failure:
     platform_allow:

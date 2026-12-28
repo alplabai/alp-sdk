@@ -5,16 +5,20 @@ These steps test what `<alp/wdt.h>` does on E1M-AEN when a deadline is missed
 
 **State: two faults were found on the board and are fixed in the SDK. Both fixes have passed on
 the M55-HE of an E1M-AEN803** (2026-12-23): every run gave the expected values, race and
-race_soc three times each, after a fault in this program was corrected. On the M55-HP only
-race_soc_restart has been run, and it passed. No other module has been tested. The watchdog
-hardware did not reset anything on the M55-HE; that is not part of these fixes.
+race_soc three times each, after a fault in this program was corrected. No other module has been
+tested. The watchdog hardware did not reset anything on the M55-HE; that is not part of these
+fixes.
+
+**A close in the callback (alp-sdk#3285) has passed on both M55 cores** (2026-12-27), three runs
+each; without the fix both cores hung. Race, and fast with one change, passed once more on both
+cores; see "The close in the callback" below.
 
 **The restart through the Secure Enclave** (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`) **has passed on
 both M55 cores** (2026-12-24), with mode R7 of `tests/zephyr/aen_se_soc_reset` and the run
 race_soc_restart; see "The restart through the Secure Enclave" below.
 
-Target: E1M-AEN803, M55-HE. The M55-HP board builds too; only race_soc_restart has been run
-there. The program runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
+Target: E1M-AEN803, M55-HE and M55-HP. On the M55-HP only race_soc_restart, close, race and the
+changed fast have been run. The program runs from RAM (code in ITCM, data in DTCM). It does not write MRAM or SRAM0.
 
 **What it looks for.** At a missed deadline the watchdog raises an NMI. Zephyr's handler
 checks the interrupt status first. If the status is already 0, it calls `sys_reboot()`.
@@ -134,6 +138,36 @@ words 195..203. The edge is the offset that leaves the fewest tries on the wrong
 odd try cannot move it. Every other try that comes out wrong far from the edge is counted in
 words 191..194 and fails the step.
 
+### The close in the callback
+
+E1M-AEN803, both M55 cores, program in RAM, 2026-12-27, record of version 9. Linux on the A32 cores
+was shut down.
+
+| Run | M55-HE | M55-HP |
+|---|---|---|
+| close, with `alp_wdt_close()` as it was before alp-sdk#3285 | hangs | hangs |
+| close, 3 runs | pass | pass |
+| fast, with interrupt-only opens instead of the two with a reset mode | pass | pass |
+| race | pass | pass |
+
+The three close runs of a core gave the same numbers:
+
+| Words | M55-HE | M55-HP |
+|---|---|---|
+| 219, 226 (rounds with a feed, with a disable) | 6010, 6010 | 6010, 6010 |
+| 221, 222 (feed: deferred, at once) | 160, 5850 | 130, 5880 |
+| 228, 229 (disable: deferred, at once) | 160, 1140 | 130, 1150 |
+| 225, 232 (calls with the old pointer, refused) | 80, 80 | 80, 80 |
+| 223, 224, 230, 231 (faults) | 0 | 0 |
+
+**The run without the fix** stopped at the first NMI that hit a feed: the callback did not return,
+two reads 5 s apart were equal, the NMI was still active (ICSR `0x1440F802`) and the watchdog was off
+(CTRL 0). It never came to the disable half, so the old fault is shown on the board for a feed only.
+
+**Not covered:** fast ran with `ALP_WDT_INTERRUPT_ONLY` in place of `ALP_WDT_RESET_SOC`, so feed and
+disable in a reset mode were not run again with this change. A core has one watchdog, so the close of
+another handle has only the unit test.
+
 ### The restart through the Secure Enclave
 
 E1M-AEN803, both M55 cores, 2026-12-24, commit `e830bd96f`, programs in RAM, debug off, Linux
@@ -233,6 +267,7 @@ tan build --sdk-root <alp-sdk> --project "$T" \
 | race | `CONFIG_WDT_BENCH_RACE=y` | d | about 70 s |
 | race_soc | `CONFIG_WDT_BENCH_RACE_SOC=y` | l | about 70 s |
 | race_soc_restart | race_soc and `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` | l | about 70 s |
+| close | `CONFIG_WDT_BENCH_CLOSE=y` | m | about 30 s |
 | stopped | `CONFIG_WDT_BENCH_STOPPED=y` | j | about 3 s |
 | slow | `CONFIG_WDT_BENCH_SLOW=y` | f | about 95 s |
 | driver | `CONFIG_WDT_BENCH_DRIVER=y` | k | about 3 s |
@@ -243,7 +278,7 @@ Race and race_soc make about 1.15 ms per try. 70 s is for a fine sweep of about 
 widest possible one, 400 offsets for both feed and disable, takes about 135 s. Wait 100 s before
 the first read.
 
-Fast, race, race_soc, stopped and slow test the SDK. Driver, control and control2 use Zephyr's API
+Fast, race, race_soc, close, stopped and slow test the SDK. Driver, control and control2 use Zephyr's API
 directly and show what its driver does alone.
 
 For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Delete
@@ -261,10 +296,10 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    out of reset, that is, if an M55-HP image was started at boot.
 3. Leave the debugger off while the program runs.
 4. Read the record: `arm-zephyr-eabi-nm <build-dir>/zephyr/zephyr.elf | grep g_wdt_record`
-   gives the address; read 219 words there **without a halt**:
-   `tan probe read 0x<address> 219 --core m55_he --probe-usb-path <bus-port> --format json`
+   gives the address; read 233 words there **without a halt**:
+   `tan probe read 0x<address> 233 --core m55_he --probe-usb-path <bus-port> --format json`
    (`m55_hp` for the M55-HP). In J-Link Commander send only `connect`,
-   `mem32 0x<address>, DB` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
+   `mem32 0x<address>, E9` (the count is hexadecimal) and `exit`; never `halt`, `r` or `go`.
    Wait for the time in the table above before the first read: if the debugger cannot
    connect, J-Link may reset the chip by itself, and the record is lost. If word 6 (`done`)
    is still 0, wait and read again. The console text is in `ram_console_buf`; `--ram-console`
@@ -274,7 +309,7 @@ For the M55-HP use `--board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp`. Del
    Linux included. If Linux starts again, shut it down again before the next run.
 
 Order: control and control2 first. If they do not hang, the other runs prove nothing. Then
-stopped, fast, race, race_soc and slow, and driver last.
+stopped, fast, race, race_soc, close and slow, and driver last.
 
 **If control did anything other than hang, do not run driver.** With the driver alone, the
 watchdog requests a reset at the second missed deadline, in control and in driver, on the
@@ -304,9 +339,9 @@ Word numbers in decimal, all values 32 bits.
 
 | Word | Name | Meaning |
 |---|---|---|
-| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 8, 876 |
+| 0, 1, 2 | `magic`, `version`, `size` | `0x57445431`, 9, 932 |
 | 3 | `boots` | starts of this image; it must not change during a run |
-| 4 | `step` | step being run: 0 = a, 1 = b, ... 11 = l |
+| 4 | `step` | step being run: 0 = a, 1 = b, ... 12 = m |
 | 5 | `heartbeat` | rises while `main()` runs |
 | 6 | `done` | 1 = finished |
 | 7, 8 | `passed`, `failed` | one bit per step, bit 0 = a |
@@ -344,10 +379,12 @@ Word numbers in decimal, all values 32 bits.
 | 215 | `s_fell` | NMIs in which the status then fell to 0 by itself |
 | 216, 217 | `s_fell_read`, `s_fell_cycles` | the highest number of the read that found the 0 (1 = the first after the one that found it set), and the longest time until then |
 | 218 | `s_fell_early` | falls although no feed or disable had started |
+| 219..225 | `m[0]` (feed) | step m: rounds, callbacks, deferred closes, closes that were complete at once, faults, fault bits, calls with the old pointer that were refused after a reopen |
+| 226..232 | `m[1]` (disable) | the same |
 
 ## Expected values
 
-**fast, slow, race, race_soc and stopped:** `done` = 1, `failed` = 0, `reboots` = 0, `boots`
+**fast, slow, race, race_soc, close and stopped:** `done` = 1, `failed` = 0, `reboots` = 0, `boots`
 unchanged. **slow, stopped and driver:** `status_zero` = 0. **fast:** `status_zero` = 200,
 all from the end of step h.
 
@@ -362,6 +399,7 @@ all from the end of step h.
 | slow | f | `passed` = `0x20`; word 26 = 29 or 30, words 27 and 28 about 2000, word 29 at least 9, word 30 = 1, word 31 = 2, word 32 = 0 |
 | race | d | `passed` = `0x08`; words 42 and 50 = 18030; words 58 and 66 = 100 times words 82 and 83; words 61 and 69 above 0 (some hundred); words 186..189 = words 45, 53, 61 and 69; words 49, 57, 65 and 73 = 0; word 11 = 45 + 53 + 61 + 69; words 184 and 185 are only reported, 0 is best; words 191..194 and 204..212 = 0; word 190 is usually 1, and more than 3 has to be explained; if it is not 0, word 202 has bit 2 = 1 and bit 0 = 0 (4 or 6) |
 | race_soc, race_soc_restart | l | `passed` = `0x800`; words 213 and 214 above 0 (some ten thousand each); word 216 at most 8, word 218 = 0; all other words as in race |
+| close | m | `passed` = `0x1000`; words 219 and 226 = 6010; words 221, 222, 228 and 229 at least 100; words 223, 224, 230 and 231 = 0; words 225 and 232 are only reported, and 0 means that the case was not met; word 11 may be above 0 |
 | stopped | j | `passed` = `0x200`; word 86 = 2, words 87 and 88 about 200, words 99, 107, 115 and 123 (CTRL) = 1 |
 | driver | k | HE: `passed` = `0x400`, `failed` = 0, `done` = 1; word 86 = 1, word 89 = 0, words 90..93 = 0, 40, `0xFFFFFFFF`, `0xFFFFFFFF`, word 94 = 2, word 95 about 200, word 131 (CTRL) = 3 |
 | control | g | HE: `heartbeat` stops after about 1 s, `callbacks` keeps rising quickly between two reads, `status_zero` = 0, `reboots` = 0, `done` = 0 |
@@ -443,6 +481,29 @@ R7, case `r`, of `tests/zephyr/aen_se_soc_reset` sends every NMI straight to the
 feeds come at least 5 us before the deadline: it is a test for a lost or slow feed, not for this
 moment. **Shut Linux down first.**
 
+**Close run (alp-sdk#3285).** The callback switches the watchdog off, closes the handle and
+tries to reopen it. The program makes a feed or a disable at the offsets of the coarse sweep,
+10 times each, so that many NMIs come while that call is in progress. Then the reopen has to fail with
+`ALP_ERR_BUSY` (`deferred`), and the instance has to be free when the call has returned. If no
+call was in progress, the reopen has to work (`at once`). Fewer than 100 of either kind for
+feed or for disable: not tested, and the step fails. Before the fix the core hung at the first
+NMI of the first kind: `heartbeat` and `d_offset` stand still and `done` stays 0.
+
+If the NMI came just before the call began, the reopened watchdog stays on until the call has
+returned. The call still has the old pointer, so it has to return `ALP_ERR_NOT_READY` (words 225
+and 232 count that) and must not stop the new watchdog. Bits of words 224 and 231:
+
+| Bit | Fault |
+|---|---|
+| 0 | the open of a round failed: the instance was not freed |
+| 1 | `alp_wdt_disable()` failed in the callback |
+| 2 | the handle still worked after the close |
+| 3 | the reopen failed although no call was in progress, or with another code than `ALP_ERR_BUSY` |
+| 4 | the interrupted call returned something other than `ALP_OK` or `ALP_ERR_NOT_READY` |
+| 5 | not exactly one callback in a round with a feed, or more than one with a disable |
+| 6 | the watchdog's CTRL bits were not 0 at the end of a round |
+| 7 | the reopened watchdog was off after the call with the old pointer |
+
 **Steps j and k.** Step j makes one callback that lasts four periods, and counts the
 callbacks after it. It does that after an open, and again after a disable, a close and a
 reopen, through the public API alone. Step k does it once with Zephyr's driver alone. When
@@ -467,7 +528,7 @@ words 105 and 106, and 121 and 122, differ.
 
 ## If it fails
 
-- `reboots` = 1 in fast, slow, stopped, race or race_soc: the core hung in the case this fix is
+- `reboots` = 1 in fast, slow, stopped, race, race_soc or close: the core hung in the case this fix is
   about. `step` names it, and in the two race runs words 39..41 name the try.
 - Word 36 below 200 in step h: a late callback could not switch the watchdog off, or the NMI
   that was left over did not come exactly once (compare word 11).

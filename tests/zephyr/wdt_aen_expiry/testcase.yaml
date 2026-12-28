@@ -33,6 +33,11 @@ tests:
     extra_configs:
       - CONFIG_WDT_BENCH_RACE_SOC=y
       - CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y
+  # The callback closes the handle, also during a feed or disable on it (#3285).
+  alp_sdk.wdt.aen_expiry.close:
+    skip: true
+    extra_configs:
+      - CONFIG_WDT_BENCH_CLOSE=y
   alp_sdk.wdt.aen_expiry.slow:
     skip: true
     extra_configs:
