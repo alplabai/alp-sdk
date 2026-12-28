@@ -89,13 +89,13 @@ a power of two, because the kernel rounds the flash size down to one.
 Linux uses only the 64 MiB HyperRAM, `0xa0000000` to `0xa3ffffff`. Its page
 tables and data start at the bottom of that range.
 
-| Address | Size | Who uses it |
+| Address for the A32 | Address for the M55 cores | Who uses it |
 |---|---|---|
-| `0x02000000` | 4 MiB | SRAM0: free for the M55 cores |
-| `0x02400000` | `0x3dd000` | lower part of SRAM1: not used by Linux or BL32 |
-| `0x027dd000` | 4 KiB | the vendor device tree keeps it free for messages between the cores |
-| `0x027de000` | 128 KiB | BL32. Overwriting it breaks the A32 |
-| `0x027fe000` | 4 KiB | messages to the Secure Enclave |
+| `0x02000000` to `0x023fffff` | the same | SRAM0: free for the M55 cores |
+| `0x02400000` to `0x027dcfff` | `0x08000000` to `0x083dcfff` | SRAM1: not used by Linux. Stay out, see below |
+| `0x027dd000` to `0x027ddfff` | `0x083dd000` to `0x083ddfff` | SRAM1: page for messages between the cores |
+| `0x027de000` to `0x027fdfff` | `0x083de000` to `0x083fdfff` | SRAM1: BL32. Overwriting it breaks the A32 |
+| `0x027fe000` to `0x027fefff` | `0x083fe000` to `0x083fefff` | SRAM1: page for messages to the Secure Enclave |
 
 - **Check which Linux is on the module before you load an M55 program that
   uses SRAM0 or SRAM1.** An older image of this chain uses `0x02000000` to
@@ -103,25 +103,42 @@ tables and data start at the bottom of that range.
   After such a crash on one board, saved kernel registers were found inside the
   boot package, and no M55 core started any more. In Linux, `/proc/iomem` shows
   the layout: the new one has no `System RAM` below `0xa0000000`.
-- **Keep M55 programs out of SRAM1.** The M55 cores see it at `0x08000000`, and
-  BL32 has its data near the top.
+- **Keep M55 programs out of all of SRAM1.** This is a precaution. Linux does not
+  use the lower part any more, but nobody has measured on a board that an M55
+  program there leaves BL32 alone.
 - **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
   `board.yaml` only leaves the A32 out of your build. A Linux that is already
   in MRAM still starts at every reset, until a boot package that does not list
   it replaces the current one (see the section "Flash" below).
-- **Do not use OSPI0 from an M55 program while Linux runs.** The HyperRAM is on
-  that bus and now holds the whole kernel.
+- **While Linux runs, no M55 program may enter STOP or STANDBY, or quiesce the
+  power domains of the module.** The HyperRAM now holds the whole kernel. By
+  default the SDK holds its reset pin P15_6 (`OSPI0_RESETn`) low in these two
+  modes on the E1M-AEN803 (domain `ext_ram`), and Linux dies. This needs no
+  access to OSPI0. `aen-power-stop` enters STOP or STANDBY, and
+  `aen-power-domains` holds the reset for 5 s.
+- **Do not use OSPI0 from an M55 program while Linux runs,** also not for the NOR
+  flash: the HyperRAM is on the same controller. `aen-ospi-regcheck` and
+  `aen-power-domains` set the controller up again when they start.
 - **The camera and the NPU have no memory in this device tree.** Both are
   disabled in Linux. The vendor tree sets 3 MiB of SRAM0 aside for the camera,
   and 16 MiB + 384 KiB of the HyperRAM for the Ethos-U85. Both reservations are
   removed. Add them again, outside SRAM0, before you enable one of the two in
   Linux.
 
-**To move a module to this layout,** write the kernel, the device tree and a new
-boot package, which holds their hashes. BL32 and the root file system do not
-change. The new boot package replaces the whole old one, so read the section
-"Flash" below first. **Never use the new device tree with an old kernel:** that
-kernel puts its data in SRAM0 and finds no memory there.
+**To move a module to this layout,** you need a new kernel, a new device tree and
+a new boot package, which holds their hashes. The new boot package replaces the
+whole old one, so read the section "Flash" below first. When you write the
+images one by one:
+
+1. Keep the old kernel, the old device tree and the old boot package. They are
+   the way back, and they only work together.
+2. Stop Linux.
+3. Write the kernel, then the device tree, then the boot package, in one session.
+   A new BL32 or root file system goes before the boot package too.
+4. Do not reset or switch off the module before all of them are written.
+
+**Never use the new device tree with an old kernel:** that kernel puts its data
+in SRAM0 and finds no memory there.
 
 **To build the old layout,** in which Linux also uses the on-chip SRAM:
 
@@ -131,7 +148,8 @@ ALP_A32_LINUX_SRAM=1 scripts/aen_a32/build.sh kernel
 
 The kernel finds its RAM through `CONFIG_PHYS_OFFSET`, before it reads the
 device tree. `scripts/aen_a32/ram_map.py` stops the build when the two do not
-agree, or when the device tree still has memory in SRAM0.
+agree, when the device tree still has memory in SRAM0, or when Linux would get
+the memory of BL32.
 
 ### Restart from Linux
 
@@ -237,8 +255,10 @@ matter, all bench-proven:
   part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer.
 - BL32 maps `0xA1000000..0xA1FFFFFF` cacheable (A32 cached-access test).
 
-The M55-HE cannot drive OSPI0 (imprecise BusFault on any write to
-`0x83000000`); only the A32, BL32 and the debug AXI-AP can.
+The M55-HE can reach the OSPI0 controller at `0x83000000` too, once its clock is
+on; without the clock a write there ends in an imprecise BusFault.
+`aen-ospi-regcheck` ran this way on the E1M-AEN803. So an M55 program can disturb
+the HyperRAM while Linux runs.
 
 ## Build
 

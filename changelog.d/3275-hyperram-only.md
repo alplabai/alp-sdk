@@ -4,6 +4,7 @@
 
 - **Not run on a board yet.** The kernel started in an emulator with memory at the same addresses. Speed and stability on the module are not known.
 - **Linux has about 8 MiB more memory,** because 16 MiB + 384 KiB of the HyperRAM are no longer set aside for the NPU, which is disabled in this Linux. The camera buffer in SRAM0 is gone too.
+- **While Linux runs, M55 programs must not enter STOP or STANDBY,** hold the power domains of the module or use OSPI0. All of this can stop the HyperRAM and with it Linux. `aen-power-domains`, `aen-power-stop` and `aen-ospi-regcheck` now say so.
 - **To keep the old layout,** build the kernel with `ALP_A32_LINUX_SRAM=1`.
 - The build now stops when the kernel and the device tree do not agree about the RAM.
 
