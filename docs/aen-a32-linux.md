@@ -74,39 +74,67 @@ a power of two, because the kernel rounds the flash size down to one.
   the window is still writable, so a crashing kernel can damage the root file
   system. It can no longer reach the boot package through this window.
 
-### On-chip SRAM belongs to Linux
+### On-chip SRAM belongs to the M55 cores
 
-Linux uses `0x02000000` to `0x027dcfff` (SRAM0 and most of SRAM1) as RAM. Its
-page tables and data start at the bottom of that range.
+> **Not run on a board yet.** The kernel and the device tree of this section
+> were built, and the kernel started in an emulator with memory at the same
+> addresses. Speed and stability on the module are not known. Every test
+> result elsewhere on this page is from the layout before it, in which Linux
+> also uses the on-chip SRAM.
 
-- **Stop Linux before you load an M55 program that uses SRAM0 or SRAM1.**
-  Loading it while Linux runs overwrites the kernel. The M55 cores see SRAM1 at
-  `0x08000000`; Linux uses it from `0x02400000`. After such a crash on one
-  board, saved kernel registers were found inside the boot package, and no M55
-  core started any more. The exact way they got there is not proven, and 32 of
-  the changed bytes were just past the old flash window.
+Linux uses only the 64 MiB HyperRAM, `0xa0000000` to `0xa3ffffff`. Its page
+tables and data start at the bottom of that range.
+
+| Address | Size | Who uses it |
+|---|---|---|
+| `0x02000000` | 4 MiB | SRAM0: free for the M55 cores |
+| `0x02400000` | `0x3dd000` | lower part of SRAM1: not used by Linux or BL32 |
+| `0x027dd000` | 4 KiB | the vendor device tree keeps it free for messages between the cores |
+| `0x027de000` | 128 KiB | BL32. Overwriting it breaks the A32 |
+| `0x027fe000` | 4 KiB | messages to the Secure Enclave |
+
+- **Check which Linux is on the module before you load an M55 program that
+  uses SRAM0 or SRAM1.** An older image of this chain uses `0x02000000` to
+  `0x027dcfff` as its RAM. Loading a program there overwrites that kernel.
+  After such a crash on one board, saved kernel registers were found inside the
+  boot package, and no M55 core started any more. In Linux, `/proc/iomem` shows
+  the layout: the new one has no `System RAM` below `0xa0000000`.
+- **Keep M55 programs out of SRAM1.** The M55 cores see it at `0x08000000`, and
+  BL32 has its data near the top.
 - **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
   `board.yaml` only leaves the A32 out of your build. A Linux that is already
   in MRAM still starts at every reset, until a boot package that does not list
   it replaces the current one (see the section "Flash" below).
-- **No memory is set aside for an M55 camera.** The vendor device tree asks
-  for a 3 MiB camera buffer at `0x02000000`, where the kernel lives. Linux
-  prints this at boot and keeps using the memory:
+- **Do not use OSPI0 from an M55 program while Linux runs.** The HyperRAM is on
+  that bus and now holds the whole kernel.
+- **The camera and the NPU have no memory in this device tree.** Both are
+  disabled in Linux. The vendor tree sets 3 MiB of SRAM0 aside for the camera,
+  and 16 MiB + 384 KiB of the HyperRAM for the Ethos-U85. Both reservations are
+  removed. Add them again, outside SRAM0, before you enable one of the two in
+  Linux.
 
-  ```text
-  OF: reserved mem: Reserved memory: failed to reserve memory for node 'cpi-frame-buffer@2000000': base 0x02000000, size 3 MiB
-  ```
+**To move a module to this layout,** write the kernel, the device tree and a new
+boot package, which holds their hashes. BL32 and the root file system do not
+change. The new boot package replaces the whole old one, so read the section
+"Flash" below first. **Never use the new device tree with an old kernel:** that
+kernel puts its data in SRAM0 and finds no memory there.
 
-  The camera is disabled in this device tree, so Linux itself does not need
-  the buffer. Do not run an M55 camera program with its buffer in SRAM0 or
-  SRAM1 next to this Linux.
+**To build the old layout,** in which Linux also uses the on-chip SRAM:
+
+```sh
+ALP_A32_LINUX_SRAM=1 scripts/aen_a32/build.sh kernel
+```
+
+The kernel finds its RAM through `CONFIG_PHYS_OFFSET`, before it reads the
+device tree. `scripts/aen_a32/ram_map.py` stops the build when the two do not
+agree, or when the device tree still has memory in SRAM0.
 
 ## Where each part comes from
 
 | Part | Source | Where the patch lives |
 |---|---|---|
 | TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
-| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/0001-arm-dts-alif-add-alp-e1m-aen-evk.patch` (carrier DTS, GPL) and `alp-aen-a32.cfg` |
+| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/`: two patches with the carrier device trees (GPL), `alp-aen-a32.cfg` and `alp-hyperram-only.cfg` |
 | Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
 | ATOC config | generated | `scripts/aen_a32/gen_atoc.py` |
 
@@ -160,7 +188,9 @@ Reproducible against the bench-proven images (2026-12-15): the rootfs
 the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
 was byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
 padding) when built with the proven banner identity, but it differs since
-#3275 because the flash window is smaller. `bl32-hr.bin` differs in
+#3275 because the flash window is smaller. The kernel and the DTB with Linux in
+the HyperRAM only are new; these comparisons are for `ALP_A32_LINUX_SRAM=1`.
+`bl32-hr.bin` differs in
 the `Built: <time>, <date>` banner. The kernel build identity defaults to
 `alp@alp`, which only changes the banner text; export `KBUILD_BUILD_USER` and
 `KBUILD_BUILD_HOST` to change it. The proven-banner values and the exact
@@ -218,9 +248,11 @@ Traps, all measured:
   nothing to halt and SETOOLS is the only way back.
 
 Expected boot (UART5): `Linux version 6.12.6+`, `psci: PSCIv1.1 detected in
-firmware`, `Memory: ...` with a HighMem zone to `0xa3ffffff`,
-`physmap platform flash device: [mem 0x80380000-0x8047ffff]`, a shell, and
-`MemTotal: 55784 kB` in `/proc/meminfo`. The SE boot table
+firmware`, a `Normal` zone from `0xa0000000` to `0xa3ffffff` and an empty
+HighMem zone, `physmap platform flash device: [mem 0x80380000-0x8047ffff]` and
+a shell. `MemTotal` in `/proc/meminfo` should be about 64000 kB (from the
+emulator). An image with `ALP_A32_LINUX_SRAM=1` has a HighMem zone to
+`0xa3ffffff` and `MemTotal: 55784 kB`. The SE boot table
 (`gettoc`) lists `BOOTLOAD` as `u VB` and `A32_APP` as `u V`.
 
 ## Not covered
