@@ -9,7 +9,7 @@ The program in `tests/zephyr/aen_fix_probes` checks three fixes on a real E1M-AE
 |---|---|---|
 | #1637 | opens the watchdog with `flags` 0, then with each pause option, then with 0 again | `flags` 0 works each time; `ALP_WDT_PAUSE_IN_SLEEP` and `ALP_WDT_PAUSE_HALTED_BY_DEBUG` give `ALP_ERR_NOSUPPORT` and leave no watchdog running |
 | #1618 | enables the interrupt on two Alif pads through the CC3501E GPIO proxy and makes one falling edge on each | the callback of that pad runs, with its own handle and user pointer; the other one does not |
-| #1619 | opens I2S for TX and writes two blocks at once, then exactly one | `ALP_ERR_OUT_OF_RANGE`, then `ALP_OK`; the memory after the blocks is unchanged |
+| #1619 | opens I2S for TX and writes three blocks at once, then exactly one | `ALP_ERR_OUT_OF_RANGE`, then `ALP_OK`; the memory after the block pool is unchanged |
 
 Target: E1M-AEN803 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM, data in DTCM).
 It does not write MRAM or SRAM0, and it does not use the UART. Linux can stay on.
@@ -21,7 +21,8 @@ It does not write MRAM or SRAM0, and it does not use the UART. Linux can stay on
 - #1618: a pin that the CC3501E itself controls refuses `alp_gpio_irq_enable()` with
   `ALP_ERR_NOSUPPORT` by design. The fix is about the pins that the proxy passes on to the Alif
   GPIO driver, so nothing is attached and the CC3501E is not used.
-- #1619: no sound and no clock. The stream is never started.
+- #1619: no sound and no clock. The stream is never started. The block pool holds two blocks, so
+  the write has three: without the fix, the third one lands in the memory that the program checks.
 - #1620 (Bluetooth GATT) is not here. On E1M-AEN the CC3501E Bluetooth backend is used in the
   normal build, and that fix is in the Zephyr Bluetooth backend.
 

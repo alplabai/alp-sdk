@@ -57,7 +57,8 @@ def test_full_roots_exist_and_are_in_the_path_filter():
         if root != s.ROOT:
             assert s.narrowed_roots([f"{root}/src/main.c"], REPO) is None
     # What those programs test.
-    for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h"):
+    for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h",
+                 "src/backends/gpio/**", "src/backends/i2s/**"):
         assert wf.count(f"- '{path}'") == 2, path
     assert s.narrowed_roots(["src/backends/wdt/zephyr_drv.c"], REPO) is None
 

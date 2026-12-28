@@ -307,6 +307,8 @@ static enum result probe_gpio(void)
 	printk("#1618 GPIO interrupt through the CC3501E proxy\n");
 	check(
 	    &ok, be != NULL && strcmp(be->vendor, "ti-cc3501e") == 0, "the proxy is the GPIO backend");
+	if (!ok) return RESULT_FAIL;
+
 	const bool a_free = gpio_pad_is_free(&gpio_a);
 	const bool b_free = gpio_pad_is_free(&gpio_b);
 	if (used != 0u || !a_free || !b_free) {
@@ -338,7 +340,11 @@ static enum result probe_gpio(void)
 #define GUARD_BYTES     I2S_BLOCK_BYTES
 #define GUARD_VALUE     0xa5u
 
-static uint8_t i2s_data[2u * I2S_BLOCK_BYTES];
+/* alp_i2s_open() allocates a pool of 2 blocks.  Only a write of more than 2
+ * blocks can leave the pool, so the oversize write has 3. */
+#define OVERSIZE_BYTES (3u * I2S_BLOCK_BYTES)
+
+static uint8_t i2s_data[OVERSIZE_BYTES]; /* zeros, so different from GUARD_VALUE */
 
 /* P9_3, P9_4 and P9_5 as I2S3 SDO, SCLK and WS: functions 3, 2 and 2. */
 static bool i2s_pads_are_free(void)
@@ -387,18 +393,24 @@ static enum result probe_i2s(void)
 	check_status(&ok, (i2s != NULL) ? ALP_OK : alp_last_error(), ALP_OK, "open for TX");
 	if (i2s == NULL) return RESULT_FAIL;
 
-	/* Allocated right after the block buffer, so a write past that buffer
-	 * reaches it. */
+	/* Allocated right after the pool.  Without the fix, the third block of the
+	 * oversize write lands here. */
 	uint8_t *guard = k_malloc(GUARD_BYTES);
 
 	check(&ok, guard != NULL, "guard allocated");
 	if (guard != NULL) memset(guard, GUARD_VALUE, GUARD_BYTES);
 
 	check_status(&ok,
-	             alp_i2s_write(i2s, i2s_data, 2u * I2S_BLOCK_BYTES, 100u),
+	             alp_i2s_write(i2s, i2s_data, OVERSIZE_BYTES, 100u),
 	             ALP_ERR_OUT_OF_RANGE,
-	             "write 2 blocks at once");
-	if (guard != NULL) check(&ok, guard_is_intact(guard), "the memory after the blocks is intact");
+	             "write 3 blocks at once");
+	if (guard != NULL) {
+		const bool intact = guard_is_intact(guard);
+
+		check(&ok, intact, "the memory after the block pool is intact");
+		/* The heap is damaged too, so do not free or close anything. */
+		if (!intact) return RESULT_FAIL;
+	}
 	check_status(
 	    &ok, alp_i2s_write(i2s, i2s_data, I2S_BLOCK_BYTES, 100u), ALP_OK, "write exactly 1 block");
 	/* No alp_i2s_start(): the block stays queued and close() drops it. */
