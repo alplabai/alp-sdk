@@ -42,13 +42,31 @@ description: |
 flash_method: ssh-run
 ssh_command: |-
   RP=/sys/class/remoteproc/remoteproc0
-  HB='devmem 0x4f700ff8 32'
+  HB='rd32 0x4f700ff8'
   bad() { echo "HIL_RPROC_BAD $*"; }
-  adv() { a=$($HB); sleep 3; b=$($HB); [ "$a" != "$b" ]; }
+  # Read the 32-bit word at physical address $1, print it as 0x%08x: devmem
+  # when present, else python3 on /dev/mem opened read-only (the mechanism of
+  # DEVMEM_READ_FN in scripts/provision/linux_target.py).  Never writes.  A
+  # failure is reported on stderr, because callers capture stdout.
+  rd32() {
+    if command -v devmem >/dev/null 2>&1; then
+      v=$(devmem $1 32 2>&1) || { bad "read $1: $v" >&2; return 1; }
+    elif command -v python3 >/dev/null 2>&1; then
+      v=$(python3 -c "import mmap,os,struct,sys;a=int(sys.argv[1],16);m=mmap.mmap(os.open('/dev/mem',os.O_RDONLY|os.O_SYNC),4096,mmap.MAP_SHARED,mmap.PROT_READ,offset=a&~4095);print('0x%08x'%struct.unpack_from('<I',m,a&4095)[0])" $1 2>&1) ||
+        { bad "read $1: $(echo "$v" | tail -n1)" >&2; return 1; }
+    else bad "read $1: neither devmem nor python3" >&2; return 1; fi
+    case $v in
+      0x????????) echo "$v" | tr A-F a-f ;;
+      *) bad "read $1: unexpected output $v" >&2; return 1 ;;
+    esac
+  }
+  adv() { a=$($HB) || return 1; sleep 3; b=$($HB) || return 1; [ "$a" != "$b" ]; }
   # Image without the opt-in remoteproc: nothing to test, not a failure.
   [ -d $RP ] || { echo "HIL_RPROC_DONE no remoteproc in this image"; exit 0; }
   [ "$(cat $RP/name)" = remoteproc-cm33 ] || bad "name $(cat $RP/name)"
   [ "$(cat $RP/state)" = detached ] || bad "initial state $(cat $RP/state)"
+  # Leave remoteproc alone when the beacon cannot be read at all.
+  $HB >/dev/null || { echo "HIL_RPROC_DONE beacon not readable, remoteproc not touched"; exit 0; }
   adv || bad "heartbeat not advancing before attach"
   echo start > $RP/state || bad "attach failed"
   [ "$(cat $RP/state)" = attached ] || bad "state after attach $(cat $RP/state)"
@@ -72,8 +90,8 @@ ssh_command: |-
   echo start > $RP/state || bad "reload failed"
   [ "$(cat $RP/state)" = running ] || bad "state after reload $(cat $RP/state)"
   sleep 3
-  [ "$($HB | tr A-F a-f)" != 0x00000000 ] || bad "no heartbeat after reload"
-  [ "$(devmem 0x4f700ff0 32 | tr A-F a-f)" = 0xa10d0683 ] || bad "beacon magic after reload"
+  [ "$($HB)" != 0x00000000 ] || bad "no heartbeat after reload"
+  [ "$(rd32 0x4f700ff0)" = 0xa10d0683 ] || bad "beacon magic after reload"
   adv || bad "heartbeat not advancing after reload"
   echo HIL_RPROC_DONE
 
