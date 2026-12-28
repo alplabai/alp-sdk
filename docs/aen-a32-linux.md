@@ -54,7 +54,9 @@ the boot package included. A crash of this kernel was not tested.
 
 Console: UART5 (`P3_4`/`P3_5`, alternate function 2), 115200 8N1, `ttyS0`
 (UART2 is disabled in the DT so it cannot steal `ttyS0`).
-`init=/init`; the rootfs `/init` mounts proc/sysfs/devtmpfs and execs `sh`.
+`init=/init`; the rootfs `/init` starts BusyBox init as process 1.
+`/etc/init.d/rcS` mounts proc/sysfs/devtmpfs and prints the banner, and then a
+shell starts on `ttyS0`. After `exit`, a new shell starts.
 
 ### The flash window
 
@@ -103,9 +105,10 @@ page tables and data start at the bottom of that range.
 
 ### Restart from Linux
 
-> **Not run on a board yet.** BL32 with this restart (#3289) is built, but no
-> board has started it. What was measured on one E1M-AEN803 (2026-12-28), with
-> the BL32 from before: `reboot -f` stopped after 1 s with
+> **Not run on a board yet.** BL32 with this restart and the root file system
+> that belongs to it (#3289) are built, but no board has started them. What was
+> measured on one E1M-AEN803 (2026-12-28), with the images from before:
+> `reboot -f` stopped after 1 s with
 > `Reboot failed -- System halted`. The same restart request, written to the
 > mailbox by hand from the Linux shell, restarted the whole chip, both M55
 > cores included. The first boot text came 0.22 s later. That was one run.
@@ -115,14 +118,24 @@ Enclave to restart the chip.
 
 | In Linux | What it does with this BL32 |
 |---|---|
-| `reboot -f` | restarts the chip |
-| `reboot` | nothing in this root file system: it only sends a signal to process 1, which is the shell here and ignores it. Use `reboot -f`. With an init that handles the signal, it restarts the chip |
+| `reboot` | ends all programs, unmounts the file systems and restarts the chip after about 2 s |
+| `reboot -f` | restarts the chip at once, without ending the programs first |
 | kernel panic | restarts the chip after `N` seconds if `panic=N` is on the kernel command line. Without it, Linux stops, as before |
 | `echo b > /proc/sysrq-trigger` | not in this kernel (`CONFIG_MAGIC_SYSRQ` is off). With that option it restarts the chip |
-| `poweroff -f` | shuts Linux down, but does **not** switch the module off |
+| `halt` | stops Linux. The chip does not restart |
+| `poweroff` | stops Linux, but does **not** switch the module off. The chip does not restart. `Kernel panic - not syncing: Attempted to kill init!` after `Power down` is expected |
 
-Only `reboot -f` and the request from the shell were tried on a board. The
-other lines come from the source code.
+`reboot`, `halt` and `poweroff` were tried with this root file system on a PC,
+in an emulator, up to the request to the kernel. The rest of the table comes
+from the source code.
+
+Before #3289 `reboot`, `halt` and `poweroff` without `-f` did nothing, because
+process 1 was a shell.
+
+**To get this on a module that already runs this Linux,** write a new BL32, a
+new root file system and a new boot package, which holds their hashes. The new
+boot package replaces the whole old one, so read the section
+[Flash](#flash) first.
 
 - **The M55 programs restart too, without a warning.** Bring motors and other
   outputs to a safe state first. A program that was loaded into RAM is lost;
@@ -130,6 +143,9 @@ other lines come from the source code.
 - **Do not restart during a flash write.** Linux does not know when an M55
   program or a tool writes to MRAM or external flash. The restart can cut that
   write and leave damaged data.
+- **Keep UART5 and its clock on.** BL32 prints to the console before it sends
+  the request, and it waits for the UART without a limit. A product whose Linux
+  turns UART5 or its clock off can hang there, and the chip does not restart.
 - **If the Secure Enclave does not react,** BL32 repeats the request every
   second and prints this on the console after about 15 s. The A32 does not
   return to Linux:
@@ -206,9 +222,12 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-Reproducible against the bench-proven images (2026-12-15): the rootfs
-(sha256 `b346190a...`, cramfs ownership fixed to 1000:1000 with `fakeroot`),
-the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
+The root file system has the sha256 `7dec1700...` since #3289, with the cramfs
+ownership fixed to 1000:1000 with `fakeroot`. The bench-proven one was
+`b346190a...`; only `/init` and the files in `/etc` differ.
+
+Reproducible against the bench-proven images (2026-12-15): the rootfs before
+#3289, the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
 was byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
 padding) when built with the proven banner identity, but it differs since
 #3275 because the flash window is smaller. `bl32-hr.bin` differed only in
