@@ -10,7 +10,7 @@ Published results from it and from the #3200 compiler trial are in
 
 | Core | Board target | Code | Console |
 |---|---|---|---|
-| M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 8 KiB, read over SWD |
+| M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 12 KiB, read over SWD |
 | M55-HP | `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` | HP ITCM (SES-booted `M55_HP` ATOC) | UART5 (E1M edge "UART0"), 115200 8N1 |
 
 No `board.yaml`: build each core on its own with `tan build --board <target>`. The per-core files
@@ -28,6 +28,8 @@ fastest (`min`) and the median (`med`) of the 20, in CPU cycles.
 | `memset_{64,1k,64k}_{aligned,misaligned}` | `memset()` of the same sizes |
 | `memset_<n>_off{0,1,3}` | 100 `memset()` calls of `<n>` = 1, 4, 7, 8, 15, 16, 31, 32, 48, 64, 128 or 256 bytes, at a 32-byte boundary (`off0`) or 1 or 3 bytes past one (`off1`, `off3`); cycles are **per call** and include the loop around the calls |
 | `crc32_table_64k`, `crc32_bitwise_64k` | CRC-32 (IEEE, `0xEDB88320` reflected) over 64 KiB, 256-entry table vs bit-by-bit |
+| `crc16_table_{8,64,256,4k}`, `crc16_table_4k_off1` | CRC-16/CCITT-FALSE, the bridge frame CRC: the SDK's `alp_crc16_ccitt_false()` (slicing-by-4) over 8, 64, 256 and 4096 B; `off1` starts 1 byte past a 32-byte boundary |
+| `crc16_hw_*` | the same five cases on the Alif CRC engine (`crc0`), one `crc_begin`/`crc_update`/`crc_finish` per CRC. Only in an image built with `crc-hw.conf` (see below) |
 | `fmac_f32_1024` | `out[i] = a[i] * b[i] + c[i]`, 1024 `float` elements |
 | `mac_q15_1024` | the same loop in q15 fixed point, saturating |
 | `ksem_pingpong` | 1000 `k_sem` give/take round trips between two equal-priority threads; cycles are **per round trip** |
@@ -58,6 +60,29 @@ linked, not from how this app was compiled. One exception: with `CONFIG_ALP_SDK=
 `CONFIG_FPU=y` and `-O2`, `memset` is the SDK's loop
 (`src/zephyr/fast_memset.c`), unless `CONFIG_ALP_SDK_FAST_MEMSET=n`.
 
+Up to 256 B a `crc16_*` timed run makes 100 calls, like the short `memset()` lines, so
+those cycles are per call and include the loop around the calls; a 4 KiB run is one
+call. Compare `crc16_hw_<size>` with `crc16_table_<size>` of the same capture. A
+`crc16_*` line is `ok=1` only when its result equals a bitwise reference and the SDK's C
+version, both from the seed `0xFFFF` and from the seed `0x1D0F` with the buffer folded
+in two calls, and `"123456789"` gives `0x29B1`.
+
+### The CRC engine row
+
+```sh
+tan build --sdk-root <alp-sdk> --project "$A" \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D CONFIG_SPEED_OPTIMIZATIONS=y \
+  -D EXTRA_CONF_FILE=crc-hw.conf -D EXTRA_DTC_OVERLAY_FILE=crc-hw.overlay
+```
+
+It adds five `crc16_hw_*` lines (`results=64`, `crc_hw=1` in `BENCH-CFG`). It is off by
+default because the driver is part of the SDK library: the row sets `CONFIG_ALP_SDK=y`,
+which changes the image and its defaults, so its other lines are not comparable with a
+baseline capture. No run of this row on hardware is recorded yet. The engine is in power
+domain PD-6 and the driver does not check that it is powered: an access while it is down
+is a bus fault (`zephyr/drivers/crc/crc_alif.c`).
+
 CRC-32 runs over 64 KiB, not the 512 KiB in #3205: the input must fit in RAM next to the
 copy buffers in the HE's 256 KiB DTCM. 512 KiB needs the input as a `const` array in
 MRAM, which means an XIP build.
@@ -65,26 +90,28 @@ MRAM, which means an XIP build.
 ## Output
 
 ```
-BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 fast_memset=0 buf=zephyr_sram runs=20
+BENCH-CFG fmt=2 app=aen-core-microbench board=alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he zephyr=<ver> cc=gcc cc_ver=<x.y.z> opt=size lto=0 dcache=0 icache=1 fpu=0 fpu_sharing=0 alp_sdk=0 fast_memcpy=0 fast_memset=0 crc_hw=0 buf=zephyr_sram runs=20
 BENCH-HW ktimer_hz=160000000 kratio=1 code=itcm code_addr=0x<hex> buf_addr=0x<hex> ccr_dc=<0|1> ccr_ic=1 cpacr_cp10_11=0x0 cpacr_fpu=0 dwt_cyccnt=1 mpu_ctrl=0x<hex> src_sum=0x<hex>
 BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 ok=1 kok=1
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
 BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
-BENCH-DONE results=54 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
-RESULT PASS: aen-core-microbench 54 results timing_warnings=0
+BENCH-DONE results=59 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 59 results timing_warnings=0
 ```
 
 `fmt=2` is the format above. `fmt=1` (the first silicon capture) had no `kok`, `alp_sdk`,
 `cpacr_cp10_11`, `timing_warnings` or `dwt_rearm`, and folded timing problems into `ok`.
 Early `fmt=2` captures have no `fast_memset` field (read it as `0`) and no
-`memset_<n>_off<k>` lines (`results=18`). No existing field or line changed meaning, so
+`memset_<n>_off<k>` lines (`results=18`); captures without `crc_hw` have no `crc16_*`
+lines (`results=54` at most) and read it as `0`. No existing field or line changed meaning, so
 the version stays `2`.
 
 - **`BENCH-CFG`** is what the image was built with (Kconfig and compiler macros):
   compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`,
   `size_aggressive` = `-Oz`), LTO, D-cache, I-cache, FPU, FPU sharing, whether the SDK
-  is linked (`alp_sdk`), the SDK memcpy and memset overrides, buffer placement, runs.
+  is linked (`alp_sdk`), the SDK memcpy and memset overrides, the CRC engine row
+  (`crc_hw`), buffer placement, runs.
 - **`BENCH-HW`** is the run-time state. Read from the core's registers: where the code
   runs (`itcm` / `mram`) and where the buffers are, the `SCB->CCR` D-cache and I-cache
   enables, the CP10/CP11 field of `SCB->CPACR` (`0xE000ED88`, bits 20-23), whether the
@@ -174,10 +201,10 @@ tan build --sdk-root <alp-sdk> --project "$A" \
   --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
 ```
 
-The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. With the
-baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24892 B of
+The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. Before the
+CRC-16 lines and the larger RAM console were added, with the baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24892 B of
 the 256 KiB ITCM and 173416 B of the 256 KiB DTCM, mostly the two 64 KiB copy buffers
-and the 8 KiB RAM console. The HP image uses about 25 KB of its ITCM and about 165 KB
+and the then 8 KiB RAM console. The HP image uses about 25 KB of its ITCM and about 165 KB
 of its 1 MiB DTCM.
 
 ## Run on the bench
@@ -309,8 +336,9 @@ setting is a Kconfig option (see the table above).
 | File | Purpose |
 |---|---|
 | `src/main.c` | harness, memcpy/memset, k_sem ping-pong, header lines, self-checks |
-| `src/kernels.c`, `src/kernels.h` | CRC-32 and multiply-add kernels, in their own file so the compiler cannot constant-fold them into `main.c` |
+| `src/kernels.c`, `src/kernels.h` | CRC-32, CRC-16 and multiply-add kernels, in their own file so the compiler cannot constant-fold them into `main.c` |
 | `prj.conf` | the baseline matrix row, shared by both cores |
+| `crc-hw.conf`, `crc-hw.overlay` | the opt-in CRC engine row |
 | `boards/*_rtss_he.overlay`, `.conf` | HE: link into ITCM; RAM console |
 | `boards/*_rtss_hp.overlay` | HP: link into ITCM for the `M55_HP` ATOC; board-default UART5 console |
 | `testcase.yaml` | build-only twister scenario for both board targets |

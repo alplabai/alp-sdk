@@ -17,7 +17,7 @@ sample:
     Core micro-benchmarks for the E1M-AEN803 (Alif Ensemble E8) M55-HE and
     M55-HP: memcpy/memset at 64 B / 1 KiB / 64 KiB aligned and misaligned,
     memset at 12 sizes from 1 to 256 B and offsets 0, 1 and 3, CRC-32 table
-    vs bitwise, f32 and q15 multiply-add, k_sem ping-pong.  DWT cycle counts,
+    vs bitwise, CRC-16 at 8 B to 4 KiB, f32 and q15 multiply-add, k_sem ping-pong.  DWT cycle counts,
     best and median of 20, one checksummed BENCH line per result.
     The fixed app for the #3205 build-configuration matrix.
 
@@ -32,3 +32,16 @@ tests:
       - aen
       - bench
     build_only: true   # the timings come from a bench run, not CI.
+  # The opt-in row that adds the crc16_hw_* lines (Alif CRC engine).
+  alp_sdk.examples.aen.core_microbench.aen.crc_hw:
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - bench
+    extra_args:
+      - EXTRA_CONF_FILE=crc-hw.conf
+      - EXTRA_DTC_OVERLAY_FILE=crc-hw.overlay
+    build_only: true

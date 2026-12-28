@@ -229,6 +229,15 @@ library. The image file shrinks from 29272 to 28136 bytes with GCC and grows
 from 41256 to 41668 bytes with Clang; RAM use does not grow. Compare the image
 file and not `.text`: with LTO, `size` counts read-only data as `.data`.
 
+## CRC-16 on the Alif CRC engine: not measured yet (#3227)
+
+`aen-core-microbench` times the bridge frame CRC (CRC-16/CCITT-FALSE) at 8, 64,
+256 and 4096 bytes and at an unaligned 4096 bytes: `crc16_table_*` is the SDK's
+C version, and the opt-in build with `crc-hw.conf` adds `crc16_hw_*`, the same
+CRC on the Alif engine through the Zephyr CRC driver. No cycle counts from
+these lines are published here yet, and nothing in the SDK routes the bridge
+CRC to the engine: `<alp/protocol/crc16.h>` stays software.
+
 ## What this means for your build
 
 - **Optimisation level.** SDK images (`CONFIG_ALP_SDK=y`) build at `-O2`
@@ -267,7 +276,7 @@ file and not `.text`: with LTO, `size` counts read-only data as `.data`.
 [`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
 is the fixed app for compiler and optimisation comparisons. It times
 `memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
-multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
+CRC-16, multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
 runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
 placement state (`BENCH-HW`) with every capture. Its README has the full
 matrix and the correctness checks; the short form, from inside the west

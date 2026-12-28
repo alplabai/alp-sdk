@@ -1,0 +1,10 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Enable the first CRC engine for the crc16_hw_* lines, as
+ * examples/aen/aen-crc-regcheck does.  Use with crc-hw.conf.
+ */
+&crc0 {
+	status = "okay";
+};
