@@ -362,6 +362,13 @@ responder to 0 and back with `CAM_EN`.
   #2809; build line in the example README); the E1M-AEN401 (E4) HP build is
   compile-only.
 
+  The same app also builds for Zephyr's upstream
+  `raspberry_pi_camera_module_2` shield (IMX219, issue #3245). That one is not
+  among the four above: it **builds only and has not been tested on
+  hardware**, and no frame is expected with the Zephyr v4.5.0 driver. See
+  [`docs/camera-shields.md`](../camera-shields.md)'s IMX219 section, also for
+  the adapter and the unknown pin-11 behaviour.
+
   > **Important.**  E1M `IO2` was previously documented as the RGB
   > LED-blue channel.  That was a placeholder guess; the EVK
   > schematic confirms `IO2` is the camera mux SEL line.  The
