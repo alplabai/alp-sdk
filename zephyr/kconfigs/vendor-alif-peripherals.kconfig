@@ -524,7 +524,7 @@ config HWINFO_ALIF_ENSEMBLE
 
 	  This driver is only there with HWINFO on an M55 core of the E8, with
 	  ALP_SDK_ALIF_SE_SYS_REBOOT or ALP_SDK_ALIF_SE_SOC_RESET on and the
-	  devicetree node `bkram` enabled. Otherwise, and on the other Ensemble
+	  devicetree node `bkram` enabled, and not in MCUboot. Otherwise, and on the other Ensemble
 	  chips, the calls return -ENOSYS.
 
 	  See docs/aen-se-services.md. Not tested on a board yet.

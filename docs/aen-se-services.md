@@ -211,7 +211,7 @@ first attempt returns `-EBUSY` and the restart comes with the next one. That was
 
 **Why did the module restart?** On the Ensemble E8 a program can ask that with Zephyr's
 `hwinfo` API. Set `CONFIG_HWINFO=y`; one of the two restart options above has to be on.
-Without one of them, on another chip, or with the devicetree node `bkram` disabled there is
+Without one of them, on the other Ensemble chips, or with the devicetree node `bkram` disabled there is
 no driver, and the calls return `-ENOSYS`.
 
 ```c
