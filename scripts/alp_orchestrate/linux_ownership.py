@@ -148,7 +148,7 @@ def render(doc: dict, soc: dict, links: dict,
             raise GenError(f"assignable.{inst}: linux_enable needs linux_evidence")
         if not e.get("linux_enable"):
             nodes.append(f"{head}owned by a55; left at the vendor status (no `linux_enable` in\n"
-                         f" * {src} -- Linux enablement is not bench-evidenced). */")
+                         f" * {src}). */")
             continue
         rows = instance_pfc(soc, e)
         gaps = [r["peripheral"] for r, p in rows if p is None]

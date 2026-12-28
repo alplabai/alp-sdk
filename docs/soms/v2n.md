@@ -224,7 +224,7 @@ Bench tool: [`examples/v2n/v2n-pmic-inspect/`](../../examples/v2n/v2n-pmic-inspe
 **Fixed** rows (`core_ownership:`) never change per product (GD32 SPI on the
 CM33, RIIC8/BRD_I2C on the A55). **Assignable** resources (`assignable:`) are
 a per-product choice with a Linux/A55 default: `e1m_uart0`, `e1m_uart1`,
-`e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
+`e1m_i2c2`, `e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
 
 ```yaml
 ownership:
@@ -235,7 +235,8 @@ A core outside `candidates` is rejected at load time, and the resolved map
 appears as `ownership:` in `--emit system-manifest`. No instance
 accepts `m33` today (an `m33:` block needs the CM33 node data). UART0 stays
 `a55` until the P51 RX pull-up is bench-proven, UART1 has no CM33 node,
-CAN-FD has no CM33 driver, and SPI0 / I3C / SCI-B SPI have no CM33 block yet.
+CAN-FD has no CM33 driver, and I2C2 (the CAM0 sensor bus) / SPI0 / I3C /
+SCI-B SPI have no CM33 block yet.
 
 **CAN netdev numbering.** On Linux, `rcar_canfd` names netdevs `can0..` in probe
 order of the enabled channels, so the E1M bus ids are swapped: `E1M_X_CAN0`
