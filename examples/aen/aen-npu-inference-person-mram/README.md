@@ -24,6 +24,11 @@ path correctly. The model rodata lives in MRAM (XIP) and is `memcpy`'d into an
 > boots the slot0 image and `runJob` completes with a populated output —
 > `RESULT PASS: NPU inference complete -- model=person_detect_u85 runJob=OK`.
 
+**`RESULT PASS` does not prove a right answer.** It means only that `runJob` reported no error and
+that the output is not all zero. The input is all zeros, the output is not compared with an expected
+result, and the output tensor is not cleared before the run, so old bytes in SRAM0 count as "not
+zero" too.
+
 ## What's different from the `-alif` fixture
 
 | | `aen-npu-inference-alif` | `aen-npu-inference-person-mram` |
@@ -41,8 +46,10 @@ Silicon-only (board `alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`); needs the
 alp-sdk, hal_alif, hal/ethos_u, and lib/tflite-micro modules plus Vela:
 
 No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). tan finds the modules and
-`vela` on `PATH`; set the variables below with `-D NAME=VALUE`. For E1M-AEN803, use
-`--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the matching overlay in `boards/` auto-applies.
+`vela` on `PATH`; set the variables below with `-D NAME=VALUE`. The matching overlay in `boards/`
+auto-applies.
+
+E1M-AEN801:
 
 ```sh
 tan build --project examples/aen/aen-npu-inference-person-mram \
@@ -50,6 +57,17 @@ tan build --project examples/aen/aen-npu-inference-person-mram \
 # to compile the model with Alif's Vela config, add:
 #   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
+
+E1M-AEN803:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+# to compile the model with Alif's Vela config, add:
+#   -D AEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
+```
+
+A build directory that was made for the other module needs `--pristine`.
 
 Alif publishes `ensemble_vela.ini`; the download command is in
 [Alif Vela config for the NPU examples](../README.md#alif-vela-config-for-the-npu-examples).
@@ -65,6 +83,8 @@ west build -p always \
   -DAEN_NPU_VELA=<venv>/bin/vela \
   -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini
 ```
+
+For E1M-AEN803, use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
 `AEN_NPU_MODEL` defaults to `person_detect.tflite` from the tflite-micro module
 (`${ZEPHYR_TFLITE_MICRO_MODULE_DIR}/...`); `AEN_NPU_INPUT_BYTES` defaults to 9216
@@ -95,10 +115,38 @@ ITCM overlay still layered on the build.
 
 ## Run (Flow D — MRAM-XIP two-blob)
 
-Two blobs are written over SWD: the app at `0x80010000` and the signed ATOC near
-the top of slot0 (its address is parsed per-build, never hardcoded). The SES
-boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots it. See
+Two blobs are written over SWD: the app at `0x80010000` and the signed ATOC (the
+boot list). The ATOC is not in slot0. The board device trees give it its own
+partition (`atoc_partition`), and the address inside it is parsed per build, never
+hardcoded:
+
+| Module | M55-HE slot0 (`slot0_partition`) | ATOC partition (`atoc_partition`) |
+|---|---|---|
+| E1M-AEN801 | `0x80010000` up to `0x802B0000` | 32 KiB from `0x80578000` |
+| E1M-AEN803 | `0x80010000` up to `0x802B0000` | 32 KiB from `0x80578000` |
+
+The SES boot ROM (re-run by the `RSetType 2` pin reset) verifies + boots the app. See
 [`docs/aen-bench-bringup.md`](../../../docs/aen-bench-bringup.md) §Flow D.
+
+**Before you write:**
+
+- The program goes to `0x80010000` in MRAM and replaces what is there, including a
+  Linux image.
+- The new boot list starts only this program. Linux and programs on the M55-HP no
+  longer start.
+- From tan v0.9.0 on, tan reads the board's boot list first. If a program would no
+  longer start, or tan cannot tell, it asks, and only `yes` goes on. Without a
+  terminal it stops and writes nothing.
+- tan v0.8.0 does not read the list. It needs `--confirm --atoc-unqueryable` at the
+  end of the `tan flash` command.
+
+Writing needs a J-Link and Alif's SETOOLS. The command is the same for both modules;
+it writes the program that you built last:
+
+```sh
+tan flash --project examples/aen/aen-npu-inference-person-mram --core m55_he \
+  --setools-dir <setools>
+```
 
 The build above prints to UART5 (P3_4 / P3_5, 115200 8N1) and has no
 `ram_console_buf`. To read the text over SWD instead, without a serial adapter,
@@ -110,8 +158,17 @@ tan build --project examples/aen/aen-npu-inference-person-mram \
   -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
 ```
 
+On the E1M-AEN803:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-person-mram \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf"
+```
+
 The text is then in `ram_console_buf` (16384 bytes), and not on UART5. The image
-still runs from MRAM, so flash it in the same way; `tan flash --ram` refuses it.
+still runs from MRAM, so write it with the `tan flash` command above;
+`tan flash --ram` refuses it.
 To read it, get the address of `ram_console_buf` from `zephyr/zephyr.elf` with
 `arm-zephyr-eabi-nm`, then run `tan probe read <address> 256 --core m55_he`. That
 gives the first 1024 bytes as 32-bit words. Expected:

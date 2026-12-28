@@ -99,7 +99,7 @@ add_custom_command(
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${AEN_NPU_GEN_DIR}
 	COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen_model.py ${_gen_args}
 	DEPENDS ${AEN_NPU_MODEL} ${CMAKE_CURRENT_SOURCE_DIR}/gen_model.py
-	COMMENT "aen-npu-inference-alif: Vela-compiling ${AEN_NPU_MODEL} for ${AEN_NPU_ACCEL} (${AEN_NPU_SYSTEM_CONFIG})"
+	COMMENT "aen-npu-inference-person-mram: Vela-compiling ${AEN_NPU_MODEL} for ${AEN_NPU_ACCEL} (${AEN_NPU_SYSTEM_CONFIG})"
 	VERBATIM
 )
 
@@ -111,7 +111,7 @@ if(NOT EXISTS ${AEN_NPU_MODEL_H})
 		RESULT_VARIABLE _gen_rc
 	)
 	if(NOT _gen_rc EQUAL 0)
-		message(FATAL_ERROR "aen-npu-inference-alif: model-gen failed (rc=${_gen_rc})")
+		message(FATAL_ERROR "aen-npu-inference-person-mram: model-gen failed (rc=${_gen_rc})")
 	endif()
 endif()
 

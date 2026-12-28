@@ -83,26 +83,99 @@ Each example selects its own sections of the file, so you do not have to set the
 **Without the file** the examples still build. Vela then uses its built-in default, which describes
 a different memory layout, so the commands it makes for the NPU can differ.
 
-`aen-npu-inference-alp` (M55-HE only) and `aen-npu-inference-alp-u55` (M55-HE or M55-HP) have no
-README of their own. Both build for E1M-AEN801 and E1M-AEN803 and run from MRAM, so
-`tan flash --ram` refuses them. Writing them needs a J-Link and Alif's SETOOLS:
+#### Where to install `vela`
+
+The build runs the program `vela` by name, so it must be on `PATH`. Install it into the workspace
+venv that `tan bootstrap` made (`.venv`, next to your alp-sdk checkout):
+
+```sh
+../.venv/bin/pip install ethos-u-vela==5.2.0
+```
+
+In PowerShell, the program is `..\.venv\Scripts\pip.exe`. `tan build` puts the venv's program
+directory on `PATH` itself. For `west build`, activate the venv first. If `vela` is somewhere else,
+add `-D AEN_NPU_VELA=<path-to-vela>` with its absolute path.
+
+### What `RESULT PASS` means
+
+In the `aen-npu-inference*` examples, `RESULT PASS` means only this: the inference reported no
+error, and the output is not all zero. **It does not prove a right answer.** The input is all
+zeros, and the output is not compared with an expected result. `aen-npu-inference-alif` and
+`-person-mram` also do not clear the output tensor before the run, so old bytes in SRAM0 count as
+"not zero" too.
+
+In `aen-inference-latency` and `aen-inference-energy`, `RESULT PASS` is about the measurement; they
+do not check the output. The two `regcheck` examples run no inference: they check that the NPU
+answers and is clocked.
+
+### Run `aen-npu-inference-alp` and `-alp-u55`
+
+`aen-npu-inference-alp` (Ethos-U85, M55-HE only) and `aen-npu-inference-alp-u55` (Ethos-U55, M55-HE
+or M55-HP) have no README of their own. Both build for E1M-AEN801 and E1M-AEN803 and run from
+MRAM, so `tan flash --ram` refuses them. Writing them needs a J-Link and Alif's SETOOLS.
+
+**Before you write:**
+
+- The program goes to MRAM, at `0x80010000` for the M55-HE and `0x802B0000` for the M55-HP. It
+  replaces what is there, including a Linux image.
+- The new boot list (ATOC) starts only the program that you flash. Linux and programs on the other
+  M55 core no longer start.
+- From tan v0.9.0 on, tan reads the board's boot list first. If a program would no longer start, or
+  tan cannot tell, it asks, and only `yes` goes on. Without a terminal it stops and writes nothing.
+- tan v0.8.0 does not read the list. It needs `--confirm --atoc-unqueryable` at the end of the
+  `tan flash` command.
+
+`aen-npu-inference-alp` on the E1M-AEN803:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alp \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+tan flash --project examples/aen/aen-npu-inference-alp --core m55_he \
+  --setools-dir <setools>
+```
+
+On the E1M-AEN801:
+
+```sh
+tan build --project examples/aen/aen-npu-inference-alp \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
+tan flash --project examples/aen/aen-npu-inference-alp --core m55_he \
+  --setools-dir <setools>
+```
+
+`aen-npu-inference-alp-u55` on the M55-HP of the E1M-AEN803:
 
 ```sh
 tan build --project examples/aen/aen-npu-inference-alp-u55 \
   --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp \
   -D AEN_NPU_VELA_CONFIG="$PWD/ensemble_vela.ini"
 tan flash --project examples/aen/aen-npu-inference-alp-u55 --core m55_hp \
-  --setools-dir <setools> --confirm --atoc-unqueryable
+  --setools-dir <setools>
 ```
 
-For the M55-HE (`aen-npu-inference-alp` runs only there), use the board
-`alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `--core m55_he` in all commands.
+For its M55-HE, use the board `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and `--core m55_he`.
+For the E1M-AEN801, write `aen801` instead of `aen803` in the board name. A build directory that
+was made for the other module needs `--pristine`.
 
-**This write replaces the whole boot table (ATOC):** entries for Linux or the other M55 core are
-removed. The output, with one `RESULT` line, is not on a serial port. It is in RAM, in
-`ram_console_buf` (2048 bytes): get its address from `zephyr/zephyr.elf` with `arm-zephyr-eabi-nm`,
-then read it over SWD with `tan probe read <address> 256 --core m55_hp`. That gives the first
-1024 bytes as 32-bit words; add `0x400` to the address for the rest.
+The output is not on a serial port. It is in RAM, in `ram_console_buf` (2048 bytes): get its
+address from `zephyr/zephyr.elf` with `arm-zephyr-eabi-nm`, then read it over SWD with
+`tan probe read <address> 256 --core m55_he` (`--core m55_hp` for the M55-HP). That gives the first
+1024 bytes as 32-bit words; add `0x400` to the address for the rest. Expected from
+`aen-npu-inference-alp`, with numbers and addresses in place of `<...>`:
+
+```
+=== aen-npu-inference-alp (alp_inference_open -> Ethos-U85) ===
+model      : person_detect_u85 (<n> bytes)
+arena      : 262144 bytes @ SRAM0 (<address>)
+input      : 9216 bytes @ <address> (ALP_OK)
+output     : 2 bytes, argmax=<i> (val=<v>), first=<xx> <xx>
+RESULT PASS: NPU inference via alp_inference_open -- model=person_detect_u85 out_bytes=2 argmax=<i>
+```
+
+`-alp-u55` prints the same lines, with `Ethos-U55` in the first line and `person_detect_u55` as the
+model.
 
 The bench results in these examples are older than this download link. It is not recorded that
 they were made with this version of the file.

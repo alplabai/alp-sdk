@@ -106,6 +106,10 @@ tan flash --project examples/aen/aen-npu-inference \
 
 The text is in `ramConsole.text`; it must end with a `RESULT PASS` line.
 
+**`RESULT PASS` does not prove a right answer.** It means only that the inference reported no error
+and that the output is not all zero. The input is all zeros, and the output is not compared with an
+expected result.
+
 Linux must not be in the board's boot list: this example uses SRAM0, which Linux
 uses too, and `tan flash --ram` (tan 0.9.0 or later) refuses the image as long as
 Linux is in the list, also when Linux is stopped. Flash a boot package without

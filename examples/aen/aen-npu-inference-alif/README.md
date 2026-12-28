@@ -109,6 +109,11 @@ ethosu_wait(): Inference finished successfully
 RESULT PASS
 ```
 
+**`RESULT PASS` does not prove a right answer.** It means only that `runJob` reported no error and
+that the output is not all zero. The input is all zeros, the output is not compared with an expected
+result, and the output tensor is not cleared before the run, so old bytes in SRAM0 count as "not
+zero" too.
+
 Linux must not be in the board's boot list: this example uses SRAM0, which Linux
 uses too, and `tan flash --ram` (tan 0.9.0 or later) refuses the image as long as
 Linux is in the list, also when Linux is stopped. Flash a boot package without
