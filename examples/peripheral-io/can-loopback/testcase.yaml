@@ -103,7 +103,7 @@ tests:
         type: multi_line
         ordered: true
         regex:
-          - "\\[can\\] normal mode: queued=2 rx=0 dropped=0"
+          - "\\[can\\] normal mode: sent=2 rx=0 dropped=0"
           - "\\[can\\] done"
 
   alp_sdk.example.can_loopback.aen:

@@ -12,7 +12,7 @@
 #   - alp_can_open(BOARD_CAN0, 500 kbps loopback) returns a real handle.
 #   - alp_can_add_filter() registers an accept-all filter.
 #   - alp_can_start() brings the controller out of init mode.
-#   - alp_can_send() queues a frame and gets it back via the
+#   - alp_can_send() sends a frame, and it comes back through the
 #     installed callback, with the same ID, flags, length and payload.
 #   - On builds with CONFIG_CAN_FD_MODE=y: the same for a 64-byte CAN-FD
 #     frame with the bit-rate switch.

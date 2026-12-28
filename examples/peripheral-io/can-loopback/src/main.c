@@ -53,6 +53,7 @@
 #define DATA_HZ 2000000u
 
 #define SEND_TIMEOUT_MS 100 /* wait for a free TX mailbox */
+#define SEND_DONE_MS    300 /* wait for the whole send, mailbox wait included */
 #define RX_TIMEOUT_MS   200 /* far longer than one frame takes at 500 kbps */
 
 /* Received frames travel from the callback to main() through this queue. */
@@ -89,13 +90,47 @@ static void print_rx(const alp_can_frame_t *f)
 	       f->data[3]);
 }
 
+/* Send watchdog.  The timeout argument of alp_can_send() covers only the wait
+ * for a free TX mailbox.  On the Zephyr backend the call then blocks until the
+ * controller has finished the frame, with no limit.  A frame that never
+ * finishes (a controller without its clock, or a bus where no node
+ * acknowledges) would hang the app without a word.  Stopping the bus from
+ * another thread discards the frame and makes alp_can_send() return. */
+static alp_can_t         *watched_bus;
+static atomic_t           watchdog_fired;
+static struct k_work_sync watchdog_sync;
+
+static void send_watchdog(struct k_work *work)
+{
+	(void)work;
+	atomic_set(&watchdog_fired, 1);
+	(void)alp_can_stop(watched_bus);
+}
+static K_WORK_DELAYABLE_DEFINE(watchdog_work, send_watchdog);
+
+/* ALP_OK means the controller has finished sending the frame.  On a real bus
+ * that needs an acknowledge, so at least one other node has seen it.  In
+ * internal loopback no other node is involved. */
 static alp_status_t send_frame(alp_can_t *bus, const alp_can_frame_t *tx)
 {
-	/* ALP_OK means "queued in the controller", not "another node has
-	 * acknowledged it".  Only a received frame proves the round trip. */
+	watched_bus = bus;
+	atomic_set(&watchdog_fired, 0);
+	(void)k_work_schedule(&watchdog_work, K_MSEC(SEND_DONE_MS));
+
 	alp_status_t s = alp_can_send(bus, tx, SEND_TIMEOUT_MS);
 
+	/* The _sync variant also waits for a watchdog that is already running,
+	 * so the flag and the bus state are settled after this line. */
+	(void)k_work_cancel_delayable_sync(&watchdog_work, &watchdog_sync);
 	printf("[can] send id=0x%03x -> %d\n", (unsigned int)tx->id, (int)s);
+
+	if (atomic_get(&watchdog_fired) != 0) {
+		if (s != ALP_OK) {
+			printf("[can] send did not finish within %d ms\n", SEND_DONE_MS);
+		}
+		/* The watchdog stopped the bus; the next frame needs it again. */
+		printf("[can] restart -> %d\n", (int)alp_can_start(bus));
+	}
 	return s;
 }
 
@@ -164,8 +199,8 @@ static bool run_loopback(alp_can_t *bus, bool use_fd)
  * compare.  Send once per second and count what the other nodes send. */
 static void run_normal(alp_can_t *bus, bool use_fd)
 {
-	unsigned int queued = 0;
-	unsigned int rx     = 0;
+	unsigned int sent = 0;
+	unsigned int rx   = 0;
 
 	for (int sec = 0; sec < CONFIG_CAN_EXAMPLE_NORMAL_SECONDS; sec++) {
 		alp_can_frame_t tx = {
@@ -175,22 +210,23 @@ static void run_normal(alp_can_t *bus, bool use_fd)
 			.payload_len = 8,
 			.data        = { (uint8_t)sec },
 		};
-		/* With no other node to acknowledge it, the controller keeps
-		 * repeating the frame; later sends then time out. */
-		if (send_frame(bus, &tx) == ALP_OK) {
-			queued++;
-		}
-
 		alp_can_frame_t f;
 		k_timepoint_t   end = sys_timepoint_calc(K_SECONDS(1));
+
+		/* With no other node to acknowledge it, the controller keeps
+		 * repeating the frame until the watchdog stops the bus.  So
+		 * "sent" counts only frames that some node acknowledged. */
+		if (send_frame(bus, &tx) == ALP_OK) {
+			sent++;
+		}
 		while (k_msgq_get(&rx_queue, &f, sys_timepoint_timeout(end)) == 0) {
 			print_rx(&f);
 			rx++;
 		}
 	}
 	/* Deliberately no PASS or FAIL: only you know what the other node sent. */
-	printf("[can] normal mode: queued=%u rx=%u dropped=%d (no verdict)\n",
-	       queued,
+	printf("[can] normal mode: sent=%u rx=%u dropped=%d (no verdict)\n",
+	       sent,
 	       rx,
 	       (int)atomic_get(&rx_dropped));
 }

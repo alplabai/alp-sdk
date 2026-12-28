@@ -41,6 +41,11 @@ result line, then `[can] done`:
 | `[can] RESULT FAIL` | a call failed, or a frame was lost or changed; the line before says which |
 | `[can] RESULT SKIP` | no usable CAN controller: the SoC has none, or the board's devicetree has no `alp-can0` alias |
 
+The timeout of `alp_can_send()` covers only the wait for a free mailbox. After
+that the call blocks until the controller has finished the frame. The app
+therefore stops the bus when a send takes longer than 300 ms, so a frame that
+never finishes gives `[can] send did not finish` and `RESULT FAIL`, not silence.
+
 A build without `CONFIG_CAN_FD_MODE=y` runs the classic frame only and says so.
 
 **What a PASS does not prove:** the frames stay inside the controller. The
@@ -68,8 +73,15 @@ sent. You need:
 - at least one other node with the same bit rates. With CAN-FD on, that node
   must support CAN-FD too.
 
-Without another node nobody acknowledges the frames, so the controller keeps
-repeating the first one. Normal mode has not been tested on AEN hardware.
+On the E1M-AEN modules the example does not set up the `CAN_STBY` pad (P7_3).
+Make sure that the transceiver is not in standby.
+
+The summary line `[can] normal mode: sent=N rx=M` counts in `sent` only the
+frames that the controller finished sending, which means that at least one node
+acknowledged them. Without another node the controller keeps repeating a frame;
+the app stops the bus after 300 ms, prints `[can] send did not finish`, starts
+the bus again and goes on with the next frame. `sent=0` therefore means that
+nobody acknowledged. Normal mode has not been tested on AEN hardware.
 
 ## Inside an SDK checkout (twister / CI)
 
