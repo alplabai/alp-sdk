@@ -89,6 +89,20 @@ def test_no_sram0_refuses_every_user_of_sram0(extra):
         ram_map.check(_config("0xa0000000"), dtb, no_sram0=True)
 
 
+@pytest.mark.parametrize("size", [0x7DE004, 0x800000])
+def test_linux_never_gets_the_memory_of_bl32(size):
+    with pytest.raises(ram_map.RamError, match="BL32"):
+        ram_map.check(_config("0x2000000"), _dtb([(SRAM[0], size), HYPERRAM]))
+    with pytest.raises(ram_map.RamError, match="BL32"):
+        ram_map.check(_config("0x27fe000"), _dtb([(0x027FE000, 0x1000), HYPERRAM]))
+
+
+def test_bl32_address_is_the_one_in_pins():
+    pins = (LINUX.parent / "pins.env").read_text(encoding="utf-8")
+    base = re.search(r"(?m)^TRUSTED_SRAM_BASE=(\w+)", pins)
+    assert int(base[1], 0) == ram_map.BL32[0]
+
+
 def test_sram1_is_not_sram0():
     ram_map.check(_config("0xa0000000"), _dtb([HYPERRAM], reserved=[(0x02400000, 0x1000)]),
                   no_sram0=True)
@@ -109,6 +123,12 @@ def test_fragment_and_device_tree_patch():
     text = patch.read_text(encoding="utf-8")
     for label in ("mem_stitch", "mem_hyp_stitch", "cpi_buf", "ethosu_reserved", "ethosu_sram"):
         assert f"+/delete-node/ &{label};" in text, label
+    # A user that still points at a removed node breaks the device tree build,
+    # or its driver.
+    for user, props in (("cpi", ["memory-region"]),
+                        ("ethosu_npu", ["memory-region", "sram", "dma-ranges"])):
+        body = re.search(rf"(?ms)^\+&{user} \{{\n(.*?)^\+\}};", text)
+        assert body and re.findall(r"/delete-property/ ([\w-]+);", body[1]) == props, user
 
 
 # --- build.sh on a stand-in kernel -----------------------------------------
@@ -200,6 +220,20 @@ def test_switch_picks_kernel_and_device_tree_together(tree, env, offset, dts):
     assert f"CONFIG_PHYS_OFFSET={offset}\n" in kernel
     assert (images / "aen-evk-hr-dtb.bin").read_bytes() == (
         tree / "linux" / f"{dts}.dtb").read_bytes()
+
+
+@needs_tools
+def test_build_refuses_a_buffer_in_sram0(tree):
+    """build.sh must ask ram_map.py for the SRAM0 check in the new layout only."""
+    patch, = (tree / "sdk" / "firmware" / "aen-a32-linux" / "linux").glob("*.patch")
+    patch.unlink()
+    dtb = _dtb([HYPERRAM], reserved=[(0x02000000, 0x300000)])
+    (tree / "linux" / "e1m-aen-evk-hyperram.dtb").write_bytes(dtb)
+    _git(tree / "linux", "add", "-A")
+    _git(tree / "linux", "commit", "-q", "-m", "camera buffer in SRAM0")
+    _git(tree / "linux", "format-patch", "-q", "-2", "--binary", "-o", str(patch.parent))
+    r = _build(tree)
+    assert r.returncode != 0 and "buf@2000000" in r.stderr and "SRAM0" in r.stderr
 
 
 @needs_tools

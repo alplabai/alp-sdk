@@ -9,6 +9,8 @@ anything, so the build checks them.
 
   ram_map.py check --config FILE --dtb FILE [--no-sram0]
 
+Linux must never get the memory of BL32 and its message page as RAM.
+
 ``--no-sram0`` also refuses a device tree in which a memory bank or a
 reserved area lies in SRAM0, which then belongs to the Cortex-M55 cores.
 """
@@ -21,6 +23,8 @@ import sys
 from pathlib import Path
 
 SRAM0 = (0x02000000, 0x02400000)
+# BL32 (TRUSTED_SRAM_BASE in pins.env) and the page for the Secure Enclave.
+BL32 = (0x027DE000, 0x027FF000)
 
 _FDT_MAGIC = 0xD00DFEED
 _BEGIN_NODE, _END_NODE, _PROP, _NOP, _END = 1, 2, 3, 4, 9
@@ -83,6 +87,11 @@ def check(config: str, dtb: bytes, no_sram0: bool = False) -> None:
     ram = banks(nodes)
     if not ram:
         raise RamError("the device tree has no enabled memory bank")
+    for start, end in ram:
+        if start < BL32[1] and end > BL32[0]:
+            raise RamError(
+                f"the memory bank 0x{start:08x}..0x{end:08x} in the device tree covers BL32 at "
+                f"0x{BL32[0]:08x}..0x{BL32[1]:08x}. Linux would overwrite BL32. End the bank below it.")
     m = re.search(r"^CONFIG_PHYS_OFFSET=(\w+)$", config, re.MULTILINE)
     if m is None or int(m[1], 0) != ram[0][0]:
         raise RamError(
