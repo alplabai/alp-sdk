@@ -519,12 +519,31 @@ hw_revisions:
             doc: "RGB LED blue channel (pad B6)." }
     # The 2641-R3 encoder header J18 carries only ENC1-3 X/Y; there is no
     # push switch, so the r2 EVK_PIN_ENCODER_SW (E1M_GPIO_IO4) does not exist.
-    route_removals: [EVK_PIN_ENCODER_SW]
+    # EVK_PIN_BMI323_INT1 goes with the BMI323 (see populated_overrides).
+    route_removals: [EVK_PIN_ENCODER_SW, EVK_PIN_BMI323_INT1]
+    # The 2641-R3 board has no IMUs, no BMP581 and no TCAL9538 (#3155).
+    # A project that wires one up itself lists it in board.yaml `chips:`.
+    populated_overrides:
+      bmi323:                 false
+      icm42670:               false
+      bmp581:                 false
+      tcal9538:               false
     notes: |
       E1M-EVK-2641-R3 carrier.  Differs from r2 in the RGB LED channel
-      map and the absent encoder push switch (see route_overrides /
-      route_removals).  Everything else is assumed equal to r2 until an
-      R3 board is on the bench.
+      map, the absent encoder push switch, and the absent BMI323,
+      ICM-42670, BMP581 and TCAL9538 (see route_overrides /
+      route_removals / populated_overrides).  Everything else is assumed
+      equal to r2 until an R3 board is on the bench.
+
+      Known to be wrong or unknown for r3, because these blocks are not
+      per revision:
+      - The r2 TCAL9538 drives LCD power enable, LCD reset, touch reset
+        and camera enable.  Their r3 nets are unknown, so the
+        `evk_ioexp_pin_t` enum and EVK_PIN_IO_EXP_INT / _RST must not be
+        used on r3.
+      - `i2c_devices:` still lists the addresses of the four absent parts.
+      - `defaults.primary_imu: bmi323` names a part r3 does not have.
+      - The TMUX1574 SD mux wiring is not described.
 
 status:
   preliminary:              false
