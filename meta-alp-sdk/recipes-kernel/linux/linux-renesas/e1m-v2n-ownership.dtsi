@@ -37,10 +37,13 @@
 };
 
 /* e1m_can0 (CANFD3, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
- * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
 /* e1m_can1 (CANFD2, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
- * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
+
+/* e1m_i2c2 (RIIC2, &i2c2): owned by a55; left at the vendor status (no `linux_enable` in
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
 /* e1m_i3c0 (I3C, &i3c): owned by a55. */
 &i3c {
@@ -77,10 +80,10 @@
 };
 
 /* e1m_uart0 (UART0, &sci0): owned by a55; left at the vendor status (no `linux_enable` in
- * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
 /* e1m_uart1 (UART1, &sci1): owned by a55; left at the vendor status (no `linux_enable` in
- * metadata/e1m_modules/v2n/core-ownership.yaml -- Linux enablement is not bench-evidenced). */
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
 /*
  * Module clocks the Cortex-M33 uses (enabled supervisor links + CM33-owned

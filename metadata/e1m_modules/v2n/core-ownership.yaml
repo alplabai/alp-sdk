@@ -403,6 +403,17 @@ assignable:
       - { peripheral: "UART1_RXD1", pad: "P53" }
       - { peripheral: "UART1_TXD1", pad: "P52" }
     note: "Audit IO-M3 / CM33-01."
+  e1m_i2c2:
+    soc_instance: "RIIC2"
+    # No `linux_enable`: only a camera build uses the bus.  The generated
+    # e1m-x-evk-cam0-*.dtsi fragments (ALP_CAMERA_CAM0) enable &i2c2 with its
+    # pins themselves; without one the node keeps the vendor status.
+    default: "a55"
+    candidates: ["a55"]
+    rows:
+      - { peripheral: "RIIC2_SCL2", pad: "P35" }
+      - { peripheral: "RIIC2_SDA2", pad: "P34" }
+    note: "E1M I2C2 (E63/E64), the CAM0 sensor bus on the E1M-X EVK. Linux ran it on E1M-V2M103: IMX296 with the generated fragment 2026-10-08, OV5647 2026-12-18 (docs/v2n-camera-csi.md, #1149)."
   e1m_spi0:
     soc_instance: "RSPI0"
     # P90-P92 are not 3.3 V tolerant (R01UH1071EJ0120 4.2.3.1.1 Note 1).
@@ -485,6 +496,37 @@ assignable:
       - { peripheral: "CANFD2_CTX2", pad: "P84" }
     note: "E1M CAN1 = CANFD2 (B24/B25). Same backend limit as e1m_can0."
 
+# Fixed CM33 interrupt slots for `assignable` instances whose interrupts are
+# SELECT events on the CM33 (no vector of their own).  Software routes `event`
+# (the SELnnn number) onto the CM33 slot `irq` = 353 + k (SELk, k = 0..126);
+# `irq` is the number a Zephyr `interrupts` cell takes.  Reserved ahead of any
+# CM33 driver (maintainer decision 2026-10-05, #1146), so a later `m33`
+# assignment needs no new allocation.  Nothing routes these slots today.
+# Zephyr v4.4.1's r9a09g056.dtsi uses every slot from 353 to 453, so new
+# reservations start at 454.  scripts/validate_metadata.py rejects a slot that
+# is out of range, used twice, or already used by the SoC devicetree.
+# CHECK the event numbers against the manual PDF before a devicetree uses them:
+# the manual rows were read from a text extract.
+m33_irqsel:
+  - instances: ["e1m_can1"]
+    events:
+      - { name: "can_cherr_int_2", event: 356, irq: 454 }
+      - { name: "can_comfrx_int_2", event: 362, irq: 456 }
+      - { name: "can_tx_int_2", event: 370, irq: 460 }
+    evidence: "CANFD2 = channel 2. Event numbers: R01UH1071EJ0120 Table 4.6-23 (text extract); same names and numbers in hal_renesas 06282060fa rzv2n bsp_irq_id.h IRQSELn_Type"
+  - instances: ["e1m_can0"]
+    events:
+      - { name: "can_cherr_int_3", event: 357, irq: 455 }
+      - { name: "can_comfrx_int_3", event: 363, irq: 457 }
+      - { name: "can_tx_int_3", event: 371, irq: 461 }
+    evidence: "CANFD3 = channel 3. Sources as for e1m_can1"
+  # One CANFD module serves both channels, so its two global events are shared.
+  - instances: ["e1m_can0", "e1m_can1"]
+    events:
+      - { name: "can_glerr_int", event: 366, irq: 458 }
+      - { name: "can_rxf_int", event: 367, irq: 459 }
+    evidence: "Global error and RX FIFO events of the CANFD module. Sources as for e1m_can1"
+
 # Resources with no row in v2n/renesas-peripheral-map.tsv (so they cannot be
 # a `core_ownership` entry above, which must match an emitted row) are
 # recorded under `a55_only_resources` instead.  Nothing consumes this list
@@ -499,19 +541,19 @@ a55_only_resources:
     evidence: "Audit NPU-15: manual memory map p.166 lists AI-MAC at 0x56800000 and DRP0 at 0x57000000 in the CM33 non-secure view, but Renesas ships DRP-AI only as a Linux driver (manual Table 2.3-1 p.228) and the FSP rzv tree has no DRP-AI module (hal_renesas bsp_irq_id.h:1107-1110 only defines the IRQ ids). No CM33 board file references DRP-AI. A CM33 claim of these IRQs or addresses is a conflict"
   - resource: "P80 (PCIe.MUX_PD), PCIe0 lane mux"
     core: "a55"
-    evidence: "U-Boot (A55, before Linux and the CM33 image) drives P80 low: meta-alp-sdk/recipes-bsp/u-boot/u-boot/0001-rzv2n-dev-EEPROM-gated-DEEPX-DX-M1-PCIe-bring-up.patch (alp_deepx_pcie_bringup, alp_gpio_output(8, 0, 0)); Linux re-hogs it in e1m-v2m-deepx.dtsi:47-52. V2M (v2n-m1 family) only; audit PCIE-4. The pad is in v2n-m1/m1-additions.tsv, not in the v2n pinmux table"
+    evidence: "U-Boot (A55, before Linux and the CM33 image) drives P80 low: meta-alp-sdk/recipes-bsp/u-boot/u-boot/0001-rzv2n-dev-EEPROM-gated-DEEPX-DX-M1-PCIe-bring-up.patch (alp_deepx_pcie_bringup, alp_gpio_output(8, 0, 0)); Linux holds it low too, with the deepx-pcie-mux-pd-hog node of e1m-v2m-deepx.dtsi, and must keep doing so. V2M (v2n-m1 family) only; audit PCIE-4. The pad is in v2n-m1/m1-additions.tsv, not in the v2n pinmux table"
   - resource: "P95 (PCIe.MUX_SEL)"
     core: "a55"
-    evidence: "V2M only. U-Boot drives P95 low (same patch, alp_gpio_output(9, 5, 0)) and Linux re-hogs it (e1m-v2m-deepx.dtsi:61-66, deepx-pcie-mux-sel-hog). HAZARD kept visible (audit CM33-04 / IO-10): P95 shares the P9/PM9/PMC9/PFC9 byte registers and PWPR with the CM33-owned P96/P97 (GD32 SPI), and the Linux hog's non-atomic read-modify-write lands at ~1.9 s, inside the CM33 pin-setup window; the DT itself calls it a KNOWN RACE. Proposed fix (audit PCIE-4): drop the Linux hog, U-Boot already sets it"
+    evidence: "V2M only. U-Boot drives P95 low (same patch, alp_gpio_output(9, 5, 0)) and is its only writer; the pin keeps that level in Linux. Linux has no hog for it since 2026-10-05 (#2660, audit PCIE-4). DO NOT ADD ONE (audit CM33-04 / IO-10): P95 shares the P9/PM9/PMC9/PFC9 byte registers and PWPR with the CM33-owned P96/P97 (GD32 SPI), and the non-atomic read-modify-write of a Linux hog lands at ~1.9 s, inside the CM33 pin-setup window"
   - resource: "PA6 (M1_RESET)"
     core: "a55"
-    evidence: "V2M only. Released by U-Boot board_late_init() only after the DA9292 CH2 rail is power-good (0004-rzv2n-dev-ALP-E1M-DEEPX-rail-bringup.patch); e1m-v2m-deepx.dtsi:69-73 documents that Linux must not hog it. Audit PCIE-4"
+    evidence: "V2M only. Released by U-Boot board_late_init() only after the DA9292 CH2 rail is power-good (0004-rzv2n-dev-ALP-E1M-DEEPX-rail-bringup.patch); the &pinctrl node of e1m-v2m-deepx.dtsi documents that Linux must not hog it. Audit PCIE-4"
   - resource: "USB (hsusb / usb3 phy)"
     core: "a55"
-    evidence: "Linux devicetree enables &hsusb, &usb2_phy0, &usb3_phy0 (e1m-x-evk.dtsi:731-781); no FSP USB module in the Renesas rzv tree (audit XSPI-2, OWN-1)"
+    evidence: "Linux devicetree enables &hsusb, &usb2_phy0, &usb3_phy0 (e1m-x-evk.dtsi); no FSP USB module in the Renesas rzv tree (audit XSPI-2, OWN-1)"
   - resource: "PCIe0"
     core: "a55"
-    evidence: "Linux node &pcie0 (disabled on V2N, e1m-v2n101-x-evk.dts:32; enabled for the DX-M1 on V2M, e1m-v2m-deepx.dtsi:36); no FSP PCIe module in the Renesas rzv tree (audit XSPI-2, OWN-1)"
+    evidence: "Linux node &pcie0 (disabled on V2N, e1m-v2n101-x-evk.dts; enabled for the DX-M1 on V2M, e1m-v2m-deepx.dtsi); no FSP PCIe module in the Renesas rzv tree (audit XSPI-2, OWN-1)"
   - resource: "CRU / CSI-2 / ISP (cru0, csi20)"
     core: "a55"
     evidence: "Camera capture is the Linux rzg2l-cru / csi2 driver; the FSP rzv tree has no CRU, CSI or ISP module (audit MM-06). The CM33 camera/ISP backend (src/backends/camera/v2n_n44_isp.c) must not drive them"

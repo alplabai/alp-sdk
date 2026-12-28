@@ -779,8 +779,8 @@
 &usb2_phy0 {
 	/* No VBUS GPIO/pinmux (see the USB 2.0 note above). The old
 	 * usb20_pins hogged P95 (func 14),
-	 * which is the DEEPX PCIe mux-sel on V2M and MUST stay a GPIO — the
-	 * pinctrl claim collided with the deepx-pcie-mux-sel hog. Dropped. */
+	 * which is the DEEPX PCIe mux-sel on V2M.  Only U-Boot drives it, so
+	 * no Linux pinctrl may claim it.  Dropped. */
 	vbus-supply = <&usb2_phy0_vbus_otg>;
 	status = "okay";
 };
