@@ -125,6 +125,7 @@ extern "C" {
 
 #ifdef ALP_E1M_EVK_HW_REV_R3
 #undef EVK_PIN_ENCODER_SW
+#undef EVK_PIN_BMI323_INT1
 #undef EVK_PIN_LED_GREEN
 #define EVK_PIN_LED_GREEN ALP_E1M_GPIO_PWM0  /**< RGB LED green (D19, pad A6) -- the PWM0 pad driven as a digital GPIO. */
 #undef EVK_PIN_LED_RED
@@ -266,6 +267,11 @@ typedef enum {
 #define BOARD_SPI_ARDUINO     EVK_SPI_BUS_ARDUINO
 #define BOARD_UART_ARDUINO    EVK_UART_PORT_ARDUINO
 #define BOARD_UART_DEBUG      EVK_UART_PORT_DEBUG
+
+#ifdef ALP_E1M_EVK_HW_REV_R3
+#undef BOARD_PIN_BMI323_INT1
+#undef BOARD_PIN_ENCODER_SW
+#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

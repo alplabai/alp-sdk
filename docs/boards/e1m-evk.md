@@ -38,6 +38,34 @@ not share a board.
 E1M-X SoMs (`E1M-V2N101/102`, `E1M-V2M101/102`) target the separate
 [E1M-X Development Board](e1m-x-evk.md), not this one.
 
+## Board revisions
+
+This page describes the 2626-R2 board (`hw_rev: r2`, the default). For the
+2641-R3 board, set the top-level `hw_rev: r3` in `board.yaml`. `r3` is a
+preview: no R3 board has been tested. The build then changes these things:
+
+| Item | r3 |
+|------|----|
+| BMI323, ICM-42670-P, BMP581, TCAL9538 | Not on the board. The build turns their drivers off. If you connect one yourself, list it in `chips:`. |
+| `EVK_PIN_BMI323_INT1`, `BOARD_PIN_BMI323_INT1` | Not defined. |
+| `EVK_PIN_ENCODER_SW`, `BOARD_PIN_ENCODER_SW` | Not defined. The board has no encoder push switch. |
+| RGB LED | Red, green and blue are on other PWM pads. |
+
+`tan build` follows this table only from the tan version that knows the
+preset key `populated_overrides`. An older tan still enables the four
+drivers. Examples that use one of these parts, such as
+`examples/aen/aen-bmi323-regcheck`, are for r2.
+
+Everything else is assumed to be the same as on r2. These parts of the SDK
+are not correct or not known for r3 yet:
+
+- On r2 the TCAL9538 drives the LCD power enable, the LCD reset, the touch
+  reset and the camera enable. How r3 connects these signals is unknown. Do
+  not use `EVK_IOEXP_*`, `EVK_PIN_IO_EXP_INT` or `EVK_PIN_IO_EXP_RST` on
+  r3, and do not expect displays or cameras that need them to work.
+- The header still defines the I2C addresses of the four absent parts.
+- The wiring of the SD card mux on r3 is not described.
+
 ## Power and rails
 
 - **Primary power input:** barrel jack `+V_BRL`, 7 V – 15 V.
@@ -333,6 +361,13 @@ responder to 0 and back with `CAM_EN`.
   also captures on the M55-HP core (HP-only ATOC, 3/3 cold boots, 1296x972 RAW10,
   #2809; build line in the example README); the E1M-AEN401 (E4) HP build is
   compile-only.
+
+  The same app also builds for Zephyr's upstream
+  `raspberry_pi_camera_module_2` shield (IMX219, issue #3245). That one is not
+  among the four above: it **builds only and has not been tested on
+  hardware**, and no frame is expected with the Zephyr v4.5.0 driver. See
+  [`docs/camera-shields.md`](../camera-shields.md)'s IMX219 section, also for
+  the adapter and the unknown pin-11 behaviour.
 
   > **Important.**  E1M `IO2` was previously documented as the RGB
   > LED-blue channel.  That was a placeholder guess; the EVK

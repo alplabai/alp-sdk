@@ -89,6 +89,11 @@ An unknown id aborts the bake and lists the available ones. Bake as usual
 selects, so no `fdtfile` change is needed. Unset (the default) leaves
 the shipped dtb unchanged.
 
+The fragment uses RIIC2 (P34/P35, E1M I2C2) for the sensor. That bus belongs
+to the A55 by default (`e1m_i2c2` in
+`metadata/e1m_modules/v2n/core-ownership.yaml`), so
+`scripts/check_amp_pad_claims.py` reports a CM33 board that enables it.
+
 A module only gets a fragment (and its sensor driver a line in
 `camera-sensors.cfg`) when the BSP kernel can serve it, per
 `metadata/os/linux-kernel-drivers.yaml`: the driver is native, or the alp
@@ -116,10 +121,6 @@ clock survives the driver swap.
 - CAM0 enable / reset (E1M IO18 / IO20, SoM route `TBD`) and the GD32-owned
   camera LDOs: Linux does not sequence sensor power. The mux select (IO16)
   is a GD32 bridge line and is hogged by the fragment.
-- RIIC2 (P34/P35) A55 claim is not recorded in
-  `metadata/e1m_modules/v2n/core-ownership.yaml`, so
-  `check_amp_pad_claims.py` cannot see a CM33 conflict on those pads.
-  Add a BENCH-PENDING entry once the camera-enabled dtb is bench-verified.
 - CAM1: its control bus (E1M-X I2C3) terminates on the GD32 bridge; Linux
   reaches it as adapter `i2c3` through the bridge's I2C proxy (protocol >= 0.17).
 - Connector-to-receiver and lane mapping (CAM0 -> receiver 0, 2 lanes
