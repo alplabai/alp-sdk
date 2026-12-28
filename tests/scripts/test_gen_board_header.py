@@ -905,3 +905,14 @@ def test_header_gates_r3_overrides_behind_selector(gen_module):
     head, _, tail = text.partition("#ifdef ALP_E1M_EVK_HW_REV_R3")
     assert "#define EVK_PIN_LED_RED        ALP_E1M_GPIO_PWM0" in head
     assert "#define EVK_PIN_LED_RED ALP_E1M_GPIO_PWM3" in tail
+
+
+def test_r3_removed_routes_lose_their_board_alias(gen_module):
+    """A removed macro takes its BOARD_* alias along on that revision only:
+    the `#undef`s come after the alias `#define`s, inside the selector."""
+    text = gen_module.emit_board("e1m-evk", _evk_doc())
+    head, _, block = text.rpartition("#ifdef ALP_E1M_EVK_HW_REV_R3\n")
+    assert block.startswith(
+        "#undef BOARD_PIN_BMI323_INT1\n#undef BOARD_PIN_ENCODER_SW\n#endif\n")
+    assert "#define BOARD_PIN_BMI323_INT1 EVK_PIN_BMI323_INT1\n" in head
+    assert "#undef EVK_PIN_BMI323_INT1\n" in head
