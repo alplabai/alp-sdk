@@ -1,0 +1,185 @@
+From c98b2cc3945866eb55aa828bdf4c5abc4c67ed73 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Mon, 28 Dec 2026 00:24:06 +0000
+Subject: [PATCH] plat: alif: restart the chip on PSCI SYSTEM_RESET
+
+The platform had no system_reset handler, so SYSTEM_RESET returned "not
+supported" and Linux stopped with "Reboot failed -- System halted".
+
+Ask the Secure Enclave (SE) to restart the chip, with a small polled sender.
+The existing mailbox code is not used: it asserts when the SE has not read
+the word before, and it posts even if the mailbox never became ready.
+
+- The whole chip restarts, the M55 cores included.
+- The handler never returns. It repeats the request every second and prints
+  one error after about 15 seconds.
+- Every wait has a limit. Time comes from the system counter (CNTPCT),
+  because the platform registers no timer for udelay().
+- The message page moves from 0x02380000, which is Linux RAM, to 0x027FE000
+  on E8. The Linux device tree reserves that page. It stays mapped as device
+  memory, so no cache maintenance is needed.
+
+ALIF_PSCI_SYSTEM_RESET=0 leaves the handler out. SYSTEM_OFF and
+SYSTEM_RESET2 stay unsupported.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+ .../board/devkit_e7/common/devkit_e7_pm.c     | 86 +++++++++++++++++++
+ .../devkit_e7/common/include/platform_def.h   | 11 ++-
+ plat/alif/board/devkit_e7/platform.mk         |  6 ++
+ 3 files changed, 101 insertions(+), 2 deletions(-)
+
+diff --git a/plat/alif/board/devkit_e7/common/devkit_e7_pm.c b/plat/alif/board/devkit_e7/common/devkit_e7_pm.c
+index e6caf20..db64455 100644
+--- a/plat/alif/board/devkit_e7/common/devkit_e7_pm.c
++++ b/plat/alif/board/devkit_e7/common/devkit_e7_pm.c
+@@ -4,9 +4,14 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <arch_helpers.h>
++#include <common/debug.h>
++#include <corstone700_mhu.h>
++#include <drivers/console.h>
+ #include <lib/psci/psci.h>
+ #include <lib/mmio.h>
+ #include <plat/alif/common/plat_alif.h>
++#include <platform_def.h>
+ 
+ extern unsigned int secondary_cpu_flags[3];
+ 
+@@ -47,6 +52,84 @@ static void ensemble_pwr_domain_on_finish(const psci_power_state_t *target_state
+ 	plat_alif_gic_cpuif_enable();
+ }
+ 
++#if ALIF_PSCI_SYSTEM_RESET
++#define MHU_RECV_CH_CLEAR		0x08
++#define SE_SERVICE_BOOT_RESET_SOC	504U
++
++#define RESET_POLL_US			10U
++#define RESET_POLLS			10000U		/* 100 ms */
++#define RESET_RETRY_US			1000000U
++#define RESET_TRIES_BEFORE_ERROR	15U
++
++/* More counter reads than the core can do in one microsecond. */
++#define RESET_READS_PER_US		400U
++
++/*
++ * udelay() would assert here, because this platform registers no timer. So
++ * read the system counter directly. The limit on the number of reads ends the
++ * wait even if the counter stands still.
++ */
++static void reset_delay_us(uint32_t us)
++{
++	uint64_t start = read_cntpct_el0();
++	uint64_t ticks = (uint64_t)us * (SYS_COUNTER_FREQ_IN_TICKS / 1000000U);
++	uint32_t reads;
++
++	for (reads = us * RESET_READS_PER_US; reads != 0U; reads--) {
++		if ((read_cntpct_el0() - start) >= ticks) {
++			return;
++		}
++	}
++}
++
++/*
++ * Post one restart request to the SE. The mailbox register ORs a new word into
++ * an unread one, so nothing is posted, and the message is not touched, until
++ * the channel is empty. The access request stays raised: the SE may still have
++ * to read the word.
++ */
++static void se_request_soc_reset(void)
++{
++	uint32_t polls;
++
++	/* An answer that nobody has read could keep the SE from going on. */
++	mmio_write_32(PLAT_SDK700_MHU0_RECV + MHU_RECV_CH_CLEAR, UINT32_MAX);
++
++	MHU_V2_ACCESS_REQUEST(PLAT_SDK700_MHU0_SEND);
++
++	for (polls = RESET_POLLS; polls != 0U; polls--) {
++		/* The channel status is only valid once access is ready. */
++		if ((MHU_V2_IS_ACCESS_READY(PLAT_SDK700_MHU0_SEND) != 0U) &&
++		    (mmio_read_32(PLAT_SDK700_MHU0_SEND + CPU_INTR_S_STAT) == 0U)) {
++			/* Header: service number and flags, then error code. */
++			mmio_write_32(MHU0_PAYLOAD_ADDR, SE_SERVICE_BOOT_RESET_SOC);
++			mmio_write_32(MHU0_PAYLOAD_ADDR + 4U, 0U);
++			dsb();
++			mmio_write_32(PLAT_SDK700_MHU0_SEND + CPU_INTR_S_SET,
++				      MHU0_PAYLOAD_ADDR);
++			dsb();
++			return;
++		}
++		reset_delay_us(RESET_POLL_US);
++	}
++}
++
++static void __dead2 ensemble_system_reset(void)
++{
++	unsigned int tries = 0U;
++
++	for (;;) {
++		se_request_soc_reset();
++		reset_delay_us(RESET_RETRY_US);
++
++		if (++tries == RESET_TRIES_BEFORE_ERROR) {
++			ERROR("The Secure Enclave did not restart the chip. Still trying; press reset or switch the power off and on.\n");
++			console_flush();
++		}
++	}
++}
++#endif /* ALIF_PSCI_SYSTEM_RESET */
++
+ /*******************************************************************************
+  * Export the platform handlers via plat_alif_psci_pm_ops. The ALIF Standard
+  * platform layer will take care of registering the handlers with PSCI.
+@@ -54,6 +137,9 @@ static void ensemble_pwr_domain_on_finish(const psci_power_state_t *target_state
+ plat_psci_ops_t plat_alif_psci_pm_ops = {
+ 	.pwr_domain_on = ensemble_pwr_domain_on,
+ 	.pwr_domain_on_finish = ensemble_pwr_domain_on_finish,
++#if ALIF_PSCI_SYSTEM_RESET
++	.system_reset = ensemble_system_reset,
++#endif
+ };
+ 
+ const plat_psci_ops_t *plat_alif_psci_override_pm_ops(plat_psci_ops_t *ops)
+diff --git a/plat/alif/board/devkit_e7/common/include/platform_def.h b/plat/alif/board/devkit_e7/common/include/platform_def.h
+index 2c8e86a..27e8d28 100644
+--- a/plat/alif/board/devkit_e7/common/include/platform_def.h
++++ b/plat/alif/board/devkit_e7/common/include/platform_def.h
+@@ -96,9 +96,16 @@
+ 						NPU_HG_ADDR,		\
+ 						NPUHG_SIZE,		\
+ 						MT_DEVICE | MT_RW | MT_SECURE)
+-/* SRAM0 memory 0x02380000 - 0x02380FFF is used for MHU0 */
+-/* communication with SE.*/
++/*
++ * 4 KiB page for the messages to the SE (MHU0). On E8 it is the page that the
++ * Linux device tree keeps free for this, so it is not RAM that Linux uses. E7
++ * has no memory at that address.
++ */
++#if ALIF_SOC_E8
++#define MHU0_PAYLOAD_ADDR                       0x027FE000
++#else
+ #define MHU0_PAYLOAD_ADDR                       0x02380000
++#endif
+ #define MHU0_PAYLOAD_MAP                MAP_REGION_FLAT(		\
+ 						MHU0_PAYLOAD_ADDR,	\
+ 						0x1000,			\
+diff --git a/plat/alif/board/devkit_e7/platform.mk b/plat/alif/board/devkit_e7/platform.mk
+index 247fed9..9c6a32e 100644
+--- a/plat/alif/board/devkit_e7/platform.mk
++++ b/plat/alif/board/devkit_e7/platform.mk
+@@ -100,6 +100,12 @@ endif
+ # Adding TARGET_PLATFORM as a GCC define (-D option)
+ $(eval $(call add_define,TARGET_PLATFORM_$(call uppercase,${TARGET_PLATFORM})))
+ 
++# PSCI SYSTEM_RESET: ask the Secure Enclave to restart the whole chip, the M55
++# cores included. Set to 0 when the non-secure OS must not be able to do that;
++# the call then returns "not supported". Only tried on E8.
++ALIF_PSCI_SYSTEM_RESET	?=	${ALIF_SOC_E8}
++$(eval $(call add_define,ALIF_PSCI_SYSTEM_RESET))
++
+ # ----------------------------------------------------------------------------
+ # BL32 relocation knobs.
+ #

@@ -8,8 +8,9 @@
 # Windows equivalent by design (the flash side needs the Linux-only Alif
 # SETOOLS).
 #
-# BL32 needs the alp-sdk-internal checkout: the TF-A patch is carried there
-# (like SETOOLS it is not redistributed). Point ALP_SDK_INTERNAL at it.
+# BL32 needs the alp-sdk-internal checkout: the TF-A board patch is carried
+# there (like SETOOLS it is not redistributed). Point ALP_SDK_INTERNAL at it.
+# The restart patch (#3289) is public, in firmware/aen-a32-linux/tfa/.
 #
 # Builds the four MRAM images of the silicon-proven chain from pinned
 # upstreams plus the patches in firmware/aen-a32-linux/, then writes the
@@ -36,6 +37,9 @@
 #                    ../alp-sdk-internal next to this checkout); needed by `tfa`
 #   TFA_SRC/LINUX_SRC  use an existing clone instead of fetching (it is
 #                    reset to the pinned commit in a private worktree copy)
+#   ALP_A32_REBOOT   1 (default): a restart from Linux restarts the whole chip,
+#                    both M55 cores included. 0: Linux cannot restart the chip.
+#                    Used by `tfa` (#3289).
 #   JOBS             make -j (default nproc)
 set -euo pipefail
 
@@ -107,13 +111,20 @@ apply_patches() {
 }
 
 build_tfa() {
-	local dir
+	local dir sz limit reboot="${ALP_A32_REBOOT:-1}"
 	local pdir="${ALP_SDK_INTERNAL:-$REPO/../alp-sdk-internal}/vendors/alif-ensemble/e1m-aen-a32/patches/tfa"
+	case "$reboot" in
+	0 | 1) ;;
+	*) die "ALP_A32_REBOOT is '$reboot'; set it to 1 (Linux may restart the chip) or 0." ;;
+	esac
 	ls "$pdir"/*.patch >/dev/null 2>&1 ||
 		die "TF-A patch not found in $pdir. BL32 needs the alp-sdk-internal checkout (set ALP_SDK_INTERNAL=<path>); see docs/aen-a32-linux.md."
 	dir="$(source_tree tfa "$TFA_REPO" "$TFA_BASE" "${TFA_SRC:-}")"
+	# Public patches first: they are written against the unpatched base.
+	apply_patches "$dir" "$FW/tfa"
 	apply_patches "$dir" "$pdir"
-	# Bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003). Knob notes:
+	# Settings of the bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003).
+	# The restart patch (#3289) is newer and has not run on a board. Knob notes:
 	#  - ARM_LINUX_KERNEL_AS_BL33 + ARM_PRELOADED_DTB_BASE: BL32 jumps into
 	#    the XIP kernel with the DTB pointer in r2; without them no boot.
 	#  - UART5 console on P3_4/P3_5 alt func 2 (the E1M EVK carrier).
@@ -134,7 +145,12 @@ build_tfa() {
 		ALIF_CONSOLE_TX_PORT=PORT_3 ALIF_CONSOLE_TX_PIN=PIN_5 \
 		ALIF_CONSOLE_PIN_FUNC=PINMUX_ALTERNATE_FUNCTION_2 \
 		ALP_HYPERRAM_EN=1 ALP_HYPERRAM_DIAG_ONLY=0 \
+		ALIF_PSCI_SYSTEM_RESET="$reboot" \
 		ISSI_FLASH_EN=0 bl32
+	# BL32 runs in place, so it must end before the device tree.
+	sz="$(stat -c %s "$dir/build/devkit_e7/debug/bl32.bin")"
+	limit=$((MRAM_DTB - MRAM_BL32))
+	[ "$sz" -le "$limit" ] || die "BL32 is $sz bytes, over the $limit-byte slot"
 	mkdir -p "$IMG"
 	cp "$dir/build/devkit_e7/debug/bl32.bin" "$IMG/bl32-hr.bin"
 }
