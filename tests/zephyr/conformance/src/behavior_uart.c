@@ -133,6 +133,51 @@ ZTEST(alp_testing_uart_behavior, test_tx_write_drain_round_trip)
 	alp_uart_close(h);
 }
 
+/* A full capture ring is a stuck transmitter (#3247): the timed write reports
+ * how far it got, and the caller continues there without a gap. */
+ZTEST(alp_testing_uart_behavior, test_write_timeout_partial_then_resume)
+{
+	enum { TX_CAP = 256 }; /* ALP_TESTING_UART_TX_CAP in testing_drv.c */
+	const uint32_t port_id = 12;
+	static uint8_t msg[TX_CAP + 44];
+	static uint8_t out[sizeof(msg)];
+
+	for (size_t i = 0; i < sizeof(msg); i++) {
+		msg[i] = (uint8_t)(i * 7u + 3u);
+	}
+
+	alp_uart_t *h = open_port(port_id);
+	zassert_not_null(h, "uart test double must open ANY instance");
+
+	const alp_capabilities_t *caps = alp_uart_capabilities(h);
+	zassert_true((caps->flags & ALP_INSTANCE_CAP_REPORTED) != 0u);
+	zassert_true((caps->class_flags & ALP_UART_CAP_WRITE_TIMEOUT) != 0u);
+
+	size_t         written = 0;
+	const uint64_t t0      = alp_testing_clock_now_ms();
+	zassert_equal(alp_uart_write_timeout(h, msg, 10, &written, 50), ALP_OK);
+	zassert_equal(written, 10);
+	zassert_equal(alp_testing_clock_now_ms(), t0, "a write that fits costs no time");
+
+	zassert_equal(alp_uart_write_timeout(h, msg + 10, sizeof(msg) - 10, &written, 50),
+	              ALP_ERR_TIMEOUT);
+	zassert_equal(written, TX_CAP - 10, "got %zu", written);
+	zassert_equal(alp_testing_clock_now_ms(), t0 + 50);
+
+	/* Still stuck: nothing more goes in. */
+	zassert_equal(alp_uart_write_timeout(h, msg + TX_CAP, 44, &written, 0), ALP_ERR_TIMEOUT);
+	zassert_equal(written, 0);
+	zassert_equal(alp_testing_clock_now_ms(), t0 + 50);
+
+	zassert_equal(alp_testing_uart_tx_drain(port_id, out, TX_CAP), TX_CAP);
+	zassert_equal(alp_uart_write_timeout(h, msg + TX_CAP, 44, &written, 50), ALP_OK);
+	zassert_equal(written, 44);
+	zassert_equal(alp_testing_uart_tx_drain(port_id, out + TX_CAP, 44), 44);
+	zassert_mem_equal(out, msg, sizeof(msg), "bytes lost, repeated or out of order");
+
+	alp_uart_close(h);
+}
+
 /* Timeout boundary, lower edge: a deferred feed due strictly BEFORE
  * the deadline is satisfiable -- read() must succeed and advance the
  * virtual clock to exactly the delivery timestamp, not the full
