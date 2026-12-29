@@ -56,7 +56,7 @@ A power cycle after the run puts all of them back.
 | I2C read with length 0 | `ALP_ERR_NOSUPPORT` in less than 50 us, guard bytes stay 0xA5 | `ALP_OK`, the middle guard byte is overwritten |
 | I2C write with length 0 | `ALP_ERR_NOSUPPORT`, the pointer has not moved | `ALP_OK`, the read returns the temperature |
 | I2C write_read with one empty half | the other half works alone, guard bytes stay | the guard byte is overwritten, and a stray pointer byte is sent |
-| I2C calls with NULL and length 0 | `ALP_ERR_NOSUPPORT` at once, the bus still works | probably `ALP_ERR_TIMEOUT` after 500 ms for each message |
+| I2C calls with NULL and length 0 | `ALP_ERR_NOSUPPORT` at once, the bus still works | probably `ALP_ERR_TIMEOUT` after about 500 ms, at least for the first call |
 | two threads on SPI0 | no failed transfer, no wrong data, at least 100 short transfers began during a long one | the long transfer stalls for some seconds and ends with rc -116 (`-ETIMEDOUT`) |
 
 If the loopback does not work with one thread, or the threads did not meet often enough, the SPI case is
@@ -133,7 +133,6 @@ CASE I2C write_read with one empty half
 FAIL
 CASE I2C calls with NULL and length 0
   FAIL: ALP_ERR_NOSUPPORT
-  FAIL: too fast for a transfer
 FAIL
 CASE two threads on SPI0
   long : <n> transfers, 0 with wrong data, last rc -116, longest <n> us
@@ -143,8 +142,9 @@ RESULT FAIL: 0 passed, 5 failed, 0 not tested
 ```
 
 - `0x60` between the guard bytes is the first byte of the configuration.
-- In the NULL case the two `FAIL` lines must follow each of the three calls. The status is probably
-  `ALP_ERR_TIMEOUT` after about 500000 us. What the last check of that case says about the bus is not known.
+- In the NULL case, `FAIL: ALP_ERR_NOSUPPORT` must follow each of the three calls. The first call probably
+  ends with `ALP_ERR_TIMEOUT` after about 500000 us. The next ones can end at once with another error, so
+  the time check may say `ok` or `FAIL`. What the last check of that case says about the bus is not known.
 - In the SPI case, the number of short transfers that began during a long one must be at least 1.
 
 If the old image shows another status or rc, but the named checks fail, record it: the fault is shown, and
