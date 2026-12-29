@@ -103,9 +103,10 @@ RESULT #1637 PASS, #1618 PASS, #1619 PASS
 
 No line was `FAIL` or `SKIP`.
 
-- **#1637.** `flags` 0 opened three times. Each time the watchdog counted, was fed, and was off
-  after disable and close (CTRL 00000000, value standing still). Both pause options gave
-  `ALP_ERR_NOSUPPORT` and left no watchdog running. No deadline was missed.
+- **#1637.** `flags` 0 opened three times. Each time the watchdog counted and was fed. Each time
+  it was off after disable and close (CTRL bits 0 and 1 clear, value standing still). After the
+  run CTRL read 00000000. Both pause options gave `ALP_ERR_NOSUPPORT` and left no watchdog
+  running. No deadline was missed.
 - **#1618.** P13_5 and P13_4 read 1 with pull-up and 0 with pull-down. Each gave exactly 1 call,
   with its own handle and user pointer.
 - **#1619.** 3 blocks gave `ALP_ERR_OUT_OF_RANGE`, exactly 1 block gave `ALP_OK`, and the memory
