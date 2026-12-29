@@ -459,11 +459,12 @@ v0.9.0 peer-core-boot row above, plus CI/cross-platform infra.  v0.15.0
 itself adds four real Yocto/Linux backends and wires the RZ/V2N on-die
 DRP-AI3 NPU into `<alp/inference.h>` (opt-in, folded into the existing
 v0.3.0 DRP-AI row above) -- all four backends are code-complete and
-link-clean but have not been run against real hardware:
+link-clean.  Only the display backend has a later run on real hardware,
+and only as far as KMS:
 
 | Feature | Module / file | Status | What "verified" means | Evidence | Gates |
 |---|---|---|---|---|---|
-| Yocto `<alp/display.h>` real backend (DRM/KMS) | `src/backends/display/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_display_open` mode-sets a real DRM CRTC/connector; the `allow_modeset` gate refuses an implicit master-grab | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0] describes the ABI addition (`allow_modeset`) and the DRM ioctl hardening, not an on-target run | v0.15 |
+| Yocto `<alp/display.h>` real backend (DRM/KMS) | `src/backends/display/yocto_drv.c` | 🟡 partial | `alp_display_open` mode-sets a real DRM CRTC/connector; the `allow_modeset` gate refuses an implicit master-grab | SDK -> KMS half run on E1M-V2M103: `open`/`get_caps`/`blit`/`close` on one unit (720x1280, AR24 scanned out), and on a second unit over LVDS (1280x800) with a scan-out read-back that found 0 of 1024000 pixels wrong ([#23](https://github.com/alplabai/alp-sdk/issues/23) comments of 2026-09-28 and 2026-11-06).  A frame through this API seen on a panel is **not recorded** ([`display-support-matrix.md`](display-support-matrix.md) row 8).  `examples/v2n/v2n-display-bars` is not bench-run | v0.15 |
 | Yocto `<alp/i3c.h>` real backend | `src/backends/i3c/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_i3c_open()` can fail against a real I3C controller instead of always succeeding through `sw_fallback` | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0] | v0.15 |
 | Yocto `<alp/storage.h>` real backend (mmcblk / mtd) | `src/backends/storage/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_storage_get_info`/`read`/`write`/`erase` round-trip against a real `/dev/mmcblkN` or `/dev/mtdN` | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0]; `write`/`erase` additionally gated behind `allow_unsafe_write` (default false) | v0.15 |
 | Yocto `<alp/usb.h>` host backend | `src/backends/usb/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_usb_host_open` enumerates real root hubs under `/sys/bus/usb/devices` on a Yocto target | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0]; host enable/disable and the device/gadget role are honest `ALP_ERR_NOSUPPORT`, not faked | v0.15 |

@@ -773,6 +773,41 @@ def test_failed_spec_prints_board_output(capsys) -> None:
     assert "quiet" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("output, rc, ok, skipped, exit_code", [
+    ("HIL_CAN2_PASS\nHIL_CAN2_DONE\n", 0, True, False, 0),
+    ("HIL_CAN2_SKIP cable marker not set\nHIL_CAN2_DONE\n", 0, False, True, 1),
+    ("HIL_CAN2_SKIP x\nHIL_CAN2_DONE\n", 1, False, False, 1),
+    ("HIL_CAN2_FAIL can-utils missing\nHIL_CAN2_DONE\n", 0, False, False, 1),
+    ("HIL_CAN2_DONE\n", 0, False, False, 1),
+])
+def test_can_two_node_skip_is_not_a_pass(
+        monkeypatch, capsys, output, rc, ok, skipped, exit_code) -> None:
+    """#2332: a run without the CAN cable must not read as a frame exchange."""
+    import dataclasses
+
+    spec = dataclasses.replace(run_smoke.parse_spec(
+        _SHIPPED_HIL_DIR / "v2m103-x-evk" / "v2m103-can-two-node.yaml"), ssh_host="root@board")
+    assert "alp,e1m-can-netdev" in spec.ssh_command
+    monkeypatch.setattr(run_smoke, "_run", lambda cmd, stdin=None: (rc, output))
+    res = run_smoke.run_spec(spec)
+    assert (res.ok, res.skipped) == (ok, skipped)
+    assert run_smoke._print_summary([res]) == exit_code
+    out = capsys.readouterr().out
+    assert ("[SKIP]" in out) == skipped and ("[PASS]" in out) == ok
+    # A skip next to a pass does not turn a board-directory run red.
+    good = run_smoke.SmokeResult(spec, True, ())
+    assert run_smoke._print_summary([good, res]) == (0 if ok or skipped else 1)
+
+
+def test_skip_on_needs_ssh_command(tmp_path: Path) -> None:
+    d = _make_spec_dir(tmp_path)
+    (d / "s.yaml").write_text(
+        "schema_version: 1\nname: s\nexample: examples/peripheral-io/can-loopback\n"
+        "serial:\n  skip_on: NOPE\n  expect_contains: [OK]\n", encoding="utf-8")
+    with pytest.raises(run_smoke.SpecError, match="skip_on needs ssh_command"):
+        run_smoke.parse_spec(d / "s.yaml")
+
+
 def test_ssh_command_nonzero_exit_fails_despite_matching_output(tmp_path: Path, monkeypatch) -> None:
     import dataclasses
     import subprocess

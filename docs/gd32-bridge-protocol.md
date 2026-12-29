@@ -425,7 +425,7 @@ Both enables drive their module low-then-high: the host holds
 on-module Murata LBEE5HY2FY-922's REG_ON timing requirement.
 
 The Linux `gpio-gd32-bridge` driver additionally exports line 20 `can-stby` (bridge bit 20, GD32 `PB13`, the TCAN1044 STB shared by
-both transceivers; requestable as a `phy-can-transceiver` `standby-gpios`) and line 21 `se-rst`, which is not a `GPIO_WRITE` pad: setting it sends `CMD_SE_RESET`
+both transceivers; held low by the `reg_can_stby` regulator node of `e1m-v2n-som.dtsi`, not by a gpio-hog, because a refused hog would take the whole gpiochip down) and line 21 `se-rst`, which is not a `GPIO_WRITE` pad: setting it sends `CMD_SE_RESET`
 (`0x41`, payload one byte, 1 = assert = hold the OPTIGA Trust M in reset) and
 it is never replayed, so a bridge reset leaves the part released. Userspace
 pulses it through the gpiochip labelled `gd32-bridge-gpio` instead of opening
