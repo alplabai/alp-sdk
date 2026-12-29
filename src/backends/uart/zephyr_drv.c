@@ -44,7 +44,9 @@ static const struct device *const _devs[] = {
 #if defined(CONFIG_SOC_FAMILY_ENSEMBLE)
 #include <zephyr/drivers/clock_control.h>
 
+#include "alp_slot_claim.h"
 #include "dw_uart_div.h"
+#include "dw_uart_tx.h"
 
 /* Alif Ensemble UARTs are Synopsys DesignWare APB UARTs on Zephyr's plain
  * "ns16550" compatible.  After uart_configure(), alp_dw_uart_apply() adds
@@ -121,12 +123,73 @@ static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zc
 		return ALP_ERR_IO;
 	}
 }
+
+/* Mark the opened port as able to stop a write at a deadline: be_data holds the
+ * port for z_write_timeout() and stays NULL on every other port.  Call it only
+ * after uart_configure() succeeded: that is what switches the FIFOs on, and
+ * USR.TFNF means nothing without them. */
+static void
+_dw_timed_write_enable(uint8_t port_id, alp_uart_backend_state_t *st, alp_capabilities_t *caps)
+{
+	const struct _dw_port *p = &_dw_ports[port_id];
+
+	if (p->base == 0U || IS_ENABLED(CONFIG_UART_NS16550_VARIANT_NS16450)) {
+		return;
+	}
+	st->be_data = (void *)p;
+	caps->flags |= (uint32_t)ALP_INSTANCE_CAP_REPORTED;
+	caps->class_flags |= ALP_UART_CAP_WRITE_TIMEOUT;
+}
+
+static size_t _dw_push(void *ctx, const uint8_t *data, size_t len)
+{
+	const struct _dw_port *p   = ctx;
+	unsigned int           key = irq_lock();
+	size_t                 n   = alp_dw_uart_tx_push(p->base, data, len);
+
+	irq_unlock(key);
+	return n;
+}
+
+static uint32_t _now_ms(void)
+{
+	return k_uptime_get_32();
+}
+
+/* No line-error latch as in z_write(): this path never reads LSR, so it cannot
+ * clear an RX error. */
+static alp_status_t z_write_timeout(alp_uart_backend_state_t *st,
+                                    const uint8_t            *data,
+                                    size_t                    len,
+                                    size_t                   *written,
+                                    uint32_t                  timeout_ms)
+{
+	if (st->be_data == NULL) {
+		return ALP_ERR_NOSUPPORT;
+	}
+	const struct alp_uart_tx_io io = {
+		.push       = _dw_push,
+		.ctx        = st->be_data,
+		.now_ms     = _now_ms,
+		.sleep_tick = alp_slot_sleep_tick,
+	};
+
+	return alp_uart_tx_timed(&io, data, len, written, timeout_ms, &st->closing);
+}
 #else
 static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zcfg)
 {
 	ARG_UNUSED(port_id);
 	ARG_UNUSED(zcfg);
 	return ALP_OK;
+}
+
+static void
+_dw_timed_write_enable(uint8_t port_id, alp_uart_backend_state_t *st, alp_capabilities_t *caps)
+{
+	ARG_UNUSED(port_id);
+	ARG_UNUSED(st);
+	ARG_UNUSED(caps);
 }
 #endif /* CONFIG_SOC_FAMILY_ENSEMBLE */
 
@@ -197,7 +260,6 @@ static alp_status_t _errno_to_alp(int err)
 static alp_status_t
 z_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilities_t *caps_out)
 {
-	(void)caps_out;
 	if (cfg->port_id >= ARRAY_SIZE(_devs)) return ALP_ERR_INVAL;
 	if (cfg->port_id >= ALP_SOC_UART_COUNT) return ALP_ERR_OUT_OF_RANGE;
 	const struct device *dev = _devs[cfg->port_id];
@@ -263,6 +325,9 @@ z_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilit
 
 	st->dev     = (void *)dev;
 	st->port_id = cfg->port_id;
+	if (err == 0) {
+		_dw_timed_write_enable((uint8_t)cfg->port_id, st, caps_out);
+	}
 	return ALP_OK;
 }
 
@@ -413,6 +478,9 @@ static const alp_uart_ops_t _ops = {
 	.write = z_write,
 	.read  = z_read,
 	.close = z_close,
+#if defined(CONFIG_SOC_FAMILY_ENSEMBLE)
+	.write_timeout = z_write_timeout,
+#endif
 };
 
 ALP_BACKEND_REGISTER(uart,

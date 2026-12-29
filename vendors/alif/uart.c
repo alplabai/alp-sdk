@@ -122,6 +122,18 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len)
     return alif_to_alp(((ARM_DRIVER_USART *)port)->Send(data, (uint32_t)len));
 }
 
+/* CMSIS-Driver Send() has no deadline here yet (issue #3247). */
+alp_status_t alp_uart_write_timeout(
+    alp_uart_t *port, const uint8_t *data, size_t len, size_t *written, uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    if (written != NULL) *written = 0;
+    if (port == NULL) return ALP_ERR_NOT_READY;
+    if (data == NULL && len > 0) return ALP_ERR_INVAL;
+    if (len == 0) return ALP_OK;
+    return ALP_ERR_NOSUPPORT;
+}
+
 alp_status_t alp_uart_read(alp_uart_t *port, uint8_t *data, size_t len, uint32_t timeout_ms)
 {
     if (port == NULL) return ALP_ERR_NOT_READY;
