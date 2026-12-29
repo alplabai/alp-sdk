@@ -31,6 +31,7 @@
                 "native": { "type": "boolean", "description": "true = the stock kernel already contains the driver; false = it exists only through `patches`." },
                 "native_lanes": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 4 }, "description": "CSI-2 data-lane counts the NATIVE driver accepts, when it is restricted.  Omit for no restriction." },
                 "patches": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[0-9]{4}-[a-zA-Z0-9._-]+[.]patch$" }, "description": "alp patch filenames (in meta-alp-sdk/recipes-kernel/linux/linux-renesas/) that add the driver or extend it (extra lane counts, modes)." },
+                "opt_in": { "type": "boolean", "description": "true = the driver (its config line and its patches) is part of the kernel only when `ALP_CAMERA_CAM0` selects a camera module that uses it.  Omit or false = built into every V2N/V2M kernel." },
                 "notes": { "type": "string" }
               }
             }

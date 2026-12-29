@@ -280,9 +280,9 @@ e1m_routes:
   can:
     - { e1m: E1M_X_CAN0, macro: XEVK_CAN_BUS0,
         board_alias: BOARD_CAN0,
-        doc: "CAN0 via TCAN1044 transceiver (U51)." }
+        doc: "CAN0.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U15, SoC CANFD channel 3)." }
     - { e1m: E1M_X_CAN1, macro: XEVK_CAN_BUS1,
-        doc: "CAN1 via TCAN1044 transceiver (U52)." }
+        doc: "CAN1.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U16, SoC CANFD channel 2)." }
   qenc:
     - { e1m: E1M_X_ENC0, macro: XEVK_ENC_ROTARY,
         board_alias: BOARD_ENC_ROTARY,
@@ -460,4 +460,4 @@ hw_revisions:
 
 status:
   preliminary:              true                # routes connector-derived, pending HW-writeup ratification
-  partial_hw_config:        true                # board_id ADC = ANA_S7 (E1M_X_ADC7) now assigned; a few control pads (CAN_STBY, CAM1_RST) still TBD
+  partial_hw_config:        true                # board_id ADC = ANA_S7 (E1M_X_ADC7) now assigned; CAM1_RST still TBD
