@@ -20,7 +20,8 @@
  *
  * two independent ways:
  *   1. in-firmware:  this app runs the sequence and prints every API return
- *      code + a single 'RESULT PASS:' / 'RESULT FAIL:' line.
+ *      code + a single 'RESULT PASS:' / 'RESULT FAIL:' / 'RESULT REFUSED:' line
+ *      (REFUSED: the scratch block is in use, nothing was written to it).
  *   2. over J-Link:  the human reads mem32 0x80560000 (the storage partition,
  *      see below) after the program step -- the ground truth on silicon,
  *      independent of any printk.  The pattern's first word is 0xA5A5A5A5.
@@ -49,11 +50,16 @@
  *
  * So before the first erase the app reads the scratch block.  If one byte is not
  * the erase value, it prints RESULT REFUSED and writes nothing.  That also
- * happens after a run that was cut off, because its pattern is still there.
- * Zeros do not prove that the block is free: an image can have zeros there.
- * Check the image list of the module before you flash this app.
+ * happens after a run that was cut off, or that ended with RESULT FAIL after the
+ * program step, because its pattern is still there.  Zeros do not prove that the
+ * block is free: an image can have zeros there.
  *
- * The app re-erases the scratch block on exit.  This app is flashed into MRAM
+ * The refusal protects ONLY the scratch block.  Writing this app to slot0
+ * (0x80010000) already destroys a Linux of the SDK chain: its device tree is at
+ * 0x80010000 and its kernel starts at 0x80020000 (docs/aen-a32-linux.md).  Check
+ * the image list of the module before you flash this app.
+ *
+ * After RESULT PASS the scratch block is erased again.  This app is flashed into MRAM
  * slot0 and SE-booted (bench flow D -- the SES boots the resident slot0 image
  * in preference to a Flow-C ITCM RAM-run), so slot0 briefly holds THIS app
  * instead of person_detect; the canonical person_detect slot0 is RESTORED after
@@ -63,8 +69,8 @@
  *
  * Console is the Alp UART console (see prj.conf): E1M edge UART0 = Alif UART5
  * (P3_4/P3_5, 115200 8N1), USB-routed to the labgrid `console` resource
- * since 2026-07-03, so the RESULT PASS/FAIL line streams live as
- * the SES boots this slot0 image.  Independently, the human reads mem32
+ * since 2026-07-03, so the RESULT PASS/FAIL/REFUSED line streams
+ * live as the SES boots this slot0 image.  Independently, the human reads mem32
  * 0x80560000 over J-Link after the program step -- silicon ground truth for the
  * written pattern (first word 0xA5A5A5A5), independent of any printk.
  * BENCH-VALIDATION app -- not a customer teaching example.

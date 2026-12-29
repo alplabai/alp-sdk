@@ -74,12 +74,16 @@ Check all three before the first start:
 3. **The content.** Read the 96 KiB with a J-Link. This only reads:
 
    ```sh
+   rm -f storage.bin
    printf 'si SWD\nspeed 4000\ndevice Cortex-M55\nconnect\nsavebin storage.bin 0x80560000 0x18000\nexit\n' > read.jlink
-   JLinkExe -nogui 1 -CommanderScript read.jlink
+   JLinkExe -nogui 1 -CommanderScript read.jlink | tee read.log
+   grep 'Reading 98304 bytes from addr 0x80560000 into file.*O\.K\.' read.log  # must print a line
    wc -c < storage.bin                 # must be 98304
    tr -d '\000' < storage.bin | wc -c  # 0: all bytes are 0x00
    ```
 
+   If `grep` prints nothing, the read failed, and the other results mean nothing. `JLinkExe` can end
+   without an error although it had no connection, so an old `storage.bin` would look like a good one.
    With more than one J-Link on the computer, add `-SelectEmuBySN <serial>`. Erased MRAM reads as
    `0x00`, not `0xff`. If there is anything else, find out what it is before you go on. Zeros
    alone prove nothing: an image can have zeros there.
@@ -140,8 +144,13 @@ int erase_my_partition(void)
 }
 ```
 
-This erases the whole partition without a question, so do the three checks first. Read it back
-afterwards with the command above and the start address of your partition. A program with the recipe
+How to load it: into RAM, or the way your own program is loaded. **Never write it to the M55-HE slot
+(`0x80010000`) if Linux is on the module:** that destroys Linux. For RAM, the image must be linked for
+the ITCM; the overlay and `.conf` in `tests/zephyr/aen_persistent_psa_keys/boards` show how, and
+`tan flash --ram` loads it.
+
+The program erases the whole partition without a question, so do the three checks first. Read it back
+afterwards with the commands above and the start address of your partition, in the `savebin` line and in the `grep` line. A program with the recipe
 writes its empty tables into the partition again at the next start.
 
 ## The recipe

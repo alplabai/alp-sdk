@@ -28,9 +28,8 @@ use the `storage_partition` of the board at `0x80560000`, because a Linux image 
 - Before the first write it checks that the range is erased, or exactly as the step before left it.
   Otherwise it prints `RESULT REFUSED` and writes nothing.
 - **One exception: the start before did not end.** The program knows this from its own record in the
-  last 1 KiB. It then erases all 96 KiB and does not check the other 95 KiB. **So after an interrupted
-  run, start the program again before you write any other image.** An image written into the range in
-  between is erased.
+  last 1 KiB. It then erases all 96 KiB and does not check the other 95 KiB. An image written into the
+  range in between is erased.
 - At the end, and after a failed step, it erases the range. Erased MRAM reads as `0x00`.
 
 **Before the first run, make sure that the range is free on this module** (steps 2 and 3 below). The
@@ -56,9 +55,29 @@ grep -A3 -E 'storage_partition:|partition@560000' "$T/build/m55_he-zephyr/build/
 
 ## Run
 
+**From the first copy of the MRAM to the last one, write no other image to the module,** also not
+between the three steps. After an interrupted run, start this program again before you write anything
+else: the next start can erase the whole range.
+
 1. Hold the reservation for the bench place.
-2. Save the whole MRAM, `0x80000000` to `0x8057ffff`, as `before.bin`. In J-Link Commander, with
-   `device Cortex-M55`: `savebin before.bin 0x80000000 0x580000`. The file must have 5767168 bytes.
+2. Make a new empty directory for this run and work in it, so that no old copy can be taken for a new
+   one. Save the whole MRAM, `0x80000000` to `0x8057ffff`, as `before.bin`:
+
+   ```sh
+   cd "$(mktemp -d "$HOME/psa-keys-run-XXXXXX")"
+   save_mram() {  # save_mram <name>: reads only
+     rm -f "$1.bin"
+     printf 'si SWD\nspeed 4000\ndevice Cortex-M55\nconnect\nsavebin %s.bin 0x80000000 0x580000\nexit\n' "$1" > "$1.jlink"
+     JLinkExe -nogui 1 -CommanderScript "$1.jlink" > "$1.log"
+     grep 'Reading 5767168 bytes from addr 0x80000000 into file.*O\.K\.' "$1.log" &&
+       [ "$(wc -c < "$1.bin")" = 5767168 ] && echo "$1.bin is good" || echo "NO COPY: see $1.log"
+   }
+   save_mram before
+   ```
+
+   Go on only after `before.bin is good`. `JLinkExe` can end without an error although it had no
+   connection. With more than one J-Link on the computer, add `-SelectEmuBySN <serial>`. Do every
+   later copy in the same way, with a new name.
 3. **Check that all bytes of the range are `0x00`.** This must print `98304` and then `0`:
 
    ```sh
@@ -73,12 +92,12 @@ grep -A3 -E 'storage_partition:|partition@560000' "$T/build/m55_he-zephyr/build/
 5. Load and start the image from RAM, and read the output:
    `tan flash --sdk-root <alp-sdk> --project "$T" --ram --core m55_he --confirm --probe-usb-path <bus-port> --ram-console --wait 5`.
 6. The last line must be the one of the table at the top: `RESULT step 1 of 3 PASS` after the first
-   start. **With any other last line, or none, stop.** Save the whole MRAM under a new name before
-   the next start, because that start can erase the range. Then read the table below.
+   start. **With any other last line, or none, stop.** Save the whole MRAM under a new name
+   (`save_mram stop1`) before the next start, because that start can erase the range. Then read the table below.
 7. **Switch the power off and on.** This is the reset of the test. The program was only in RAM, so
    it is gone, and only the MRAM still has the key.
 8. Do steps 4 to 7 again with the same image for `step 2 of 3`, and again for `step 3 of 3`.
-9. Save the whole MRAM again as `after.bin`. `cmp before.bin after.bin` must print nothing.
+9. Save the whole MRAM again: `save_mram after`. `cmp before.bin after.bin` must print nothing.
 10. **If the copies differ, stop.** Keep both files and list the differences with
     `cmp -l before.bin after.bin | head`. Do not start the program again and do not write the first copy back
     on your own. Something else can have written in the meantime, for example Linux, and writing the
@@ -101,7 +120,7 @@ the chip was not reset.
 
 ### Recovery
 
-1. Do not start the program again. Save the whole MRAM as `now.bin`.
+1. Do not start the program again. Save the whole MRAM in the directory of this run: `save_mram now`.
 2. Compare it with the first copy: `cmp -l before.bin now.bin`. The first column is the place in the
    file, in decimal and counted from 1. The test range is 3145729 to 3244032.
 3. Are all differences inside that range, and did step 3 of "Run" find only zeros there? Then the data
@@ -111,7 +130,8 @@ the chip was not reset.
    `AE822FA0E5597LS0_M55_HE`; its `erase` command does not clear this MRAM. It writes in blocks of
    16 KiB, and the range is exactly six of them. **Do not use `scripts/bench/aen/erase-storage.sh`:**
    it erases `0x80560000`, where Linux can be.
-5. Switch the power off and on, save the MRAM again and compare it with `before.bin`. Begin again with
+5. Switch the power off and on, save the MRAM again (`save_mram restored`) and compare it with
+   `before.bin`. Begin again with
    step 1 only if they are equal.
 
 This recovery was not tried on a board.
