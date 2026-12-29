@@ -1045,8 +1045,8 @@ typedef struct {
  * @return Open handle on success; NULL with @ref alp_last_error
  *         set to @ref ALP_ERR_INVAL / @ref ALP_ERR_NOT_READY /
  *         @ref ALP_ERR_NOSUPPORT / @ref ALP_ERR_BUSY (Alif UARTs: the
- *         transmitter was still sending, so the new settings were not
- *         taken; try again).
+ *         UART was still sending or receiving, so the new settings were
+ *         not taken; try again).
  *
  * @note On the Alif UARTs, opening a port also empties its transmitter:
  *       bytes accepted through an earlier or another handle but not yet
