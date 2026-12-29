@@ -18,6 +18,11 @@
  * the step before left it.  Otherwise it writes nothing and stops.  The check
  * runs before the settings subsystem starts, because that one writes on its own.
  *
+ * One exception: if the record says that the start before did not end, the
+ * program erases the whole partition and does not check the other 95 KiB.  So
+ * after an interrupted run, start this program again before you write any other
+ * image.
+ *
  * Steps and expected output: docs/bench/aen-persistent-psa-keys.md.
  */
 
@@ -189,6 +194,8 @@ static int guard(void)
 
 	if (used != 0u) {
 		if (!record_read()) refuse("the partition holds data of something else");
+		/* The store of a step that did not end has no known content, so only the
+		 * record shows that the partition is ours.  All 96 KiB are erased. */
 		if (rec.state == STATE_RUNNING) {
 			printk("step %u did not end; erasing the test partition\n", rec.step);
 			printk("RESULT INTERRUPTED, partition %s\n",

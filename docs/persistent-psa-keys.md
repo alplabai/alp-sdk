@@ -29,9 +29,10 @@ Zephyr calls this subsystem `SECURE_STORAGE`. The name promises more than it giv
   also not available here, because the SDK has no device ID driver for this chip.
 - So the encryption finds accidental damage. It does not stop a person.
 - Nothing detects an old copy of the partition that is written back.
+- Nothing detects that a key is lost. A lost key looks like a key that never existed.
 - Nothing ties the data to one module. A copy works on another module with the same program.
 - **A deleted key stays in the flash** until its place is written again. That can take very
-  long. To remove it, erase the whole partition.
+  long. To remove it, erase the whole partition, as described below.
 - PSA Protected Storage (`psa_ps_*`) is no better. Zephyr sends it to the same place.
 
 Zephyr says this too. The build prints a warning about the encryption key, and the program
@@ -39,6 +40,12 @@ prints `WARNING: Using an insecure PSA ITS encryption key provider.` at every st
 both on.
 
 ## Is the partition free?
+
+> **Linux of the SDK chain and an M55 program in its normal MRAM slot do not fit together,**
+> wherever the keys are. The M55-HE slot is `0x80010000` to `0x802affff`, and this Linux has its
+> device tree at `0x80010000` and its kernel from `0x80020000`. Writing the program to its slot
+> destroys Linux. The M55-HP slot, `0x802b0000` to `0x8054ffff`, overlaps the root file system. The
+> rest of this section is only about the stored data.
 
 The recipe stores in `storage_partition`: `0x80560000` to `0x80577fff`, 96 KiB. Only one owner
 is possible. The settings subsystem formats the partition on the first boot, also when it holds
@@ -56,18 +63,26 @@ Who else can be there:
 
 Check all three before the first start:
 
-1. **The images.** List them with their addresses and sizes, for example with the
-   `maintenance -opt gettoc` command of the Alif tools. No image and not the boot package may
-   reach into the partition.
+1. **The images.** List them with their addresses and sizes, with the command
+   `maintenance -opt gettoc` of the Alif tools (SETOOLS). It needs the tools, which you get from
+   Alif, and a serial connection to the SE-UART of the module
+   ([aen-provisioning.md](aen-provisioning.md)). Without them, use the image list of the build that
+   was written to the module. No image and not the boot package may reach into the partition.
 2. **Linux, if it is on the module.** Its boot log has a line like
    `physmap platform flash device: [mem 0x80380000-0x8047ffff]`. This range must end below the
    partition.
-3. **The content.** Read the 96 KiB with a debug probe. Erased MRAM reads as `0x00`, not
-   `0xff`. If there is anything else, find out what it is before you go on. Zeros alone prove
-   nothing: an image can have zeros there.
+3. **The content.** Read the 96 KiB with a J-Link. This only reads:
 
-`scripts/bench/aen/erase-storage.sh` erases the partition. It looks for the boot package, but not
-for Linux.
+   ```sh
+   printf 'si SWD\nspeed 4000\ndevice Cortex-M55\nconnect\nsavebin storage.bin 0x80560000 0x18000\nexit\n' > read.jlink
+   JLinkExe -nogui 1 -CommanderScript read.jlink
+   wc -c < storage.bin                 # must be 98304
+   tr -d '\000' < storage.bin | wc -c  # 0: all bytes are 0x00
+   ```
+
+   With more than one J-Link on the computer, add `-SelectEmuBySN <serial>`. Erased MRAM reads as
+   `0x00`, not `0xff`. If there is anything else, find out what it is before you go on. Zeros
+   alone prove nothing: an image can have zeros there.
 
 ### Use another partition
 
@@ -97,6 +112,37 @@ overlay of your program:
 - The range must be free of all images of all cores. The program image of the M55-HP can use
   `0x802b0000` to `0x8054ffff`.
 - Keys in the old place are not moved.
+
+### Erase the partition
+
+**`scripts/bench/aen/erase-storage.sh` always erases `0x80560000` to `0x80577fff`.** It does not read
+your overlay. It looks for the boot package, but not for Linux.
+
+- **Never use it for a moved partition.** It leaves your keys where they are, and erases what is at
+  `0x80560000`.
+- **Never use it when Linux or another image reaches into that range.** It destroys that image.
+
+To erase a moved partition, run a small program once, with the same overlay and without the settings
+and secure storage options of the recipe. It needs `CONFIG_FLASH=y` and `CONFIG_FLASH_MAP=y`:
+
+```c
+#include <zephyr/storage/flash_map.h>
+
+int erase_my_partition(void)
+{
+	const struct flash_area *area;
+	int                      rc = flash_area_open(PARTITION_ID(storage_partition), &area);
+
+	if (rc != 0) return rc;
+	rc = flash_area_erase(area, 0, area->fa_size);
+	flash_area_close(area);
+	return rc;
+}
+```
+
+This erases the whole partition without a question, so do the three checks first. Read it back
+afterwards with the command above and the start address of your partition. A program with the recipe
+writes its empty tables into the partition again at the next start.
 
 ## The recipe
 
@@ -143,7 +189,7 @@ psa_status_t my_key_ready(void)
 
 	psa_reset_key_attributes(&attr);
 	if (rc != PSA_ERROR_INVALID_HANDLE) {
-		return rc; /* the key is there, or the storage has a problem */
+		return rc; /* the key is there, or an entry cannot be opened */
 	}
 	psa_set_key_lifetime(&attr, PSA_KEY_LIFETIME_PERSISTENT);
 	psa_set_key_id(&attr, MY_KEY);
@@ -157,6 +203,13 @@ psa_status_t my_key_ready(void)
 
 - **Make a new key only after `PSA_ERROR_INVALID_HANDLE`.** Another error can mean a damaged
   entry. A new key would hide that.
+- **But `PSA_ERROR_INVALID_HANDLE` does not prove that there never was a key.** It means "not
+  found". The same code comes back when the storage did not start, when the partition was erased or
+  formatted, and when the table entry or the name of the key is damaged. The example then tries to
+  make a new key. If that works, everything that depends on the old one fails.
+- **If your application must notice a lost key, it needs its own mark** that a key was made, in
+  another place than this partition. For example, a server knows the key of each module. If the mark
+  is there and the key is not, report it and do not make a new key.
 - **Use key IDs from `ZEPHYR_PSA_APPLICATION_KEY_ID_RANGE_BEGIN` on.** Other parts of Zephyr
   have their own ranges.
 - **A large key needs more room.** One entry holds `CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE`
@@ -198,4 +251,6 @@ open them:
 - **Other data in the same partition.** Everything that uses Zephyr settings, for example Bluetooth
   pairing, shares the partition with the keys. That is fine. A program that opens
   `storage_partition` in another way, for example with NVS or LittleFS, destroys them.
-- **Before you ship a module,** erase the partition. Test keys stay readable otherwise.
+- **Before you ship a module,** erase the partition. Test keys stay readable otherwise. Read
+  "Erase the partition" above first: the SDK script is only for the partition at `0x80560000`, and only
+  without Linux there.
