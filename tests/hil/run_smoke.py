@@ -38,8 +38,9 @@ read-only shell one-liner run on the target over plain ssh (no binary, no
 scp) -- for checks of the running image (dmesg, /dev, systemd).
 
 Exit codes:
-  0  every spec passed
-  1  one or more specs failed (assertion miss, build error, …)
+  0  every spec passed (or some passed and the rest were skipped)
+  1  one or more specs failed (assertion miss, build error, …), or nothing
+     passed because every spec was skipped (`serial.skip_on`)
   2  invocation error (missing path, malformed spec, …)
 
 CI does not drive this runner -- it's invoked by hand on the bench,
@@ -83,6 +84,7 @@ class SerialSpec:
     expect_absent: tuple[str, ...]
     runs_until_killed: bool = False  # ssh-run: example loops forever by
     # design, so the bounded-run SIGTERM (rc 143) is the expected stop
+    skip_on: str = ""  # ssh_command: output marker for "fixture missing"
 
 
 @dc.dataclass(frozen=True)
@@ -113,6 +115,7 @@ class SmokeResult:
     ok: bool
     failures: tuple[str, ...]    # empty when ok=True
     output: str = ""             # captured board output, printed on FAIL
+    skipped: bool = False        # fixture missing: neither passed nor failed
 
 
 # ---------------------------------------------------------------------
@@ -167,6 +170,7 @@ def _merge_serial(
         expect_contains=contains,
         expect_absent=absent,
         runs_until_killed=bool(spec_serial.get("runs_until_killed", False)),
+        skip_on=str(spec_serial.get("skip_on") or ""),
     )
 
 
@@ -233,6 +237,8 @@ def parse_spec(spec_path: Path, runner_path: Path | None = None) -> SmokeSpec:
     if not isinstance(spec_serial, dict):
         raise SpecError(f"{spec_path}: `serial:` must be a mapping")
     serial = _merge_serial(runner, spec_serial)
+    if serial.skip_on and not ssh_command:
+        raise SpecError(f"{spec_path}: serial.skip_on needs ssh_command")
 
     ssh_args = tuple(str(a) for a in (data.get("ssh_args") or ()))
 
@@ -548,6 +554,11 @@ def _run_ssh_spec(spec: SmokeSpec) -> SmokeResult:
     if spec.ssh_command:
         rc, out = _run(capture_command(spec), stdin=spec.ssh_command + "\n")
         failures = assert_serial(spec, out)
+        skip = spec.serial.skip_on
+        if skip and rc == 0 and skip in out and not any(
+                f.startswith("saw forbidden") for f in failures):
+            why = next(ln.strip() for ln in out.splitlines() if skip in ln)
+            return SmokeResult(spec, False, (why,), out, skipped=True)
         if rc != 0:
             failures.append(f"ssh_command exited rc={rc}")
         return SmokeResult(spec, not failures, tuple(failures), out)
@@ -593,22 +604,24 @@ _OUTPUT_TAIL = 2000  # chars of board output shown per failed spec
 
 def _print_summary(results: list[SmokeResult]) -> int:
     passed = sum(1 for r in results if r.ok)
-    failed = [r for r in results if not r.ok]
+    skipped = sum(1 for r in results if r.skipped)
+    failed = [r for r in results if not r.ok and not r.skipped]
     print()
-    print(f"===== HiL smoke summary ({passed}/{len(results)} passed) =====")
+    print(f"===== HiL smoke summary ({passed}/{len(results)} passed"
+          + (f", {skipped} skipped" if skipped else "") + ") =====")
     for r in results:
-        marker = "PASS" if r.ok else "FAIL"
+        marker = "SKIP" if r.skipped else "PASS" if r.ok else "FAIL"
         print(f"  [{marker}] {r.spec.name}  ({r.spec.source_path.name})")
         for f in r.failures:
             print(f"     - {f}")
-        if not r.ok and r.output.strip():
+        if not r.ok and not r.skipped and r.output.strip():
             out = r.output.strip()
             if len(out) > _OUTPUT_TAIL:
                 out = "...[truncated]\n" + out[-_OUTPUT_TAIL:]
             print("     board output:")
             for line in out.splitlines():
                 print(f"       | {line}")
-    return 0 if not failed else 1
+    return 1 if failed or (skipped and not passed) else 0
 
 
 def main() -> int:
