@@ -37,4 +37,4 @@ kernels:
         native:     false
         patches:    [0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch]
         opt_in:     true
-        notes:      "Not in 6.1; Vision Components vendor driver (GPL-2.0), NXP flavour adapted to 6.1, adds V4L2_CID_PIXEL_RATE for rzg2l-csi2."
+        notes:      "Untested: compiled only, never run with a module (#3118). Not in 6.1; Vision Components vendor driver (GPL-2.0), NXP flavour adapted to 6.1 with local fixes, adds V4L2_CID_PIXEL_RATE for rzg2l-csi2."

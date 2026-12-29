@@ -417,8 +417,9 @@ def test_bbappend_adds_the_opt_in_patch_and_config_only_for_its_modules():
     assert len(lines) == 1 and lines[0].startswith("SRC_URI:append = ")
     expr = lines[0].split("${@", 1)[1].rsplit("}", 1)[0]
     mods = {p.stem for p in (REPO / "metadata/camera_modules").glob("*.yaml")}
-    vc = {i for i, m in g.Ctx(REPO).modules.items() if m["chip"] == "imx568"}
-    assert len(vc) == 2
+    ctx = g.Ctx(REPO)
+    vc = {i for i, m in ctx.modules.items() if ctx.driver_available(m) and ctx.opt_in(m)}
+    assert vc == {"vc_mipi_imx568", "vc_mipi_imx568c"}
 
     class D:
         def __init__(self, sel):

@@ -264,8 +264,22 @@ module it means:
 - On V2M both pads are boot straps of the DEEPX DX-M1. Do not wire them so
   that the camera module or the carrier drives them to suit the camera.
 
-**Also open:** lane polarity (the fragment assumes no swap), the 2-lane data
-rates, and whether the module's current draw fits the J5 supply.
+**Lane polarity is a guess.** The module YAML names no `lane_polarity`, so the
+fragment assumes no swap. This was never checked, and a wrong value can do more
+than give no picture: the OV5647 on the same connector with the wrong polarity
+gave no frames, the stream hung and the board reset. Be ready for that at the
+first test. If no frames arrive, first add `lane_polarity: [1, 1, 1]` to
+`metadata/camera_modules/vc_mipi_imx568.yaml` (or `vc_mipi_imx568c.yaml`), run
+`python3 scripts/gen_camera_dt.py` and build again.
+
+**Without a module the boot takes longer.** The driver is built into the kernel
+and searches for the module controller at I2C `0x10` for about 2 seconds, then
+the probe fails with one message. If the I2C bus hangs, it stops after the
+first timeout (about 1 second). Another camera at `0x10`, for example an IMX219,
+also gives a failed probe with one message.
+
+**Also open:** the 2-lane data rates, and whether the module's current draw fits
+the J5 supply.
 
 ## OV9281 on CAM0 (J5), opt-in (#2612)
 
