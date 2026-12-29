@@ -304,7 +304,8 @@ commit `e12b869d8` on an E1M-AEN803 M55-HE, 2026-12-29. Zephyr v4.5.0, the
 default GCC toolchain, `-O2`, program in RAM (ITCM and DTCM), 160 MHz CPU
 cycle rate. The image was a bench image with the boot banner and hardware info
 off. Linux had booted and was halted. These are the results of **one run**. The
-cache state was not recorded.
+cache state was not recorded in the run. The app's `prj.conf` sets
+`CONFIG_DCACHE=n`, and all its buffers are in DTCM.
 
 | Line, 4096 bytes | Bus speed | Cycles (min / med of 5) | Time (us) | Bytes/s | CPU free (permille) |
 |---|---|---|---|---|---|
