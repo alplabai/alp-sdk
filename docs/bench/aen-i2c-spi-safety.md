@@ -1,0 +1,103 @@
+# Empty I2C transfers and shared SPI on E1M-AEN -- bench steps
+
+The program in `tests/zephyr/aen_i2c_spi_safety` checks two fixes on a real E1M-AEN module
+(alp-sdk#3247):
+
+- An empty I2C transfer puts nothing on the bus and writes nothing behind the caller's buffer.
+- Two threads can use one SPI controller at the same time.
+
+The host tests are `tests/unit/i2c_zero_length` and `tests/unit/spi_dw_alif_lock`.
+
+**State: builds, not yet run on a board.**
+
+Target: E1M-AEN803 of revision r2 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM,
+data in DTCM). It has no flash driver and no watchdog, and it does not write MRAM or SRAM0.
+
+It leaves UART5, the console of the board, alone. The overlay disables `uart5`, `i2c2`, `ethosu85`,
+`som_power` and the GPIO ports, because an enabled node alone is enough for a driver to set pads and
+registers at boot. Build checks fail if I2C0 is not the only enabled I2C controller, if SPI0 is not
+the only enabled SPI controller, or if SPI0 gets pads.
+
+## What it uses
+
+**I2C0 (BRD_I2C, P7_0 and P7_1)** is the bus on the module with the temperature sensor TMP112 at 0x48.
+The program only talks to this address and writes none of its registers. It sends the pointer byte that
+selects the register to read. The manifest EEPROM is on I2C2, which is disabled.
+
+The pointer byte shows whether a stray byte arrived. The program sets the pointer to the configuration
+and calls a write with length 0; the byte behind that empty buffer is 0x00. Then it reads two bytes
+without a pointer. If they are still the configuration, nothing was sent. If 0x00 was sent, the
+temperature comes back.
+
+**SPI0** runs in internal loopback without pads, so no signal leaves the chip. A thread with low
+priority sends 500 transfers of 512 bytes. A thread with high priority sends 32 bytes every 0.3 to
+0.9 ms, and so starts in the middle of the long ones. Both compare the data that comes back.
+
+## Before the run
+
+- **Halt Linux on the A32 cores.** Nothing else may use I2C0 or SPI0.
+- **Use an r2 module.** An r1 module has the TMP112 on another bus; the I2C part then ends with
+  `NOT TESTED`.
+
+The program also writes registers that it shares with other users:
+
+- The board setup of I2C0 sets the pads P7_0 and P7_1, and P15_0 (RTC alarm) as an input.
+- `SSI_CTRL` (0x4902F028) and `EXPMST0_CTRL` (0x4902F000) in CLKCTL_PER_SLV. The SPI driver sets the
+  bits of SPI0 and the bit `IPCLK_FORCE` at boot and does not clear them.
+- Bit 0 of the VBAT `GPIO_CTRL` register (flex-IO pads at 1.8 V). Every image for this board sets it
+  at boot.
+- The interrupt bits of the two Secure Enclave mailboxes of the M55-HE, at boot.
+
+A power cycle after the run puts all of them back.
+
+## Cases
+
+| Case | Expected with the fixes | Expected without them (from the source, not measured) |
+|---|---|---|
+| I2C read with length 0 | `ALP_ERR_NOSUPPORT` in less than 50 us, guard bytes stay 0xA5 | `ALP_OK`, the middle guard byte is overwritten |
+| I2C write with length 0 | `ALP_ERR_NOSUPPORT`, the pointer has not moved | `ALP_OK`, the read returns the temperature |
+| I2C write_read with one empty half | the other half works alone, guard bytes stay | the guard byte is overwritten, and a stray pointer byte is sent |
+| I2C calls with NULL and length 0 | `ALP_ERR_NOSUPPORT` at once, the bus still works | `ALP_ERR_TIMEOUT` after 500 ms for each message |
+| two threads on SPI0 | no failed transfer, no wrong data, at least 100 short transfers began during a long one | the long transfer stalls for some seconds and ends with rc -116 (`-ETIMEDOUT`) |
+
+If the loopback does not work with one thread, or the threads did not meet often enough, the SPI case is
+`NOT TESTED`.
+
+## Build
+
+```sh
+T=<alp-sdk>/tests/zephyr/aen_i2c_spi_safety
+tan build --sdk-root <alp-sdk> --project "$T" \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+For the image without the fixes, put the two old source files into a separate checkout and build the same
+program there:
+
+```sh
+git checkout a911e7095 -- src/backends/i2c/zephyr_drv.c zephyr/drivers/spi/spi_dw_alif.c
+```
+
+## Run
+
+1. Hold the reservation for the bench place.
+2. Load and start the image **without** the fixes from RAM, and read the output:
+   `tan flash --sdk-root <old checkout> --project <old checkout>/tests/zephyr/aen_i2c_spi_safety --ram --core m55_he --confirm --probe-usb-path <bus-port> --ram-console --wait 90`.
+   The wait is long because the stalled transfer only ends after a loop counter runs out. The last line
+   must be `RESULT FAIL: ...`. If it is `PASS`, this program does not show the old faults, and a pass in
+   step 4 proves nothing.
+3. Power-cycle the board and halt Linux again.
+4. Do the same with the image **with** the fixes, with `--wait 20`. The last line must be:
+
+   ```text
+   RESULT PASS: 5 passed, 0 failed, 0 not tested
+   ```
+
+5. Repeat step 4 twice, then power-cycle the board.
+
+`FAIL` lines above the `RESULT` line name the check. `RESULT NOT TESTED` means that at least one case could
+not run; the `NOT TESTED:` line says why. If the `RESULT` line is missing, the program stopped in the case
+that was printed last.
+
+Record in alp-sdk#3247: the SDK commit of each image, the module and its revision, the EVK revision and the
+whole output of every run.
