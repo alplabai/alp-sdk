@@ -63,7 +63,7 @@ static size_t m_push(void *ctx, const uint8_t *data, size_t len)
 
 static uint32_t m_now(void)
 {
-	return k_uptime_get_32();
+	return (uint32_t)k_uptime_ticks();
 }
 
 static alp_status_t m_write_timeout(alp_uart_backend_state_t *st,
@@ -74,7 +74,7 @@ static alp_status_t m_write_timeout(alp_uart_backend_state_t *st,
 {
 	const struct alp_uart_tx_io io = {
 		.push       = m_push,
-		.now_ms     = m_now,
+		.now_ticks  = m_now,
 		.sleep_tick = alp_slot_sleep_tick,
 	};
 
@@ -193,7 +193,7 @@ ZTEST(uart_write_timeout, test_partial_count_and_resume)
 	zassert_equal(alp_uart_write_timeout(port, msg, sizeof(msg), &written, 30u), ALP_ERR_TIMEOUT);
 	zassert_equal(written, 5u);
 	int64_t dt = k_uptime_get() - t0;
-	zassert_true(dt >= 29 && dt <= 60, "took %lld ms", dt);
+	zassert_true(dt >= 30 && dt <= 60, "took %lld ms", dt);
 
 	room = sizeof(msg);
 	zassert_equal(alp_uart_write_timeout(port, msg + 5, sizeof(msg) - 5, &written, 30u), ALP_OK);

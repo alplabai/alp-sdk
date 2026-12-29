@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/kernel.h>
 #include <zephyr/sys/sys_io.h>
 
 #include <alp/peripheral.h>
@@ -56,11 +57,27 @@ struct alp_uart_tx_io {
 	/** Hand over what fits now, without waiting; returns the byte count. */
 	size_t (*push)(void *ctx, const uint8_t *data, size_t len);
 	void *ctx;
-	/** Millisecond clock; may wrap around. */
-	uint32_t (*now_ms)(void);
+	/** System tick counter; may wrap around. */
+	uint32_t (*now_ticks)(void);
 	/** Give the CPU away for about one tick. */
 	void (*sleep_tick)(void);
 };
+
+/**
+ * @brief Time limit in ticks, rounded so that it never ends early.
+ *
+ * The start can lie just before a tick edge, so the first tick counted may be
+ * almost no time at all: one more tick than the time itself needs.
+ *
+ * @return 0 for 0; UINT64_MAX (never reached) for UINT32_MAX.
+ */
+static inline uint64_t alp_uart_tx_limit(uint32_t timeout_ms)
+{
+	if (timeout_ms == 0U) {
+		return 0U;
+	}
+	return timeout_ms == UINT32_MAX ? UINT64_MAX : k_ms_to_ticks_ceil64(timeout_ms) + 1U;
+}
 
 /**
  * @brief Push @p data until all is accepted, the time is up or the port closes.
@@ -84,8 +101,9 @@ static inline alp_status_t alp_uart_tx_timed(const struct alp_uart_tx_io *io,
                                              uint32_t                     timeout_ms,
                                              const bool                  *closing)
 {
-	uint32_t last    = io->now_ms();
-	uint64_t elapsed = 0; /* summed from differences, so a clock wrap does not matter */
+	const uint64_t limit   = alp_uart_tx_limit(timeout_ms);
+	uint32_t       last    = io->now_ticks();
+	uint64_t       elapsed = 0; /* summed from differences, so a clock wrap does not matter */
 
 	*written = 0;
 	for (;;) {
@@ -96,11 +114,11 @@ static inline alp_status_t alp_uart_tx_timed(const struct alp_uart_tx_io *io,
 		if (__atomic_load_n(closing, __ATOMIC_ACQUIRE)) {
 			return ALP_ERR_NOT_READY;
 		}
-		uint32_t now = io->now_ms();
+		uint32_t now = io->now_ticks();
 
 		elapsed += (uint32_t)(now - last);
 		last = now;
-		if (timeout_ms != UINT32_MAX && elapsed >= timeout_ms) {
+		if (elapsed >= limit) {
 			return ALP_ERR_TIMEOUT;
 		}
 		io->sleep_tick();

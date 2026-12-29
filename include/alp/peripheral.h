@@ -1044,7 +1044,13 @@ typedef struct {
  *
  * @return Open handle on success; NULL with @ref alp_last_error
  *         set to @ref ALP_ERR_INVAL / @ref ALP_ERR_NOT_READY /
- *         @ref ALP_ERR_NOSUPPORT.
+ *         @ref ALP_ERR_NOSUPPORT / @ref ALP_ERR_BUSY (Alif UARTs: the
+ *         transmitter was still sending, so the new settings were not
+ *         taken; try again).
+ *
+ * @note On the Alif UARTs, opening a port also empties its transmitter:
+ *       bytes accepted through an earlier or another handle but not yet
+ *       sent (up to 32) are lost.
  */
 alp_uart_t *alp_uart_open(const alp_uart_config_t *cfg);
 
@@ -1086,11 +1092,18 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);
  *
  * After @ref ALP_ERR_TIMEOUT:
  *  - Exactly the first @p *written bytes were accepted, in order.  They are
- *    sent as soon as the line allows it.  Do not send them again; continue
- *    at @c data @c + @c *written.
+ *    sent as soon as the line allows it, unless the port is opened again
+ *    first: @ref alp_uart_open empties the transmitter, and up to 32
+ *    accepted bytes are lost.  Do not send them again; continue at
+ *    @c data @c + @c *written.
  *  - @p data is no longer used, and the port stays usable for the next
  *    timed write.
  *  - Do not call @ref alp_uart_write while the line is still stuck: it hangs.
+ *
+ * A plain @ref alp_uart_write, or a @c printk to the same UART, right after
+ * this call first waits until the accepted bytes are sent: up to 32
+ * characters (2.8 ms at 115200 baud) with interrupts locked, also when the
+ * line is healthy and this call returned @ref ALP_OK.
  *
  * These rules hold for the UART only.  Do not expect them from a time limit
  * on another bus.
@@ -1101,7 +1114,8 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);
  * high baud rates with a slow tick (@c CONFIG_SYS_CLOCK_TICKS_PER_SEC).
  *
  * Only one timed write runs per handle.  Bytes of a plain @ref alp_uart_write
- * from another thread can end up between the bytes of this call.
+ * from another thread, or of any write from another handle on the same port,
+ * can end up between the bytes of this call.
  *
  * @par ABI status: [ABI-EXPERIMENTAL] -- v0.19 new.
  *
@@ -1111,10 +1125,12 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);
  * @param[out] written     Bytes accepted; valid on every return.  May be NULL.
  * @param[in]  timeout_ms  Limit for the whole call.  0 = hand over what fits
  *                         now and never wait; @c UINT32_MAX = wait for ever.
- *                         The call can end about one system tick later.
+ *                         The call never gives up early; it can end a few
+ *                         system ticks late.
  *
  * @return ALP_OK (all bytes accepted; the last ones may not be on the wire
- *         yet) /
+ *         yet.  Also for @p len 0 on a port without the capability, so an
+ *         empty write is no test for support) /
  *         ALP_ERR_TIMEOUT (deadline passed, @p *written < @p len) /
  *         ALP_ERR_NOT_READY (NULL or closed @p port, or closed during the
  *         wait) /
@@ -1201,6 +1217,10 @@ alp_status_t alp_uart_read(alp_uart_t *port, uint8_t *data, size_t len, uint32_t
  * Waits for calls that are still running on the handle.  A waiting @ref
  * alp_uart_write_timeout is ended early with @ref ALP_ERR_NOT_READY; a read
  * runs to its own time limit and a plain @ref alp_uart_write to its end.
+ *
+ * Does not wait until accepted bytes are sent.  On the Alif UARTs they still
+ * go out after this call, but opening the port again loses those that are
+ * left (up to 32).
  *
  * @param[in] port  Handle from @ref alp_uart_open, or NULL.
  */

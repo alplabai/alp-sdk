@@ -56,10 +56,15 @@ static void model_write32(uint32_t value, uintptr_t addr)
 
 static uint8_t msg[200];
 
+/* The limit of most cases: 50 ticks of time, plus the one for the start. */
+#define LIMIT_MS ((uint32_t)k_ticks_to_ms_floor64(50u))
+#define LIMIT    51u
+BUILD_ASSERT(CONFIG_SYS_CLOCK_TICKS_PER_SEC <= 1000, "LIMIT_MS would round down");
+
 /* ---- The world around the loop ---- */
 
-static uint32_t     clock_ms;
-static uint32_t     ms_per_tick;
+static uint32_t     clock_ticks;
+static uint32_t     ticks_per_sleep;
 static unsigned int sleeps;
 static bool         closing;
 /* What happens during the sleep with this number (counted from 1). */
@@ -71,13 +76,13 @@ static unsigned int close_at;
 
 static uint32_t test_now(void)
 {
-	return clock_ms;
+	return clock_ticks;
 }
 
 static void test_sleep(void)
 {
 	sleeps++;
-	clock_ms += ms_per_tick;
+	clock_ticks += ticks_per_sleep;
 	if (sleeps == release_at) {
 		fifo.room += release_room;
 	}
@@ -94,7 +99,7 @@ static size_t test_push(void *ctx, const uint8_t *data, size_t len)
 static const struct alp_uart_tx_io io = {
 	.push       = test_push,
 	.ctx        = (void *)(uintptr_t)MODEL_BASE,
-	.now_ms     = test_now,
+	.now_ticks  = test_now,
 	.sleep_tick = test_sleep,
 };
 
@@ -110,13 +115,13 @@ static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 	memset(&fifo, 0, sizeof(fifo));
-	clock_ms     = 1000u;
-	ms_per_tick  = 1u;
-	sleeps       = 0u;
-	closing      = false;
-	release_at   = 0u;
-	release_room = 0u;
-	close_at     = 0u;
+	clock_ticks     = 1000u;
+	ticks_per_sleep = 1u;
+	sleeps          = 0u;
+	closing         = false;
+	release_at      = 0u;
+	release_room    = 0u;
+	close_at        = 0u;
 	for (size_t i = 0; i < sizeof(msg); i++) {
 		msg[i] = (uint8_t)(i * 7u + 1u);
 	}
@@ -178,9 +183,9 @@ ZTEST(uart_dw_tx, test_zero_timeout_never_sleeps)
 ZTEST(uart_dw_tx, test_finite_timeout)
 {
 	fifo.room = 5u;
-	zassert_equal(timed(20u, 50u), ALP_ERR_TIMEOUT);
+	zassert_equal(timed(20u, LIMIT_MS), ALP_ERR_TIMEOUT);
 	zassert_equal(written, 5u);
-	zassert_equal(clock_ms - 1000u, 50u);
+	zassert_equal(clock_ticks - 1000u, LIMIT);
 }
 
 /* The limit is for the whole call: progress does not extend it. */
@@ -189,9 +194,9 @@ ZTEST(uart_dw_tx, test_progress_does_not_extend_the_deadline)
 	fifo.room    = 5u;
 	release_at   = 40u;
 	release_room = 5u;
-	zassert_equal(timed(20u, 50u), ALP_ERR_TIMEOUT);
+	zassert_equal(timed(20u, LIMIT_MS), ALP_ERR_TIMEOUT);
 	zassert_equal(written, 10u);
-	zassert_equal(clock_ms - 1000u, 50u);
+	zassert_equal(clock_ticks - 1000u, LIMIT);
 }
 
 ZTEST(uart_dw_tx, test_partial_then_released)
@@ -199,7 +204,7 @@ ZTEST(uart_dw_tx, test_partial_then_released)
 	fifo.room    = 5u;
 	release_at   = 10u;
 	release_room = 100u;
-	zassert_equal(timed(100u, 50u), ALP_OK);
+	zassert_equal(timed(100u, LIMIT_MS), ALP_OK);
 	zassert_equal(written, 100u);
 	zassert_equal(fifo.count, 100u);
 	zassert_true(sleeps < 20u, "%u sleeps", sleeps);
@@ -208,18 +213,18 @@ ZTEST(uart_dw_tx, test_partial_then_released)
 /* Room that appears during the last sleep still counts. */
 ZTEST(uart_dw_tx, test_release_in_the_last_tick_is_ok)
 {
-	release_at   = 50u;
+	release_at   = LIMIT;
 	release_room = 20u;
-	zassert_equal(timed(20u, 50u), ALP_OK);
+	zassert_equal(timed(20u, LIMIT_MS), ALP_OK);
 	zassert_equal(written, 20u);
 }
 
 ZTEST(uart_dw_tx, test_forever_waits_past_any_clock_value)
 {
-	/* 5000 sleeps of 0x01000000 ms: more than 19 turns of the clock. */
-	ms_per_tick  = 0x01000000u;
-	release_at   = 5000u;
-	release_room = 20u;
+	/* 5000 sleeps of 0x01000000 ticks: more than 19 turns of the clock. */
+	ticks_per_sleep = 0x01000000u;
+	release_at      = 5000u;
+	release_room    = 20u;
 	zassert_equal(timed(20u, UINT32_MAX), ALP_OK);
 	zassert_equal(written, 20u);
 	zassert_equal(sleeps, 5000u);
@@ -236,17 +241,33 @@ ZTEST(uart_dw_tx, test_closing_ends_the_wait_with_the_count)
 
 ZTEST(uart_dw_tx, test_clock_wrap)
 {
-	clock_ms  = UINT32_MAX - 20u;
-	fifo.room = 1u;
-	zassert_equal(timed(20u, 50u), ALP_ERR_TIMEOUT);
-	zassert_equal(sleeps, 50u, "ended after %u ms", sleeps);
+	clock_ticks = UINT32_MAX - 20u;
+	fifo.room   = 1u;
+	zassert_equal(timed(20u, LIMIT_MS), ALP_ERR_TIMEOUT);
+	zassert_equal(sleeps, LIMIT, "ended after %u ticks", sleeps);
 }
 
-/* The longest finite limit: the clock passes the start value again before a
- * plain "now - start" could reach the limit. */
+/* The longest finite limit takes no shortcut through the 32-bit clock. */
 ZTEST(uart_dw_tx, test_longest_finite_timeout)
 {
-	ms_per_tick = 0x10000001u;
+	const uint64_t limit = alp_uart_tx_limit(UINT32_MAX - 1u);
+
+	ticks_per_sleep = 0x10000001u;
 	zassert_equal(timed(20u, UINT32_MAX - 1u), ALP_ERR_TIMEOUT);
-	zassert_equal(sleeps, 16u);
+	zassert_equal(sleeps, DIV_ROUND_UP(limit, 0x10000001u));
+}
+
+/* The call starts anywhere between two ticks, so the first tick may take no
+ * time: the other ones alone must cover the limit, but not much more. */
+ZTEST(uart_dw_tx, test_never_ends_early)
+{
+	static const uint32_t ms[] = { 1u, 5u, 9u, 10u, 11u, 55u, 100u, 12345u, UINT32_MAX - 1u };
+
+	for (size_t i = 0; i < ARRAY_SIZE(ms); i++) {
+		const uint64_t limit = alp_uart_tx_limit(ms[i]);
+
+		zassert_true(k_ticks_to_us_floor64(limit - 1u) >= (uint64_t)ms[i] * 1000u, "%u ms", ms[i]);
+		zassert_true(k_ticks_to_us_floor64(limit - 2u) < (uint64_t)ms[i] * 1000u, "%u ms", ms[i]);
+	}
+	zassert_equal(alp_uart_tx_limit(0u), 0u);
 }

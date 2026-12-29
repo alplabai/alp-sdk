@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <zephyr/drivers/uart.h>
 #include <zephyr/sys/sys_io.h>
 
 /** Integer + fractional divisor for one baud rate. */
@@ -140,6 +141,33 @@ alp_dw_uart_apply(uintptr_t base, uint8_t shift, uint32_t pclk, uint32_t baud, b
 	}
 	return 0;
 #undef ALP_DW_REG
+}
+
+/**
+ * @brief Did the UART take the line format of @p cfg?
+ *
+ * Zephyr's ns16550 driver writes LCR without looking at USR.BUSY and reports
+ * success.  A DW UART built without 16550 compatibility drops that write while
+ * it is busy, and then keeps the old format.
+ *
+ * Call after alp_dw_uart_apply().  With a known clock that has waited for
+ * USR.BUSY, so if this returns false, the next open finds the UART idle.
+ */
+static inline bool
+alp_dw_uart_line_format_taken(uintptr_t base, uint8_t shift, const struct uart_config *cfg)
+{
+	/* UART_CFG_DATA_BITS_5..8 are 0..3, as in LCR[1:0]. */
+	uint32_t want = (uint32_t)cfg->data_bits & 0x3U;
+
+	if (cfg->stop_bits == UART_CFG_STOP_BITS_2) {
+		want |= 0x04U; /* STB */
+	}
+	if (cfg->parity == UART_CFG_PARITY_EVEN) {
+		want |= 0x18U; /* PEN | EPS */
+	} else if (cfg->parity == UART_CFG_PARITY_ODD) {
+		want |= 0x08U; /* PEN */
+	}
+	return (sys_read32(base + ((uintptr_t)ALP_DW_UART_LCR << shift)) & 0xFFU) == want;
 }
 
 #endif /* ALP_SDK_SRC_BACKENDS_UART_DW_UART_DIV_H */

@@ -110,6 +110,11 @@ static alp_status_t _dw_uart_fixup(uint8_t port_id, const struct uart_config *zc
 	unsigned int key = irq_lock();
 	int          rc  = alp_dw_uart_apply(
 	    p->base, p->shift, pclk, zcfg->baudrate, zcfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS);
+	/* uart_configure() wrote the line format while the port may still have been
+	 * sending, e.g. what a stuck alp_uart_write_timeout() left behind. */
+	if (rc == 0 && !alp_dw_uart_line_format_taken(p->base, p->shift, zcfg)) {
+		rc = -EBUSY;
+	}
 	irq_unlock(key);
 
 	switch (rc) {
@@ -151,9 +156,9 @@ static size_t _dw_push(void *ctx, const uint8_t *data, size_t len)
 	return n;
 }
 
-static uint32_t _now_ms(void)
+static uint32_t _now_ticks(void)
 {
-	return k_uptime_get_32();
+	return (uint32_t)k_uptime_ticks();
 }
 
 /* No line-error latch as in z_write(): this path never reads LSR, so it cannot
@@ -170,7 +175,7 @@ static alp_status_t z_write_timeout(alp_uart_backend_state_t *st,
 	const struct alp_uart_tx_io io = {
 		.push       = _dw_push,
 		.ctx        = st->be_data,
-		.now_ms     = _now_ms,
+		.now_ticks  = _now_ticks,
 		.sleep_tick = alp_slot_sleep_tick,
 	};
 

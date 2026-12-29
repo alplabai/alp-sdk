@@ -124,6 +124,37 @@ ZTEST(uart_dw_divisor, test_apply_busy_changes_nothing)
 	zassert_equal(W(0xC0), 0U);
 }
 
+/* An open with another line format while the UART still sends: the driver's LCR
+ * write is dropped, and nothing else reports it (issue #3247). */
+ZTEST(uart_dw_divisor, test_line_format_taken)
+{
+	static const struct {
+		uint8_t  data, stop, parity;
+		uint32_t lcr;
+	} formats[] = {
+		{ UART_CFG_DATA_BITS_8, UART_CFG_STOP_BITS_1, UART_CFG_PARITY_NONE, 0x03U },
+		{ UART_CFG_DATA_BITS_8, UART_CFG_STOP_BITS_2, UART_CFG_PARITY_NONE, 0x07U },
+		{ UART_CFG_DATA_BITS_7, UART_CFG_STOP_BITS_1, UART_CFG_PARITY_EVEN, 0x1AU },
+		{ UART_CFG_DATA_BITS_8, UART_CFG_STOP_BITS_1, UART_CFG_PARITY_ODD, 0x0BU },
+		{ UART_CFG_DATA_BITS_5, UART_CFG_STOP_BITS_1, UART_CFG_PARITY_NONE, 0x00U },
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(formats); i++) {
+		const struct uart_config cfg = { .data_bits = formats[i].data,
+			                             .stop_bits = formats[i].stop,
+			                             .parity    = formats[i].parity };
+
+		/* What LCR holds: every format in turn; only the asked one counts. */
+		for (size_t j = 0; j < ARRAY_SIZE(formats); j++) {
+			reset_regs();
+			W(0x0C) = formats[j].lcr;
+			zassert_equal(alp_dw_uart_line_format_taken(BASE, 2U, &cfg), i == j, "%zu %zu", i, j);
+		}
+		W(0x0C) = formats[i].lcr | 0x80U;
+		zassert_false(alp_dw_uart_line_format_taken(BASE, 2U, &cfg), "DLAB left set");
+	}
+}
+
 ZTEST(uart_dw_divisor, test_divisor_boundaries)
 {
 	struct alp_dw_uart_div d = { 0 };
