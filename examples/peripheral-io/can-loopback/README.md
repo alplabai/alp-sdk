@@ -52,8 +52,17 @@ A build without `CONFIG_CAN_FD_MODE=y` runs the classic frame only and says so.
 pins, the transceiver, the bus wiring and the bit rate on the wire are not
 tested, and no other node has acknowledged a frame.
 
-On the E1M-AEN modules this example is built in CI but has not been run on a
-board yet.
+**Board result (2026-12-29).** E1M-AEN803, M55-HE, program in RAM, internal
+loopback through `<alp/can.h>` at 500 kbit/s with a 2 Mbit/s data phase: 2 of 2
+runs passed. Each run sent one classic 8-byte frame and one 64-byte CAN-FD frame
+with the bit-rate switch, and both came back unchanged (4 frames in total, 0
+errors). The first run was cold, the second warm.
+
+The run used a bench image, not this example as it ships: the program ran from
+RAM, only P0_4 (CAN RX) was muxed and P0_5 was not, and the shell, boot banner,
+hardware info, SoM power layer and data cache were off. Not tested: the shipped
+image started from MRAM, the pins, a transceiver, a second node, normal mode,
+M55-HP and E1M-AEN801.
 
 ## Normal mode: a real bus
 
@@ -80,8 +89,19 @@ The summary line `[can] normal mode: sent=N rx=M` counts in `sent` only the
 frames that the controller finished sending, which means that at least one node
 acknowledged them. Without another node the controller keeps repeating a frame;
 the app stops the bus after 300 ms, prints `[can] send did not finish`, starts
-the bus again and goes on with the next frame. `sent=0` therefore means that
-nobody acknowledged. Normal mode has not been tested on AEN hardware.
+the bus again and goes on with the next frame.
+
+`sent=0` means that no frame was finished. It does not by itself mean that
+nobody acknowledged. The lines before the summary help:
+
+- `send did not finish`: the frame never finished. A missing acknowledge is one
+  cause.
+- only `[can] send id=0x123 -> <error>`: the send failed at once, for example
+  because the controller is bus-off (a wrong bit rate or a wiring fault can do
+  that). The app does not restart the bus in this case, so later sends can fail
+  in the same way.
+
+Normal mode has not been tested on AEN hardware.
 
 ## Inside an SDK checkout (twister / CI)
 

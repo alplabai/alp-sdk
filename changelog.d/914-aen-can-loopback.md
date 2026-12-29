@@ -9,4 +9,4 @@
 - **CI runs the whole path:** on `native_sim` the example now uses Zephyr's simulated CAN controller instead of stopping at open.
 - The hardware test `tests/hil/_common/can-loopback.yaml` expected a line that the example never printed. It now matches, and needs `RESULT PASS`.
 
-The new example has not been run on an AEN board yet, and no frame has been exchanged with a second CAN node.
+Internal loopback passed in 2 of 2 runs on an E1M-AEN803 M55-HE with the program in RAM and only the CAN RX pad muxed: one classic frame and one CAN-FD frame each, 4 frames in total, 0 errors. No frame has been exchanged with a second CAN node. Pins, transceiver, normal mode, M55-HP and E1M-AEN801 are not tested on a board.
