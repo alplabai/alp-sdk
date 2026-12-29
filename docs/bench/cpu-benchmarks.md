@@ -29,6 +29,8 @@ that will replace this page with per-release tables is #3205.
   (table 4).
 - Link-time optimisation (LTO) brings little on this benchmark: 3 of 54 results
   changed by more than 2 % with GCC and 1 of 54 with Clang (table 5).
+- The Alif CRC engine is slower than the C table for CRC-16 at every size
+  measured, with GCC and with Clang. Use the C table (table 6).
 
 ## Hardware
 
@@ -41,8 +43,8 @@ that will replace this page with per-release tables is #3205.
 | Code placement | ITCM, RAM-run (table 1; table 2's app links its M55-HE image into ITCM) or TCM (table 3). No XIP from MRAM in any table |
 
 Each table below names its own toolchain, Zephyr revision and method,
-because the measurements were taken separately. The hardware for tables 4 and 5
-is in their setup paragraphs.
+because the measurements were taken separately. The hardware for tables 4, 5
+and 6 is in their setup paragraphs.
 
 ## Table 1: Clang vs GCC on the same C source (#3200)
 
@@ -229,8 +231,45 @@ library. The image file shrinks from 29272 to 28136 bytes with GCC and grows
 from 41256 to 41668 bytes with Clang; RAM use does not grow. Compare the image
 file and not `.text`: with LTO, `size` counts read-only data as `.data`.
 
+## Table 6: CRC-16, the C table against the Alif CRC engine (#3227)
+
+**Result: the Alif CRC engine is slower than the C table at every size
+measured, with both compilers. Use the C table, `alp_crc16_ccitt_false()`.**
+Nothing in the SDK routes the bridge CRC to the engine:
+`<alp/protocol/crc16.h>` stays software.
+
+**Setup.** `aen-core-microbench` with the CRC engine row (`crc-hw.conf`) at
+commit `05eaaf5e8` on an E1M-AEN803 M55-HE, 2026-12-29. Zephyr v4.5.0, `-O2`,
+FPU off, code in ITCM, data in DTCM, instruction cache on, data cache off
+(`ccr_ic=1`, `ccr_dc=0`). GCC 14.3.0 and Clang 19.1.7. The image was a bench
+image in RAM, built with the shell, SDK console (`CONFIG_ALP_SDK_CONSOLE=n`),
+boot banner and hardware info off. Linux had
+booted and was halted. `crc16_table_*` is the SDK's C version of
+CRC-16/CCITT-FALSE, the bridge frame CRC. `crc16_hw_*` is the same CRC on the
+Alif engine through the Zephyr CRC driver. DWT cycles, minimum per call of 20
+runs. Two captures per compiler gave equal minimums. All 4 captures passed with
+64 results, 0 fails and 0 timing warnings. Table and engine gave the same
+checksum for each size.
+
+| Size in bytes | GCC table | GCC engine | Engine / table | Clang table | Clang engine | Engine / table |
+|---|---|---|---|---|---|---|
+| 8 | 83 | 366 | 4.41 | 92 | 380 | 4.13 |
+| 64 | 447 | 758 | 1.70 | 318 | 660 | 2.08 |
+| 256 | 1695 | 2102 | 1.24 | 1110 | 1620 | 1.46 |
+| 4096 | 26681 | 29009 | 1.09 | 16985 | 20854 | 1.23 |
+| 4096, start offset 1 | 26681 | 29008 | 1.09 | 16985 | 20854 | 1.23 |
+
+From 256 to 4096 bytes each byte costs 6.51 (table) and 7.01 (engine) cycles
+with GCC, and 4.13 and 5.01 cycles with Clang. So a larger buffer should not
+turn the result around. Why the engine is slower was not measured.
+
+Not measured: `-Os` with the engine, data cache on, the engine without Linux
+booted before, and the M55-HP.
+
 ## What this means for your build
 
+- **CRC-16.** Use the C table, `alp_crc16_ccitt_false()`. On the M55-HE it was
+  faster than the Alif CRC engine at every size measured (table 6).
 - **Optimisation level.** SDK images (`CONFIG_ALP_SDK=y`) build at `-O2`
   by default with either compiler (table 2). Opt back to `-Os` with
   `CONFIG_SIZE_OPTIMIZATIONS=y` in the app's `prj.conf` when the image does
@@ -267,7 +306,7 @@ file and not `.text`: with LTO, `size` counts read-only data as `.data`.
 [`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
 is the fixed app for compiler and optimisation comparisons. It times
 `memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
-multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
+CRC-16, multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
 runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
 placement state (`BENCH-HW`) with every capture. Its README has the full
 matrix and the correctness checks; the short form, from inside the west
@@ -322,7 +361,7 @@ table 1), and the run used for table 2 is not published as a capture file.
 
 - [#3200](https://github.com/alplabai/alp-sdk/issues/3200): build Cortex-M C with LLVM; table 1 and the rollout plan.
 - [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; tables 2 and 5.
-- [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks.
+- [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks; table 6.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
 - [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.
 - [`aen-core-microbench` README](../../examples/aen/aen-core-microbench/): the benchmark app, its output format and the configuration matrix.
