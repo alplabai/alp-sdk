@@ -79,9 +79,14 @@ tan build --sdk-root <alp-sdk> --project "$A" \
 It adds five `crc16_hw_*` lines (`results=64`, `crc_hw=1` in `BENCH-CFG`). It is off by
 default because the driver is part of the SDK library: the row sets `CONFIG_ALP_SDK=y`,
 which changes the image and its defaults, so its other lines are not comparable with a
-baseline capture. No run of this row on hardware is recorded yet. The engine is in power
+baseline capture. The engine is in power
 domain PD-6 and the driver does not check that it is powered: an access while it is down
 is a bus fault (`zephyr/drivers/crc/crc_alif.c`).
+
+**Result on an E1M-AEN803 M55-HE: the engine is slower than the C table at every size
+measured, with GCC and with Clang. Use the C table, `alp_crc16_ccitt_false()`.** Why the
+engine is slower was not measured. The cycle counts are in
+[`docs/bench/cpu-benchmarks.md`](../../../docs/bench/cpu-benchmarks.md).
 
 CRC-32 runs over 64 KiB, not the 512 KiB in #3205: the input must fit in RAM next to the
 copy buffers in the HE's 256 KiB DTCM. 512 KiB needs the input as a `const` array in
@@ -165,10 +170,13 @@ the version stays `2`.
 - **`ok=0`** marks a wrong answer, and only that: a copy whose full content does not
   match its source or that wrote past its end, a fill with any byte not equal to the
   fill value, a source buffer that changed since it was filled, an output that changed
-  while it was being checked (hashed before and after the checks), a CRC kernel that fails the `"123456789"` → `0xCBF43926` check
-  or disagrees with the other kernel, a multiply-add element that differs from the
-  reference, or a lost semaphore round trip (`ksem_pingpong`'s `sum` is `0x5208` =
-  21 × 1000). Timing problems never set `ok=0`. Each `ok=0` line counts in `fails`.
+  while it was being checked (hashed before and after the checks), a CRC-32 kernel that
+  fails the `"123456789"` → `0xCBF43926` check or disagrees with the other kernel, a
+  CRC-16 result that differs from the bitwise reference (in one call or folded in two) or
+  fails `"123456789"` → `0x29B1`, for `crc16_hw_*` also a driver call that failed or a
+  device that is not ready, a multiply-add element that differs from the reference, or a
+  lost semaphore round trip (`ksem_pingpong`'s `sum` is `0x5208` = 21 × 1000). Timing
+  problems never set `ok=0`. Each `ok=0` line counts in `fails`.
 - **`dwt_stalls`** counts lines whose DWT minimum is 0 while `kmin` is not: the DWT
   counter stopped (seen on this bench when a J-Link session detached, see
   [`aen-inference-latency`](../aen-inference-latency/)). Those lines' `min`/`med` are
@@ -201,11 +209,17 @@ tan build --sdk-root <alp-sdk> --project "$A" \
   --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
 ```
 
-The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. Before the
-CRC-16 lines and the larger RAM console were added, with the baseline settings (Zephyr SDK 1.0.1 GCC 14.3.0, `-Os`) the HE image uses 24892 B of
-the 256 KiB ITCM and 173416 B of the 256 KiB DTCM, mostly the two 64 KiB copy buffers
-and the then 8 KiB RAM console. The HP image uses about 25 KB of its ITCM and about 165 KB
-of its 1 MiB DTCM.
+The images land in `$A/build/m55_he-zephyr/` and `$A/build/m55_hp-zephyr/`. Sizes of the
+baseline image, without the CRC engine row (ITCM / DTCM, in bytes):
+
+| Build | M55-HE | M55-HP |
+|---|---|---|
+| GCC `-Os` | 27944 / 177520 | 28184 / 165224 |
+| GCC `-O2` | 32068 / 177520 | not measured |
+| Clang `-O2` | 45576 / 177528 | not measured |
+
+The HE has 256 KiB of ITCM and 256 KiB of DTCM, the HP DTCM is 1 MiB. Most of the DTCM use
+is the two 64 KiB copy buffers and, on the HE, the 12 KiB RAM console.
 
 ## Run on the bench
 
@@ -258,6 +272,7 @@ default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
 | hard float | `-D CONFIG_FPU=y`; check `fpu=1` and `cpacr_fpu=1` (`cpacr_cp10_11=0x5`) |
 | SDK memcpy | `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y -D CONFIG_ALP_SDK_FAST_MEMCPY=y`. The option sits inside `if ALP_SDK` and also needs an Ensemble SoC, `CONFIG_SIZE_OPTIMIZATIONS=y`, `CONFIG_PICOLIBC_USE_TOOLCHAIN=y` (the default) and GCC, so it cannot be combined with the `-O2` or Clang rows. The size pin is needed because `CONFIG_ALP_SDK=y` switches the default to `-O2` (#3205, `zephyr/Kconfig`). `CONFIG_ALP_SDK=y` also links the SDK itself (the HE image grows from about 25 KB to about 88 KB), so compare this row against a `-D CONFIG_ALP_SDK=y -D CONFIG_SIZE_OPTIMIZATIONS=y` row without the override, not against the plain baseline. Check `alp_sdk=1 fast_memcpy=1` in this row's `BENCH-CFG` and `alp_sdk=1 fast_memcpy=0` in the control row's |
 | SDK memset | `-D CONFIG_ALP_SDK=y -D CONFIG_FPU=y`, with GCC or Clang. The override is on by default here because `CONFIG_ALP_SDK=y` also selects `-O2`; it does not exist at `-Os` or with the FPU off. Control row: the same plus `-D CONFIG_ALP_SDK_FAST_MEMSET=n`. Check `opt=speed fpu=1` in both rows' `BENCH-CFG`, and `fast_memset=1` against `fast_memset=0` |
+| CRC engine | `-D EXTRA_CONF_FILE=crc-hw.conf -D EXTRA_DTC_OVERLAY_FILE=crc-hw.overlay`. Adds the `crc16_hw_*` lines; see "The CRC engine row" above. Compare them only with the `crc16_table_*` lines of the same capture |
 | XIP | not wired yet: needs a Flow D variant that links the code into MRAM slot0, like `aen-inference-latency/flowd/` |
 
 For both cache rows: the DTCM is not behind the D-cache, so the memcpy/memset/CRC
@@ -341,4 +356,4 @@ setting is a Kconfig option (see the table above).
 | `crc-hw.conf`, `crc-hw.overlay` | the opt-in CRC engine row |
 | `boards/*_rtss_he.overlay`, `.conf` | HE: link into ITCM; RAM console |
 | `boards/*_rtss_hp.overlay` | HP: link into ITCM for the `M55_HP` ATOC; board-default UART5 console |
-| `testcase.yaml` | build-only twister scenario for both board targets |
+| `testcase.yaml` | two build-only twister scenarios: the baseline for both board targets, and `crc_hw` for M55-HE |
