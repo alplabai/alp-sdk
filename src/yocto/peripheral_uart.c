@@ -35,8 +35,10 @@
  * poll()/read() loop (see alp_uart_read below), NOT termios VTIME --
  * VTIME is an inter-byte timer that only starts once the first byte
  * has arrived, so VMIN=1/VTIME=t combinations can block forever when
- * no byte ever shows up.  Writes are blocking but the kernel-side tty
- * layer never holds them indefinitely for a hardware UART.
+ * no byte ever shows up.  Writes are blocking and have no time limit:
+ * with flow control on, a peer that never lets us send makes write()
+ * wait for ever once the tty buffer is full.  alp_uart_write_timeout()
+ * is not implemented here yet (issue #3247).
  *
  * Compiled only on Linux hosts/targets.
  */
@@ -385,6 +387,29 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len)
 		} else {
 			written += (size_t)n;
 		}
+	}
+	alp_handle_op_leave(&port->active_ops);
+	return rc;
+}
+
+alp_status_t alp_uart_write_timeout(alp_uart_t    *port,
+                                    const uint8_t *data,
+                                    size_t         len,
+                                    size_t        *written,
+                                    uint32_t       timeout_ms)
+{
+	(void)timeout_ms;
+	if (written != NULL) {
+		*written = 0;
+	}
+	if (port == NULL || !alp_handle_op_enter(&port->lifecycle, &port->active_ops)) {
+		return ALP_ERR_NOT_READY;
+	}
+	alp_status_t rc = ALP_ERR_NOSUPPORT;
+	if (data == NULL && len > 0) {
+		rc = ALP_ERR_INVAL;
+	} else if (len == 0) {
+		rc = ALP_OK;
 	}
 	alp_handle_op_leave(&port->active_ops);
 	return rc;

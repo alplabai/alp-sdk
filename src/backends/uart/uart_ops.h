@@ -37,6 +37,9 @@ typedef struct alp_uart_backend_state {
      * backend's write path, consumed (read-and-clear) by the next read or
      * ring pop, which report it as ALP_ERR_IO.  Zephyr-only today. */
 	uint32_t line_err;
+	/* Set by alp_uart_close() so that a waiting write_timeout() returns; read
+     * it with an atomic load.  Never cleared before the slot is re-claimed. */
+	bool closing;
 } alp_uart_backend_state_t;
 
 struct alp_uart_ops {
@@ -49,6 +52,14 @@ struct alp_uart_ops {
 	                     size_t                    len,
 	                     uint32_t                  timeout_ms);
 	void (*close)(alp_uart_backend_state_t *state);
+	/* Optional: NULL makes alp_uart_write_timeout() return ALP_ERR_NOSUPPORT.
+	 * Set *written on every return, poll state->closing while waiting, and
+	 * never call uart_poll_out() or anything else that cannot stop. */
+	alp_status_t (*write_timeout)(alp_uart_backend_state_t *state,
+	                              const uint8_t            *data,
+	                              size_t                    len,
+	                              size_t                   *written,
+	                              uint32_t                  timeout_ms);
 };
 
 struct alp_uart {
@@ -62,6 +73,7 @@ struct alp_uart {
 	 * offsetof(..., in_use)) resets both on every fresh claim. */
 	uint8_t  lifecycle;
 	uint32_t active_ops;
+	bool     tx_timed_busy; /* one alp_uart_write_timeout() at a time */
 	bool     in_use;
 };
 

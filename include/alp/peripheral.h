@@ -977,12 +977,14 @@ typedef enum {
  * caught and turned into @ref ALP_ERR_NOSUPPORT; where it does not (no
  * @c config_get, or the CMSIS-Driver @c Control call itself refusing
  * the mode), @ref ALP_OK trusts the driver's own success return with
- * nothing further to check locally.  It does NOT cover the physical
- * wiring: on a board whose devicetree overlay/pinmux does not route
- * RTS/CTS to this UART node, @ref alp_uart_open can still return @ref
- * ALP_OK for @ref ALP_UART_FLOW_RTS_CTS with no flow control on the
- * line, because per-SoM RTS/CTS pad routing is not yet emitted (see
- * issue #1639's changelog).  This governs backends that drive an
+ * nothing further to check locally.  It does NOT cover the pads: @ref
+ * alp_uart_open can return @ref ALP_OK for @ref ALP_UART_FLOW_RTS_CTS
+ * although no pad carries RTS and CTS, and then flow control does not
+ * work on the line.  On E1M-AEN modules the generated board files route
+ * the two pads when the UART entry in @c board.yaml names them (@c
+ * rts_pad / @c cts_pad, see docs/board-config-emit.md); on every other
+ * module, and with a hand-written overlay, routing them is up to the
+ * board's devicetree.  This governs backends that drive an
  * actual line (Zephyr driver, Yocto tty, vendor CMSIS); it does not
  * extend to the test doubles under @c CONFIG_ALP_SDK_TESTING_UART or
  * @c CONFIG_ALP_SDK_UART_SW_FALLBACK, which are not real ports and
@@ -1042,12 +1044,34 @@ typedef struct {
  *
  * @return Open handle on success; NULL with @ref alp_last_error
  *         set to @ref ALP_ERR_INVAL / @ref ALP_ERR_NOT_READY /
- *         @ref ALP_ERR_NOSUPPORT.
+ *         @ref ALP_ERR_NOSUPPORT / @ref ALP_ERR_BUSY (Alif UARTs: the
+ *         UART was still sending or receiving, so the new settings were
+ *         not taken; try again).
+ *
+ * @note On the Alif UARTs, opening a port also empties its transmitter:
+ *       bytes accepted through an earlier or another handle but not yet
+ *       sent (up to 32) are lost.
  */
 alp_uart_t *alp_uart_open(const alp_uart_config_t *cfg);
 
 /**
+ * @brief UART class-scoped capability bits.
+ *
+ * Carried in `alp_capabilities_t.class_flags`, see @ref
+ * alp_uart_capabilities.  Only meaningful once `ALP_INSTANCE_CAP_REPORTED`
+ * is set in `flags` (<alp/cap_instance.h>).
+ *
+ * @par ABI status: [ABI-EXPERIMENTAL] -- v0.19 new.
+ */
+#define ALP_UART_CAP_WRITE_TIMEOUT (1u << 0) /**< @ref alp_uart_write_timeout works on this port. */
+
+/**
  * @brief Blocking UART write.
+ *
+ * @warning There is no time limit.  With flow control on, this call never
+ *          returns while the other side does not let us send, and on the
+ *          Alif UARTs it keeps interrupts locked while it waits.  Use @ref
+ *          alp_uart_write_timeout where the port supports it.
  *
  * @param[in] port  Handle from @ref alp_uart_open.
  * @param[in] data  Source bytes.
@@ -1058,6 +1082,69 @@ alp_uart_t *alp_uart_open(const alp_uart_config_t *cfg);
  *         ALP_ERR_IO / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);
+
+/**
+ * @brief UART write that stops at a deadline.
+ *
+ * Sleeps while the transmitter is full, so other threads run and interrupts
+ * stay on.  Supported on the Alif UARTs under Zephyr; check
+ * @ref ALP_UART_CAP_WRITE_TIMEOUT in @ref alp_uart_capabilities.
+ *
+ * After @ref ALP_ERR_TIMEOUT these rules hold:
+ *  - Exactly the first @p *written bytes were accepted, in order.  They are
+ *    sent as soon as the line allows it, unless the port is opened again
+ *    first: @ref alp_uart_open empties the transmitter, and up to 32
+ *    accepted bytes are lost.  Do not send them again; continue at
+ *    @c data @c + @c *written.
+ *  - @p data is no longer used, and the port stays usable for the next
+ *    timed write.
+ *  - Do not call @ref alp_uart_write while the line is still stuck: it hangs.
+ *
+ * A plain @ref alp_uart_write, or a @c printk to the same UART, right after
+ * this call first waits until the accepted bytes are sent: up to 32
+ * characters (2.8 ms at 115200 baud) with interrupts locked, also when the
+ * line is healthy and this call returned @ref ALP_OK.
+ *
+ * These rules hold for the UART only.  Do not expect them from a time limit
+ * on another bus.
+ *
+ * Throughput: the transmitter is refilled once per system tick, with at most
+ * one FIFO (32 bytes on the Alif UARTs).  If the line sends that in less time
+ * than the thread sleeps, the rate stays below the line rate.  This happens at
+ * high baud rates with a slow tick (@c CONFIG_SYS_CLOCK_TICKS_PER_SEC).
+ *
+ * Only one timed write runs per handle.  Bytes of a plain @ref alp_uart_write
+ * from another thread, or of any write from another handle on the same port,
+ * can end up between the bytes of this call.
+ *
+ * @par ABI status: [ABI-EXPERIMENTAL] -- v0.19 new.
+ *
+ * @param[in]  port        Handle from @ref alp_uart_open.
+ * @param[in]  data        Source bytes.
+ * @param[in]  len         Byte count.
+ * @param[out] written     Bytes accepted; valid on every return.  May be NULL.
+ * @param[in]  timeout_ms  Limit for the whole call.  0 = hand over what fits
+ *                         now and never wait; @c UINT32_MAX = wait for ever.
+ *                         The call never gives up early; it can end a few
+ *                         system ticks late.
+ *
+ * @return ALP_OK (all bytes accepted; the last ones may not be on the wire
+ *         yet.  Also for @p len 0 on a port without the capability, so an
+ *         empty write is no test for support) /
+ *         ALP_ERR_TIMEOUT (deadline passed, @p *written < @p len) /
+ *         ALP_ERR_NOT_READY (NULL or closed @p port, or closed during the
+ *         wait) /
+ *         ALP_ERR_BUSY (another timed write runs on this handle; 0 bytes) /
+ *         ALP_ERR_NOSUPPORT (this backend or port cannot stop at a deadline;
+ *         0 bytes) /
+ *         ALP_ERR_INVAL (@p data NULL with @p len > 0, or called from an
+ *         interrupt).
+ */
+alp_status_t alp_uart_write_timeout(alp_uart_t    *port,
+                                    const uint8_t *data,
+                                    size_t         len,
+                                    size_t        *written,
+                                    uint32_t       timeout_ms);
 
 /**
  * @brief Blocking UART read with millisecond timeout.
@@ -1126,6 +1213,14 @@ alp_status_t alp_uart_read(alp_uart_t *port, uint8_t *data, size_t len, uint32_t
  * is detached (RX IRQs disabled, pool slot released) before the port
  * handle itself is released -- callers do not need to detach manually
  * before closing.
+ *
+ * Waits for calls that are still running on the handle.  A waiting @ref
+ * alp_uart_write_timeout is ended early with @ref ALP_ERR_NOT_READY; a read
+ * runs to its own time limit and a plain @ref alp_uart_write to its end.
+ *
+ * Does not wait until accepted bytes are sent.  On the Alif UARTs they still
+ * go out after this call, but opening the port again loses those that are
+ * left (up to 32).
  *
  * @param[in] port  Handle from @ref alp_uart_open, or NULL.
  */

@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+
+	aliases {
+		alp-uart1 = &uart3; /* E1M UART1 */
+	};
+
+	/* The two states of the CTS pad, set by main.c. */
+	zephyr,user {
+		cts-block = <&cts_pull_up>;     /* CTS high: do not send */
+		cts-release = <&cts_pull_down>; /* CTS low: send */
+	};
+};
+
+/*
+ * SAFETY: only CTS gets a pad, as an input.  RTS must not: its pad P7_3 (E1M
+ * A19) is also CAN_STBY.  TX and RX need none, nothing is connected to them.
+ */
+&pinctrl {
+	cts_pull_up: cts_pull_up {
+		group0 {
+			pinmux = <PIN_P5_4__UART3_CTS_A>; /* E1M AB2, PDM_D1 */
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	cts_pull_down: cts_pull_down {
+		group0 {
+			pinmux = <PIN_P5_4__UART3_CTS_A>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+};
+
+&uart3 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+/*
+ * SAFETY: Linux on the A32 cores can use everything below, and a driver for an
+ * okay node sets up its pads and registers at boot.  UART5 is the console.
+ */
+&uart5 {
+	status = "disabled";
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&ethosu85 {
+	status = "disabled";
+};
+
+&som_power {
+	status = "disabled";
+};
+
+&lpgpio {
+	status = "disabled";
+};
+
+&gpio5 {
+	status = "disabled";
+};
+
+&gpio11 {
+	status = "disabled";
+};
