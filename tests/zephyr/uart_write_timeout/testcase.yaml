@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# alp_uart_write_timeout() (issue #3247): the FIFO push and the wait loop of
+# the Alif backend against a register model, and the dispatcher with close().
+# Lives under tests/zephyr/ (not tests/unit/) so the pr-twister gate runs it.
+# The board part is tests/zephyr/aen_uart_write_timeout.
+tests:
+  alp_sdk.uart.write_timeout:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+      - native_sim/native/64
+    tags:
+      - alp-sdk
+      - uart
+      - concurrency
