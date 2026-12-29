@@ -43,8 +43,8 @@
  *      (issue #2133 round 2/4d); acoustic capture at 48 kHz on mic ch0/ch1
  *      (PDM controller 0) is ALSO now verified, by a speaker-to-mic
  *      loopback (E1M-AEN803 serial 2026W36-0002, 2026-09-15 -- PROBE_LOOPBACK mode of
- *      examples/aen/aen-i2s-tas2563-probe on branch
- *      test/u46-i2s-tas2563-on-reworked-mux, issue #2143, not this
+ *      examples/aen/aen-i2s-tas2563-probe at tag
+ *      evidence/i2s-tas2563-probe, issue #2143, not this
  *      driver's own example) -- round 4d's believed "clap test" was NOT
  *      that evidence (nobody clapped during it), see divergence (11) in
  *      alif_pdm.c for the actual verification. The D2 pair (HW 4/5) is
