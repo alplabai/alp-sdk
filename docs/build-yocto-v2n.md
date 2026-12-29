@@ -232,6 +232,10 @@ ip link set can1 up
 ip -d link show can1                                   # clock, timing, state
 ```
 
+**Set both bitrates with `fd on`, also if you send only classic frames.** The driver
+refuses `fd off` (`RTNETLINK answers: Operation not supported`), and the port then
+does not come up because its data bitrate is missing.
+
 **Do not force the sample points.** With `sample-point 0.8` and
 `dsample-point 0.7`, a lone node went BUS-OFF on the first classic frame. With the
 values that the driver chooses, a classic frame did not cause this.
@@ -278,17 +282,28 @@ grep can-stby /sys/kernel/debug/gpio                   # "out lo" = transceivers
 
 #### What has been tested
 
-On an E1M-V2M103 on 2026-09-30, with a kernel that had the same pins and channels
-in a hand-written devicetree:
+On an E1M-V2M103 on 2026-12-29, with this devicetree and the kernel 6.1.141-cip43,
+after a warm reboot:
 
-- Both channels registered, with a CAN clock of 80 MHz.
-- A classic frame on a lone node ended in ERROR-PASSIVE with ACK errors only.
-  That is correct for a node without a partner.
-- **An FD frame with bit-rate switching (BRS) on a lone node went BUS-OFF.** The
-  cause is not known. A missing ACK alone does not explain it.
+- Both channels registered after 2.0 s, with a CAN clock of 80 MHz. `E1M_X_CAN0` was
+  `can1` and `E1M_X_CAN1` was `can0`.
+- P84 to P87 were at function 5, and `can-stby` was `out lo`.
+- A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
+  with ACK errors only and no BUS-OFF. That is correct for a node without a partner.
+- `restart-ms 100` and `tdc-mode manual` were accepted.
+- Wi-Fi, Bluetooth, Ethernet, the display and the DX-M1 worked as before.
 
-**No frame has been exchanged between two nodes yet**, so the bus wiring and FD
-with BRS are not proven. The devicetree of this release has not been booted.
+On 2026-09-30, with an earlier devicetree that had the same pins, **an FD frame with
+bit-rate switching (BRS) on a lone node went BUS-OFF.** The cause is not known. A
+missing ACK alone does not explain it.
+
+**Not proven yet:**
+
+- **No frame has been exchanged between two nodes**, so the bus wiring and FD with
+  BRS are open.
+- This devicetree has not been started from a cold power-on. The times in the
+  standby section are from the earlier one.
+- The devicetree of the V2N modules has not been booted.
 
 #### Two-node test
 
@@ -315,9 +330,9 @@ the interfaces the runner reports `SKIP` and exits 1. To read a failure:
   port.
 
 If only the data phase fails, you can try to set the delay compensation by hand on
-both ports and repeat the frames with `cansend` and `candump`. **This has not been
-checked on a board.** It works only if the CAN driver of this kernel supports
-`tdc-mode manual`, and it needs an `iproute2` with `tdc-mode`:
+both ports and repeat the frames with `cansend` and `candump`. The kernel
+6.1.141-cip43 accepts `tdc-mode manual`, but **no frame has been sent with it.** It
+needs an `iproute2` with `tdc-mode`:
 
 ```bash
 for i in can0 can1; do
@@ -328,7 +343,8 @@ done
 ```
 
 `tdco` is the data sample point in clock periods (75 % of 40). Try `tdcv` 8, 12,
-16 and 20.
+16 and 20. `tdc-mode auto` is refused afterwards; set the bitrates again without
+`tdc-mode` to go back to the automatic setting.
 
 ### Hand-building the kernel (outside bitbake)
 
