@@ -119,7 +119,7 @@ clock survives the driver swap.
 ## Not modelled (open, see the CSI TODO in `e1m-x-evk.dtsi`)
 
 - CAM0 enable / reset (E1M IO18 / IO20): see
-  [CAM0 enable and reset](#cam0-enable-and-reset-3249).
+  "CAM0 enable and reset" in this guide.
 - The GD32-owned camera LDOs: Linux does not sequence sensor power. The mux
   select (IO16) is a GD32 bridge line and is hogged by the fragment.
 - CAM1: its control bus (E1M-X I2C3) terminates on the GD32 bridge; Linux
@@ -245,7 +245,7 @@ Carrier facts the fragment encodes:
   `0x70` -- change `i2c_addr_7bit` in the module YAML and regenerate if
   `i2cdetect` shows that.
 - Camera enable (J5 pin 11, E1M IO18): not modelled, because Linux cannot
-  drive IO18 (see [CAM0 enable and reset](#cam0-enable-and-reset-3249)); the
+  drive IO18 (see "CAM0 enable and reset" in this guide); the
   carrier pull-down leaves the FET off.
 - Power: J5 3V3 is always on. Clock: the module's own 24 MHz oscillator,
   represented by a `fixed-clock`.
