@@ -671,6 +671,7 @@ def test_erase_storage_flowd_dry_run_env_behaves_like_the_dry_run_flag(tmp_path:
     ctx = _setup(tmp_path)
     res = _run(ctx, ES, [], extra_env={"FLOWD_DRY_RUN": "1"})
     out = res.stdout + res.stderr
+    assert "does not check whether a Linux image reaches into this window" in out, out
     assert res.returncode == 0, out
     assert "DRY RUN" in out, out
     log = _sessions_log(ctx)

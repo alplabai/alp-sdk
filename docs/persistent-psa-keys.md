@@ -59,7 +59,7 @@ Who else can be there:
 | Linux images from before #3275 | flash window from `0x80380000` to `0x80579fff` | **yes, if the root file system is large enough.** Found on one module |
 | Your own Linux image | see your image list | check |
 | Boot package | ends at `0x8057ffff` and grows downwards. 32 KiB are reserved, but one module had it from `0x8056a3c0` | check |
-| `examples/aen/aen-mram-flash-validate` | erases and writes the first 1 KiB | yes |
+| `examples/aen/aen-mram-flash-validate` | erases and writes the first 1 KiB, if it is erased | yes, in a partition that is still empty |
 
 Check all three before the first start:
 
