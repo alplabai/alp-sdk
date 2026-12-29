@@ -57,7 +57,7 @@ A power cycle after the run puts all of them back.
 | I2C read with length 0 | `ALP_ERR_NOSUPPORT` in less than 50 us, guard bytes stay 0xA5 | `ALP_OK`, the middle guard byte is overwritten |
 | I2C write with length 0 | `ALP_ERR_NOSUPPORT`, the pointer has not moved | `ALP_OK`, the read returns the temperature |
 | I2C write_read with one empty half | the other half works alone, guard bytes stay | the guard byte is overwritten, and a stray pointer byte is sent |
-| I2C calls with NULL and length 0 | `ALP_ERR_NOSUPPORT` at once, the bus still works | `ALP_ERR_TIMEOUT` after 500 ms for each message |
+| I2C calls with NULL and length 0 | `ALP_ERR_NOSUPPORT` at once, the bus still works | probably `ALP_ERR_TIMEOUT` after 500 ms for each message |
 | two threads on SPI0 | no failed transfer, no wrong data, at least 100 short transfers began during a long one | the long transfer stalls for some seconds and ends with rc -116 (`-ETIMEDOUT`) |
 
 If the loopback does not work with one thread, or the threads did not meet often enough, the SPI case is
