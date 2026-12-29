@@ -37,6 +37,9 @@ notes: |
   (Y8) and RAW10 (Y10) only; a colour module streams RAW8/10/12 (Bayer).
   X-EVK CAM0 carries 2 lanes, so only the 2-lane modules have a fragment.
 
+  The Linux driver uses no enable or reset GPIO: it resets the sensor through
+  the module controller over I2C.
+
   BENCH-UNVERIFIED: no IMX568 module has been run on this SoC.
 
 bus:              i2c

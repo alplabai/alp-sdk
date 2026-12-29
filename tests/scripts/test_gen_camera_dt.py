@@ -388,3 +388,46 @@ def test_only_linux_connectors_get_fragments(tree, want):
     _edit(tree, "metadata/boards/e1m-x-evk.yaml", lambda s: s.replace("    linux:         true", "    linux:         false", 1))
     got = g.generate(tree)
     assert [k for k in got if k.endswith(".dtsi")] == []
+
+
+VC_CFG = f"{OUT}/camera-vc_mipi.cfg"
+P0038 = "0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch"
+
+
+def test_opt_in_driver_stays_out_of_the_common_config(want):
+    """#3118: the vc_mipi driver is in the kernel only when one of its modules is selected."""
+    assert "VC_MIPI" not in want[CFG]
+    assert want[VC_CFG].endswith("CONFIG_VIDEO_VC_MIPI=y\n")
+    for m in ("vc_mipi_imx568", "vc_mipi_imx568c"):
+        t = want[f"{OUT}/e1m-x-evk-cam0-{m}.dtsi"]
+        assert 'compatible = "vc,vc_mipi";' in t and "BENCH-UNVERIFIED" in t
+        assert "reset-gpios" not in t
+
+
+def test_opt_in_config_needs_its_patch_and_an_orphan_is_reported(tree):
+    (tree / OUT / P0038).unlink()
+    want = g.generate(tree)
+    assert VC_CFG not in want
+    assert any(m.startswith(VC_CFG) and m.endswith("delete it") for m in g.stale_files(tree, want))
+
+
+def test_bbappend_adds_the_opt_in_patch_and_config_only_for_its_modules():
+    text = (REPO / OUT).with_name("linux-renesas_%.bbappend").read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if f"file://{P0038}" in ln or "file://camera-vc_mipi.cfg" in ln]
+    assert len(lines) == 1 and lines[0].startswith("SRC_URI:append = ")
+    expr = lines[0].split("${@", 1)[1].rsplit("}", 1)[0]
+    mods = {p.stem for p in (REPO / "metadata/camera_modules").glob("*.yaml")}
+    vc = {i for i, m in g.Ctx(REPO).modules.items() if m["chip"] == "imx568"}
+    assert len(vc) == 2
+
+    class D:
+        def __init__(self, sel):
+            self.sel = sel
+
+        def getVar(self, name):
+            assert name == "ALP_CAMERA_CAM0"
+            return self.sel
+
+    for sel in {"", None} | mods:
+        got = eval(expr, {"d": D(sel)})
+        assert got == (f" file://{P0038} file://camera-vc_mipi.cfg" if sel in vc else ""), sel

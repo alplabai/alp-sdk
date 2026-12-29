@@ -94,7 +94,6 @@ SRC_URI:append = " \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
     file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
-    file://0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \
@@ -179,12 +178,6 @@ python () {
 # pixel rate from lanes and bit depth; on 2 lanes only the binned mode is
 # offered (the 12-bit full frame cannot fit the link at the default HMAX).
 # 4-lane behaviour is unchanged.
-#
-# 0038 (Vision Components MIPI modules, IMX568): the 6.1 tree has no driver for
-# the VC camera modules.  The patch adds the vendor's GPL-2.0 vc_mipi driver
-# (drivers/media/i2c/vc_mipi, CONFIG_VIDEO_VC_MIPI), imported from the NXP flavour
-# that targets 6.1, with a V4L2_CID_PIXEL_RATE control so rzg2l-csi2 can derive the
-# D-PHY rate.  A new driver: nothing else changes, so unconditional.
 #
 # 0030 (OV9282 v6.6 modes, #2618): replaces the 6.1 ov9282.c with the v6.6
 # one: 1280x800 and 640x400 modes next to the default 1280x720, Y8_1X8 next
@@ -508,7 +501,9 @@ SRC_URI:append = "${@' file://usb-gadget.cfg' if d.getVar('ALP_ENABLE_USB_GADGET
 # Cameras (#2633).  camera-sensors.cfg is GENERATED (scripts/gen_camera_dt.py)
 # from the camera metadata: the CSI-2 receiver + capture unit and every camera
 # module's sensor driver, built in (=y, the images install no kernel-modules)
-# on every V2N/V2M machine, so a camera works once its DT is selected.
+# on every V2N/V2M machine, so a camera works once its DT is selected.  A driver
+# marked `opt_in` in metadata/os/linux-kernel-drivers.yaml is the exception: see
+# the Vision Components block below.
 SRC_URI:append = " file://camera-sensors.cfg"
 
 # Selecting a camera is one variable.  ALP_CAMERA_CAM0 = "<module_id>" (a file
@@ -536,3 +531,11 @@ python () {
                  % (sel, ', '.join(have)))
 }
 SRC_URI += "${@' file://e1m-x-evk-cam0-' + d.getVar('ALP_CAMERA_CAM0') + '.dtsi' if d.getVar('ALP_CAMERA_CAM0') else ''}"
+
+# 0038 (Vision Components IMX568 modules, #3118), OPT-IN, BENCH-UNVERIFIED: the
+# vendor's GPL-2.0 vc_mipi driver (drivers/media/i2c/vc_mipi, not in the 6.1
+# tree), imported from the NXP flavour, plus a V4L2_CID_PIXEL_RATE control from
+# which rzg2l-csi2 derives the D-PHY rate.  Patch and config are added only when
+# ALP_CAMERA_CAM0 selects one of its modules; every other kernel is unchanged.
+# :append, not +=: += would apply 0038 before the 0028..0030 sensor patches.
+SRC_URI:append = "${@' file://0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch file://camera-vc_mipi.cfg' if d.getVar('ALP_CAMERA_CAM0') in ('vc_mipi_imx568', 'vc_mipi_imx568c') else ''}"

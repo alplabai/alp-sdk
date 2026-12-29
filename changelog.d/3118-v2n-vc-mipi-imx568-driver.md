@@ -1,3 +1,7 @@
-### Added — V2N Linux driver and camera module entries for the Vision Components IMX568
+### Added — V2N/V2M: opt-in Linux support for the Vision Components IMX568 camera modules, BENCH-UNVERIFIED (#3118)
 
-**`ALP_CAMERA_CAM0 = "vc_mipi_imx568"` (mono) or `"vc_mipi_imx568c"` (colour) now selects a generated CAM0 devicetree fragment backed by a new `vc_mipi` kernel driver.** Kernel patch `0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch` carries the Vision Components GPL-2.0 module driver (NXP flavour, adapted to 6.1) with a `V4L2_CID_PIXEL_RATE` control so `rzg2l-csi2` can derive its D-PHY rate; `CONFIG_VIDEO_VC_MIPI=y` is added through `camera-sensors.cfg`. Mono/colour, lane rate and the RAW8/10/12 mode table are read from the module at probe, so both ids share one DT node. Only the 2-lane fragments exist (X-EVK CAM0 carries 2 lanes), a mono module cannot stream `Y12` (no receiver entry), and nothing has run on a module yet: see `docs/v2n-camera-csi.md`.
+**`ALP_CAMERA_CAM0 = "vc_mipi_imx568"` (mono) or `"vc_mipi_imx568c"` (colour) now builds a CAM0 devicetree and the `vc_mipi` kernel driver for these modules.** No module was available, so this has only been compiled: it has never found a camera or captured a frame.
+
+- **Other builds do not change.** Kernel patch `0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch` and `camera-vc_mipi.cfg` are added only when one of the two modules is selected.
+- **The driver is the Vision Components GPL-2.0 driver** (NXP version, adapted to Linux 6.1), with a `V4L2_CID_PIXEL_RATE` control that the RZ/V2N CSI-2 receiver needs.
+- **Limits:** 2 lanes only on the X-EVK CAM0 connector, and a mono module cannot stream 12-bit. Linux cannot switch the module off or reset it with a pin. See "Vision Components IMX568" in `docs/v2n-camera-csi.md`.

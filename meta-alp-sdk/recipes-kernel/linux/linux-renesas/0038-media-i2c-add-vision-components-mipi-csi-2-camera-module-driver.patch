@@ -11,8 +11,9 @@ shutter). The module controller (I2C 0x10, found next to the sensor
 node at 0x1a) is read at probe time: sensor type, mono/colour, lane
 rates and the mode table come from the module, not from DT.
 
-Imported from the vendor sources, licence and authorship unchanged
-(SPDX GPL-2.0-only, MODULE_LICENSE "GPL v2"):
+Imported from the vendor sources, licence and MODULE_AUTHOR unchanged.
+Upstream declares the licence only as MODULE_LICENSE("GPL v2"); the
+SPDX GPL-2.0-only lines say the same and were added here:
   github.com/VC-MIPI-modules/vc_mipi_nxp   cf45bf1d4fa1 (v0.6.0)
   github.com/VC-MIPI-modules/vc_mipi_core  nxp/develop b63cdec6bff0
 The NXP flavour is the one that already targets 6.1 kernels. IMX568
@@ -27,6 +28,9 @@ Local changes against the vendor sources:
   pixel). rzg2l-csi2 derives its D-PHY rate from this control only
   (rzg2l_csi2_calc_mbps); the vendor driver only exposes LINK_FREQ.
 - vc_sd_enum_mbus_code() left device->mutex held on its error path.
+- SPDX line and import note at the top of each file.
+
+Compile-tested only: no VC module has been run with this driver on RZ/V2N.
 
 Limits on this SoC: the receiver has no Y12 entry, so a monochrome
 module can stream RAW8/RAW10 only (Y8/Y10 via patch 0016).
