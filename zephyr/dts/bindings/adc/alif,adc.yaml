@@ -199,7 +199,9 @@ properties:
 
   adc_channel_scan:
     type: string
-    description: select for scanning single channel or multiple channel
+    description: |
+      select for scanning single channel or multiple channel.  With
+      SINGLE_CHANNEL_SCAN a read of more than one input fails with -ENOTSUP.
     required: true
     enum:
       -  "MULTIPLE_CHANNEL_SCAN"

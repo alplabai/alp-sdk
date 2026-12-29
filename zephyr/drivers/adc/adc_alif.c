@@ -50,7 +50,8 @@
  * adc_start_read() selects the start input for each read (issue #3247).  The
  * fork sets it in adc_channel_setup() only, so with two inputs of one ADC set
  * up, reads of the first one failed.  A read of an input that the ADC does not
- * have is refused.
+ * have is refused, and so is one of several inputs on a SINGLE_CHANNEL_SCAN
+ * node.
  *
  * adc_alif_channel_setup() takes the context lock, and adc_shared_lock guards
  * the registers that all ADC blocks share (issue #3247).  The fork has neither.
@@ -1058,6 +1059,11 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	if (sequence->channels == 0U || (sequence->channels & ~inputs) != 0U) {
 		LOG_ERR("no input selected, or one that does not exist");
 		return -EINVAL;
+	}
+
+	if (config->scan_mode == ADC_SCAN_MODE_SINGLE_CH && !IS_POWER_OF_TWO(sequence->channels)) {
+		LOG_ERR("SINGLE_CHANNEL_SCAN converts one input per read");
+		return -ENOTSUP;
 	}
 
 	adc_alif_settle(dev);

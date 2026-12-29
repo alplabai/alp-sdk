@@ -760,4 +760,16 @@ ZTEST(adc_alif_limit, test_scan_order_after_another_read)
 	zassert_equal(buf[2], sample_of(&models[1], 5));
 }
 
+ZTEST(adc_alif_limit, test_several_inputs_on_a_single_scan_node)
+{
+	uint32_t buf[2] = { GUARD, GUARD };
+	uint32_t starts = models[0].starts;
+	int64_t  start  = k_uptime_ticks();
+
+	zassert_equal(read_inputs(ADC12, BIT(0) | BIT(6), buf, 2), -ENOTSUP);
+	zassert_true(elapsed_us(start) < 1000U);
+	zassert_equal(models[0].starts, starts, "nothing may start");
+	zassert_equal(buf[0], GUARD);
+}
+
 ZTEST_SUITE(adc_alif_limit, NULL, NULL, before, NULL, NULL);
