@@ -290,8 +290,11 @@ after a warm reboot:
 - P84 to P87 were at function 5, and `can-stby` was `out lo`.
 - A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
   with ACK errors only and no BUS-OFF. That is correct for a node without a partner.
-- `restart-ms 100` and `tdc-mode manual` were accepted.
-- Wi-Fi, Bluetooth, Ethernet, the display and the DX-M1 worked as before.
+- `restart-ms 100` and `tdc-mode manual` were accepted with the interface down. No
+  restart after a BUS-OFF was seen, because no port went BUS-OFF.
+- Wi-Fi, Bluetooth, Ethernet and the DX-M1 were detected in the same state as with
+  the old devicetree, and an application drew on the display. Wi-Fi and Bluetooth
+  traffic was not tested.
 
 On 2026-09-30, with an earlier devicetree that had the same pins, **an FD frame with
 bit-rate switching (BRS) on a lone node went BUS-OFF.** The cause is not known. A
@@ -301,8 +304,8 @@ missing ACK alone does not explain it.
 
 - **No frame has been exchanged between two nodes**, so the bus wiring and FD with
   BRS are open.
-- This devicetree has not been started from a cold power-on. The times in the
-  standby section are from the earlier one.
+- This devicetree has not been started from a cold power-on, and the wait loop above
+  has not been run. The times in the standby section are from the earlier one.
 - The devicetree of the V2N modules has not been booted.
 
 #### Two-node test
@@ -321,9 +324,10 @@ the interfaces the runner reports `SKIP` and exits 1. To read a failure:
 
 - **Classic frames arrive, FD or FD+BRS frames do not, or a port goes BUS-OFF:**
   the data phase. The partner sends an ACK here, so these are real bit errors.
-  If the driver supports it, `ip -d link show` prints `tdcv`, the measured
-  transceiver delay. 0 or nearly one bit (40 clocks at 80 MHz and 2 Mbit/s) then
-  points to a wrong measurement. This has not been checked on a board.
+  `ip -d link show` prints `tdcv`, the measured transceiver delay. It means something
+  only after an FD+BRS frame; before that it is 0. After such a frame, 0 or nearly one
+  bit (40 clocks at 80 MHz and 2 Mbit/s) points to a wrong measurement. This has not
+  been checked with FD+BRS frames on a board.
 - **Nothing arrives in either direction:** the cable, the termination or the
   standby line.
 - **Frames arrive in one direction only:** the transceiver or the wiring of one
