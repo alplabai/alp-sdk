@@ -13,9 +13,10 @@ Values are facts read from the manual, not a substitute for it.
 `scripts/gen_soc_peripheral_instances.py` from Zephyr's
 `r9a09g056.dtsi`, and its schema forbids hand edits.  That DTSI has no
 CAN-FD node, so the generator cannot project one and a hand-added entry
-would be rejected by `--check`.  Its `irq` field is a Zephyr IRQ number,
-which for CAN-FD is only known after the SEL-slot allocation below.
-The facts therefore live here until a DT node exists.
+would be rejected by `--check`.
+The facts therefore live here until a DT node exists.  Only the reserved
+CM33 interrupt slots are metadata already, in the SoM file
+`metadata/e1m_modules/v2n/core-ownership.yaml` (see Interrupts).
 
 ## Controller
 
@@ -73,14 +74,33 @@ Event numbers (Table 4.6-23, "List of Input Events", CANFD rows):
 For channels 2 and 3 that is `SEL356/357` (error), `SEL362/363`
 (common RX / TXQ), `SEL370/371` (TX), plus the two global lines
 `SEL366` and `SEL367`: eight events, i.e. eight of the 127 CM33 slots.
-The 20 numbers agree with the `IRQSELn_Type` range 354..373 in
-hal_renesas `bsp_irq_id.h`.  The rows were read from a text extraction of
-the manual's table; confirm the cherr/comfrx order against the PDF before
-committing DT `interrupts` cells.
+The 20 names and numbers agree with the `IRQSELn_Type` entries 354..373
+in hal_renesas `bsp_irq_id.h`.  The rows were read from a text extraction
+of the manual's table; confirm them against the PDF before committing DT
+`interrupts` cells.
 
-Which CM33 slots CAN-FD claims is still a project decision (see below):
-`adc0` (403) and `gpt0` (406..408) already sit in this range in
-`r9a09g056.dtsi`.  There are also 14 DMA-request events
+These CM33 slots are reserved for the eight events (maintainer decision
+2026-10-05), in `m33_irqsel` of
+`metadata/e1m_modules/v2n/core-ownership.yaml`:
+
+| CM33 SPI | `SEL` event | Event | E1M instance |
+|---|---|---|---|
+| 454 | 356 | `can_cherr_int_2` | `e1m_can1` |
+| 455 | 357 | `can_cherr_int_3` | `e1m_can0` |
+| 456 | 362 | `can_comfrx_int_2` | `e1m_can1` |
+| 457 | 363 | `can_comfrx_int_3` | `e1m_can0` |
+| 458 | 366 | `can_glerr_int` | both |
+| 459 | 367 | `can_rxf_int` | both |
+| 460 | 370 | `can_tx_int_2` | `e1m_can1` |
+| 461 | 371 | `can_tx_int_3` | `e1m_can0` |
+
+Zephyr v4.4.1's `r9a09g056.dtsi` uses the slots 353..453, so the block
+starts at 454.  `scripts/validate_metadata.py` rejects a reservation that
+is out of range, doubled, or on a slot the SoC devicetree uses.  Compare
+the block with the new DTSI when the Zephyr pin moves.  Nothing uses these
+slots yet: there is no DT node and no driver.
+
+There are also 14 DMA-request events
 (`can_rf_dmareq_0..7`, `can_cf_dmareq_0..5`) that need no SPI slot.
 
 ## Clocks, reset, bus
@@ -104,10 +124,12 @@ CAN-FD is off after reset: `CPG_CLKON_9` initial `0x00000000`, `CPG_RST_10` init
 2. **No DT node.**  `r9a09g056.dtsi` has no CAN-FD node; only RZ/G3S
    (`r9a08g045.dtsi`) instantiates the binding, and its numbers
    (`canfd-global@400c0000`, IRQ 373/374, 375..380) are for the wrong part.
-3. **No SEL-slot allocation** for the eight events above.
-4. **Core ownership.**  CANFD2/3 must belong to one core per image; the
-   A55 already claims P84-P87 (`metadata/e1m_modules/v2n/core-ownership.yaml`).
 
-Register base, events, clock, reset, bus stop and PFC data are all
-known from the manual; what remains is code (item 1) and two decisions
-(items 3 and 4).
+Core ownership is decided (maintainer, 2026-10-05): each CAN-FD channel is
+assignable per project and defaults to the A55 (`e1m_can0` and `e1m_can1`
+in `metadata/e1m_modules/v2n/core-ownership.yaml`).  Both list only `a55`
+as a candidate until a CM33 driver exists, so `m33` is refused today.
+
+Register base, events, interrupt slots, clock, reset, bus stop and PFC data
+are all known; what remains is code.  The CM33 driver and its DT node come
+when the first project needs them.

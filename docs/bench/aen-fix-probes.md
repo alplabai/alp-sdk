@@ -3,7 +3,7 @@
 The program in `tests/zephyr/aen_fix_probes` checks three fixes on a real E1M-AEN module
 (alp-sdk#3254). Their unit tests use fake devices.
 
-**State: built, not run on a board yet.**
+**State: passed on a board, 2 of 2 runs (2026-12-29).** The result is at the end of this page.
 
 | Issue | What the program does | Expected |
 |---|---|---|
@@ -12,7 +12,8 @@ The program in `tests/zephyr/aen_fix_probes` checks three fixes on a real E1M-AE
 | #1619 | opens I2S for TX and writes three blocks at once, then exactly one | `ALP_ERR_OUT_OF_RANGE`, then `ALP_OK`; the memory after the block pool is unchanged |
 
 Target: E1M-AEN803 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM, data in DTCM).
-It does not write MRAM or SRAM0, and it does not use the UART. Linux can stay on.
+It does not write MRAM or SRAM0, and it does not use the UART. It is made so that Linux can stay
+on, but that is not tested: Linux was halted for the runs.
 
 **What it does not show.**
 
@@ -39,7 +40,8 @@ The program drives no pad.
   mikroBUS `INT`). They stay inputs. The edge comes from changing the pad's own pull from up to
   down. The program prints `SKIP` if a pad is an output or has another function, if somebody uses
   interrupts of port 13, or if a pad does not follow its pull. It writes the old pad settings back
-  at the end.
+  at the end. The program cannot detect that Linux reads these pads as plain inputs, so check that
+  no Linux driver uses them before a run with Linux on.
 
 - **Start-up.** The SDK's SoM power layer (it sets pads at boot), boot banner, hardware-info reader
   and console are off, and the UART driver is not built. Port 13 and I2S3 start from the program,
@@ -47,7 +49,8 @@ The program drives no pad.
   for this board does.
 
 Take shields and click boards off the Arduino and mikroBUS headers, and leave P13_4 and P13_5
-unconnected. That these pads follow their pull on an EVK is an assumption; only the run shows it.
+unconnected. Both pads followed their pull in the runs below. That shows that nothing held them
+strongly. It does not show that nothing is connected.
 
 ## Build
 
@@ -85,3 +88,27 @@ the whole output.
 
 After the run gpio13 has all its interrupts masked and the clock of I2S3 is on. A power cycle
 restores both.
+
+## Result
+
+2026-12-29, E1M-AEN803, M55-HE, program in RAM, commit `70ac8a697`. Linux had booted and was
+halted. The image was built with Twister, not with the `tan build` command above, with
+`CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`. It was loaded with `tan flash --ram`.
+
+Both runs, with a power cycle between them, ended with:
+
+```text
+RESULT #1637 PASS, #1618 PASS, #1619 PASS
+```
+
+No line was `FAIL` or `SKIP`.
+
+- **#1637.** `flags` 0 opened three times. Each time the watchdog counted, was fed, and was off
+  after disable and close (CTRL 00000000, value standing still). Both pause options gave
+  `ALP_ERR_NOSUPPORT` and left no watchdog running. No deadline was missed.
+- **#1618.** P13_5 and P13_4 read 1 with pull-up and 0 with pull-down. Each gave exactly 1 call,
+  with its own handle and user pointer.
+- **#1619.** 3 blocks gave `ALP_ERR_OUT_OF_RANGE`, exactly 1 block gave `ALP_OK`, and the memory
+  after the pool was intact. No I2S clock or sound.
+
+Not tested: M55-HP, a run with Linux on.

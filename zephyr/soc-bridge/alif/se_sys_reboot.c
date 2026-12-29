@@ -8,8 +8,9 @@
  * Alif Ensemble: sys_reboot() restarts the whole chip through the Secure
  * Enclave (SE), alp-sdk#3273. The request itself is in se_soc_reset.c.
  *
- * Not tested on a board yet. tests/zephyr/aen_se_soc_reset (mode R6) is the
- * board program.
+ * Tested on both M55 cores of an E1M-AEN803 with the program in RAM: 46 of 46
+ * restarts worked (tests/zephyr/aen_se_soc_reset, mode R6). Not tested: a program
+ * in MRAM and other modules. docs/aen-se-services.md has the results.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -24,6 +25,7 @@
 
 #include <cmsis_core.h>
 
+#include "reset_mark.h"
 #include "se_soc_reset.h"
 
 /* What an attempt counts for if the cycle counter stands still. */
@@ -76,6 +78,7 @@ void sys_arch_reboot(int type)
 	ARG_UNUSED(type);
 
 	stop_watchdog();
+	alp_reset_mark_set(ALP_RESET_MARK_SOFTWARE);
 	last = cycles_now();
 
 	for (;;) {
