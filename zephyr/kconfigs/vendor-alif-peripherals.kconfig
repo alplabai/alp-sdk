@@ -1698,10 +1698,11 @@ config VIDEO_JPEG_HANTRO_VC9000E
 # driver -- so this fork copy is the only Zephyr can_* device for the part.  The
 # portable <alp/can.h> backend (src/backends/can/zephyr_drv.c) binds it via the
 # alp_can0 alias.  ADR 0017 Tier-2 (fork-driver copy): INTERIM, retires onto the
-# opt-in sdk-alif fork once bench-verified.  BENCH-UNVERIFIED.
+# opt-in sdk-alif fork once verified on a live bus.  Internal loopback benched
+# on E1M-AEN803 M55-HE (#2592), live bus not.
 # ---------------------------------------------------------------------------
 config CAN_ALIF_CAST
-	bool "Alif Ensemble CAN-FD controller (CAST IP, ADR 0017 Tier-2 INTERIM, BENCH-UNVERIFIED)"
+	bool "Alif Ensemble CAN-FD controller (CAST IP, ADR 0017 Tier-2 INTERIM, internal loopback benched, live bus not)"
 	default y
 	depends on CAN
 	depends on DT_HAS_CAST_CAN_ENABLED
