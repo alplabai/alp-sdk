@@ -234,7 +234,10 @@ def test_som_camera_routes(sku):
     routes = {r["e1m"]: r for r in som["pad_routes"]}
     assert routes["E1M_X_I2C2"]["dispatch_pin"] == "RIIC2"
     assert routes["E1M_X_CSI0"]["dispatch_pin"] == "CSI0"
-    assert routes["E1M_X_GPIO_IO18"]["dispatch"] == "TBD"
+    # V2M: DX-M1 boot straps; V2N: not confirmed yet (#3249)
+    want = "unrouted" if sku.startswith("E1M-V2M") else "TBD"
+    for pad in ("E1M_X_GPIO_IO18", "E1M_X_GPIO_IO20"):
+        assert routes[pad]["dispatch"] == want
 
 
 def test_soc_linux_dt():

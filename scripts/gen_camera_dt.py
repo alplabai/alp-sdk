@@ -42,8 +42,9 @@ Inputs (nothing is restated here; every value is read):
   <linux-renesas>/e1m-v2n-som.dtsi    the GD32 bridge `gpio-line-names`, which
                                       is where a bridge pad's line number lives
 
-A route the metadata records as `TBD` is left out of the fragment with a
-comment saying so; a route kind this generator cannot express is an error.
+A route the metadata records as `TBD` or `unrouted` gives Linux no line to
+drive: it is left out of the fragment with a comment naming the SKUs (these two
+may differ between SKUs).  A route kind this generator cannot express is an error.
 A module that routes more lanes than the connector carries has no fragment, and
 neither has a (module, lane count) no available driver can serve; a sensor
 driver that is neither native nor patched in gets no kernel config line.
@@ -75,6 +76,8 @@ SPDX = "// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)"
 # No metadata field for the camera control bus speed; every sensor in
 # metadata/chips/ runs the standard 400 kHz CCI/SCCB rate.
 I2C_HZ = 400000
+# Merged route kind of a pad that is `TBD` or `unrouted` on every SKU.
+NO_LINE = "no-line"
 
 
 class GenError(Exception):
@@ -100,19 +103,37 @@ def _json(path: Path) -> dict:
     return _load(path, json.loads)
 
 
+def _sku_list(skus: list[str]) -> str:
+    """["E1M-V2M101", "E1M-V2M102", "E1M-V2N101"] -> "E1M-V2M101/102, E1M-V2N101"."""
+    fam: dict[str, list[str]] = {}
+    for s in skus:
+        fam.setdefault(s[:-3], []).append(s[-3:])
+    return ", ".join(f"{k}{'/'.join(v)}" for k, v in fam.items())
+
+
 def _pad_routes(root: Path) -> dict[str, dict]:
-    """{e1m pad: route} shared by every V2N/V2M SKU; error if two disagree."""
+    """{e1m pad: route} shared by every V2N/V2M SKU; error if two disagree.
+
+    `TBD` and `unrouted` both mean "no line for Linux" and merge into
+    {"dispatch": NO_LINE, "why": ...}: the fragment is the same for either."""
     merged: dict[str, tuple[dict, str]] = {}
+    no_line: dict[str, dict[str, list[str]]] = {}
     for p in sorted((root / "metadata/e1m_modules").glob("E1M-V2[NM]*.yaml")):
         doc = _yaml(p)
         if doc.get("silicon") != SILICON:
             continue
         for r in doc.get("pad_routes") or []:
             key = {k: r[k] for k in ("dispatch", "dispatch_pin") if k in r}
+            if r["dispatch"] in ("TBD", "unrouted"):
+                key = {"dispatch": NO_LINE}
+                no_line.setdefault(r["e1m"], {}).setdefault(r["dispatch"], []).append(p.stem)
             old = merged.setdefault(r["e1m"], (key, p.stem))
             if old[0] != key:
                 raise GenError(f"{r['e1m']}: pad_routes disagree between {old[1]} {old[0]} and "
                                f"{p.stem} {key}; one fragment serves every V2N/V2M SKU")
+    for e1m, kinds in no_line.items():
+        merged[e1m][0]["why"] = "SoM route " + "; ".join(
+            f"{kind} on {_sku_list(skus)}" for kind, skus in kinds.items())
     return {k: v[0] for k, v in merged.items()}
 
 
@@ -223,9 +244,11 @@ def _gpio(ctx: Ctx, board: dict, macro: str, what: str) -> dict:
         if pad not in ctx.lines:
             raise GenError(f"{what}: {pad} is not a gpio-line-name of {SOM_DTSI.name}")
         out["line"], out["gd32_pin"] = ctx.lines[pad], r.get("dispatch_pin")
-    elif r.get("dispatch") != "TBD":
+    elif r.get("dispatch") == NO_LINE:
+        out["why"] = r["why"]
+    else:
         raise GenError(f"{what}: {ent['e1m']} dispatch {r.get('dispatch')!r} is not supported "
-                       "(only gd32_bridge, or TBD which is left out)")
+                       "(only gd32_bridge, or TBD / unrouted which are left out)")
     return out
 
 
@@ -262,8 +285,8 @@ def render_fragment(ctx: Ctx, board_name: str, board: dict, conn: str, mod: dict
     hogs, not_modelled = [], []
     for sel in c.get("select") or []:
         g = _gpio(ctx, board, sel["gpio"], what)
-        if g["dispatch"] == "TBD":
-            not_modelled.append(f"{g['macro']} ({g['e1m']}): SoM route is TBD; the mux select is left to the carrier default")
+        if g["dispatch"] == NO_LINE:
+            not_modelled += [f"{g['macro']} ({g['e1m']}): the mux select is left to the carrier default", g["why"]]
         else:
             hogs.append((g, "output-high" if sel["value"] else "output-low",
                          f" * {g['macro']} = E1M {g['e1m'].rsplit('_', 1)[1]} = GD32 {g['gd32_pin']}, bridge line {g['line']}"))
@@ -271,8 +294,8 @@ def render_fragment(ctx: Ctx, board_name: str, board: dict, conn: str, mod: dict
     for role in ("enable", "reset"):
         if c.get(role):
             g = _gpio(ctx, board, c[role], what)
-            if g["dispatch"] == "TBD":
-                not_modelled.append(f"{g['macro']} ({g['e1m']}): SoM route is TBD; the camera {role} is not driven from Linux")
+            if g["dispatch"] == NO_LINE:
+                not_modelled += [f"{g['macro']} ({g['e1m']}): the camera {role} is not driven from Linux", g["why"]]
             elif role == "enable":
                 hogs.append((g, "output-low" if g["active_low"] else "output-high", None))
             else:
@@ -308,7 +331,8 @@ def render_fragment(ctx: Ctx, board_name: str, board: dict, conn: str, mod: dict
         o += [" *", " * GD32 bridge lines (line number = index in &gd32_gpio gpio-line-names):"]
         o += [h[2] for h in hogs if h[2]]
     if not_modelled:
-        o += [" *", " * Not modelled:"] + [f" *   - {m}" for m in not_modelled]
+        o += [" *", " * Not modelled:"]
+        o += [f" *   {'  ' if i % 2 else '- '}{m}" for i, m in enumerate(not_modelled)]   # (what, why) pairs
     o += [" */", "", "/ {",
           f"{t}{pre}_xclk: {pre}-xclk {{",
           f'{t}{t}compatible = "fixed-clock";',

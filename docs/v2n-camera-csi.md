@@ -44,9 +44,9 @@ bridge line of the mux-select hog from the SoM `pad_routes` and SoC
 `linux_dt`; the sensor `*-supply` binding to a fixed always-on regulator and
 `lane-polarities` from the module's `lane_polarity` (default: no swap);
 the connector contributes `supply`. A pad the
-SoM route records as `TBD` (CAM0 enable and reset) is listed in the
-fragment's header as not modelled. A module that routes more lanes than the
-connector carries gets no fragment.
+SoM route records as `TBD` or `unrouted` (CAM0 enable and reset) is listed in
+the fragment's header as not modelled, with the SKUs. A module that routes
+more lanes than the connector carries gets no fragment.
 
 Each fragment also sets `aliases { alp-camera<N> = &cam<N>_sensor; }` for
 connector `CAM<N>` (CAM0 -> `alp-camera0 = &cam0_sensor;`): the `<alp/camera.h>`
@@ -118,15 +118,42 @@ clock survives the driver swap.
 
 ## Not modelled (open, see the CSI TODO in `e1m-x-evk.dtsi`)
 
-- CAM0 enable / reset (E1M IO18 / IO20, SoM route `TBD`) and the GD32-owned
-  camera LDOs: Linux does not sequence sensor power. The mux select (IO16)
-  is a GD32 bridge line and is hogged by the fragment.
+- CAM0 enable / reset (E1M IO18 / IO20): see
+  "CAM0 enable and reset" in this guide.
+- The GD32-owned camera LDOs: Linux does not sequence sensor power. The mux
+  select (IO16) is a GD32 bridge line and is hogged by the fragment.
 - CAM1: its control bus (E1M-X I2C3) terminates on the GD32 bridge; Linux
   reaches it as adapter `i2c3` through the bridge's I2C proxy (protocol >= 0.17).
 - Connector-to-receiver and lane mapping (CAM0 -> receiver 0, 2 lanes
   is an assumption).
 - The Zephyr/CM33 side (`src/backends/camera/v2n_n44_isp.c`) is a
   separate gap: no upstream Zephyr RZ/V CSI-2 driver. Untouched.
+
+## CAM0 enable and reset (#3249)
+
+Linux cannot control `CAM0_EN` or `CAM0_RST` on any V2N or V2M module today:
+
+| Signal | E1M pad | V2M (`E1M-V2M101`..`106`) | V2N (`E1M-V2N101`..`106`) |
+|---|---|---|---|
+| `CAM0_EN` | IO18 (AR26) | DX-M1 boot strap `BOOT_CFG3` | not confirmed (`TBD`) |
+| `CAM0_RST` | IO20 (AR27) | DX-M1 boot strap `BOOT_CFG1` | not confirmed (`TBD`) |
+
+**On V2M** the two pads go to the DEEPX DX-M1, not to an RZ/V2N or GD32 pin
+(from Alp Lab's module records; not measured on each SKU). The generated
+fragment therefore has no `reset-gpios` / `pwdn-gpios` and no enable hog, and
+its header says so. The carrier has to set the level of both lines. A camera
+that needs a reset pulse or a switched enable from Linux does not work on CAM0.
+
+**The carrier can change how the DX-M1 boots.** The DX-M1 reads its straps
+at reset. IO20 is one of the three boot mode straps, with IO17 and IO19. A
+carrier or a camera that drives or pulls IO20 can put the DX-M1 in a
+different boot mode, and one that drives or pulls IO18 changes `BOOT_CFG3`.
+The X-EVK pulls IO17, IO19 and IO20 up; boot mode 0 needs all three low
+([`provisioning-v2n.md`](provisioning-v2n.md)). `CAM0_RST` is active-low, so
+with IO20 held low a camera that uses this line stays in reset.
+
+**On V2N**, which has no DX-M1, it is still open where the two pads go. Do
+not design a carrier that expects Linux to drive them.
 
 ## First-boot runbook
 
@@ -217,9 +244,9 @@ Carrier facts the fragment encodes:
   = `&i2c2`. Sensor at `0x60` (typical RPi OV9281); some modules use
   `0x70` -- change `i2c_addr_7bit` in the module YAML and regenerate if
   `i2cdetect` shows that.
-- Camera enable (J5 pin 11, E1M IO18): not modelled. On V2M, IO18 is a
-  DEEPX DX-M1 GPIO/strap, not a Linux GPIO; the carrier pull-down leaves
-  the FET off.
+- Camera enable (J5 pin 11, E1M IO18): not modelled, because Linux cannot
+  drive IO18 (see "CAM0 enable and reset" in this guide); the
+  carrier pull-down leaves the FET off.
 - Power: J5 3V3 is always on. Clock: the module's own 24 MHz oscillator,
   represented by a `fixed-clock`.
 
