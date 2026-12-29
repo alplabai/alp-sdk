@@ -53,13 +53,17 @@ this demo is the same pad a portable `alp_gpio_open(ALP_E1M_GPIO_IO13)` reaches.
 ## The proxied pads
 
 From [`src/cc3501e_gpio_routes.c`](src/cc3501e_gpio_routes.c) (E1M-AEN
-BDE-BW35N netlist):
+BDE-BW35N netlist). `IO8` and `IO10` are not in that file, because they are on
+the CC3501E only on an r2 module: the SDK routes them by the hw_rev in the
+module's EEPROM (see "Revision-dependent pads" in
+[`docs/cc3501e-bridge.md`](../../../docs/cc3501e-bridge.md)). `IO16` is not in
+it either: the bridge uses GPIO 17 itself.
 
 | E1M IO        | raw CC35 GPIO | carrier net      |
 |---------------|---------------|------------------|
-| `ALP_E1M_GPIO_IO8`  | 30 | I2S_EN |
+| `ALP_E1M_GPIO_IO8`  | 30 (r2) | I2S_EN |
 | `ALP_E1M_GPIO_IO9`  | 12 | PCIE_IO_EXP.RST |
-| `ALP_E1M_GPIO_IO10` | 35 | PCIE0_I2C.EN |
+| `ALP_E1M_GPIO_IO10` | 35 (r2) | PCIE0_I2C.EN |
 | `ALP_E1M_GPIO_IO11` | 2  | USB2_SELECT |
 | `ALP_E1M_GPIO_IO13` | 13 | I2S_SELECT (← **demo pad**) |
 | `ALP_E1M_GPIO_IO15` | 14 | S_BMI323.INT1 |

@@ -366,7 +366,10 @@ The CC3501E fronts a set of E1M IOs (IO11 / IO13 / IO15..IO21) and the two
 camera-enable LDOs. With `CONFIG_ALP_SDK_GPIO_CC3501E_PROXY=y` and a populated
 route table (`cc3501e_gpio_routes[]`), `alp_gpio_open(ALP_E1M_GPIO_IOxx)` for a
 mapped IO routes over the bridge while every other pin delegates to the
-platform GPIO driver — the application code is identical either way. The raw
+platform GPIO driver — the application code is identical either way. IO8, IO10
+and IO21 move between module revisions, so the SDK routes them by the hw_rev in
+the module's EEPROM instead (see "Revision-dependent pads" in
+[`cc3501e-bridge.md`](cc3501e-bridge.md)). The raw
 `cc3501e_gpio_configure` / `_write` / `_read` / `_set_interrupt` +
 `cc3501e_cam_enable` / `cc3501e_power_policy` calls are also available directly.
 See [`cc3501e-gpio-bench.md`](cc3501e-gpio-bench.md).

@@ -624,27 +624,48 @@ Three E1M pads physically sit on a DIFFERENT chip depending on the AEN
 module's hardware revision (`metadata/e1m_modules/aen/hw-revisions.yaml`
 r1 `pad_route_overrides:`): `IO8` and `IO10` are direct Alif GPIOs on r1
 but CC3501E `GPIO_30`/`GPIO_35` on r2; `IO21` reaches CC3501E `GPIO_30` on
-r1 but is physically unrouted (open) on r2. A route table is always
-compiled for ONE hw_rev, so opening one of these pins on a module of the
-OTHER revision would silently drive a different physical net than the
-caller asked for.
+r1 but is physically unrouted (open) on r2. A route for the wrong
+revision would silently drive a different physical net than the caller
+asked for.
 
-`src/backends/gpio/cc3501e_proxy.c`'s `px_open()` refuses
-`alp_gpio_open()` on any of these three pads with `ALP_ERR_NOSUPPORT`
-UNLESS a CRC-valid identity-EEPROM manifest confirms the running
-module's hw_rev matches the build's `CONFIG_ALP_SDK_SOM_HW_REV` -- the
-hw_rev the calling board's own `cc3501e_gpio_routes[]` was built for.
-FAILS CLOSED, per pin: a missing, unprovisioned, or corrupt manifest
-refuses just these three pads, while a revision-independent proxied pad
-(e.g. `IO20`, the SD mux enable) keeps routing/delegating exactly as
-before regardless of the manifest. See issue
-[#2144](https://github.com/alplabai/alp-sdk/issues/2144); the
-revision-dependent pad list itself is generated once, from the same
-metadata, into `src/backends/gpio/cc3501e_rev_dependent_pins.c`
-(`scripts/gen_cc3501e_gpio_routes.py`) -- identical for every AEN board,
-never a per-app copy.
+So one firmware image carries the routes of these pads for every buildable
+hw_rev, and `src/backends/gpio/cc3501e_proxy.c` uses the table of the
+module it runs on:
 
-Kconfig symbols needed for the manifest confirmation to succeed:
+- `alp_gpio_cc3501e_attach()` reads the identity-EEPROM manifest and
+  selects the table whose key equals its `hw_rev` (`2626-r1`, `2626-r2`).
+  When that is not the hw_rev the image was built for, the log says which
+  table is used.
+- With no selected table, `alp_gpio_open()` on the three pads returns
+  `ALP_ERR_NOSUPPORT`. This is the case before `attach()`, for a missing,
+  unprovisioned or corrupt manifest, for an hw_rev without a table (r3 and
+  later are `reserved`), and for a build with an empty
+  `CONFIG_ALP_SDK_SOM_HW_REV`. The built hw_rev is never used as a guess.
+- The selection does not change. If a later `attach()` reads a different
+  hw_rev, the three pads are refused from then on. An open handle keeps its
+  route.
+- An app's own `cc3501e_gpio_routes[]` has no say for the three pads.
+
+What `alp_gpio_open()` does with a selected table:
+
+| Pad | r1 module | r2 module |
+|---|---|---|
+| `IO8` | Alif GPIO, only in an image built for r1 | CC3501E `GPIO_30` |
+| `IO10` | Alif GPIO, only in an image built for r1 | CC3501E `GPIO_35` |
+| `IO21` | CC3501E `GPIO_30` (see `SDIO_MUX_SEL` above before you drive it) | `ALP_ERR_NOSUPPORT` (open pad) |
+
+An image built for r2 refuses `IO8` and `IO10` on an r1 module. The Alif pin
+behind an E1M pad comes from the devicetree `alp,pin-array`, and that
+describes only the built hw_rev.
+
+All other pads (e.g. `IO20`, the SD mux enable) work without a known
+hw_rev. The tables are generated from the metadata into
+`src/backends/gpio/cc3501e_rev_dependent_pins.c`
+(`scripts/gen_cc3501e_gpio_routes.py`), one copy for every AEN board. See
+issues [#2144](https://github.com/alplabai/alp-sdk/issues/2144) and
+[#3162](https://github.com/alplabai/alp-sdk/issues/3162).
+
+Kconfig symbols needed to select a table:
 
 - `CONFIG_ALP_SDK_HW_INFO_EEPROM_I2C_BUS_ID` -- the I2C bus id carrying
   the SoM's on-module identity EEPROM (AEN: SoC I2C2 / the E1M portable

@@ -58,19 +58,18 @@
  *     same manifest phase 5 decodes) before it ever opens IO8, and refuses --
  *     FAILS the phase, never drives GPIO_30 -- on anything else. See that
  *     check's comment in src/main.c, immediately before phase 11's step 1.
- *   - proxy level (issue #2144): src/backends/gpio/cc3501e_proxy.c's px_open()
- *     refuses alp_gpio_open(ALP_E1M_GPIO_IO8) with ALP_ERR_NOSUPPORT on any
- *     module whose identity-EEPROM manifest does not confirm r2 -- per pin and
- *     fail-closed, so an app that forgets the check above still cannot
- *     silently proxy IO8 to CC3501E GPIO_30 on an r1 module, where GPIO_30 is
- *     IO21, the SDIO mux SELECT, tied to +3V3 through R198 and a fitted P18
- *     jumper. That guard reads cc3501e_gpio_rev_dependent[] from the SDK-owned
- *     generated file src/backends/gpio/cc3501e_rev_dependent_pins.c -- the
- *     SAME set on every AEN board, so it is not this app's table to carry
- *     (issue #2144 design review; the list previously lived here too,
- *     per-app). CONFIG_ALP_SDK_SOM_HW_REV="2626-r2" in prj.conf is what lets
- *     that guard confirm this module; phase 9's IO20 is revision-independent
- *     and unaffected either way.
+ *   - proxy level (issues #2144, #3162): src/backends/gpio/cc3501e_proxy.c
+ *     IGNORES the IO8 entry below. It routes IO8 by the hw_rev in the module's
+ *     identity EEPROM, from the SDK-owned generated table in
+ *     src/backends/gpio/cc3501e_rev_dependent_pins.c: GPIO_30 on r2,
+ *     ALP_ERR_NOSUPPORT on an r1 module and on one whose hw_rev cannot be
+ *     read. So an app that forgets the check above still cannot drive
+ *     GPIO_30 for IO8 on r1, where GPIO_30 is IO21, the SDIO mux SELECT, tied
+ *     to +3V3 through R198 and a fitted P18 jumper. The entry stays as the
+ *     record of what phase 11 drives; the tests check it against the metadata.
+ *     CONFIG_ALP_SDK_SOM_HW_REV="2626-r2" in prj.conf must be set for the
+ *     proxy to route IO8 at all; phase 9's IO20 is revision-independent and
+ *     unaffected either way.
  */
 
 #include <stdint.h>
