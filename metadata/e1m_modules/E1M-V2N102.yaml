@@ -281,8 +281,8 @@ pad_routes:
   # `linux_dt`.
   - { e1m: E1M_X_I2C2, dispatch: direct, dispatch_pin: RIIC2 }
   - { e1m: E1M_X_CSI0, dispatch: direct, dispatch_pin: CSI0 }
-  # CAM0_EN / CAM0_RST routing is not recorded yet (on V2M, IO18 is a DEEPX
-  # DX-M1 GPIO/strap, not a Linux GPIO).  TBD until the hand-written HW
+  # CAM0_EN / CAM0_RST routing is not recorded yet (on V2M, both are DEEPX
+  # DX-M1 boot straps, not Linux GPIOs).  TBD until the hand-written HW
   # config lands.
   - { e1m: E1M_X_GPIO_IO18, dispatch: TBD }
   - { e1m: E1M_X_GPIO_IO20, dispatch: TBD }
