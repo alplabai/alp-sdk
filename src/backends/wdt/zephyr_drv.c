@@ -32,6 +32,7 @@
 #include "wdt_ops.h"
 
 #if defined(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET)
+#include "reset_mark.h"
 #include "se_soc_reset.h"
 #endif
 
@@ -310,6 +311,8 @@ static FUNC_NORETURN void _restart_chip(uint32_t wdt_id)
 	 * M55-HE.  What it does to the M55-HP is not known, and a core that is reset
 	 * alone could not ask any more. */
 	_reset_request_off(wdt_id);
+	/* For hwinfo_get_reset_cause() after the restart. */
+	alp_reset_mark_set(ALP_RESET_MARK_WATCHDOG);
 	for (;;) {
 		(void)alp_se_soc_reset_try();
 	}

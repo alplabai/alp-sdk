@@ -87,6 +87,11 @@ retention is `VBAT.RET_CTRL` (`0x1A60900C`) bit 0 `BKRAM_RET_MASK`,
 bit 1 `BKRAM_RET_FORCE`. Survival across STOP itself is the U8 bench test; E4 is
 unverified.
 
+The record has to end below offset `0xE00`. Above it are the marks for the cause of the
+last restart (`0xE80` M55-HE, `0xE84` M55-HP, see
+[aen-se-services.md](aen-se-services.md)) and the self-test words (`0xF00` to `0xFFF`).
+The whole layout is in `zephyr/soc-bridge/alif/bkram_layout.h`.
+
 ## The STOP / STANDBY backend
 
 `src/backends/power/alif_se_power.c` implements `alp_power_request_sleep(STOP |

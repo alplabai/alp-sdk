@@ -56,6 +56,7 @@
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(bkram)) && defined(CONFIG_ALP_SDK_POWER_ALIF_SE)
 #define SOMPD_BKRAM_SECTION Z_GENERIC_SECTION(LINKER_DT_NODE_REGION_NAME_TOKEN(DT_NODELABEL(bkram)))
 #define SOMPD_IN_BKRAM      1
+#include "bkram_layout.h"
 #else
 #define SOMPD_BKRAM_SECTION __noinit
 #define SOMPD_IN_BKRAM      0
@@ -73,8 +74,8 @@ typedef struct {
 } sompd_bkram_t;
 
 #if SOMPD_IN_BKRAM
-BUILD_ASSERT(sizeof(sompd_bkram_t) <= DT_REG_SIZE(DT_NODELABEL(bkram)),
-             "som_power: the BKRAM layout must fit the Utility SRAM");
+BUILD_ASSERT(sizeof(sompd_bkram_t) <= ALP_BKRAM_POWER_END,
+             "som_power: the record must end below the other users of the BKRAM");
 #endif
 
 /* The record layout is the contract between the sleep that writes it and the next
@@ -136,44 +137,42 @@ static inline void bkram_clock_assert(void)
 }
 #endif
 
-/* Non-destructive write/readback of the words past the SDK layout (offset 0xF00, 64 words):
+/* Non-destructive write/readback of the last words of the region (bkram_layout.h):
  * every word is saved, all are written with an index-mixed pattern and then all are read back
  * (so a block that returns a constant, or a bus that echoes the last write, fails), then the
  * saved values go back.  Two patterns, complementary bits. */
-#define SOMPD_SELFTEST_OFF   0xF00u
-#define SOMPD_SELFTEST_WORDS 64u
-
 bool alp_som_pd_bkram_selftest(void)
 {
 #if SOMPD_IN_BKRAM
-	BUILD_ASSERT(sizeof(sompd_bkram_t) <= SOMPD_SELFTEST_OFF,
-	             "the BKRAM self-test words must lie past the SDK layout");
-	BUILD_ASSERT(SOMPD_SELFTEST_OFF + SOMPD_SELFTEST_WORDS * 4u <= DT_REG_SIZE(DT_NODELABEL(bkram)),
+	BUILD_ASSERT(ALP_BKRAM_RESET_MARK_HP_OFF + 4u <= ALP_BKRAM_SELFTEST_OFF,
+	             "the BKRAM self-test words must lie past the other users");
+	BUILD_ASSERT(ALP_BKRAM_SELFTEST_OFF + ALP_BKRAM_SELFTEST_WORDS * 4u <=
+	                 DT_REG_SIZE(DT_NODELABEL(bkram)),
 	             "the BKRAM self-test words must fit the region");
 	static const uint32_t pat[2] = { 0xA5A5A5A5u, 0x5A5A5A5Au };
 	volatile uint32_t    *t =
-	    (volatile uint32_t *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + SOMPD_SELFTEST_OFF);
-	uint32_t     keep[SOMPD_SELFTEST_WORDS];
+	    (volatile uint32_t *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + ALP_BKRAM_SELFTEST_OFF);
+	uint32_t     keep[ALP_BKRAM_SELFTEST_WORDS];
 	bool         ok  = true;
 	unsigned int key = irq_lock();
 
 	/* Unconditionally: the block itself is under test, never the shadow. */
 	bkram_clock_on();
-	for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+	for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 		keep[i] = t[i];
 	}
 	for (unsigned p = 0; p < 2u && ok; ++p) {
-		for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+		for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 			t[i] = pat[p] ^ (i * 0x9E3779B9u);
 		}
-		for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+		for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 			if (t[i] != (pat[p] ^ (i * 0x9E3779B9u))) {
 				ok = false;
 				break;
 			}
 		}
 	}
-	for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+	for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 		t[i] = keep[i];
 	}
 	irq_unlock(key);

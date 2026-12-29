@@ -474,6 +474,9 @@ if(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET OR CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
 endif()
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_sys_reboot.c)
+# The reason of the last restart, for Zephyr's hwinfo API; writes and reads the mark.
+zephyr_library_sources_ifdef(CONFIG_HWINFO_ALIF_ENSEMBLE
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c)
 if((CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
    AND CONFIG_REBOOT AND NOT CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
     message(WARNING "sys_reboot() hangs the core in this build, because "

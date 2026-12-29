@@ -23,6 +23,8 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/ztest.h>
 
+#include "reset_mark.h"
+
 /* The real TU, with its output caught. */
 static void fake_log_panic(void);
 static void fake_printk(const char *fmt, ...);
@@ -53,15 +55,18 @@ static struct {
 	bool     stopped;  /* the counter never moves */
 	bool     debugger; /* switches the counter off in every attempt */
 	/* seen */
-	int    calls;
-	int    printed_at; /* attempts made when the message was there */
-	int    panics;
-	bool   early_text; /* text before a LOG_PANIC() */
-	int    halt_rounds;
-	int    wdt_disables;
-	bool   wdt_late; /* stopped after the first attempt */
-	char   text[2048];
-	size_t len;
+	int      calls;
+	int      printed_at; /* attempts made when the message was there */
+	int      panics;
+	bool     early_text; /* text before a LOG_PANIC() */
+	int      halt_rounds;
+	int      wdt_disables;
+	bool     wdt_late; /* stopped after the first attempt */
+	int      marks;
+	bool     mark_late; /* set after the first attempt */
+	uint32_t mark;
+	char     text[2048];
+	size_t   len;
 } f;
 
 static jmp_buf halted;
@@ -127,6 +132,13 @@ int alp_se_soc_reset_try(void)
 	}
 	f.calls++;
 	return f.calls > f.attempts ? f.end_ret : f.ret[(f.calls - 1) % (int)ARRAY_SIZE(f.ret)];
+}
+
+void alp_reset_mark_set(uint32_t mark)
+{
+	f.marks++;
+	f.mark      = mark;
+	f.mark_late = f.mark_late || f.calls > 0;
 }
 
 static void before(void *fixture)
@@ -214,6 +226,16 @@ ZTEST(alif_se_sys_reboot, test_watchdog)
 	reboot(SYS_REBOOT_WARM);
 	zassert_equal(f.wdt_disables, IS_ENABLED(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET) ? 0 : 1);
 	zassert_false(f.wdt_late, "stopped after the first attempt");
+}
+
+/* The reason that hwinfo_get_reset_cause() reports after the restart. */
+ZTEST(alif_se_sys_reboot, test_mark_before_the_first_attempt)
+{
+	f.attempts = 20;
+	reboot(SYS_REBOOT_WARM);
+	zassert_equal(f.marks, 1);
+	zassert_equal(f.mark, ALP_RESET_MARK_SOFTWARE);
+	zassert_false(f.mark_late, "the chip may restart before the mark is there");
 }
 
 /* 20 attempts of 1 s would wrap a 32-bit counter only on a faster core, so start

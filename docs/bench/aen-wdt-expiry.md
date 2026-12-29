@@ -227,6 +227,12 @@ two entries of the fault handler in `h`, an open SE call in `s`.
 So a late clear was never **seen**: a status that was set at the first read stayed set. The
 limit of 8 reads was kept, but not exercised.
 
+**The next boot reads the watchdog as the cause** (2026-12-28, `CONFIG_HWINFO=y`, case `l`): in 5
+of 5 runs on each core the mark was `0x62B1395C` and the cause `0x10` (`RESET_WATCHDOG`). From the
+last feed to the NMI it took 2005 to 2015 ms, and from there to the first boot message 188 to
+193 ms. In one more run on the M55-HE the chip restarted, but the mark and the cause were not
+read. The other cases are in [the page on the SE services](../aen-se-services.md).
+
 **The watchdog stands still while a debugger holds the core.** 6 of 6 halts, 3 on each core, at a
 timeout of 2 s: the core was halted for 5 s by a write to its DHCSR (`0xE000EDF0`, which then
 read `0x01130003`).
