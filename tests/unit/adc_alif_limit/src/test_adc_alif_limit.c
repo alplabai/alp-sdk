@@ -55,6 +55,7 @@ struct model {
 /* adc12_0, adc12_1, adc24_0 */
 static struct model models[3];
 static uint32_t     aon_periph;
+static uint32_t     aon_writes;
 static uint32_t     other_reg;
 static bool         shared_unlocked; /* a shared register was used with interrupts on */
 
@@ -257,6 +258,7 @@ static void fake_write32(uint32_t value, uintptr_t addr)
 	uint32_t      old = *reg;
 
 	if (m == NULL) {
+		aon_writes += (reg == &aon_periph) ? 1U : 0U;
 		*reg = value;
 		return;
 	}
@@ -804,7 +806,6 @@ ZTEST(adc_alif_limit, test_single_ended_and_differential_in_turn)
 			zassert_equal(alp_adc_read_raw(single, &raw), ALP_OK);
 			zassert_equal((uint32_t)raw, sample_of(&models[0], 0));
 			zassert_false(models[0].differential, "order %d, round %d", order, i);
-			aon_periph &= ~BIT(0);
 			zassert_equal(alp_adc_read_raw(diff, &raw), ALP_OK);
 			zassert_equal((uint32_t)raw, sample_of(&models[0], 1));
 			zassert_true(models[0].differential, "order %d, round %d", order, i);
@@ -812,6 +813,39 @@ ZTEST(adc_alif_limit, test_single_ended_and_differential_in_turn)
 		}
 		alp_adc_close(first);
 		alp_adc_close(second);
+	}
+}
+
+ZTEST(adc_alif_limit, test_gain_is_written_at_setup_only)
+{
+	static const struct {
+		const struct device *dev;
+		uint32_t             field; /* gain and enable */
+		uint32_t             value; /* the 12 dB of the devicetree */
+	} adcs[] = {
+		{ ADC12, 0xFU, (4U << 1) | 1U },
+		{ MULTI, 0xFU << 4, ((4U << 1) | 1U) << 4 },
+		{ ADC24, 0xFU << 16, ((2U << 1) | 1U) << 16 },
+	};
+	uint32_t others;
+	uint32_t buf;
+
+	for (size_t i = 0; i < ARRAY_SIZE(adcs); i++) {
+		/* Another gain in the register: one write, no step in between. */
+		aon_periph = (0x5A505A50U & ~adcs[i].field) | (adcs[i].field & 0xEEEEEEEEU);
+		others     = aon_periph & ~adcs[i].field;
+		aon_writes = 0;
+		setup_input_mode(adcs[i].dev, 0, true);
+		zassert_equal(aon_periph, others | adcs[i].value, "ADC %zu: 0x%x", i, aon_periph);
+		zassert_equal(aon_writes, 1, "ADC %zu: %u writes", i, aon_writes);
+
+		/* The right gain is there already. */
+		setup_input_mode(adcs[i].dev, 1, true);
+		setup_input_mode(adcs[i].dev, 2, false);
+		zassert_ok(read_inputs(adcs[i].dev, BIT(0), &buf, 1));
+		zassert_ok(read_inputs(adcs[i].dev, BIT(2), &buf, 1));
+		zassert_ok(read_inputs(adcs[i].dev, BIT(1), &buf, 1));
+		zassert_equal(aon_writes, 1, "ADC %zu: %u writes", i, aon_writes);
 	}
 }
 

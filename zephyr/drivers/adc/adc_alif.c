@@ -1222,65 +1222,64 @@ static inline void adc_set_differential_ctrl(const struct device *dev, uint8_t i
 #endif
 }
 
+/* One write, and only if something changes: clearing the field first would leave
+ * code 0 for a moment, which the ADC24 must not use (#3247). */
 static inline void enable_adc_pga_gain(const struct device *dev, uint8_t instance, uint32_t gain)
 {
+	uint32_t mask = 0;
+	uint32_t value = 0;
+	uint32_t data;
+	uintptr_t reg;
 
-	uint32_t data = 0;
 #ifdef CONFIG_ANALOG_ALIASING
-	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	reg = DEVICE_MMIO_NAMED_GET(dev, adc_reg) + ADC_PERIPH;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC24_0:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC24_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC24_PGA_EN | gain << ADC_PERIPH_ADC24_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC24_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC24_PGA_EN | gain << ADC_PERIPH_ADC24_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_0:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC1_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC1_PGA_EN | gain << ADC_PERIPH_ADC1_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC1_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC1_PGA_EN | gain << ADC_PERIPH_ADC1_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_1:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC2_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC2_PGA_EN | gain << ADC_PERIPH_ADC2_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC2_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC2_PGA_EN | gain << ADC_PERIPH_ADC2_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_2:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC3_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC3_PGA_EN | gain << ADC_PERIPH_ADC3_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC3_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC3_PGA_EN | gain << ADC_PERIPH_ADC3_PGA_GAIN_Pos;
 		break;
 	}
-
-	sys_write32(data, regs + ADC_PERIPH);
 #else
-	uintptr_t aon_ctrl = DEVICE_MMIO_NAMED_GET(dev, aon_regs);
+	reg = DEVICE_MMIO_NAMED_GET(dev, aon_regs) + PMU_PERIPH_OFFSET;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC24_0:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC24_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC24_PGA_EN | gain << PMU_PERIPH_ADC24_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC24_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC24_PGA_EN | gain << PMU_PERIPH_ADC24_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_0:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC1_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC1_PGA_EN | gain << PMU_PERIPH_ADC1_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC1_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC1_PGA_EN | gain << PMU_PERIPH_ADC1_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_1:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC2_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC2_PGA_EN | gain << PMU_PERIPH_ADC2_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC2_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC2_PGA_EN | gain << PMU_PERIPH_ADC2_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_2:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC3_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC3_PGA_EN | gain << PMU_PERIPH_ADC3_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC3_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC3_PGA_EN | gain << PMU_PERIPH_ADC3_PGA_GAIN_Pos;
 		break;
 	}
-
-	sys_write32(data, aon_ctrl + PMU_PERIPH_OFFSET);
 #endif
+
+	data = sys_read32(reg);
+	value |= data & ~mask;
+	if (value != data) {
+		sys_write32(value, reg);
+	}
 }
 
 static uint8_t adc_alif_gain_code(const struct adc_config *config)
@@ -1296,21 +1295,21 @@ static uint8_t adc_alif_gain_code(const struct adc_config *config)
  * Program the mode of the inputs that are read next.  adc_channel_setup() of
  * another input may have left the ADC in the other mode (#3247).
  *
- * The gain is one devicetree value per ADC, so two inputs cannot differ in it.
- * A single-ended read leaves the PGA as it is: the PGA is on after a reset, and
- * all board results so far were taken that way.
+ * The gain is one devicetree value per ADC, written at setup, so two inputs
+ * cannot differ in it and a read does not touch it.  The PGA also stays on for a
+ * single-ended read, as after a reset; all board results so far were taken that
+ * way.
  */
 static void adc_alif_apply_mode(const struct device *dev, bool differential)
 {
 	const struct adc_config *config = dev->config;
-	k_spinlock_key_t key = k_spin_lock(&adc_shared_lock);
+	k_spinlock_key_t key;
 
-	if (config->drv_inst != ADC_INSTANCE_ADC24_0) {
-		adc_set_differential_ctrl(dev, config->drv_inst, differential);
+	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
+		return; /* it has no mode bit */
 	}
-	if (differential) {
-		enable_adc_pga_gain(dev, config->drv_inst, adc_alif_gain_code(config));
-	}
+	key = k_spin_lock(&adc_shared_lock);
+	adc_set_differential_ctrl(dev, config->drv_inst, differential);
 	k_spin_unlock(&adc_shared_lock, key);
 }
 
