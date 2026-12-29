@@ -325,7 +325,8 @@ here.
 - **I2C.** 970 permille of the CPU stays free during the read.
 
 The SPI input clock is assumed, not measured. The I2C clock was not measured on
-a scope. Not measured: M55-HP, Clang, and transfers on real pins.
+a scope. Not measured: M55-HP, Clang, and
+UART and SPI transfers on real pins.
 
 ## Caveats
 
