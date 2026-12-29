@@ -10,6 +10,8 @@
 	chosen {
 		zephyr,flash = &itcm;
 		/delete-property/ zephyr,code-partition;
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
 	};
 
 	aliases {
@@ -50,7 +52,30 @@
 	current-speed = <115200>;
 };
 
-/* Not used here.  The driver's init masks every interrupt of the port. */
+/*
+ * SAFETY: Linux on the A32 cores can use everything below, and a driver for an
+ * okay node sets up its pads and registers at boot.  UART5 is the console.
+ */
+&uart5 {
+	status = "disabled";
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&ethosu85 {
+	status = "disabled";
+};
+
+&som_power {
+	status = "disabled";
+};
+
 &lpgpio {
 	status = "disabled";
 };

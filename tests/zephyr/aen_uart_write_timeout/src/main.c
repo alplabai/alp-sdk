@@ -32,6 +32,8 @@
 
 /* The conditions that make this program safe on a board. */
 BUILD_ASSERT(DT_SAME_NODE(UART_NODE, DT_NODELABEL(uart3)), "UART5 is not ours");
+BUILD_ASSERT(!DT_NODE_HAS_STATUS(DT_NODELABEL(uart5), okay), "its driver would set up UART5");
+BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(ns16550) == 1, "UART3 must be the only UART");
 BUILD_ASSERT(!DT_NODE_HAS_PROP(UART_NODE, pinctrl_0), "RTS would go to CAN_STBY");
 BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_flash), DT_NODELABEL(itcm)), "code must be in ITCM");
 BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_sram), DT_NODELABEL(dtcm)), "data must be in DTCM");
@@ -212,7 +214,7 @@ static void case_timeout_and_resume(alp_uart_t *port)
 
 	printk("  TFL %u, the 1 ms timer ran %u times\n", tfl(), ticks);
 	check(r.rc == ALP_ERR_TIMEOUT, "ALP_ERR_TIMEOUT");
-	check(r.us >= 99000u && r.us <= 105000u, "after 100 ms");
+	check(r.us >= 100000u && r.us <= 105000u, "after 100 ms");
 	check(first == FIFO_DEPTH, "32 bytes accepted");
 	check(tfl() == FIFO_DEPTH, "all of them still in the FIFO");
 	check(ticks >= 95u && ticks <= 106u, "interrupts ran during the wait");
@@ -460,10 +462,12 @@ static void run(void)
 	alp_uart_close(port);
 
 	port = open_uart(921600u);
-	if (port != NULL) {
-		case_throughput(port, 921600u, false);
-		alp_uart_close(port);
+	if (port == NULL) {
+		n_fail++;
+		return;
 	}
+	case_throughput(port, 921600u, false);
+	alp_uart_close(port);
 }
 
 int main(void)

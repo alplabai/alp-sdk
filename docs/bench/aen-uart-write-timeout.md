@@ -7,7 +7,12 @@ wait loop against a model of the UART registers.
 **State: not run on a board yet.**
 
 Target: E1M-AEN803 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM, data in DTCM).
-It does not write MRAM or SRAM0, and it does not use UART5.
+It does not write MRAM or SRAM0.
+
+It leaves UART5, the console of the board, alone. The overlay disables `uart5`, because an enabled
+node alone is enough for its driver to set the pads, the baud rate and the interrupt mask at boot.
+A build check fails if UART5 is enabled or if UART3 is not the only enabled UART. `i2c0`, `i2c2`,
+`ethosu85`, `som_power` and the GPIO ports are disabled for the same reason.
 
 ## How the transmitter gets stuck without a wire
 
