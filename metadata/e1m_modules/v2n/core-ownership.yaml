@@ -479,6 +479,8 @@ assignable:
     note: "E1M SPI2 = RSCI3 (node &rsci_spi3); chip selects P60 (CS0) and P61 (CS1) are plain GPIOs, not attributed here."
   e1m_can0:
     soc_instance: "CANFD3"
+    linux_enable: true
+    linux_evidence: "R01UH1071EJ0120 Table 1.2-3: P86 = CTX3, P87 = CRX3 at function 5; rcar_canfd binds &canfd. Bench 2026-09-30, E1M-V2M103 on E1M-X EVK, kernel 6.1.141-cip43 with a hand-written devicetree of the same pads and channels (#2341): rcar_canfd 12440000.can registered channel 2 and channel 3 (can_clk 80000000), and a classic frame on a lone node gave ACK errors only (ERROR-PASSIVE). BENCH-PENDING: the devicetree generated from this entry has not been booted, no frame has been exchanged between two nodes, and an FD frame with BRS on a lone node went BUS-OFF (#2332)."
     default: "a55"
     # a55 only: hal_renesas rzv has no r_canfd module, so the CM33 cannot
     # drive CAN-FD.  E1M CAN0 = CANFD3 (B21/B22).
@@ -486,15 +488,17 @@ assignable:
     rows:
       - { peripheral: "CANFD3_CRX3", pad: "P87" }
       - { peripheral: "CANFD3_CTX3", pad: "P86" }
-    note: "Audit CM33-07 / CAN-1; the Linux tree does not claim these pads yet."
+    note: "E1M CAN0 = CANFD3 through the on-module transceiver U15. The standby line of both transceivers (GD32 PB13) is reg_can_stby in e1m-v2n-som.dtsi."
   e1m_can1:
     soc_instance: "CANFD2"
+    linux_enable: true
+    linux_evidence: "R01UH1071EJ0120 Table 1.2-3: P84 = CTX2, P85 = CRX2 at function 5. Bench 2026-09-30 and BENCH-PENDING items as for e1m_can0 (#2332)."
     default: "a55"
     candidates: ["a55"]
     rows:
       - { peripheral: "CANFD2_CRX2", pad: "P85" }
       - { peripheral: "CANFD2_CTX2", pad: "P84" }
-    note: "E1M CAN1 = CANFD2 (B24/B25). Same backend limit as e1m_can0."
+    note: "E1M CAN1 = CANFD2 (B24/B25) through the on-module transceiver U16. Same backend limit as e1m_can0."
 
 # Fixed CM33 interrupt slots for `assignable` instances whose interrupts are
 # SELECT events on the CM33 (no vector of their own).  Software routes `event`

@@ -1,7 +1,7 @@
 # RZ/V2N CAN-FD (CANFD2 / CANFD3) integration data
 
-Status: reference facts for issue #1146.  The A55/Linux side is
-brought up separately (`&canfd` channel2/channel3, function 5 on P84-P87);
+Status: reference facts for issue #1146.  The A55/Linux side is enabled
+separately ([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332);
 this page records the integration facts the **CM33/Zephyr** side needs,
 and states exactly what is still missing.  Source: Renesas RZ/V2N Group
 User's Manual: Hardware, R01UH1071EJ0120 Rev.1.20 (sections named below).

@@ -990,7 +990,7 @@
           "ref": "XEVK_CAN_BUS0"
         }
       ],
-      "board_doc": "CAN0 via TCAN1044 transceiver (U51)."
+      "board_doc": "CAN0.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U15, SoC CANFD channel 3)."
     },
     {
       "net_id": "XEVK_CAN_BUS1",
@@ -1009,7 +1009,7 @@
           "ref": "XEVK_CAN_BUS1"
         }
       ],
-      "board_doc": "CAN1 via TCAN1044 transceiver (U52)."
+      "board_doc": "CAN1.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U16, SoC CANFD channel 2)."
     },
     {
       "net_id": "XEVK_ENC_ROTARY",
