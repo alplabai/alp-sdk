@@ -30,6 +30,35 @@ Local changes against the vendor sources:
 - vc_sd_enum_mbus_code() left device->mutex held on its error path.
 - SPDX line and import note at the top of each file.
 
+Fixes of errors in the vendor sources:
+- i2c_read_reg() returned __u8, so an I2C error became register data. It
+  returns int now, and a short transfer is an error. The descriptor
+  loop, the status poll and the image size, HMAX and VMAX reads pass
+  errors on.
+- The status poll reported "ready" after a failed read or when the
+  module still had no contact with the sensor. Both are errors now.
+- The descriptor is checked before it is printed or used: a known module
+  id first (another device at 0x10 fails the probe with one message),
+  then 1 to 24 modes and clocks other than 0. Its strings are printed
+  with their length, and the driver's own mbus_codes cache behind it is
+  no longer filled from the module.
+- vc_core_enum_mbus_code() used an index from user space without a limit
+  and never ended the enumeration.
+- vc_core_find_mode() returned mode 0 when no mode fits. It returns
+  -EINVAL: no stream start, and LINK_FREQ and PIXEL_RATE report an error.
+- Sizes and positions from user space are limited to the sensor area, a
+  size of 0 is ignored, and set_fmt reports what was really set.
+- No division by 0 and no VMAX underflow for a mode that is missing in
+  the driver's table; the binning pointer is checked before its use.
+- Write errors of register lists and of the sensor start are kept, and
+  the stream is not started after a failed setup.
+- The probe fails if the module has no mode for the lanes of the
+  endpoint, if a control cannot be created, or if the I2C adapter lacks
+  a needed function. The "CSI Lanes" control accepts only the endpoint's
+  number of lanes.
+- The search for the module controller ends after 200 tries or 2 s, and
+  at once when the bus times out (before: up to 200 bus timeouts).
+
 Compile-tested only: no VC module has been run with this driver on RZ/V2N.
 
 Limits on this SoC: the receiver has no Y12 entry, so a monochrome
@@ -41,12 +70,12 @@ Signed-off-by: Alp Lab AB <contact@alplab.ai>
  drivers/media/i2c/Kconfig                   |   15 +
  drivers/media/i2c/Makefile                  |    1 +
  drivers/media/i2c/vc_mipi/Makefile          |    3 +
- drivers/media/i2c/vc_mipi/vc_mipi_camera.c  | 1269 ++++++++++
- drivers/media/i2c/vc_mipi/vc_mipi_core.c    | 2387 +++++++++++++++++++
- drivers/media/i2c/vc_mipi/vc_mipi_core.h    |  357 +++
- drivers/media/i2c/vc_mipi/vc_mipi_modules.c |  984 ++++++++
+ drivers/media/i2c/vc_mipi/vc_mipi_camera.c  | 1288 +++++++++++++
+ drivers/media/i2c/vc_mipi/vc_mipi_core.c    | 2490 +++++++++++++++++++++++++
+ drivers/media/i2c/vc_mipi/vc_mipi_core.h    |  357 ++++
+ drivers/media/i2c/vc_mipi/vc_mipi_modules.c |  985 ++++++++++
  drivers/media/i2c/vc_mipi/vc_mipi_modules.h |   42 +
- 8 files changed, 5058 insertions(+)
+ 8 files changed, 5181 insertions(+)
  create mode 100644 drivers/media/i2c/vc_mipi/Makefile
  create mode 100644 drivers/media/i2c/vc_mipi/vc_mipi_camera.c
  create mode 100644 drivers/media/i2c/vc_mipi/vc_mipi_core.c
@@ -103,10 +132,10 @@ index 0000000..dcd8271
 +vc_mipi-y := vc_mipi_camera.o vc_mipi_core.o vc_mipi_modules.o
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_camera.c b/drivers/media/i2c/vc_mipi/vc_mipi_camera.c
 new file mode 100644
-index 0000000..f83bae1
+index 0000000..5343443
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_camera.c
-@@ -0,0 +1,1269 @@
+@@ -0,0 +1,1288 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Vision Components GmbH VC MIPI CSI-2 camera module driver.
@@ -265,7 +294,11 @@ index 0000000..f83bae1
 +                return vc_sen_set_gain(cam, ctrl->val, true);
 +        
 +        case V4L2_CID_CSI_LANES:
-+                return vc_core_set_num_lanes(cam, ctrl_csi_lanes_menu[ctrl->val]);
++                // The number of lanes is fixed by the endpoint of the device tree: the
++                // receiver would not follow a change.
++                if (ctrl_csi_lanes_menu[ctrl->val] != vc_core_get_num_lanes(cam))
++                        return -EINVAL;
++                return 0;
 +
 +        case V4L2_CID_LINK_FREQ:
 +                return -EINVAL;
@@ -378,14 +411,14 @@ index 0000000..f83bae1
 +{
 +        struct vc_device *device = to_vc_device(sd);
 +        struct vc_cam *cam = to_vc_cam(sd);
-+        __u32 mbus_code = 0;
++        int mbus_code = 0;
 +
 +        mutex_lock(&device->mutex);
 +
 +        mbus_code = vc_core_enum_mbus_code(cam, code->index);
-+        if (mbus_code == -EINVAL) {
++        if (mbus_code < 0) {
 +                mutex_unlock(&device->mutex);
-+                return -EINVAL;
++                return mbus_code;
 +        }
 +        code->code = mbus_code;
 +
@@ -424,10 +457,16 @@ index 0000000..f83bae1
 +
 +        mutex_lock(&device->mutex);
 +
-+        if (mf->code != 0) {
++        if (mf->code != 0 && mf->width != 0 && mf->height != 0) {
 +                vc_core_set_format(cam, mf->code);
 +                vc_core_set_out_frame(cam, frame->left, frame->top, mf->width, mf->height);
 +        }
++        // Report what was really set: an unsupported code or size is replaced.
++        mf->width       = frame->width;
++        mf->height      = frame->height;
++        mf->code        = vc_core_get_format(cam);
++        mf->colorspace  = V4L2_COLORSPACE_SRGB;
++        mf->field       = V4L2_FIELD_NONE;
 +
 +        mutex_unlock(&device->mutex);
 +
@@ -485,6 +524,8 @@ index 0000000..f83bae1
 +                vc_core_set_crop_frame(cam, sel->r.left, sel->r.top, sel->r.width, sel->r.height);
 +                break;
 +        case V4L2_SEL_TGT_COMPOSE:
++                if (sel->r.width == 0 || sel->r.height == 0)
++                        break;
 +                vc_core_set_out_frame(cam, sel->r.left, sel->r.top, sel->r.width, sel->r.height);
 +                break;
 +        }
@@ -585,13 +626,19 @@ index 0000000..f83bae1
 +        struct device *dev = vc_core_get_sen_device(cam);
 +
 +        int ret = 0;
++        __s32 datarate;
 +        __u8 format;
 +
 +        mutex_lock(&device->mutex);
 +
 +        switch (ctrl->id) {
 +        case V4L2_CID_LINK_FREQ:
-+                ctrl->val = vc_find_link_frequency_index(dev, vc_core_get_lane_datarate(cam) / 2);
++                datarate = vc_core_get_lane_datarate(cam);
++                if (datarate <= 0) {
++                        ret = -EINVAL;
++                        break;
++                }
++                ctrl->val = vc_find_link_frequency_index(dev, datarate / 2);
 +                break;
 +
 +        case V4L2_CID_PIXEL_RATE:
@@ -602,11 +649,12 @@ index 0000000..f83bae1
 +                 * lane rate * lanes / bits per pixel.
 +                 */
 +                format = vc_core_mbus_code_to_format(vc_core_get_format(cam));
-+                if (format < FORMAT_RAW08 || format > FORMAT_RAW14) {
++                datarate = vc_core_get_lane_datarate(cam);
++                if (format < FORMAT_RAW08 || format > FORMAT_RAW14 || datarate <= 0) {
 +                        ret = -EINVAL;
 +                        break;
 +                }
-+                *ctrl->p_new.p_s64 = div_u64((u64)vc_core_get_lane_datarate(cam) *
++                *ctrl->p_new.p_s64 = div_u64((u64)datarate *
 +                                             vc_core_get_num_lanes(cam),
 +                                             8 + 2 * (format - FORMAT_RAW08));
 +                break;
@@ -899,10 +947,9 @@ index 0000000..f83bae1
 +                ret = -EINVAL;
 +
 +        } else {
-+                // NOTE: Don't return error, when number of lanes is not supported.
-+                //       After driver initialisation it is possible to set proper
-+                //       number of lanes.
-+                vc_core_set_num_lanes(cam, ep_cfg.bus.mipi_csi2.num_data_lanes);
++                // The receiver has the lanes of the endpoint: without a module mode for
++                // them no frame can arrive.
++                ret = vc_core_set_num_lanes(cam, ep_cfg.bus.mipi_csi2.num_data_lanes);
 +        }
 +
 +        v4l2_fwnode_endpoint_free(&ep_cfg);
@@ -1215,7 +1262,8 @@ index 0000000..f83bae1
 +        ret |= vc_ctrl_init_custom_ctrl(device, &device->ctrl_handler, &ctrl_height_offset);
 +#endif
 +
-+        return 0;
++        // The control handler keeps the first error, so every later control is missing too.
++        return ret ? -EIO : 0;
 +}
 +
 +static int vc_link_setup(struct media_entity *entity, const struct media_pad *local, const struct media_pad *remote,
@@ -1379,10 +1427,10 @@ index 0000000..f83bae1
 \ No newline at end of file
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_core.c b/drivers/media/i2c/vc_mipi/vc_mipi_core.c
 new file mode 100644
-index 0000000..03e43c9
+index 0000000..d8eee60
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_core.c
-@@ -0,0 +1,2387 @@
+@@ -0,0 +1,2490 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Vision Components GmbH VC MIPI CSI-2 camera module driver.
@@ -1396,7 +1444,11 @@ index 0000000..03e43c9
 +#include <linux/version.h>
 +#include <linux/device.h>
 +#include <linux/delay.h>
++#include <linux/err.h>
 +#include <linux/errno.h>
++#include <linux/jiffies.h>
++#include <linux/minmax.h>
++#include <linux/stddef.h>
 +#include <linux/v4l2-mediabus.h>
 +#include  <linux/kernel.h>
 +#include "vc_mipi_modules.h"
@@ -1447,6 +1499,10 @@ index 0000000..03e43c9
 +#define MODE_TYPE_TRIGGER        0x02
 +#define MODE_TYPE_SLAVE          0x03
 +
++// Search for the module controller: at most this many tries and this much time.
++#define MOD_SEARCH_TRIES         200
++#define MOD_SEARCH_TIMEOUT_MS    2000
++
 +#define GROUP_HOLD               0x01
 +#define GROUP_APPLY              0x00
 +
@@ -1470,7 +1526,7 @@ index 0000000..03e43c9
 +struct vc_scaling *vc_core_get_binning(struct vc_cam *cam);
 +struct vc_scaling *vc_core_get_scaling(struct vc_cam *cam);
 +static __u8 vc_core_get_mode_type(struct vc_cam *cam, char* stype);
-+static __u8 vc_core_find_mode(struct vc_cam *cam, __u8 num_lanes, __u8 format, __u8 type, __u8 binning);
++static int vc_core_find_mode(struct vc_cam *cam, __u8 num_lanes, __u8 format, __u8 type, __u8 binning);
 +
 +
 +// ------------------------------------------------------------------------------------------------
@@ -1481,7 +1537,8 @@ index 0000000..03e43c9
 +#define M_BYTE(value) (__u8)((value >>  8) & 0xff)
 +#define L_BYTE(value) (__u8)((value >>  0) & 0xff)
 +
-+static __u8 i2c_read_reg(struct device *dev, struct i2c_client *client, const __u16 addr, const char* func)
++// Returns the register value (0 .. 255) or a negative error code.
++static int i2c_read_reg(struct device *dev, struct i2c_client *client, const __u16 addr, const char* func)
 +{
 +        __u8 buf[2] = { addr >> 8, addr & 0xff };
 +        int ret;
@@ -1501,8 +1558,10 @@ index 0000000..03e43c9
 +        };
 +
 +        ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
-+        if (ret < 0) {
-+                vc_err(&client->dev, "%s(): Reading register 0x%04x from 0x%02x failed\n", func, addr, client->addr);
++        if (ret != ARRAY_SIZE(msgs)) {
++                if (ret >= 0)
++                        ret = -EIO;
++                vc_err(&client->dev, "%s(): Reading register 0x%04x from 0x%02x failed (error: %d)\n", func, addr, client->addr, ret);
 +                return ret;
 +        }
 +
@@ -1535,30 +1594,45 @@ index 0000000..03e43c9
 +static int i2c_write_regs(struct i2c_client *client, const struct vc_reg *regs, const char* func)
 +{
 +        int i;
++        int ret = 0;
 +
 +        if (regs == NULL)
 +                return -EINVAL;
 +
 +        for (i = 0; regs[i].address != 0; i++) {
-+                i2c_write_reg(&client->dev, client, regs[i].address, regs[i].value, func);
++                ret |= i2c_write_reg(&client->dev, client, regs[i].address, regs[i].value, func);
 +        }
 +
++        return ret;
++}
++
++// Reads up to four registers, low byte first, into *value.  Address 0 means that the
++// register does not exist (as in the write functions).  *value is only set on success.
++static int i2c_read_bytes(struct device *dev, struct i2c_client *client, const __u32 *addr, int count, __u32 *value, const char* func)
++{
++        __u32 result = 0;
++        int index;
++
++        for (index = 0; index < count; index++) {
++                int reg;
++
++                if (addr[index] == 0)
++                        continue;
++                reg = i2c_read_reg(dev, client, addr[index], func);
++                if (reg < 0)
++                        return reg;
++                result |= (__u32)reg << (8 * index);
++        }
++
++        *value = result;
 +        return 0;
 +}
 +
-+static __u32 i2c_read_reg2(struct device *dev, struct i2c_client *client, struct vc_csr2 *csr, const char* func)
++static int i2c_read_reg2(struct device *dev, struct i2c_client *client, struct vc_csr2 *csr, __u32 *value, const char* func)
 +{
-+        __u32 reg = 0;
-+        __u32 value = 0;
++        const __u32 addr[] = { csr->l, csr->m };
 +
-+        reg = i2c_read_reg(dev, client, csr->l, func);
-+        if (reg)
-+                value |= (0x000000ff & reg);
-+        reg = i2c_read_reg(dev, client, csr->m, func);
-+        if (reg)
-+                value |= (0x000000ff & reg) <<  8;
-+
-+        return value;
++        return i2c_read_bytes(dev, client, addr, ARRAY_SIZE(addr), value, func);
 +}
 +
 +static int i2c_write_reg2(struct device *dev, struct i2c_client *client, struct vc_csr2 *csr, const __u16 value, const char* func)
@@ -1574,25 +1648,11 @@ index 0000000..03e43c9
 +}
 +
 +#ifdef READ_DEFAULT_REG_VALUES
-+static __u32 i2c_read_reg4(struct device *dev, struct i2c_client *client, struct vc_csr4 *csr, const char* func)
++static int i2c_read_reg4(struct device *dev, struct i2c_client *client, struct vc_csr4 *csr, __u32 *value, const char* func)
 +{
-+        __u32 reg = 0;
-+        __u32 value = 0;
++        const __u32 addr[] = { csr->l, csr->m, csr->h, csr->u };
 +
-+        reg = i2c_read_reg(dev, client, csr->l, func);
-+        if (reg)
-+                value |= (0x000000ff & reg);
-+        reg = i2c_read_reg(dev, client, csr->m, func);
-+        if (reg)
-+                value |= (0x000000ff & reg) <<  8;
-+        reg = i2c_read_reg(dev, client, csr->h, func);
-+        if (reg)
-+                value |= (0x000000ff & reg) << 16;
-+        reg = i2c_read_reg(dev, client, csr->u, func);
-+        if (reg)
-+                value |= (0x000000ff & reg) << 24;
-+
-+        return value;
++        return i2c_read_bytes(dev, client, addr, ARRAY_SIZE(addr), value, func);
 +}
 +#endif
 +
@@ -1628,14 +1688,15 @@ index 0000000..03e43c9
 +// ------------------------------------------------------------------------------------------------
 +//  Helper Functions for debugging
 +
++// The strings come from the module and may lack a terminating zero.
 +static void vc_core_print_desc(struct device *dev, struct vc_desc *desc)
 +{
 +        int is_color = vc_mod_is_color_sensor(desc);
 +
 +        vc_notice(dev, "+--- VC MIPI Camera -----------------------------------+\n");
-+        vc_notice(dev, "| MANUF. | %s               MID: 0x%04x |\n", desc->manuf, desc->manuf_id);
++        vc_notice(dev, "| MANUF. | %.32s               MID: 0x%04x |\n", desc->manuf, desc->manuf_id);
 +        vc_notice(dev, "| MODULE | ID:  0x%04x                     REV:   %04u |\n", desc->mod_id, desc->mod_rev);
-+        vc_notice(dev, "| SENSOR | %s%s %s%s                                |\n", desc->sen_manuf, (0 == strcmp("OM", desc->sen_manuf)) ? "  ":"", desc->sen_type, is_color ? "" : " ");
++        vc_notice(dev, "| SENSOR | %.8s%s %.16s%s                                |\n", desc->sen_manuf, (0 == strncmp("OM", desc->sen_manuf, sizeof(desc->sen_manuf))) ? "  ":"", desc->sen_type, is_color ? "" : " ");
 +        vc_notice(dev, "+--------+---------------------------------------------+\n");
 +}
 +
@@ -1761,7 +1822,7 @@ index 0000000..03e43c9
 +        case MEDIA_BUS_FMT_SGBRG10_1X10: sprintf(buf, "GB10"); break;
 +        case MEDIA_BUS_FMT_SGBRG12_1X12: sprintf(buf, "GB12"); break;
 +        case MEDIA_BUS_FMT_SGBRG14_1X14: sprintf(buf, "GB14"); break;
-+        default: return -EINVAL;
++        default:                         sprintf(buf, "????"); return -EINVAL;
 +        }
 +        return 0;
 +}
@@ -1953,7 +2014,8 @@ index 0000000..03e43c9
 +        return vc_core_format_to_mbus_code(format, is_color, is_bgrg);
 +}
 +
-+int vc_core_enum_mbus_code(struct vc_cam *cam, __u32 index) 
++// Returns the media bus code or -EINVAL after the last one.
++int vc_core_enum_mbus_code(struct vc_cam *cam, __u32 index)
 +{
 +        struct vc_ctrl *ctrl = &cam->ctrl;
 +        struct vc_desc *desc = &cam->desc;
@@ -1981,6 +2043,10 @@ index 0000000..03e43c9
 +                vc_dbg(dev, "%s(): MBUS codes (0x%04x, 0x%04x, 0x%04x, 0x%04x)\n", __FUNCTION__, 
 +                        desc->mbus_codes[0], desc->mbus_codes[1], desc->mbus_codes[2], desc->mbus_codes[3]);
 +        }
++
++        // The index comes from user space.
++        if (index >= ARRAY_SIZE(desc->mbus_codes) || desc->mbus_codes[index] == 0)
++                return -EINVAL;
 +
 +        return desc->mbus_codes[index];
 +}
@@ -2069,6 +2135,18 @@ index 0000000..03e43c9
 +}
 +EXPORT_SYMBOL(vc_core_get_crop_frame);
 +
++// Position and size come from user space: keep the frame inside the sensor area.
++// Width 0 or height 0 is allowed and means "no crop frame".
++static void vc_core_limit_frame(struct vc_cam *cam, struct vc_frame *frame)
++{
++        struct vc_frame *native = &cam->ctrl.frame;
++
++        frame->width = min(frame->width, native->width);
++        frame->height = min(frame->height, native->height);
++        frame->left = min(frame->left, native->width - frame->width);
++        frame->top = min(frame->top, native->height - frame->height);
++}
++
 +int vc_core_set_crop_frame(struct vc_cam *cam, __u32 left, __u32 top, __u32 width, __u32 height)
 +{
 +        struct vc_frame* frame = &cam->state.c_frame;
@@ -2081,6 +2159,7 @@ index 0000000..03e43c9
 +        frame->top = top;
 +        frame->width = width;
 +        frame->height = height;
++        vc_core_limit_frame(cam, frame);
 +
 +        vc_core_update_controls(cam);
 +
@@ -2112,6 +2191,7 @@ index 0000000..03e43c9
 +        frame->top = top;
 +        frame->width = width;
 +        frame->height = height;
++        vc_core_limit_frame(cam, frame);
 +
 +        vc_core_update_controls(cam);
 +
@@ -2161,7 +2241,7 @@ index 0000000..03e43c9
 +        char stype[16];
 +        __u8 type = vc_core_get_mode_type(cam, stype);
 +        __u8 binning = 0;
-+        __u8 mode = vc_core_find_mode(cam, num_lanes, format, type, binning);
++        int mode = vc_core_find_mode(cam, num_lanes, format, type, binning);
 +
 +        if (mode >= 0 && mode < desc->num_modes) {
 +                __u32 data_rate = *(__u32*)desc->modes[mode].data_rate;
@@ -2254,6 +2334,9 @@ index 0000000..03e43c9
 +                return 0;
 +        }
 +
++        if (binning == NULL) {
++                return vmax_def;
++        }
 +        if (binning->v_factor > 0) {
 +                height *= binning->v_factor;
 +        }
@@ -2262,7 +2345,9 @@ index 0000000..03e43c9
 +                vmax_def, binning->v_factor, height, ctrl->frame.height);
 +
 +        // Increase the frame rate when image height is reduced.
-+        if (ctrl->flags & FLAG_INCREASE_FRAME_RATE && height < ctrl->frame.height) {
++        // Lines that cannot be saved (vmax would reach 0 or less) keep the default.
++        if (ctrl->flags & FLAG_INCREASE_FRAME_RATE && height < ctrl->frame.height &&
++            ctrl->frame.height - height < vmax_def) {
 +                vmax_res = vmax_def - (ctrl->frame.height - height);
 +                vc_dbg(dev, "%s(): Increased frame rate: vmax: %u \n", __FUNCTION__,
 +                        vmax_res);
@@ -2279,7 +2364,9 @@ index 0000000..03e43c9
 +        __u32 period_1H_ns = vc_core_calculate_period_1H(cam, num_lanes, format, binning);
 +        __u32 vmax = vc_core_get_optimized_vmax(cam, num_lanes, format, binning, height);
 +        __u32 vmax_def = vc_core_get_vmax(cam, num_lanes, format, binning).def;
-+        __u32 frame_rate = 1000000000 / (((__u64)period_1H_ns * vmax) / 1000);
++        __u64 frame_time_us = ((__u64)period_1H_ns * vmax) / 1000;
++        // 0 when the module reports a mode that the mode table does not have.
++        __u32 frame_rate = frame_time_us ? 1000000000 / frame_time_us : 0;
 +
 +        vc_dbg(dev, "%s(): period_1H_ns: %u, vmax: %u/%u, max_frame_rate: %u\n",
 +                __FUNCTION__, period_1H_ns, vmax, vmax_def, frame_rate);
@@ -2291,30 +2378,37 @@ index 0000000..03e43c9
 +// ------------------------------------------------------------------------------------------------
 +//  Helper Functions for the VC MIPI Controller Module
 +
++// The same test as in i2c_new_scanned_device(), but it returns the error code.
++static int vc_mod_probe_addr(struct i2c_adapter *adapter, __u8 i2c_addr)
++{
++        union i2c_smbus_data dummy;
++
++        if (i2c_check_functionality(adapter, I2C_FUNC_SMBUS_QUICK))
++                return i2c_smbus_xfer(adapter, i2c_addr, 0, I2C_SMBUS_WRITE, 0, I2C_SMBUS_QUICK, NULL);
++
++        return i2c_smbus_xfer(adapter, i2c_addr, 0, I2C_SMBUS_READ, 0, I2C_SMBUS_BYTE, &dummy);
++}
++
++// Returns the client or an ERR_PTR().  Without a module it gives up after MOD_SEARCH_TRIES
++// tries or MOD_SEARCH_TIMEOUT_MS, whichever comes first, and at once when the bus hangs.
 +struct i2c_client *vc_mod_get_client(struct device *dev, struct i2c_adapter *adapter, __u8 i2c_addr)
 +{
-+        struct i2c_client *client;
 +        struct i2c_board_info info = {
 +                I2C_BOARD_INFO("i2c", i2c_addr),
 +        };
-+        unsigned short addr_list[2] = { i2c_addr, I2C_CLIENT_END };
++        unsigned long deadline = jiffies + msecs_to_jiffies(MOD_SEARCH_TIMEOUT_MS);
 +        int count;
++        int ret = -ENODEV;
 +
-+        for (count = 0; count < 200; count++) {
++        for (count = 0; count < MOD_SEARCH_TRIES; count++) {
 +                msleep(1);
-+#if LINUX_VERSION_CODE < KERNEL_VERSION(5,5,0)
-+                client = i2c_new_probed_device(adapter, &info, addr_list, NULL);
-+                if (client != NULL) {
-+                        vc_dbg(dev, "%s(): %u attempts took %u ms to probe i2c device 0x%02x\n", __func__, count, count, i2c_addr);
-+                        return client;
++                ret = vc_mod_probe_addr(adapter, i2c_addr);
++                if (ret >= 0) {
++                        vc_dbg(dev, "%s(): %u attempts to find i2c device 0x%02x\n", __func__, count + 1, i2c_addr);
++                        return i2c_new_client_device(adapter, &info);
 +                }
-+#else
-+                client = i2c_new_scanned_device(adapter, &info, addr_list, NULL);
-+                if (!IS_ERR(client)) {
-+                        vc_dbg(dev, "%s(): %u attempts took %u ms to scan i2c device 0x%02x\n", __func__, count, count, i2c_addr);
-+                        return client;
-+                } 
-+#endif
++                if (ret == -ETIMEDOUT || time_after(jiffies, deadline))
++                        break;
 +        }
 +
 +        // How to change the drivers name.
@@ -2330,7 +2424,7 @@ index 0000000..03e43c9
 +        // 	vc_err(dev, "%s(): dev->driver == 0\n", __FUNCTION__);
 +        // }
 +
-+        return NULL;
++        return ERR_PTR(ret);
 +}
 +EXPORT_SYMBOL(vc_mod_get_client);
 +
@@ -2401,20 +2495,26 @@ index 0000000..03e43c9
 +static int vc_mod_wait_until_module_is_ready(struct i2c_client *client)
 +{
 +        struct device *dev = &client->dev;
-+        int status;
++        int status = REG_STATUS_NO_COM;
 +        int try;
 +
 +        vc_dbg(dev, "%s(): Wait until module is ready\n", __FUNCTION__);
 +
-+        status = REG_STATUS_NO_COM;
-+        try = 0;
-+        while (status == REG_STATUS_NO_COM && try < 10) {
++        // The controller may not answer while it restarts, so a failed read is repeated.
++        for (try = 0; try < 10; try++) {
 +                usleep_range(200000, 200000);
 +                status = vc_mod_read_status(client);
-+                try++;
++                if (status == -ETIMEDOUT || (status >= 0 && status != REG_STATUS_NO_COM))
++                        break;
++        }
++        if (status < 0)
++                return status;
++        if (status == REG_STATUS_NO_COM) {
++                vc_err(dev, "%s(): Module has no communication with the sensor!\n", __func__);
++                return -EIO;
 +        }
 +        if (status == REG_STATUS_ERROR) {
-+                vc_err(dev, "%s(): Internal Error!", __func__);
++                vc_err(dev, "%s(): Internal Error!\n", __func__);
 +                return -EIO;
 +        }
 +
@@ -2435,36 +2535,46 @@ index 0000000..03e43c9
 +
 +        if (!i2c_check_functionality(adapter, I2C_FUNC_SMBUS_BYTE_DATA)) {
 +                vc_err(dev_sen, "%s(): I2C-Adapter doesn't support I2C_FUNC_SMBUS_BYTE\n", __FUNCTION__);
-+                return 0;
++                return -EOPNOTSUPP;
 +        }
 +
 +        client_mod = vc_mod_get_client(dev_sen, adapter, mod_i2c_addr);
-+        if (client_mod == 0) {
-+                vc_err(dev_sen, "%s(): Unable to get module I2C client for address 0x%02x\n", __FUNCTION__, mod_i2c_addr);
-+                return -EIO;
++        if (IS_ERR(client_mod)) {
++                vc_err(dev_sen, "%s(): No VC MIPI module found at I2C address 0x%02x (error: %ld)\n", __FUNCTION__,
++                        mod_i2c_addr, PTR_ERR(client_mod));
++                return -ENODEV;
 +        }
 +
 +        dev_mod = &client_mod->dev;
-+        for (addr = 0; addr < sizeof(*desc); addr++) {
++        // mbus_codes is filled by the driver, it is not a part of the module's descriptor.
++        for (addr = 0; addr < offsetof(struct vc_desc, mbus_codes); addr++) {
 +                reg = i2c_read_reg(dev_mod, client_mod, addr + 0x1000, __FUNCTION__);
 +                if (reg < 0) {
 +                        i2c_unregister_device(client_mod);
-+                        return -EIO;
++                        return reg;
 +                }
 +                *((char *)(desc) + addr) = (char)reg;
 +        }
 +
-+        // TODO: Check if connected module is really a VC MIPI module
-+        vc_core_print_desc(dev_mod, desc);
-+        vc_core_print_csr(dev_mod, desc);
-+        vc_core_print_modes(dev_mod, desc);
-+
 +        ctrl->client_mod = client_mod;
 +        ctrl->mod_i2c_addr = mod_i2c_addr;
 +
-+        if (desc->num_modes == 0) {
-+                vc_err(dev_mod, "%s(): Could not find any module modes! Operation not possible!\n", __FUNCTION__);
-+                return -EIO;
++        return 0;
++}
++
++// Everything in the descriptor comes from the module: check what is used as a count or divisor.
++static int vc_mod_check_desc(struct vc_ctrl *ctrl, struct vc_desc *desc)
++{
++        struct device *dev = &ctrl->client_mod->dev;
++
++        if (desc->num_modes == 0 || desc->num_modes > ARRAY_SIZE(desc->modes)) {
++                vc_err(dev, "%s(): Module 0x%04x reports %u modes, expected 1 to %zu!\n", __FUNCTION__,
++                        desc->mod_id, desc->num_modes, ARRAY_SIZE(desc->modes));
++                return -EINVAL;
++        }
++        if (ctrl->clk_pixel == 0 || ctrl->clk_ext_trigger == 0) {
++                vc_err(dev, "%s(): Module 0x%04x reports a clock of 0 Hz!\n", __FUNCTION__, desc->mod_id);
++                return -EINVAL;
 +        }
 +
 +        return 0;
@@ -2549,14 +2659,26 @@ index 0000000..03e43c9
 +        ctrl->client_sen = client;
 +        ret = vc_mod_setup(ctrl, 0x10, desc);
 +        if (ret) {
-+                return -EIO;
++                return ret;
 +        }
++        // Rejects an unknown module id, before anything of the descriptor is used.
 +        ret = vc_mod_ctrl_init(ctrl, desc);
 +        if (ret) {
-+                return -EIO;
++                return ret;
 +        }
++        ret = vc_mod_check_desc(ctrl, desc);
++        if (ret) {
++                return ret;
++        }
++        vc_core_print_desc(&ctrl->client_mod->dev, desc);
++        vc_core_print_csr(&ctrl->client_mod->dev, desc);
++        vc_core_print_modes(&ctrl->client_mod->dev, desc);
++
 +        if (ctrl->frame.width == 0 || ctrl->frame.height == 0) {
-+                vc_sen_read_image_size(ctrl, &ctrl->frame);
++                ret = vc_sen_read_image_size(ctrl, &ctrl->frame);
++                if (ret) {
++                        return ret;
++                }
 +        }
 +
 +        vc_core_state_init(cam);
@@ -2640,11 +2762,12 @@ index 0000000..03e43c9
 +        return type;
 +}
 +
-+static __u8 vc_core_find_mode(struct vc_cam *cam, __u8 num_lanes, __u8 format, __u8 type, __u8 binning)
++// Returns the index of the module mode or -EINVAL.
++static int vc_core_find_mode(struct vc_cam *cam, __u8 num_lanes, __u8 format, __u8 type, __u8 binning)
 +{
 +        struct vc_desc *desc = &cam->desc;
 +        struct device *dev = vc_core_get_mod_device(cam);
-+        __u8 index = 0, mode_index = 0;
++        int index = 0, mode_index = -EINVAL;
 +        __u32 data_rate = 0, max_data_rate = 0;
 +
 +        for (index = 0; index < desc->num_modes; index++) {
@@ -2692,9 +2815,10 @@ index 0000000..03e43c9
 +        ret  = vc_mod_set_power(cam, 0);
 +        ret |= vc_mod_write_mode(client, mode);
 +        ret |= vc_mod_set_power(cam, 1);
-+        ret |= vc_mod_wait_until_module_is_ready(client);
++        if (ret)
++                return -EIO;
 +
-+        return ret;
++        return vc_mod_wait_until_module_is_ready(client);
 +}
 +
 +#ifdef READ_DEFAULT_REG_VALUES
@@ -2702,7 +2826,10 @@ index 0000000..03e43c9
 +{
 +	struct i2c_client *client = ctrl->client_sen;
 +	struct device *dev = &client->dev;
-+	__u32 hmax = i2c_read_reg4(dev, client, &ctrl->csr.sen.hmax, __FUNCTION__);
++	__u32 hmax = 0;
++
++	if (i2c_read_reg4(dev, client, &ctrl->csr.sen.hmax, &hmax, __FUNCTION__))
++		return 0;
 +
 +	vc_info(dev, "%s(): Read sensor HMAX: 0x%08x (%u)\n", __FUNCTION__, hmax, hmax);
 +
@@ -2713,7 +2840,10 @@ index 0000000..03e43c9
 +{
 +        struct i2c_client *client = ctrl->client_sen;
 +        struct device *dev = &client->dev;
-+        __u32 vmax = i2c_read_reg4(dev, client, &ctrl->csr.sen.vmax, __FUNCTION__);
++        __u32 vmax = 0;
++
++        if (i2c_read_reg4(dev, client, &ctrl->csr.sen.vmax, &vmax, __FUNCTION__))
++                return 0;
 +
 +        vc_info(dev, "%s(): Read sensor VMAX: 0x%08x (%u)\n", __FUNCTION__, vmax, vmax);
 +
@@ -2732,11 +2862,16 @@ index 0000000..03e43c9
 +        __u8 type = vc_core_get_mode_type(cam, stype);
 +        char fourcc[5];
 +        __u8 binning = 0;
-+        __u8 mode = 0;
++        int mode = 0;
 +        int ret = 0;
 +        bool reset_binning = false;
 +
 +        mode = vc_core_find_mode(cam, num_lanes, format, type, binning);
++        if (mode < 0) {
++                vc_err(dev, "%s(): The module has no mode for %u lanes, format 0x%02x, type %s!\n", __FUNCTION__,
++                        num_lanes, format, stype);
++                return mode;
++        }
 +        reset_binning = (state->former_binning_mode > 0) && (state->binning_mode == 0);
 +        if ( (mode == state->mode) && (!(ctrl->flags & FLAG_RESET_ALWAYS) && (type == MODE_TYPE_STREAM) && !reset_binning)) {
 +                vc_dbg(dev, "%s(): Module mode %u need not to be set!\n", __FUNCTION__, mode);
@@ -2930,7 +3065,7 @@ index 0000000..03e43c9
 +                        ret |= i2c_write_reg(dev, client, ctrl->csr.sen.mode.m, value, __FUNCTION__);
 +                }
 +                if(ctrl->csr.sen.mode.l) {
-+                        ret = i2c_write_reg(dev, client, ctrl->csr.sen.mode.l, value, __FUNCTION__);
++                        ret |= i2c_write_reg(dev, client, ctrl->csr.sen.mode.l, value, __FUNCTION__);
 +                }
 +        }
 +        if (ret)
@@ -2944,8 +3079,18 @@ index 0000000..03e43c9
 +        struct i2c_client *client = ctrl->client_sen;
 +        struct device *dev = &client->dev;
 +
-+        size->width = i2c_read_reg2(dev, client, &ctrl->csr.sen.o_width, __FUNCTION__);
-+        size->height = i2c_read_reg2(dev, client, &ctrl->csr.sen.o_height, __FUNCTION__);
++        int ret;
++
++        ret = i2c_read_reg2(dev, client, &ctrl->csr.sen.o_width, &size->width, __FUNCTION__);
++        if (ret)
++                return ret;
++        ret = i2c_read_reg2(dev, client, &ctrl->csr.sen.o_height, &size->height, __FUNCTION__);
++        if (ret)
++                return ret;
++        if (size->width == 0 || size->height == 0) {
++                vc_err(dev, "%s(): Invalid image size %ux%u!\n", __FUNCTION__, size->width, size->height);
++                return -EINVAL;
++        }
 +
 +        vc_dbg(dev, "%s(): Read image size (width: %u, height: %u)\n", __FUNCTION__, size->width, size->height);
 +
@@ -3035,12 +3180,14 @@ index 0000000..03e43c9
 +                        area->a.height *= binning->v_factor;
 +                }
 +
-+                if (area->a.left + area->a.width > ctrl->frame.width) {
-+                        area->a.width = ctrl->frame.width - area->a.left;
-+                }
-+                if (area->a.top + area->a.height > ctrl->frame.height) {
-+                        area->a.height = ctrl->frame.height - area->a.top;
-+                }
++        }
++
++        // Also for a crop frame, because the position is the one of the output frame.
++        if (area->a.left + area->a.width > ctrl->frame.width) {
++                area->a.width = ctrl->frame.width - area->a.left;
++        }
++        if (area->a.top + area->a.height > ctrl->frame.height) {
++                area->a.height = ctrl->frame.height - area->a.top;
 +        }
 +
 +        // Calculate digital cropping area
@@ -3390,6 +3537,10 @@ index 0000000..03e43c9
 +                ret |= vc_sen_set_gain(cam, cam->state.gain, true);
 +                ret |= vc_sen_set_blacklevel(cam, cam->state.blacklevel);
 +        }
++        if (ret) {
++                vc_err(dev, "%s(): Unable to set up the module (error: %d)\n", __FUNCTION__, ret);
++                return ret;
++        }
 +
 +        vc_notice(dev, "%s(): Start streaming\n", __FUNCTION__);
 +        vc_dbg(dev, "%s(): MM: 0x%02x, TM: 0x%02x, IO: 0x%02x\n",
@@ -3473,7 +3624,7 @@ index 0000000..03e43c9
 +        if (mode > ctrl->max_supported_binning_modes) {
 +                vc_err(dev, "%s(): Couldn't set binning mode (max supported modes: %d)\n", 
 +                        __FUNCTION__, ctrl->max_supported_binning_modes);
-+                return -1;
++                return -EINVAL;
 +        }
 +
 +        state->binning_mode = mode;
@@ -3494,7 +3645,7 @@ index 0000000..03e43c9
 +        if (mode > ctrl->max_supported_scaling_modes) {
 +                vc_err(dev, "%s(): Couldn't set scaling mode (max supported modes: %d)\n", 
 +                        __FUNCTION__, ctrl->max_supported_scaling_modes);
-+                return -1;
++                return -EINVAL;
 +        }
 +
 +        state->scaling_mode = mode;
@@ -3538,7 +3689,7 @@ index 0000000..03e43c9
 +
 +        state->vmax = vc_core_get_optimized_vmax(cam, num_lanes, format, binning, area.a.height);
 +        // Lower the frame rate if the frame rate setting requires it.
-+        if (state->framerate > 0) {
++        if (state->framerate > 0 && period_1H_ns > 0) {
 +                frametime_ns = 1000000000000 / state->framerate;
 +                frametime_1H = frametime_ns / period_1H_ns;
 +                if (frametime_1H > state->vmax) {
@@ -3638,7 +3789,7 @@ index 0000000..03e43c9
 +        // Convert exposure time from µs to ns.
 +        exposure_ns = (__u64)(exposure_us)*1000;
 +        // Calculate number of lines equivalent to the exposure time without shs_min.
-+        exposure_1H = exposure_ns / period_1H_ns;
++        exposure_1H = period_1H_ns ? exposure_ns / period_1H_ns : 0;
 +
 +        if (ctrl->flags & FLAG_EXPOSURE_SONY) {
 +                vc_calculate_exposure_sony(cam, exposure_1H);
@@ -3773,7 +3924,7 @@ index 0000000..03e43c9
 \ No newline at end of file
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_core.h b/drivers/media/i2c/vc_mipi/vc_mipi_core.h
 new file mode 100644
-index 0000000..bb0504a
+index 0000000..1349810
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_core.h
 @@ -0,0 +1,357 @@
@@ -4078,7 +4229,7 @@ index 0000000..bb0504a
 +// --- Helper functions to allow i2c communication for customization ----------
 +int vc_read_i2c_reg(struct i2c_client *client, const __u16 addr);
 +int vc_write_i2c_reg(struct i2c_client *client, const __u16 addr, const __u8 value);
-+struct i2c_client *vc_mod_get_client(struct device *dev, struct i2c_adapter *adapter, __u8 i2c_addr);
++struct i2c_client *vc_mod_get_client(struct device *dev, struct i2c_adapter *adapter, __u8 i2c_addr);    // Returns an ERR_PTR() on failure
 +
 +// --- Helper functions for internal data structures --------------------------
 +void vc_core_print_debug(struct vc_cam *cam);                                   // Only used by NVIDIA driver
@@ -4137,10 +4288,10 @@ index 0000000..bb0504a
 \ No newline at end of file
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_modules.c b/drivers/media/i2c/vc_mipi/vc_mipi_modules.c
 new file mode 100644
-index 0000000..e6f3c7d
+index 0000000..31c397b
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_modules.c
-@@ -0,0 +1,984 @@
+@@ -0,0 +1,985 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Vision Components GmbH VC MIPI CSI-2 camera module driver.
@@ -5119,8 +5270,9 @@ index 0000000..e6f3c7d
 +        case MOD_ID_OV7251: vc_init_ctrl_ov7251(ctrl, desc); break;
 +        case MOD_ID_OV9281: vc_init_ctrl_ov9281(ctrl, desc); break;
 +        default:
-+                vc_err(dev, "%s(): Detected module not supported!\n", __FUNCTION__);
-+                return 1;
++                vc_err(dev, "%s(): The device at I2C address 0x%02x is no supported VC MIPI module (module id: 0x%04x)\n",
++                        __FUNCTION__, ctrl->client_mod->addr, desc->mod_id);
++                return -ENODEV;
 +        }
 +
 +        return 0;
@@ -5128,7 +5280,7 @@ index 0000000..e6f3c7d
 \ No newline at end of file
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_modules.h b/drivers/media/i2c/vc_mipi/vc_mipi_modules.h
 new file mode 100644
-index 0000000..3024981
+index 0000000..55cdb38
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_modules.h
 @@ -0,0 +1,42 @@
