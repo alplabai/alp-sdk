@@ -1791,7 +1791,7 @@
         ],
         "path": "examples/peripheral-io/can-loopback",
         "som": "E1M-AEN801",
-        "summary": "Per-peripheral example for `<alp/can.h>`. Brings up CAN0 in loopback mode, sends a frame, demonstrates the receive-callback contract.",
+        "summary": "Per-peripheral example for `<alp/can.h>`. Brings up CAN0 in loopback mode, sends a classic and a CAN-FD frame, and checks that both come back unchanged.",
         "supported_boards": [
           "e1m-evk",
           "e1m-x-evk"

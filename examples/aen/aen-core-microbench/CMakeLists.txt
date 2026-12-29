@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # aen-core-microbench -- core micro-benchmarks (memcpy/memset, CRC-32,
-# f32/q15 multiply-add, k_sem ping-pong) for the E1M-AEN803 M55-HE and M55-HP,
+# CRC-16, f32/q15 multiply-add, k_sem ping-pong) for the E1M-AEN803 M55-HE and M55-HP,
 # timed with the DWT cycle counter.  The fixed app for the #3205 configuration
 # matrix; see README.md.
 #
@@ -17,6 +17,10 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(aen_core_microbench LANGUAGES C)
 
 target_sources(app PRIVATE src/main.c src/kernels.c)
+
+# <alp/protocol/crc16.h> is header-only.  The SDK module adds include/ only
+# with CONFIG_ALP_SDK=y, which the baseline row does not set, so add it here.
+target_include_directories(app PRIVATE ${ZEPHYR_ALP_SDK_MODULE_DIR}/include)
 
 # --------------------------------------------------------------------------
 # Benchmark knobs -> preprocessor defines.  A `-DFOO=bar` on the cmake command

@@ -4,7 +4,8 @@ sample:
   name: can-loopback
   description: |
     Per-peripheral example for <alp/can.h>.  Brings up BOARD_CAN0 in
-    loopback mode, sends a frame, demonstrates the rx callback.
+    loopback mode, sends a classic and a CAN-FD frame and checks that both
+    come back unchanged.
     Builds on both EVKs: E1M EVK uses E1M_CAN0 (TCAN1044A, header J9);
     E1M-X EVK uses E1M_X_CAN0 (TCAN1044 U51).
 
@@ -25,8 +26,12 @@ tests:
       - v2n
     harness: console
     harness_config:
-        type: one_line
+        type: multi_line
+        ordered: true
         regex:
+          - "\\[can\\] classic: match"
+          - "\\[can\\] fd: match"
+          - "\\[can\\] RESULT PASS"
           - "\\[can\\] done"
   alp_sdk.example.can_loopback.e1m_evk:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf
@@ -44,16 +49,75 @@ tests:
       - aen
     harness: console
     harness_config:
-        type: one_line
+        type: multi_line
+        ordered: true
         regex:
+          - "\\[can\\] classic: match"
+          - "\\[can\\] fd: match"
+          - "\\[can\\] RESULT PASS"
+          - "\\[can\\] done"
+
+  # No CONFIG_CAN_FD_MODE: the classic frame alone must still pass.
+  alp_sdk.example.can_loopback.classic_only:
+    extra_args: EXTRA_CONF_FILE=generated/alp.conf
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - 'CONFIG_COMPILER_OPT="-DALP_BOARD_E1M_EVK"'
+      - CONFIG_CAN_FD_MODE=n
+    tags:
+      - alp-sdk
+      - example
+      - can
+    harness: console
+    harness_config:
+        type: multi_line
+        ordered: true
+        regex:
+          - "\\[can\\] classic: match"
+          - "\\[can\\] fd: not in this build"
+          - "\\[can\\] RESULT PASS"
+          - "\\[can\\] done"
+
+  # Normal mode with no other node: nothing received, and no verdict line.
+  alp_sdk.example.can_loopback.normal_mode:
+    extra_args: EXTRA_CONF_FILE=generated/alp.conf
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - 'CONFIG_COMPILER_OPT="-DALP_BOARD_E1M_EVK"'
+      - CONFIG_CAN_EXAMPLE_NORMAL_MODE=y
+      - CONFIG_CAN_EXAMPLE_NORMAL_SECONDS=2
+    tags:
+      - alp-sdk
+      - example
+      - can
+    harness: console
+    harness_config:
+        type: multi_line
+        ordered: true
+        regex:
+          - "\\[can\\] normal mode: sent=2 rx=0 dropped=0"
           - "\\[can\\] done"
 
   alp_sdk.example.can_loopback.aen:
     extra_args: EXTRA_CONF_FILE=generated/alp.conf
     platform_allow:
+      - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
       - alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+      - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+    extra_configs:
+      - 'CONFIG_COMPILER_OPT="-DALP_BOARD_E1M_EVK"'
     tags:
       - alp-sdk
       - example
+      - can
       - aen
     build_only: true

@@ -13,6 +13,8 @@
  *     memcpy / memset   64 B, 1 KiB, 64 KiB; aligned and misaligned
  *     short memset      12 sizes, 1 to 256 B, at offsets 0, 1 and 3
  *     CRC-32            64 KiB, table-driven and bitwise (same answer)
+ *     CRC-16            8 B to 4 KiB, the SDK's alp_crc16_ccitt_false(); the
+ *                       Alif CRC engine too when built with crc-hw.conf
  *     multiply-add      1024 elements, f32 and the q15 integer twin
  *     k_sem ping-pong   two threads, cycles per give/take round trip
  *
@@ -63,6 +65,14 @@
 
 /* CMSIS-Core: the DWT, DCB/CoreDebug and SCB register blocks. */
 #include <cmsis_core.h>
+
+#include <alp/protocol/crc16.h>
+
+/* The CRC engine rows exist only in an image built with crc-hw.conf and
+ * crc-hw.overlay (opt-in, see README): they need the SDK's crc_alif driver. */
+#if defined(CONFIG_CRC_ALIF)
+#include <zephyr/drivers/crc.h>
+#endif
 
 #include "kernels.h"
 
@@ -927,6 +937,134 @@ static void run_ksem_suite(void)
 }
 
 /* ------------------------------------------------------------------------ */
+/* Workload 5: CRC-16/CCITT-FALSE, at bridge frame sizes                    */
+/* ------------------------------------------------------------------------ */
+
+typedef uint16_t (*crc16_impl)(uint16_t seed, const uint8_t *buf, size_t len);
+
+/* The implementation under test, called through a volatile pointer: the
+ * compiler cannot lift a repeated CRC of unchanged input out of the loop,
+ * not even under LTO, and both implementations pay the same call. */
+static crc16_impl volatile crc16_fn;
+static uint32_t cur_calls;
+
+static __noinline uint32_t bench_crc16(void)
+{
+	uint16_t crc = 0u;
+
+	for (uint32_t i = 0; i < cur_calls; i++) {
+		crc = crc16_fn(ALP_CRC16_CCITT_FALSE_INIT, cur_src, cur_len);
+	}
+	return crc;
+}
+
+/* A running CRC that is not 0xFFFF, for the chained-call checks. */
+#define CRC16_OTHER_SEED 0x1D0Fu
+
+/* `impl` must agree with the C version and the bitwise oracle from the normal
+ * seed, and from another seed when the buffer is folded in two calls. */
+static bool crc16_agrees(crc16_impl impl, const uint8_t *buf, size_t len)
+{
+	const uint16_t init = ALP_CRC16_CCITT_FALSE_INIT;
+	const uint16_t want = crc16_bitwise(init, buf, len);
+
+	if (crc16_sdk(init, buf, len) != want || impl(init, buf, len) != want) {
+		return false;
+	}
+
+	const uint16_t chained = crc16_bitwise(CRC16_OTHER_SEED, buf, len);
+	const size_t   cuts[]  = { 1u, 4u, len / 2u, len - 1u };
+
+	for (size_t i = 0; i < ARRAY_SIZE(cuts); i++) {
+		const size_t   k    = cuts[i];
+		const uint16_t head = impl(CRC16_OTHER_SEED, buf, k);
+
+		if (impl(head, buf + k, len - k) != chained) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * One line per size.  Up to 256 B one timed run makes SMALL_CALLS calls, as
+ * the short memset() lines do, so those cycles are per call and include the
+ * loop around the calls.  The 4 KiB runs are one call each.  `off1` starts
+ * one byte past a 32-byte boundary.
+ */
+static void run_crc16_cases(const char *prefix, crc16_impl impl, bool impl_ok)
+{
+	static const struct {
+		const char *name;
+		uint16_t    len;
+		uint8_t     off;
+	} cases[] = {
+		{ "8", 8u, 0u },     { "64", 64u, 0u },        { "256", 256u, 0u },
+		{ "4k", 4096u, 0u }, { "4k_off1", 4096u, 1u },
+	};
+	static const uint8_t check[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+
+	/* The standard check value: 0x29B1 for this CRC. */
+	impl_ok  = impl_ok && alp_crc16_ccitt_false(check, sizeof(check)) == 0x29B1u &&
+	           crc16_agrees(impl, check, sizeof(check));
+	crc16_fn = impl;
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		char         name[40];
+		struct stats st;
+
+		cur_src   = src_buf + cases[i].off;
+		cur_len   = cases[i].len;
+		cur_calls = cases[i].len <= 256u ? SMALL_CALLS : 1u;
+		snprintk(name, sizeof(name), "%s_%s", prefix, cases[i].name);
+
+		measure(bench_crc16, cur_calls, &st);
+
+		const bool ok = impl_ok &&
+		                st.last == crc16_bitwise(ALP_CRC16_CCITT_FALSE_INIT, cur_src, cur_len) &&
+		                crc16_agrees(impl, cur_src, cur_len) && src_intact();
+
+		report(name, (uint32_t)cur_len, "call", cur_calls, &st, st.last, ok);
+	}
+}
+
+#if defined(CONFIG_CRC_ALIF)
+static const struct device *const crc_dev = DEVICE_DT_GET(DT_NODELABEL(crc0));
+
+/* The same CRC on the Alif engine through the Zephyr CRC class API.  The
+ * whole begin/update/finish sequence is what a caller would pay, so it is
+ * what gets timed; begin takes the driver's semaphore (threads only).  A
+ * failed driver call returns 0, which the checks report as ok=0. */
+static __noinline uint16_t crc16_hw(uint16_t seed, const uint8_t *buf, size_t len)
+{
+	struct crc_ctx ctx = {
+		.type       = CRC16_CCITT,
+		.polynomial = CRC16_CCITT_POLY,
+		.seed       = seed,
+		.reversed   = 0u,
+	};
+
+	if (crc_begin(crc_dev, &ctx) != 0) {
+		return 0u;
+	}
+
+	const int update = crc_update(crc_dev, &ctx, buf, len);
+	const int finish = crc_finish(crc_dev, &ctx);
+
+	return (update == 0 && finish == 0) ? (uint16_t)ctx.result : 0u;
+}
+#endif
+
+static void run_crc16_suite(void)
+{
+	run_crc16_cases("crc16_table", crc16_sdk, true);
+#if defined(CONFIG_CRC_ALIF)
+	/* A device that is not ready makes every crc16_hw_* line ok=0. */
+	run_crc16_cases("crc16_hw", crc16_hw, device_is_ready(crc_dev));
+#endif
+}
+
+/* ------------------------------------------------------------------------ */
 /* Header lines                                                             */
 /* ------------------------------------------------------------------------ */
 
@@ -952,7 +1090,7 @@ static void print_header(void)
 	 * the SDK (the control row for fast_memcpy=1). */
 	printk("BENCH-CFG fmt=2 app=aen-core-microbench board=%s zephyr=%s cc=%s cc_ver=%d.%d.%d "
 	       "opt=%s lto=%d dcache=%d icache=%d fpu=%d fpu_sharing=%d alp_sdk=%d fast_memcpy=%d "
-	       "fast_memset=%d buf=%s runs=%d\n",
+	       "fast_memset=%d crc_hw=%d buf=%s runs=%d\n",
 	       CONFIG_BOARD_TARGET,
 	       KERNEL_VERSION_STRING,
 	       CC_ID,
@@ -968,6 +1106,7 @@ static void print_header(void)
 	       IS_ENABLED(CONFIG_ALP_SDK),
 	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMCPY),
 	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMSET),
+	       IS_ENABLED(CONFIG_CRC_ALIF),
 	       BUF_REGION,
 	       RUNS);
 
@@ -1058,6 +1197,7 @@ int main(void)
 	run_crc_suite();
 	run_mac_suite();
 	run_ksem_suite();
+	run_crc16_suite();
 
 	printk("BENCH-DONE results=%u fails=%u timing_warnings=%u dwt_stalls=%u dwt_rearm=%u\n",
 	       n_results,
