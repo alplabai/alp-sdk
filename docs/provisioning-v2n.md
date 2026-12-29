@@ -618,10 +618,11 @@ lock frame, only a re-read with bit 1 set counts.
 - **xSPI size and vendor.** The xSPI NOR can come from more than one vendor.
   `xspi_manufacturer` is the vendor name for the first byte of `xspi_jedec_id`, or
   `unknown (0x<byte>)`. `xspi_size_bytes` is the capacity from the part's own SFDP table
-  (`/sys/bus/spi/devices/*/spi-nor/sfdp`, read with python3). Linux shows that file only when
-  its driver parsed the table, and for some parts it does not. Then `xspi_size_bytes` is the sum
-  of the NOR partitions, as before, and the step detail says so: the real part can be bigger
-  than this value. A missing SFDP table does not fail the step or block the unit.
+  (`/sys/bus/spi/devices/*/spi-nor/sfdp`, read with `od -v -b`, which the image's busybox has).
+  The NOR partitions do not have to cover the whole part, so their sum is never used. Linux shows
+  the file only when its driver parsed the table, and for some parts it does not. Then
+  `xspi_size_bytes` is the word `unknown` and the step detail says so. A missing SFDP table does
+  not fail the step or block the unit.
 
 These keys reach the unit ledger only if the private catalogue lists them as `auto`. An
 `unread (...)` value never satisfies a `ship_required` key in the ship check.

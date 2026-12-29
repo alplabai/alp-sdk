@@ -1228,11 +1228,16 @@ def jedec_manufacturer(jedec_id: str) -> str:
     return JEDEC_MANUFACTURERS.get(mfr, f"unknown ({mfr:#04x})")
 
 
-# 512 bytes: the density word sits where the SFDP header points, not at a fixed offset.
-SFDP_READ_LEN = 512
+# `od -v -b` (every byte, in octal) and nothing else: the image's busybox od has no -A, -t or -N.
+# The whole file: the density word sits where the SFDP header points, not at a fixed offset.
 SFDP_READ_CMD = ("f=$(ls /sys/bus/spi/devices/*/spi-nor/sfdp 2>/dev/null | head -n1); "
-                 f"[ -n \"$f\" ] && python3 -c 'import sys;print(open(sys.argv[1],\"rb\").read({SFDP_READ_LEN}).hex())'"
-                 ' "$f" 2>/dev/null; true')
+                 '[ -n "$f" ] && od -v -b "$f" 2>/dev/null; true')
+
+
+def od_octal_bytes(out: str) -> bytes:
+    """The bytes of an `od -v -b` dump: an octal offset, then up to 16 bytes of 3 octal digits."""
+    rows = re.findall(r"^[0-7]{7}((?: +[0-3][0-7]{2}){1,16})[ \r]*$", out, re.M)
+    return bytes(int(b, 8) for row in rows for b in row.split())
 
 
 def sfdp_density_bytes(raw: bytes) -> int | None:
@@ -1324,22 +1329,13 @@ def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None
             facts["xspi_manufacturer"] = jedec_manufacturer(facts["xspi_jedec_id"])
         else:
             notes.append("xspi_jedec_id: no spi-nor/jedec_id in sysfs")
-        # The part's own SFDP density is its size. Linux shows the sfdp file only when it parsed
-        # the table, which it does not do for every part, so a missing file is normal: then use the
-        # partition sum, which is smaller than the part when the layout does not cover all of it.
-        sfdp = re.search(r"^(?:[0-9a-f]{2})+\r?$", t.run(SFDP_READ_CMD, check=False).stdout, re.M)
-        size = sfdp_density_bytes(bytes.fromhex(sfdp[0].strip())) if sfdp else None
-        if size:
-            facts["xspi_size_bytes"] = str(size)
-        else:
-            out = t.run('for m in /sys/class/mtd/mtd*; do [ "$(cat $m/type)" = nor ] && cat $m/size; done; true').stdout
-            total = sum(int(x) for x in out.split())
-            if total:
-                facts["xspi_size_bytes"] = str(total)
-                notes.append(f"xspi_size_bytes: no valid SFDP in sysfs, {total} is the sum of the NOR "
-                             "partitions (a lower bound), not the size of the part")
-            else:
-                notes.append("xspi_size_bytes: no valid SFDP in sysfs and no NOR partition")
+        # The part's own SFDP density is its size. The partitions do not have to cover the whole
+        # part, so their sum is never used. Linux shows the sfdp file only when it parsed the
+        # table, which it does not do for every part, so `unknown` is a normal result.
+        size = sfdp_density_bytes(od_octal_bytes(t.run(SFDP_READ_CMD, check=False).stdout))
+        facts["xspi_size_bytes"] = str(size) if size else "unknown"
+        if not size:
+            notes.append("xspi_size_bytes: unknown, no valid SFDP table in sysfs")
         for key, mtd, off, role in (("xspi_bl2_md5", 0, 0, "bl2"), ("xspi_fip_md5", 1, 0, "fip"),
                                     ("xspi_cm33_md5", 1, CM33_REGION_OFFSET, "cm33")):
             if role in sizes:

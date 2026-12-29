@@ -710,6 +710,30 @@ def _density_word(size_bytes: int) -> int:
     return size_bytes * 8 - 1
 
 
+def od_b(raw: bytes) -> str:
+    """`od -v -b` output for `raw`."""
+    rows = [f"{i:07o} " + " ".join(f"{b:03o}" for b in raw[i:i + 16]) for i in range(0, len(raw), 16)]
+    return "\n".join([*rows, f"{len(raw):07o}"]) + "\n"
+
+
+# Recorded on an E1M-V2M103 (image kernel 6.1.141-cip43): the first 256 of the 528 bytes of the
+# spi-nor `sfdp` file (they hold the whole basic flash parameter table), `jedec_id` and /proc/mtd.
+V2M103_JEDEC_ID = "c8681bffc868"
+V2M103_PROC_MTD = ('dev:    size   erasesize  name\n'
+                   'mtd0: 00060000 00001000 "bl2"\n'
+                   'mtd1: 01fa0000 00001000 "fip"\n')
+V2M103_SFDP = bytes.fromhex(
+    "534644500a0106ff000a0117500000ffc8000103b00000ff84010102d00000ff"
+    "05000106000100ff8701011c300100ff88010106b00100ff0a000104000200ff"
+    "ffffffffffffffffffffffffffffffffe5200affffffff3f00ff00ff00ff00ff"
+    "eeffffffffff00ffffff00ff0c200f5210d800ffd731b1fe83d61458ec621633"
+    "7a757a7504bdd55c00800800085000012fcb088b0000900100060800ffff7684"
+    "0000000000ff00ff00ff00ffffffffff002050169df98156d9d8ffffffffffff"
+    "ffffffffffffffffffffffffffffffff430ef0ff215cdcffffffffffffffffff"
+    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+)
+
+
 def _census_responses(array: bytes = b"\xff" * 128):
     pmic_regs = {0x10: 0x88, 0x00: 0x03, 0x01: 0x00, 0x06: 0x00, 0x07: 0x03, 0x08: 0x00,
                  0x09: 0x00, 0x0A: 0x46, 0x0B: 0x46, 0x0C: 0x46, 0x0D: 0x46, 0x19: 0x92,
@@ -738,10 +762,9 @@ def _census_responses(array: bytes = b"\xff" * 128):
         (r"mmcblk1boot0 bs=1 skip=512 count=100 ", "11" * 16 + "  -\n"),
         (r"mmcblk1boot0 bs=1 skip=393216 count=200 ", "22" * 16 + "  -\n"),
         (r"spi-nor/jedec_id", "aabbcc\n"),
-        (r"spi-nor/sfdp", sfdp_image(_density_word(32 << 20)).hex() + "\n"),
+        (r"spi-nor/sfdp", od_b(sfdp_image(_density_word(32 << 20)))),
         (r"pci/devices/0000:01:00\.0/device", "0x0000\n"),
         (r"^dxrt-cli -s$", DXRT_CLI_S.read_text(encoding="utf-8")),
-        (r"mtd\*; do", "393216\n66715648\n"),
         (r"if=/dev/mtd0 ", "33" * 16 + "  -\n"), (r"if=/dev/mtd1 bs=\d+ skip=0 ", "44" * 16 + "  -\n"),
         (r"if=/dev/mtd1 bs=\d+ skip=(416|1703936) ", "55" * 16 + "  -\n"),
         (r"w2@0x58 0x02 0x00 r16", _hx(bytes.fromhex(UNIQUE_ID))),
@@ -865,42 +888,60 @@ def _xspi_census(*first):
     return facts, [n for n in notes if n.startswith("xspi_")], fake
 
 
-def test_census_prefers_sfdp_over_the_partition_sum():
-    facts, notes, fake = _xspi_census(
-        (r"spi-nor/jedec_id", "c8681a\n"), (r"spi-nor/sfdp", sfdp_image(_density_word(64 << 20)).hex() + "\r\n"))
-    assert (facts["xspi_size_bytes"], facts["xspi_manufacturer"]) == (str(64 << 20), "GigaDevice")
+def test_census_reads_the_size_and_vendor_of_the_recorded_part():
+    facts, notes, fake = _xspi_census((r"spi-nor/jedec_id", V2M103_JEDEC_ID + "\n"),
+                                      (r"spi-nor/sfdp", od_b(V2M103_SFDP).replace("\n", "\r\n")))
+    assert facts["xspi_jedec_id"] == "0x" + V2M103_JEDEC_ID
+    assert (facts["xspi_size_bytes"], facts["xspi_manufacturer"]) == (str(128 << 20), "GigaDevice")
+    # the partitions of this unit cover only a quarter of the part
+    mtd = re.findall(r"^mtd\d: ([0-9a-f]{8}) ", V2M103_PROC_MTD, re.M)
+    assert sum(int(s, 16) for s in mtd) == 32 << 20
     assert notes == [] and not [c for c in fake.commands if "/sys/class/mtd/mtd*" in c]
 
 
-@pytest.mark.parametrize("sfdp", ["", "ff" * 128 + "\n", "not hex\n"])
-def test_census_without_a_valid_sfdp_keeps_the_partition_sum_and_says_so(sfdp):
+@pytest.mark.parametrize("sfdp", [
+    "", od_b(b"\xff" * 128), "od: invalid option -- 'A'\n", od_b(V2M103_SFDP[:64]),
+])
+def test_census_without_a_valid_sfdp_says_unknown(sfdp):
     facts, notes, _ = _xspi_census((r"spi-nor/jedec_id", "c22539\n"), (r"spi-nor/sfdp", sfdp))
-    assert facts["xspi_size_bytes"] == str(393216 + 66715648)
-    assert facts["xspi_manufacturer"] == "Macronix"
-    assert len(notes) == 1 and "sum of the NOR partitions (a lower bound)" in notes[0]
+    assert (facts["xspi_size_bytes"], facts["xspi_manufacturer"]) == ("unknown", "Macronix")
+    assert notes == ["xspi_size_bytes: unknown, no valid SFDP table in sysfs"]
 
 
-def test_census_notes_when_no_xspi_fact_can_be_read():
-    facts, notes, _ = _xspi_census((r"spi-nor/jedec_id", ""), (r"spi-nor/sfdp", ""), (r"mtd\*; do", ""))
-    assert not [k for k in facts if k.startswith("xspi_")]
-    assert notes == ["xspi_jedec_id: no spi-nor/jedec_id in sysfs",
-                     "xspi_size_bytes: no valid SFDP in sysfs and no NOR partition"]
+@pytest.mark.skipif(not (shutil.which("sh") and shutil.which("od")), reason="needs sh and od")
+@pytest.mark.parametrize("impl", ["od", "busybox od"])
+def test_sfdp_read_command_with_the_options_of_the_board_od(tmp_path, impl):
+    """A real shell with only ls, head and an od that takes the flags the board's busybox od
+    lists (`od [-aBbcDdeFfHhIiLlOovXx] [FILE]`); no python3."""
+    real = shutil.which(impl.split()[0])
+    if not real:
+        pytest.skip(f"no {impl.split()[0]}")
+    bin_dir, sysfs = tmp_path / "bin", tmp_path / "sys"
+    bin_dir.mkdir()
+    sysfs.mkdir()
+    for tool in ("ls", "head"):
+        (bin_dir / tool).symlink_to(shutil.which(tool))
+    (bin_dir / "od").write_text(
+        "#!/bin/sh\n"
+        'for a; do case $a in -*[!aBbcDdeFfHhIiLlOovXx-]*) echo "od: invalid option" >&2; exit 1;; esac; done\n'
+        f'exec {real} {impl.partition(" ")[2]} "$@"\n', encoding="utf-8")
+    (bin_dir / "od").chmod(0o755)
 
+    def run(cmd):
+        cmd = cmd.replace("/sys/bus/spi/devices", sysfs.as_posix())
+        return subprocess.run([shutil.which("sh"), "-c", cmd], capture_output=True, text=True,
+                              env={"PATH": str(bin_dir)})
 
-@pytest.mark.skipif(not (shutil.which("sh") and shutil.which("python3")), reason="needs sh and python3")
-def test_sfdp_read_command_in_a_real_shell(tmp_path):
-    cmd = lt.SFDP_READ_CMD.replace("/sys/bus/spi/devices", tmp_path.as_posix())
-    assert cmd != lt.SFDP_READ_CMD
-
-    def run():
-        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True)
-        assert p.stderr == ""
-        return p.stdout
-    assert run() == ""                                          # no such file: empty, rc 0
-    (tmp_path / "spi0.0" / "spi-nor").mkdir(parents=True)
-    raw = sfdp_image(_density_word(32 << 20)) + b"\x5a" * 1000
-    (tmp_path / "spi0.0" / "spi-nor" / "sfdp").write_bytes(raw)
-    assert bytes.fromhex(run()) == raw[:lt.SFDP_READ_LEN]
+    p = run(lt.SFDP_READ_CMD)
+    assert (p.returncode, p.stdout, p.stderr) == (0, "", "")        # no such file
+    (sysfs / "spi3.0" / "spi-nor").mkdir(parents=True)
+    (sysfs / "spi3.0" / "spi-nor" / "sfdp").write_bytes(V2M103_SFDP)
+    p = run(lt.SFDP_READ_CMD)
+    assert p.returncode == 0 and lt.od_octal_bytes(p.stdout) == V2M103_SFDP
+    assert lt.sfdp_density_bytes(lt.od_octal_bytes(p.stdout)) == 128 << 20
+    # the command this replaces
+    old = run("od -An -v -tx1 -N 128 /sys/bus/spi/devices/spi3.0/spi-nor/sfdp")
+    assert old.returncode == 1 and old.stdout == ""
 
 
 def test_parse_emmc_cid_rejects_garbage():
