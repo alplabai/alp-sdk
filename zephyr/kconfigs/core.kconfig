@@ -235,10 +235,12 @@ config ALP_SDK_SOM_HW_REV
 	  metadata/e1m_modules/aen/hw-revisions.yaml `pad_route_overrides:`
 	  moves across hw_revs) by the hw_rev in the module's CRC-valid
 	  identity-EEPROM manifest, not by THIS symbol, and refuses them with
-	  ALP_ERR_NOSUPPORT when it has no routes for that hw_rev.  A pad that
-	  is an Alif GPIO on the module is opened only when the two are equal,
-	  because the devicetree describes the built hw_rev.  See issues #2144
-	  and #3162.
+	  ALP_ERR_NOSUPPORT when it has no routes for that hw_rev.  THIS symbol
+	  can only refuse more: a pad that is not connected on the built
+	  hw_rev, and a pad that is an Alif GPIO on a module of another hw_rev
+	  than the built one.  An app built for r1 must map IO8 and IO10 to
+	  their Alif pins in its devicetree `alp,pin-array`; nothing checks
+	  that.  See issues #2144 and #3162.
 
 	  When CONFIG_ALP_SDK_HW_INFO is also on, the boot banner separately
 	  compares this against the LIVE revision read from the on-module

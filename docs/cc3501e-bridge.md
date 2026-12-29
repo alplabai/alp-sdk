@@ -641,9 +641,9 @@ module it runs on:
   unprovisioned or corrupt manifest, for an hw_rev without a table (r3 and
   later are `reserved`), and for a build with an empty
   `CONFIG_ALP_SDK_SOM_HW_REV`. The built hw_rev is never used as a guess.
-- The selection does not change. If a later `attach()` reads a different
-  hw_rev, the three pads are refused from then on. An open handle keeps its
-  route.
+- The selection never switches to another hw_rev. If a later `attach()` reads
+  a different one, the three pads are refused until an `attach()` reads the
+  first hw_rev again. An open handle keeps its route.
 - An app's own `cc3501e_gpio_routes[]` has no say for the three pads.
 
 What `alp_gpio_open()` does with a selected table:
@@ -652,11 +652,21 @@ What `alp_gpio_open()` does with a selected table:
 |---|---|---|
 | `IO8` | Alif GPIO, only in an image built for r1 | CC3501E `GPIO_30` |
 | `IO10` | Alif GPIO, only in an image built for r1 | CC3501E `GPIO_35` |
-| `IO21` | CC3501E `GPIO_30` (see `SDIO_MUX_SEL` above before you drive it) | `ALP_ERR_NOSUPPORT` (open pad) |
+| `IO21` | CC3501E `GPIO_30`, only in an image built for r1 (see `SDIO_MUX_SEL` above before you drive it) | `ALP_ERR_NOSUPPORT` (open pad) |
 
-An image built for r2 refuses `IO8` and `IO10` on an r1 module. The Alif pin
-behind an E1M pad comes from the devicetree `alp,pin-array`, and that
-describes only the built hw_rev.
+An image built for r2 refuses all three pads on an r1 module:
+
+- `IO21` is open on r2. A pad that is open on the built hw_rev is refused on
+  every module, so an app written for r2 cannot start to drive the SD mux
+  select of an r1 module.
+- `IO8` and `IO10` are Alif GPIOs on r1. Their Alif pins come from the app's
+  own devicetree `alp,pin-array`, which is one static map.
+
+An app built for r1 must map `IO8` and `IO10` to the right Alif pins in its
+`alp,pin-array`. Neither the build nor the proxy checks this.
+
+The selected table is only as right as the EEPROM. An r1 module that was
+provisioned as `2626-r2` gets the r2 routes.
 
 All other pads (e.g. `IO20`, the SD mux enable) work without a known
 hw_rev. The tables are generated from the metadata into

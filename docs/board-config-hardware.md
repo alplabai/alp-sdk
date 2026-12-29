@@ -65,7 +65,9 @@ for this hardware" two ways:
   buildable `hw_rev`, and the proxy uses the ones of the `hw_rev` in the
   manifest.  With a missing, unprovisioned or corrupt manifest, or an
   `hw_rev` the image has no routes for, `alp_gpio_open()` refuses the three
-  pads with `ALP_ERR_NOSUPPORT`.  The banner still warns about a mismatch,
+  pads with `ALP_ERR_NOSUPPORT`.  The built `hw_rev` can only refuse more
+  of them: an image built for r2 refuses all three on an r1 module.  The
+  banner still warns about a mismatch,
   because everything else in the image (devicetree, pinctrl) is built for
   one `hw_rev`, and `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL=y` still halts:
   leave it off in an image that has to run on more than one revision.  See

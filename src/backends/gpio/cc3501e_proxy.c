@@ -346,36 +346,55 @@ static void warn_rev_dependent_refused(uint32_t pin_id, const char *why)
 	}
 }
 
+/* Where @p t sends @p pin_id, and its raw CC3501E GPIO in @p raw if that is not
+ * NULL.  No table and no entry count as UNROUTED, so both refuse the pin. */
+static cc3501e_rev_dispatch_t
+rev_dispatch(const cc3501e_rev_table_t *t, uint32_t pin_id, uint8_t *raw)
+{
+	for (size_t i = 0; t != NULL && i < t->route_count; ++i) {
+		if (t->routes[i].pin_id != pin_id) continue;
+		if (raw != NULL) *raw = t->routes[i].cc35_gpio;
+		return (cc3501e_rev_dispatch_t)t->routes[i].dispatch;
+	}
+	return CC3501E_REV_UNROUTED;
+}
+
 /* Route a REVISION-DEPENDENT pin by the selected table alone; the board's
  * cc3501e_gpio_routes[] is not asked.  ALP_OK sets @p bridge (and @p raw for a
  * bridge pin); anything else refuses the pin.
  *
- * A pin that is an Alif GPIO on this module is delegated only if the image was
- * built for the same hw_rev.  The Alif pin comes from the devicetree
- * `alp,pin-array`, which describes the built hw_rev only: on another one that
- * slot is a placeholder, and opening it would drive an unrelated Alif pin. */
+ * The built hw_rev cannot redirect a pin, but it can refuse one:
+ *   - A pin that is not connected on the built hw_rev stays refused on every
+ *     module.  The app was written for hardware where opening it had no
+ *     effect, so it must not start to drive a net on another hw_rev.
+ *   - A pin that is an Alif GPIO on this module is delegated only if the image
+ *     was built for the same hw_rev.  The Alif pin comes from the app's
+ *     devicetree `alp,pin-array`.  That is one static map, and the app has to
+ *     write it for the built hw_rev; nothing checks it here. */
 static alp_status_t rev_route(uint32_t pin_id, bool *bridge, uint8_t *raw)
 {
-	const cc3501e_rev_table_t *t = g_rev_table;
-	const char *why = (t == NULL) ? "manifest hw_rev unconfirmed" : "not connected on this hw_rev";
+	const cc3501e_rev_table_t *built = find_rev_table(CONFIG_ALP_SDK_SOM_HW_REV);
+	const char                *why;
 
-	for (size_t i = 0; t != NULL && i < t->route_count; ++i) {
-		const cc3501e_rev_route_t *r = &t->routes[i];
-
-		if (r->pin_id != pin_id) continue;
-		if (r->dispatch == CC3501E_REV_BRIDGE) {
-			if (g_bridge_ctx == NULL) return ALP_ERR_NOT_READY;
-			*bridge = true;
-			*raw    = r->cc35_gpio;
-			return ALP_OK;
+	switch (rev_dispatch(g_rev_table, pin_id, raw)) {
+	case CC3501E_REV_BRIDGE:
+		if (rev_dispatch(built, pin_id, NULL) == CC3501E_REV_UNROUTED) {
+			why = "not connected on the hw_rev this image was built for";
+			break;
 		}
-		if (r->dispatch == CC3501E_REV_DIRECT) {
-			if (t == find_rev_table(CONFIG_ALP_SDK_SOM_HW_REV)) {
-				*bridge = false;
-				return ALP_OK;
-			}
-			why = "an Alif GPIO on this hw_rev, but the devicetree is built for another";
+		if (g_bridge_ctx == NULL) return ALP_ERR_NOT_READY;
+		*bridge = true;
+		return ALP_OK;
+	case CC3501E_REV_DIRECT:
+		if (g_rev_table != built) {
+			why = "an Alif GPIO on this hw_rev, but the image was built for another";
+			break;
 		}
+		*bridge = false;
+		return ALP_OK;
+	default:
+		why =
+		    (g_rev_table == NULL) ? "manifest hw_rev unconfirmed" : "not connected on this hw_rev";
 		break;
 	}
 	warn_rev_dependent_refused(pin_id, why);

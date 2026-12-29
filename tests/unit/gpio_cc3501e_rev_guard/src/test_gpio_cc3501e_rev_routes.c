@@ -14,9 +14,9 @@
  *     controller.
  *
  * testcase.yaml builds this twice, with CONFIG_ALP_SDK_SOM_HW_REV "2626-r2"
- * and "2626-r1".  The CC3501E routes must not depend on it.  A pad that is an
- * Alif GPIO on the module (IO8/IO10 on r1) must: its Alif pin comes from the
- * devicetree, which describes the built hw_rev only.
+ * and "2626-r1".  The built hw_rev never changes WHICH pin a pad drives, but it
+ * can refuse the pad on an r1 module: IO21 because it is open on r2, IO8/IO10
+ * because the devicetree gives their Alif pins for the built hw_rev only.
  *
  * The expected pins are written out here on purpose instead of read from
  * cc3501e_gpio_rev_tables[], so a wrong or swapped table fails.
@@ -208,14 +208,17 @@ ZTEST(alp_gpio_cc3501e_rev_routes, test_r1_module)
 {
 	attach(ALP_OK, R1);
 
-	/* GPIO_30 is IO21 here, never IO8. */
-	expect_bridge(ALP_E1M_GPIO_IO21, 30u);
 	expect_bridge(ALP_E1M_GPIO_IO20, 26u);
 	if (strcmp(CONFIG_ALP_SDK_SOM_HW_REV, R1) == 0) {
+		/* GPIO_30 is IO21 here, never IO8. */
+		expect_bridge(ALP_E1M_GPIO_IO21, 30u);
 		expect_alif(ALP_E1M_GPIO_IO8);
 		expect_alif(ALP_E1M_GPIO_IO10);
 	} else {
-		/* The devicetree of this image does not describe r1's Alif pins. */
+		/* IO21 is open on r2, so an app built for r2 must not start to drive
+		 * the SD mux select here.  And its pin-array is not made for r1's
+		 * Alif pins. */
+		expect_refused(ALP_E1M_GPIO_IO21);
 		expect_refused(ALP_E1M_GPIO_IO8);
 		expect_refused(ALP_E1M_GPIO_IO10);
 	}
