@@ -93,8 +93,8 @@
 /* AC-RMS floor for the per-channel signal-level check (issue #2133,
  * replacing the prior peak-to-peak gate). Peak-to-peak is transient-prone:
  * a probe loopback silence window (`PROBE_LOOPBACK` mode of
- * examples/aen/aen-i2s-tas2563-probe on branch
- * test/u46-i2s-tas2563-on-reworked-mux, commit 56631094d, issue #2143,
+ * examples/aen/aen-i2s-tas2563-probe at tag
+ * evidence/i2s-tas2563-probe, commit 56631094d, issue #2143,
  * E1M-AEN803 serial 2026W36-0002, 2026-09-15 14:49Z) measured peak-to-peak 545 on one
  * channel with the room silent, above this example's prior 512 floor, from
  * a single sample excursion rather than sustained signal; AC RMS averages
