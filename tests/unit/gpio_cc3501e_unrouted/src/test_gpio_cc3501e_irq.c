@@ -102,7 +102,7 @@ static void irq_after(void *fixture)
 	alp_gpio_close(s_b);
 	s_a = NULL;
 	s_b = NULL;
-	cc3501e_proxy_test_reset_bridge_ctx();
+	cc3501e_proxy_test_reset();
 }
 
 ZTEST_SUITE(alp_gpio_cc3501e_irq, NULL, NULL, irq_before, irq_after, NULL);

@@ -5,8 +5,9 @@
  * Strong override of the SDK's WEAK (empty) cc3501e_gpio_routes[]: the two
  * CC3501E-proxied pins this app drives, the I2S0 mux in front of the TAS2563
  * amps. Same table as the bench-proven aen-i2s-tas2563-probe; hw_rev
- * 2626-r2 routes (IO8 -> GPIO_30 holds only on r2 -- the SDK's per-pin guard
- * refuses IO8 unless the identity EEPROM confirms CONFIG_ALP_SDK_SOM_HW_REV).
+ * 2626-r2 routes. IO8 -> GPIO_30 holds only on r2, so the SDK ignores the IO8
+ * entry: it routes IO8 by the hw_rev in the module's identity EEPROM, to the
+ * same GPIO_30 on r2, and refuses it on r1 or when that cannot be read.
  */
 #include <stddef.h>
 

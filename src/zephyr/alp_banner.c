@@ -261,16 +261,14 @@ static void alp_print_unit_identity(const alp_hw_info_t *info)
  *
  * The real-world risk this check warns about: on the AEN family, three
  * E1M pads (IO8/IO10/IO21) physically sit on a DIFFERENT chip depending on
- * hw_rev, and a route table built for the wrong revision silently targets
- * the wrong chip, with no diagnostic anywhere.  This check cannot fix a
- * stale route table; it can only tell the developer their firmware and
- * their board disagree.  Issue #2144 added the STRONGER guard this
- * function used to lack (see "What this does NOT do" below): at RUNTIME,
- * src/backends/gpio/cc3501e_proxy.c's px_open() refuses ALP_ERR_NOSUPPORT
- * on IO8/IO10/IO21 specifically, per pin, unless a CRC-valid manifest
- * confirms the SAME hw_rev match this banner check tests -- so on a
- * CC3501E-proxy-enabled AEN build, a mismatch is no longer just a boot-log
- * warning, it is an enforced per-pin refusal.
+ * hw_rev, and code built for the wrong revision silently targets
+ * the wrong chip, with no diagnostic anywhere.  This check cannot fix
+ * that; it can only tell the developer their firmware and
+ * their board disagree.  On a CC3501E-proxy-enabled AEN build,
+ * src/backends/gpio/cc3501e_proxy.c routes IO8/IO10/IO21 by the hw_rev in
+ * the manifest and refuses them when it has no route for it (issues #2144,
+ * #3162).  The warning stays for such a build: its devicetree and pinctrl
+ * still describe only the built hw_rev.
  *
  * Severity, chosen deliberately:
  *   - A loud warning is the FLOOR, always on: this is real -- silently
@@ -318,7 +316,7 @@ static void alp_print_unit_identity(const alp_hw_info_t *info)
  *     It also never fires when the manifest read is not ALP_OK
  *     (unprovisioned or unreadable).  Issue #3162 tracks runtime hw_rev
  *     selection, which configures revision-dependent pads only after the
- *     EEPROM read.
+ *     EEPROM read; the CC3501E GPIO proxy has it, the devicetree has not.
  */
 static void alp_check_hw_rev_match(const alp_hw_info_t *info)
 {

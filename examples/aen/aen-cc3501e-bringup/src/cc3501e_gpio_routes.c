@@ -3,9 +3,7 @@
  * Copyright 2026 Alp Lab AB
  *
  * Auto-generated for aen-cc3501e-bringup by scripts/gen_cc3501e_gpio_routes.py
- * from metadata/e1m_modules/E1M-AEN801.yaml `pad_routes:` (resolved for
- * hw_rev=r2 -- see metadata/e1m_modules/aen/hw-revisions.yaml
- * `pad_route_overrides:` when board.yaml sets `som.hw_rev:`).
+ * from metadata/e1m_modules/E1M-AEN801.yaml `pad_routes:`.
  * DO NOT EDIT BY HAND -- regenerate:
  *   python3 scripts/gen_cc3501e_gpio_routes.py
  *
@@ -23,9 +21,9 @@
  * would refuse them at runtime, so the generator excludes them at
  * generation time instead (issue #1859).
  *
- * The revision-dependent pin guard (issue #2144) is NOT emitted here --
- * it does not depend on this board's own routes, so it lives in ONE
- * SDK-owned generated file instead of a per-app copy:
+ * The pads that move between module revisions (IO8/IO10/IO21) are NOT
+ * here: the proxy routes them by the hw_rev in the module's EEPROM, from
+ * the SDK's own table for that hw_rev (issues #2144, #3162):
  * src/backends/gpio/cc3501e_rev_dependent_pins.c.
  */
 
@@ -36,9 +34,7 @@
 #include <alp/e1m_pinout.h>
 
 const cc3501e_gpio_route_t cc3501e_gpio_routes[] = {
-	{ ALP_E1M_GPIO_IO8, 30u }, /* I2S0 74LVC157 /E, active low. CC3501E-proxied, not an Alif pin. */
-	{ ALP_E1M_GPIO_IO9, 12u }, /* Reset output to the PCIe IO expander. */
-	{ ALP_E1M_GPIO_IO10, 35u }, /* Drive high to enable I2C mux to the PCIe slot. */
+	{ ALP_E1M_GPIO_IO9, 12u },  /* Reset output to the PCIe IO expander. */
 	{ ALP_E1M_GPIO_IO11, 2u },  /* USB2 TMUXHS221 select: 0 = USB connector, 1 = M.2 E-key USB. */
 	{ ALP_E1M_GPIO_IO13, 13u }, /* I2S0 74LVC157 S; 0 = TAS2563 amps, 1 = M.2 E-key I2S. */
 	{ ALP_E1M_GPIO_IO15, 14u }, /* BMI323 INT1 (data-ready / motion / FIFO); CC3501E GPIO14. */
