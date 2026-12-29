@@ -17,7 +17,8 @@ FULL = sum(leg.shards for leg in s.LEGS.values())
 FULL_ARGS = ("--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/zephyr/aen_se_soc_reset"
              " --testsuite-root alp-sdk/tests/zephyr/wdt_aen_expiry"
              " --testsuite-root alp-sdk/tests/zephyr/aen_fix_probes"
-             " --testsuite-root alp-sdk/tests/zephyr/aen_hwinfo_secure_storage")
+             " --testsuite-root alp-sdk/tests/zephyr/aen_hwinfo_secure_storage"
+             " --testsuite-root alp-sdk/tests/zephyr/aen_uart_write_timeout")
 
 
 def test_no_paths_runs_both():
