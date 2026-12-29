@@ -1,0 +1,96 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+
+	/* Two inputs of one ADC; 6 is the temperature sensor inside the chip. */
+	input0: input0 {
+		compatible = "alp,adc-input";
+		io-channels = <&adc12_0 0>;
+	};
+
+	input6: input6 {
+		compatible = "alp,adc-input";
+		io-channels = <&adc12_0 6>;
+	};
+
+	aliases {
+		alp-adc0 = &input0;
+		alp-adc1 = &input6;
+	};
+};
+
+&adc12_0 {
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,vref-mv = <1800>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@6 {
+		reg = <6>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,vref-mv = <1800>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&adc24_0 {
+	status = "okay";
+};
+
+/*
+ * SAFETY: Linux on the A32 cores can use everything below, and a driver for an
+ * okay node sets up its pads and registers at boot.  UART5 is the console.
+ */
+&uart5 {
+	status = "disabled";
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&ethosu85 {
+	status = "disabled";
+};
+
+&som_power {
+	status = "disabled";
+};
+
+&lpgpio {
+	status = "disabled";
+};
+
+&gpio5 {
+	status = "disabled";
+};
+
+&gpio11 {
+	status = "disabled";
+};
