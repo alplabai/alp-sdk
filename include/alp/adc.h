@@ -179,7 +179,13 @@ typedef struct {
  * On the Alif backends the call waits while another thread reads an input of
  * the same ADC.  At the devicetree defaults that is up to 10 ms (ADC12) or
  * 2 s (ADC24) when that read does not finish, and longer if more readers
- * are waiting.
+ * are waiting.  This holds for reads through this API: a Zephyr adc_read()
+ * with intervals or a repeating callback keeps the ADC until its whole
+ * sequence ends.
+ *
+ * On the Alif ADC12, values after a change between single-ended and
+ * differential inputs are not verified on a board; discard the first sample
+ * if accuracy matters.
  *
  * @param[in] cfg  Configuration.  Must be non-NULL; @c channel_id must
  *                 be less than the selected form factor's ADC count

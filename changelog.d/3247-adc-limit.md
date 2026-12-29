@@ -7,10 +7,10 @@
 - Zephyr's `adc_read()` on these ADCs returns `-ETIMEDOUT`.
 - The generic Zephyr backend also reports `-ETIMEDOUT` from a driver as `ALP_ERR_TIMEOUT` now. All other read errors stay `ALP_ERR_IO`.
 
-**Two inputs of one Alif ADC can now be open and read in turn, also when one is differential and the other single-ended.** Before, every read of the input that was opened first failed with `ALP_ERR_IO`. The differential mode is one setting for a whole ADC and was never switched off again; each read now sets the mode of its own input.
+**Two inputs of one Alif ADC can now be open and read in turn, also when one is differential and the other single-ended.** Before, every read of the input that was opened first failed with `ALP_ERR_IO`. The differential mode is one setting for a whole ADC and was never switched off again; each read now sets the mode of its own input. Values after a change between single-ended and differential inputs are not verified on a board; discard the first sample if accuracy matters.
 
 **Zephyr's `adc_read()` on these ADCs is stricter with several inputs.** The samples always come with the lowest input first; the order used to depend on the read before. A read that mixes single-ended and differential inputs or names an input that does not exist fails with `-EINVAL`, and a read of several inputs on a `SINGLE_CHANNEL_SCAN` node with `-ENOTSUP`. That node type is the default and could never do it.
 
-**Opening an input no longer disturbs a running read.** `alp_adc_open()` waits until a read of the same ADC is over, on the ADC24 for up to about 2 s if that read does not finish. Registers that all ADC blocks share are changed under a lock.
+**Opening an input no longer disturbs a running read.** `alp_adc_open()` waits until a read of the same ADC is over, on the ADC24 for up to about 2 s if that read does not finish. A Zephyr `adc_read()` with intervals or a repeating callback keeps the ADC until its whole sequence ends. Registers that all ADC blocks share are changed under a lock.
 
 Tested on the host with the real driver and a model of the converter. **Not tested on a board yet.** The board program is `tests/zephyr/aen_adc_limit`; the steps are in `docs/bench/aen-adc-limit.md`.

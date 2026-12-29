@@ -164,7 +164,8 @@ properties:
     type: string
     default: "ADC_PGA_GAIN_12_DB"
     description: |
-      PGA gain applied when a channel is configured differential.
+      PGA gain applied when a channel is configured differential.  It is one
+      value for the whole ADC.  A single-ended read leaves the PGA on.
 
       ADC12 and ADC24 have DIFFERENT gain ladders and they are not
       interchangeable (HWRM 8.3.6.3.10):

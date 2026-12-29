@@ -8,7 +8,8 @@ the same driver against a model of the converter.
 
 Target: E1M-AEN803 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM, data in DTCM).
 It does not write MRAM or SRAM0, uses no UART and no other bus, and has no watchdog. Nothing has to
-be connected.
+be connected, and nothing should be plugged into Arduino A0 to A3 or the mikroBUS ANA pin: the
+program reads ADC inputs that can lead there.
 
 ## How a read gets stuck without a wire
 
@@ -44,8 +45,7 @@ They run in this order.
 | 6. one read of the ADC24 | no error. The calculated time is 256 ms and the limit 2048 ms; the real time was never measured, so this line is the first figure for it |
 | 7. sequences of four samples | with no interval and with 20 ms between the samples, which is longer than the limit of one sample. No error, and nothing is written behind the buffer |
 
-The measured values are printed but not judged. Input 6 is the temperature sensor inside the chip; the
-others are open. Case 3 checks the mode bit, not that a voltage difference is measured.
+The measured values are printed but not judged. Input 6 is the temperature sensor inside the chip. Case 3 checks the mode bit, not that a voltage difference is measured.
 
 Cases 6 and 7 come last because they rest on what nobody has measured: how long the ADC24 takes, and
 whether the converter starts again while its start bit is still set. If a read hangs there and cannot
