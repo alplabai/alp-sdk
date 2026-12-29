@@ -34,8 +34,9 @@ if(WDT_TEST_CMSDK)
 endif()
 if(WDT_TEST_SE_RESET)
     # The .cmsdk tests again, with the restart through a fake Secure Enclave.
-    # Kconfig offers the option only on the Alif parts.
-    zephyr_compile_definitions(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=1)
+    # Kconfig offers the options only on the Alif parts.
+    zephyr_compile_definitions(
+        CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=1 CONFIG_HWINFO_ALIF_ENSEMBLE=1)
     zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../../../zephyr/soc-bridge/alif)
     target_sources(app PRIVATE src/test_wdt_se_reset.c)
     # The backend reads its registers through the fake.

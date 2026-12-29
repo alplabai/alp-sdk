@@ -197,32 +197,6 @@
       "som_doc": "CC3501E GPIO_13."
     },
     {
-      "net_id": "EVK_PIN_BMI323_INT1",
-      "e1m": "E1M_GPIO_IO15",
-      "board_category": "gpio",
-      "board_macro": "EVK_PIN_BMI323_INT1",
-      "board_role": null,
-      "dispatch": "cc3501e",
-      "endpoints": [
-        {
-          "kind": "e1m",
-          "ref": "E1M_GPIO_IO15"
-        },
-        {
-          "kind": "board-macro",
-          "ref": "EVK_PIN_BMI323_INT1"
-        },
-        {
-          "kind": "som-dispatch",
-          "ref": "cc3501e",
-          "pin": 14
-        }
-      ],
-      "board_doc": "BMI323 INT1 (data-ready / motion / FIFO); CC3501E GPIO14.",
-      "dispatch_pin": 14,
-      "som_doc": "CC3501E GPIO_14."
-    },
-    {
       "net_id": "EVK_PIN_W_DISABLE2",
       "e1m": "E1M_GPIO_IO16",
       "board_category": "gpio",
@@ -1012,102 +986,34 @@
         }
       ],
       "board_doc": "PEC11R-4215K-S0024 rotary encoder (designator E1, 2626-R2 EVK schematic netlist): ENC0_X = A phase, ENC0_Y = B phase, 24 PPR; push switch on EVK_PIN_ENCODER_SW (E1M_GPIO_IO4)."
+    },
+    {
+      "net_id": "E1M_GPIO_IO15",
+      "e1m": "E1M_GPIO_IO15",
+      "board_category": null,
+      "board_macro": null,
+      "board_role": null,
+      "dispatch": "cc3501e",
+      "endpoints": [
+        {
+          "kind": "e1m",
+          "ref": "E1M_GPIO_IO15"
+        },
+        {
+          "kind": "som-dispatch",
+          "ref": "cc3501e",
+          "pin": 14
+        }
+      ],
+      "dispatch_pin": 14,
+      "som_doc": "CC3501E GPIO_14.",
+      "caveats": [
+        "som_only_no_carrier_role"
+      ]
     }
   ],
   "bom": {
     "carrier": [
-      {
-        "item_id": "bmi323",
-        "kind": "chip",
-        "scope": "carrier",
-        "source": "metadata/chips/bmi323.yaml",
-        "display_name": "Bosch BMI323 6-axis IMU",
-        "vendor": "bosch",
-        "mpn_population": [
-          "BMI323"
-        ],
-        "bus": "i2c",
-        "quantity": null,
-        "physical": {
-          "refdes_prefix": "U",
-          "package": "LGA-14",
-          "footprint": "lga_14_2p5x3p0mm",
-          "visibility": "public",
-          "provenance": "web_provisional"
-        },
-        "passives": [
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VDD",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VDDIO",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SCL",
-            "refdes_prefix": "R"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SDA",
-            "refdes_prefix": "R"
-          }
-        ]
-      },
-      {
-        "item_id": "bmp581",
-        "kind": "chip",
-        "scope": "carrier",
-        "source": "metadata/chips/bmp581.yaml",
-        "display_name": "Bosch BMP581 ultra-low-power barometric pressure sensor",
-        "vendor": "bosch",
-        "mpn_population": [
-          "BMP581"
-        ],
-        "bus": "i2c",
-        "quantity": null,
-        "physical": {
-          "refdes_prefix": "U",
-          "package": "LGA-10",
-          "footprint": "lga_10_2p0x2p0mm",
-          "visibility": "public",
-          "provenance": "web_provisional"
-        },
-        "passives": [
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VDD",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VDDIO",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SCL",
-            "refdes_prefix": "R"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SDA",
-            "refdes_prefix": "R"
-          }
-        ]
-      },
       {
         "item_id": "button_led",
         "kind": "block",
@@ -1157,58 +1063,6 @@
         "passives": [],
         "caveats": [
           "mpn_population_candidates"
-        ]
-      },
-      {
-        "item_id": "icm42670",
-        "kind": "chip",
-        "scope": "carrier",
-        "source": "metadata/chips/icm42670.yaml",
-        "display_name": "TDK InvenSense ICM-42670-P 6-axis IMU",
-        "vendor": "invensense",
-        "mpn_population": [
-          "ICM-42670-P"
-        ],
-        "bus": "i2c",
-        "quantity": null,
-        "physical": {
-          "refdes_prefix": "U",
-          "package": "LGA-14",
-          "footprint": "lga_14_2p5x3p0mm",
-          "visibility": "public",
-          "provenance": "web_provisional"
-        },
-        "passives": [
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VDD",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "decouple",
-            "value": "2u2",
-            "net": "VDD",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "decouple",
-            "value": "10nF",
-            "net": "VDDIO",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SCL",
-            "refdes_prefix": "R"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SDA",
-            "refdes_prefix": "R"
-          }
         ]
       },
       {
@@ -1345,58 +1199,6 @@
             "net": "IRQ_N",
             "refdes_prefix": "R"
           }
-        ]
-      },
-      {
-        "item_id": "tcal9538",
-        "kind": "chip",
-        "scope": "carrier",
-        "source": "metadata/chips/tcal9538.yaml",
-        "display_name": "TI TCAL9538 8-bit I2C-bus, SMBus I/O expander",
-        "vendor": "ti",
-        "mpn_population": [
-          "TCAL9538",
-          "TCAL9538PWR",
-          "TCAL9538RSVR",
-          "TCAL9538DTUR"
-        ],
-        "bus": "i2c",
-        "quantity": null,
-        "physical": {
-          "refdes_prefix": "U",
-          "package": "TSSOP-16",
-          "footprint": "tssop_16_5x6p4mm",
-          "visibility": "public",
-          "provenance": "web_provisional"
-        },
-        "passives": [
-          {
-            "role": "decouple",
-            "value": "100nF",
-            "net": "VCC",
-            "refdes_prefix": "C"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SCL",
-            "refdes_prefix": "R"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "SDA",
-            "refdes_prefix": "R"
-          },
-          {
-            "role": "pullup",
-            "value": "10k",
-            "net": "INT",
-            "refdes_prefix": "R"
-          }
-        ],
-        "caveats": [
-          "mpn_population_candidates"
         ]
       }
     ]

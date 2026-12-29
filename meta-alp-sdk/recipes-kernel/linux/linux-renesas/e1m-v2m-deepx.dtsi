@@ -28,8 +28,12 @@
  * driving PA6 at pinctrl probe would race U-Boot's own sequencing and
  * could release the reset before the rail is confirmed up.
  *
- * STATUS: UNVALIDATED — first DEEPX PCIe bring-up; verify on the bench
- * (lspci shows the NPU, dxrt::InferenceEngine opens /dev/dxrt0).
+ * STATUS: DX-M1 PCIe path bench-verified 2026-09-28 on E1M-V2M103
+ * (alp-sdk#1262): the DX-M1 enumerates at 0000:01:00.0 (1ff4:0000, x2 at
+ * 8 GT/s), /dev/dxrt0 appears and inference runs on it. The devicetree of
+ * that run still had a second hog, on P95; it was removed on 2026-10-05
+ * (alp-sdk#2660). DX-M1 inference passed again on 2026-12-17 on E1M-V2M103
+ * (alp-sdk#3141), but that record does not name the devicetree it used.
  */
 
 /* The base SoC dts enables pcie0 as root complex by default

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Build-only: the check is a set of BUILD_ASSERTs in src/main.c.
+tests:
+  alp_sdk.aen.hwinfo_secure_storage:
+    build_only: true
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - aen
+      - hwinfo
+      - security
