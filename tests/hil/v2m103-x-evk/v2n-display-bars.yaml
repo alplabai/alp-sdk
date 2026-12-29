@@ -4,8 +4,8 @@
 # through <alp/display.h> on the A55, so it runs over ssh
 # (flash_method: ssh-run).
 #
-# NOT bench-run.  The PASS line only proves that KMS accepted the mode and the
-# frame.  A person or a camera MUST confirm the panel: eight bars, left to
+# Passed on an E1M-V2M103 on 2026-12-29; the panel was not checked by eye.
+# The PASS line only proves that KMS accepted the mode and the frame.  A person or a camera MUST confirm the panel: eight bars, left to
 # right white, yellow, cyan, green, magenta, red, blue, black.  A MIPI-DSI
 # connector can report "connected" with no panel fitted.
 #

@@ -5,9 +5,10 @@ eight vertical bars, left to right **white, yellow, cyan, green, magenta, red,
 blue, black**. The program reads the size from the display, so it follows the
 connected output (for example 720x1280 or 1280x800).
 
-> **Not bench-run.** This program has not run on a board. The
+> **Run on an E1M-V2M103 (2026-12-29), not yet seen on a panel.** KMS scanned out
+> the correct frame at 720x1280, but nobody has checked the glass. The
 > [`<alp/display.h>` Linux backend](../../../src/backends/display/yocto_drv.c)
-> it uses has been run up to KMS by earlier probe programs; see rows 7 and 8 of
+> it uses is described in rows 7 and 8 of
 > the [display support matrix](../../../docs/display-support-matrix.md).
 
 ## It takes over the screen
@@ -67,5 +68,5 @@ v2n-display-bars -t 60    # hold it for 60 s
 A failure prints one `[display] FAIL ...` line and exits non-zero.
 
 HIL: [`tests/hil/v2m103-x-evk/v2n-display-bars.yaml`](../../../tests/hil/v2m103-x-evk/v2n-display-bars.yaml)
-(not bench-run). Panel wiring and its known limits:
+(passed on an E1M-V2M103; the panel is not part of the spec). Panel wiring and its known limits:
 [`docs/boards/e1m-x-evk.md`](../../../docs/boards/e1m-x-evk.md).
