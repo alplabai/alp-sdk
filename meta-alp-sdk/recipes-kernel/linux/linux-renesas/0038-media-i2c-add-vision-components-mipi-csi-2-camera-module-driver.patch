@@ -33,10 +33,12 @@ Local changes against the vendor sources:
 Fixes of errors in the vendor sources:
 - i2c_read_reg() returned __u8, so an I2C error became register data. It
   returns int now, and a short transfer is an error. The descriptor
-  loop, the status poll and the image size, HMAX and VMAX reads pass
-  errors on.
-- The status poll reported "ready" after a failed read or when the
-  module still had no contact with the sensor. Both are errors now.
+  loop, the status poll and the image size read pass errors on. The HMAX
+  and VMAX reads return 0 on an error; they are compiled out
+  (READ_DEFAULT_REG_VALUES).
+- The status poll reported "ready" after a failed read, which is an
+  error now. If the module still has no contact with the sensor after
+  2 s, the driver continues as before, but logs a warning.
 - The descriptor is checked before it is printed or used: a known module
   id first (another device at 0x10 fails the probe with one message),
   then 1 to 24 modes and clocks other than 0. Its strings are printed
@@ -48,16 +50,20 @@ Fixes of errors in the vendor sources:
   -EINVAL: no stream start, and LINK_FREQ and PIXEL_RATE report an error.
 - Sizes and positions from user space are limited to the sensor area, a
   size of 0 is ignored, and set_fmt reports what was really set.
-- No division by 0 and no VMAX underflow for a mode that is missing in
-  the driver's table; the binning pointer is checked before its use.
+- No division by 0 for a mode that is missing in the driver's table.
+  VMAX does not fall below the minimum of the mode, and the binning
+  pointer is checked before its use.
 - Write errors of register lists and of the sensor start are kept, and
-  the stream is not started after a failed setup.
+  the stream is not started after a failed setup. The next start then
+  does the full setup again.
 - The probe fails if the module has no mode for the lanes of the
   endpoint, if a control cannot be created, or if the I2C adapter lacks
-  a needed function. The "CSI Lanes" control accepts only the endpoint's
-  number of lanes.
+  a needed function. The "CSI Lanes" control is read-only and shows the
+  endpoint's number of lanes.
 - The search for the module controller ends after 200 tries or 2 s, and
   at once when the bus times out (before: up to 200 bus timeouts).
+  vc_mod_get_client() returns an ERR_PTR() instead of NULL, and its
+  branch for kernels before 5.5 is removed.
 
 Compile-tested only: no VC module has been run with this driver on RZ/V2N.
 
@@ -70,12 +76,12 @@ Signed-off-by: Alp Lab AB <contact@alplab.ai>
  drivers/media/i2c/Kconfig                   |   15 +
  drivers/media/i2c/Makefile                  |    1 +
  drivers/media/i2c/vc_mipi/Makefile          |    3 +
- drivers/media/i2c/vc_mipi/vc_mipi_camera.c  | 1288 +++++++++++++
- drivers/media/i2c/vc_mipi/vc_mipi_core.c    | 2490 +++++++++++++++++++++++++
+ drivers/media/i2c/vc_mipi/vc_mipi_camera.c  | 1291 +++++++++++++
+ drivers/media/i2c/vc_mipi/vc_mipi_core.c    | 2494 +++++++++++++++++++++++++
  drivers/media/i2c/vc_mipi/vc_mipi_core.h    |  357 ++++
  drivers/media/i2c/vc_mipi/vc_mipi_modules.c |  985 ++++++++++
  drivers/media/i2c/vc_mipi/vc_mipi_modules.h |   42 +
- 8 files changed, 5181 insertions(+)
+ 8 files changed, 5188 insertions(+)
  create mode 100644 drivers/media/i2c/vc_mipi/Makefile
  create mode 100644 drivers/media/i2c/vc_mipi/vc_mipi_camera.c
  create mode 100644 drivers/media/i2c/vc_mipi/vc_mipi_core.c
@@ -132,10 +138,10 @@ index 0000000..dcd8271
 +vc_mipi-y := vc_mipi_camera.o vc_mipi_core.o vc_mipi_modules.o
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_camera.c b/drivers/media/i2c/vc_mipi/vc_mipi_camera.c
 new file mode 100644
-index 0000000..5343443
+index 0000000..1f0883f
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_camera.c
-@@ -0,0 +1,1288 @@
+@@ -0,0 +1,1291 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Vision Components GmbH VC MIPI CSI-2 camera module driver.
@@ -294,11 +300,7 @@ index 0000000..5343443
 +                return vc_sen_set_gain(cam, ctrl->val, true);
 +        
 +        case V4L2_CID_CSI_LANES:
-+                // The number of lanes is fixed by the endpoint of the device tree: the
-+                // receiver would not follow a change.
-+                if (ctrl_csi_lanes_menu[ctrl->val] != vc_core_get_num_lanes(cam))
-+                        return -EINVAL;
-+                return 0;
++                return -EINVAL;
 +
 +        case V4L2_CID_LINK_FREQ:
 +                return -EINVAL;
@@ -1020,14 +1022,16 @@ index 0000000..5343443
 +        return 0;
 +}
 +
++// Read-only, because the receiver would not follow a change.  vc_sd_init() sets the
++// default to the number of lanes of the endpoint.
 +static const struct v4l2_ctrl_config ctrl_csi_lanes = {
 +	.ops = &vc_ctrl_ops,
 +	.id = V4L2_CID_CSI_LANES,
 +	.name = "CSI Lanes",
 +	.type = V4L2_CTRL_TYPE_INTEGER_MENU,
-+	.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
++	.flags = V4L2_CTRL_FLAG_READ_ONLY,
 +	.max = ARRAY_SIZE(ctrl_csi_lanes_menu) - 1,
-+	.def = 2,
++	.def = 0,
 +	.qmenu_int = ctrl_csi_lanes_menu,
 +};
 +
@@ -1217,8 +1221,13 @@ index 0000000..5343443
 +{
 +        struct i2c_client *client = device->cam.ctrl.client_sen;
 +        struct device *dev = &client->dev;
++        struct v4l2_ctrl_config csi_lanes = ctrl_csi_lanes;
 +        struct v4l2_ctrl *ctrl;
 +        int ret;
++
++        while (csi_lanes.def < csi_lanes.max &&
++               ctrl_csi_lanes_menu[csi_lanes.def] != vc_core_get_num_lanes(&device->cam))
++                csi_lanes.def++;
 +
 +        // Initializes the subdevice
 +        v4l2_i2c_subdev_init(&device->sd, client, &vc_subdev_ops);
@@ -1238,7 +1247,7 @@ index 0000000..5343443
 +                device->cam.ctrl.exposure.def);
 +        ret |= vc_ctrl_init_ctrl(device, &device->ctrl_handler, V4L2_CID_GAIN, 
 +                0, device->cam.ctrl.again.max_mdB + device->cam.ctrl.dgain.max_mdB, 0);
-+        ret |= vc_ctrl_init_custom_ctrl(device, &device->ctrl_handler, &ctrl_csi_lanes);
++        ret |= vc_ctrl_init_custom_ctrl(device, &device->ctrl_handler, &csi_lanes);
 +        ret |= vc_ctrl_init_custom_ctrl(device, &device->ctrl_handler, &ctrl_link_frequency);
 +        ctrl = v4l2_ctrl_new_std(&device->ctrl_handler, &vc_ctrl_ops, V4L2_CID_PIXEL_RATE, 1, S32_MAX, 1, 1);
 +        if (ctrl)
@@ -1427,10 +1436,10 @@ index 0000000..5343443
 \ No newline at end of file
 diff --git a/drivers/media/i2c/vc_mipi/vc_mipi_core.c b/drivers/media/i2c/vc_mipi/vc_mipi_core.c
 new file mode 100644
-index 0000000..d8eee60
+index 0000000..90c7194
 --- /dev/null
 +++ b/drivers/media/i2c/vc_mipi/vc_mipi_core.c
-@@ -0,0 +1,2490 @@
+@@ -0,0 +1,2494 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Vision Components GmbH VC MIPI CSI-2 camera module driver.
@@ -2326,7 +2335,8 @@ index 0000000..d8eee60
 +{
 +        struct vc_ctrl *ctrl = &cam->ctrl;
 +        struct device *dev = vc_core_get_sen_device(cam);
-+        __u32 vmax_def = vc_core_get_vmax(cam, num_lanes, format, binning_mode).def;
++        vc_control vmax = vc_core_get_vmax(cam, num_lanes, format, binning_mode);
++        __u32 vmax_def = vmax.def;
 +        struct vc_scaling *binning = vc_core_get_binning(cam);
 +        __u32 vmax_res = vmax_def;
 +
@@ -2345,9 +2355,10 @@ index 0000000..d8eee60
 +                vmax_def, binning->v_factor, height, ctrl->frame.height);
 +
 +        // Increase the frame rate when image height is reduced.
-+        // Lines that cannot be saved (vmax would reach 0 or less) keep the default.
++        // If vmax would fall below its minimum, keep the default.
 +        if (ctrl->flags & FLAG_INCREASE_FRAME_RATE && height < ctrl->frame.height &&
-+            ctrl->frame.height - height < vmax_def) {
++            ctrl->frame.height - height < vmax_def &&
++            vmax_def - (ctrl->frame.height - height) >= vmax.min) {
 +                vmax_res = vmax_def - (ctrl->frame.height - height);
 +                vc_dbg(dev, "%s(): Increased frame rate: vmax: %u \n", __FUNCTION__,
 +                        vmax_res);
@@ -2509,13 +2520,13 @@ index 0000000..d8eee60
 +        }
 +        if (status < 0)
 +                return status;
-+        if (status == REG_STATUS_NO_COM) {
-+                vc_err(dev, "%s(): Module has no communication with the sensor!\n", __func__);
-+                return -EIO;
-+        }
 +        if (status == REG_STATUS_ERROR) {
 +                vc_err(dev, "%s(): Internal Error!\n", __func__);
 +                return -EIO;
++        }
++        if (status == REG_STATUS_NO_COM) {
++                vc_warn(dev, "%s(): Module still reports no communication with the sensor, continuing\n", __func__);
++                return 0;
 +        }
 +
 +        vc_dbg(dev, "%s(): Module is ready!\n", __FUNCTION__);
@@ -3539,6 +3550,8 @@ index 0000000..d8eee60
 +        }
 +        if (ret) {
 +                vc_err(dev, "%s(): Unable to set up the module (error: %d)\n", __FUNCTION__, ret);
++                // Unknown mode, so that the next start does the full setup again.
++                state->mode = 0xff;
 +                return ret;
 +        }
 +
