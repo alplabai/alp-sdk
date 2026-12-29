@@ -53,6 +53,10 @@
  * have is refused, and so is one of several inputs on a SINGLE_CHANNEL_SCAN
  * node.
  *
+ * Each read programs the differential or single-ended mode of its own inputs,
+ * and a sequence that mixes them is refused (issue #3247).  In the fork the
+ * mode bit was only ever set, never cleared.
+ *
  * adc_alif_channel_setup() takes the context lock, and adc_shared_lock guards
  * the registers that all ADC blocks share (issue #3247).  The fork has neither.
  *
@@ -133,6 +137,7 @@ struct adc_alif_data {
 	uint32_t samples_count;
 	uint32_t channels;
 	uint32_t channels_count;
+	uint32_t differential; /* inputs set up as differential, one bit each */
 	uint8_t  interrupts;
 	uint8_t *comparator;
 	/* A round is running: only then may an ISR touch the buffer.  Changes in
@@ -1046,6 +1051,8 @@ static int adc_alif_wait(const struct device *dev)
 	return data->ctx.status;
 }
 
+static void adc_alif_apply_mode(const struct device *dev, bool differential);
+
 static int adc_start_read(const struct device *dev, const struct adc_sequence *sequence)
 {
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
@@ -1054,6 +1061,7 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	const uint32_t inputs = (config->drv_inst == ADC_INSTANCE_ADC24_0)
 	                            ? BIT_MASK(ADC24_SEQ_INPUTS)
 	                            : BIT_MASK(ADC12_MAX_CHANNELS + 1U);
+	uint32_t differential;
 	int error;
 
 	if (sequence->channels == 0U || (sequence->channels & ~inputs) != 0U) {
@@ -1064,6 +1072,13 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	if (config->scan_mode == ADC_SCAN_MODE_SINGLE_CH && !IS_POWER_OF_TWO(sequence->channels)) {
 		LOG_ERR("SINGLE_CHANNEL_SCAN converts one input per read");
 		return -ENOTSUP;
+	}
+
+	/* The mode is one bit for the whole ADC. */
+	differential = sequence->channels & data->differential;
+	if (differential != 0U && differential != sequence->channels) {
+		LOG_ERR("differential and single-ended inputs in one read");
+		return -EINVAL;
 	}
 
 	adc_alif_settle(dev);
@@ -1100,6 +1115,8 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	if (error) {
 		return error;
 	}
+
+	adc_alif_apply_mode(dev, differential != 0U);
 
 	k_sem_reset(&data->ctx.sync);
 	adc_context_start_read(&data->ctx, sequence);
@@ -1166,21 +1183,22 @@ static inline void adc_set_differential_ctrl(const struct device *dev, uint8_t i
 {
 	uint32_t data = 0;
 	uint32_t value = 0;
+	uint32_t differential = 0;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC12_0: {
-		value |=
-			(differential_en << ADC120_DIFFERENTIAL_EN_Pos | (1 << ADC120_VCM_DIV_Pos));
+		value = 1U << ADC120_VCM_DIV_Pos;
+		differential = 1U << ADC120_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	case ADC_INSTANCE_ADC12_1: {
-		value |=
-			(differential_en << ADC121_DIFFERENTIAL_EN_Pos | (1 << ADC121_VCM_DIV_Pos));
+		value = 1U << ADC121_VCM_DIV_Pos;
+		differential = 1U << ADC121_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	case ADC_INSTANCE_ADC12_2: {
-		value |=
-			(differential_en << ADC122_DIFFERENTIAL_EN_Pos | (1 << ADC122_VCM_DIV_Pos));
+		value = 1U << ADC122_VCM_DIV_Pos;
+		differential = 1U << ADC122_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	default: {
@@ -1188,17 +1206,21 @@ static inline void adc_set_differential_ctrl(const struct device *dev, uint8_t i
 	}
 	}
 
+	if (differential_en) {
+		value |= differential;
+	}
+
 #ifdef CONFIG_ANALOG_ALIASING
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 
 	data = sys_read32(regs + ADC_REG1);
-	data |= value;
+	data = (data & ~differential) | value;
 	sys_write32(data, regs + ADC_REG1);
 #else
 	uintptr_t adc_ctrl = DEVICE_MMIO_NAMED_GET(dev, analog_reg);
 
 	data = sys_read32(adc_ctrl + ADC_REG1);
-	data |= value;
+	data = (data & ~differential) | value;
 	sys_write32(data, adc_ctrl + ADC_REG1);
 #endif
 }
@@ -1264,9 +1286,41 @@ static inline void enable_adc_pga_gain(const struct device *dev, uint8_t instanc
 #endif
 }
 
+static uint8_t adc_alif_gain_code(const struct adc_config *config)
+{
+	const uint8_t *ladder =
+	    (config->drv_inst == ADC_INSTANCE_ADC24_0) ? adc24_pga_gain_code : adc12_pga_gain_code;
+
+	return (config->pga_gain < ARRAY_SIZE(adc12_pga_gain_code)) ? ladder[config->pga_gain]
+	                                                            : ADC_PGA_GAIN_NA;
+}
+
+/*
+ * Program the mode of the inputs that are read next.  adc_channel_setup() of
+ * another input may have left the ADC in the other mode (#3247).
+ *
+ * The gain is one devicetree value per ADC, so two inputs cannot differ in it.
+ * A single-ended read leaves the PGA as it is: the PGA is on after a reset, and
+ * all board results so far were taken that way.
+ */
+static void adc_alif_apply_mode(const struct device *dev, bool differential)
+{
+	const struct adc_config *config = dev->config;
+	k_spinlock_key_t key = k_spin_lock(&adc_shared_lock);
+
+	if (config->drv_inst != ADC_INSTANCE_ADC24_0) {
+		adc_set_differential_ctrl(dev, config->drv_inst, differential);
+	}
+	if (differential) {
+		enable_adc_pga_gain(dev, config->drv_inst, adc_alif_gain_code(config));
+	}
+	k_spin_unlock(&adc_shared_lock, key);
+}
+
 static int adc_channel_select(const struct device *dev, const struct adc_channel_cfg *channel_cf)
 {
 	const struct adc_config *config = dev->config;
+	struct adc_alif_data *data = dev->data;
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 	k_spinlock_key_t key;
 
@@ -1281,15 +1335,8 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 	}
 
 	if (channel_cf->differential) {
-		const uint8_t *ladder =
-		    (config->drv_inst == ADC_INSTANCE_ADC24_0) ? adc24_pga_gain_code : adc12_pga_gain_code;
-		uint8_t code;
+		uint8_t code = adc_alif_gain_code(config);
 
-		if (config->pga_gain >= ARRAY_SIZE(adc12_pga_gain_code)) {
-			return -EINVAL;
-		}
-
-		code = ladder[config->pga_gain];
 		if (code == ADC_PGA_GAIN_NA) {
 			/* The requested dB exists on the other ADC class, not this
 			 * one; writing the index anyway would silently deliver a
@@ -1319,6 +1366,7 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 	}
 	/* set the channel to operate */
 	adc_init_channel_select(regs, channel_cf->channel_id);
+	WRITE_BIT(data->differential, channel_cf->channel_id, channel_cf->differential);
 
 	return 0;
 }

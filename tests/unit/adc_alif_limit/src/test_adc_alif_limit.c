@@ -48,6 +48,8 @@ struct model {
 	uint8_t              input;
 	uint8_t              left;
 	uint32_t             starts;
+	bool                 differential; /* mode at the last start */
+	bool                 gain_on;
 };
 
 /* adc12_0, adc12_1, adc24_0 */
@@ -174,6 +176,12 @@ static uint32_t sample_of(const struct model *m, uint8_t input)
 	return (m->starts << 8) | input;
 }
 
+/* In the register that the three ADC12 blocks share; the ADC24 has none. */
+static uint32_t differential_bit(const struct model *m)
+{
+	return (m == &models[0]) ? BIT(1) : (m == &models[1]) ? BIT(7) : 0U;
+}
+
 static void model_start(struct model *m)
 {
 	if (m->busy) {
@@ -184,6 +192,8 @@ static void model_start(struct model *m)
 	m->input = (m->reg[REG_SEQUENCER / 4] >> 12) & 0xFU;
 	m->left  = model_fixed(m) ? 1U : 9U - POPCOUNT(m->reg[REG_SEQUENCER / 4] & 0x1FFU);
 	m->starts++;
+	m->differential = (models[0].reg[REG_ANALOG1 / 4] & differential_bit(m)) != 0U;
+	m->gain_on      = (aon_periph & ((m == &models[2]) ? BIT(16) : BIT(4 * (m - models)))) != 0U;
 	k_timer_start(&m->timer, K_USEC(m->conv_us), K_NO_WAIT);
 }
 
@@ -297,16 +307,22 @@ static int read_inputs(const struct device *dev, uint32_t channels, uint32_t *bu
 	return adc_read(dev, &seq);
 }
 
-static void setup_input(const struct device *dev, uint8_t input)
+static void setup_input_mode(const struct device *dev, uint8_t input, bool differential)
 {
 	const struct adc_channel_cfg cfg = {
 		.gain             = ADC_GAIN_1,
 		.reference        = ADC_REF_INTERNAL,
 		.acquisition_time = ADC_ACQ_TIME_DEFAULT,
 		.channel_id       = input,
+		.differential     = differential,
 	};
 
 	zassert_ok(adc_channel_setup(dev, &cfg));
+}
+
+static void setup_input(const struct device *dev, uint8_t input)
+{
+	setup_input_mode(dev, input, false);
 }
 
 static uint32_t elapsed_us(int64_t start_ticks)
@@ -332,7 +348,9 @@ static void before(void *fixture)
 		m->stop_after = NEVER_STOPS;
 		m->busy       = false;
 		m->again      = false;
-		setup_input(devs[i], 0);
+		for (int input = 2; input >= 0; input--) {
+			setup_input(devs[i], input);
+		}
 	}
 	once               = true;
 	finish_in_irq_lock = NULL;
@@ -733,17 +751,13 @@ ZTEST(adc_alif_limit, test_setup_returns_during_a_stuck_read)
 
 ZTEST(adc_alif_limit, test_shared_registers_are_locked)
 {
-	struct adc_channel_cfg cfg = {
-		.gain             = ADC_GAIN_1,
-		.reference        = ADC_REF_INTERNAL,
-		.acquisition_time = ADC_ACQ_TIME_DEFAULT,
-		.differential     = 1,
-	};
+	uint32_t buf;
 
 	shared_unlocked = false;
-	zassert_ok(adc_channel_setup(ADC12, &cfg));
-	zassert_ok(adc_channel_setup(MULTI, &cfg));
-	zassert_ok(adc_channel_setup(ADC24, &cfg));
+	setup_input_mode(ADC12, 0, true);
+	setup_input_mode(MULTI, 0, true);
+	setup_input_mode(ADC24, 0, true);
+	zassert_ok(read_inputs(ADC12, BIT(0), &buf, 1));
 	zassert_false(shared_unlocked);
 	zassert_not_equal(aon_periph, 0);
 }
@@ -770,6 +784,65 @@ ZTEST(adc_alif_limit, test_several_inputs_on_a_single_scan_node)
 	zassert_true(elapsed_us(start) < 1000U);
 	zassert_equal(models[0].starts, starts, "nothing may start");
 	zassert_equal(buf[0], GUARD);
+}
+
+ZTEST(adc_alif_limit, test_single_ended_and_differential_in_turn)
+{
+	const alp_adc_config_t single_cfg = { .channel_id = 0 }; /* input 0 */
+	const alp_adc_config_t diff_cfg   = { .channel_id = 2 }; /* input 1 */
+	int32_t                raw;
+
+	for (int order = 0; order < 2; order++) {
+		alp_adc_t *first  = alp_adc_open(order == 0 ? &single_cfg : &diff_cfg);
+		alp_adc_t *second = alp_adc_open(order == 0 ? &diff_cfg : &single_cfg);
+		alp_adc_t *single = (order == 0) ? first : second;
+		alp_adc_t *diff   = (order == 0) ? second : first;
+
+		zassert_not_null(first);
+		zassert_not_null(second);
+		for (int i = 0; i < 3; i++) {
+			zassert_equal(alp_adc_read_raw(single, &raw), ALP_OK);
+			zassert_equal((uint32_t)raw, sample_of(&models[0], 0));
+			zassert_false(models[0].differential, "order %d, round %d", order, i);
+			aon_periph &= ~BIT(0);
+			zassert_equal(alp_adc_read_raw(diff, &raw), ALP_OK);
+			zassert_equal((uint32_t)raw, sample_of(&models[0], 1));
+			zassert_true(models[0].differential, "order %d, round %d", order, i);
+			zassert_true(models[0].gain_on);
+		}
+		alp_adc_close(first);
+		alp_adc_close(second);
+	}
+}
+
+ZTEST(adc_alif_limit, test_mode_is_per_adc)
+{
+	uint32_t buf;
+
+	setup_input_mode(ADC12, 0, true);
+	setup_input_mode(MULTI, 0, false);
+	zassert_ok(read_inputs(ADC12, BIT(0), &buf, 1));
+	zassert_ok(read_inputs(MULTI, BIT(0), &buf, 1));
+	zassert_false(models[1].differential);
+	zassert_not_equal(models[0].reg[REG_ANALOG1 / 4] & BIT(1), 0, "the other ADC keeps its mode");
+}
+
+ZTEST(adc_alif_limit, test_mixed_modes_in_one_read)
+{
+	uint32_t buf[2] = { GUARD, GUARD };
+	uint32_t starts = models[1].starts;
+	uint32_t sequencer;
+
+	setup_input_mode(MULTI, 1, true);
+	setup_input_mode(MULTI, 2, true);
+	sequencer = models[1].reg[REG_SEQUENCER / 4];
+	zassert_equal(read_inputs(MULTI, BIT(0) | BIT(1), buf, 2), -EINVAL);
+	zassert_equal(models[1].starts, starts, "nothing may start");
+	zassert_equal(models[1].reg[REG_SEQUENCER / 4], sequencer);
+	zassert_equal(buf[0], GUARD);
+
+	zassert_ok(read_inputs(MULTI, BIT(1) | BIT(2), buf, 2));
+	zassert_true(models[1].differential);
 }
 
 ZTEST_SUITE(adc_alif_limit, NULL, NULL, before, NULL, NULL);
