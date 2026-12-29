@@ -904,11 +904,16 @@ def _sh(script: str, bin_dir: Path) -> subprocess.CompletedProcess:
 
 
 def _reader(board: str) -> str:
-    """The spec's `bad` and `rd32` definitions, then one captured read."""
+    """The spec's `bad` and `rd32` definitions, then one captured read.
+
+    0x4ff0 lies in a 4 KiB page whose start, 0x4000, is also a multiple of
+    16 KiB: a host with 16 KiB pages (macOS on Apple silicon) refuses to map a
+    file at any other offset.
+    """
     cmd = _ssh_command(board, "remoteproc-lifecycle")
     bad = re.search(r"^bad\(\) .*$", cmd, re.M).group(0)
     rd32 = re.search(r"^rd32\(\) \{\n.*?^\}$", cmd, re.M | re.S).group(0)
-    return f"{bad}\n{rd32}\nv=$(rd32 0x1ff0); echo \"rc=$? v=$v\"\n"
+    return f"{bad}\n{rd32}\nv=$(rd32 0x4ff0); echo \"rc=$? v=$v\"\n"
 
 
 def _python3_on_file(bin_dir: Path, mem: Path) -> None:
@@ -928,7 +933,7 @@ def _python3_on_file(bin_dir: Path, mem: Path) -> None:
 @pytest.mark.parametrize("board", _V2M_BOARDS)
 def test_rproc_reader_prefers_devmem_and_lowercases(board: str, tmp_path: Path) -> None:
     bin_dir = _bin_dir(tmp_path)
-    _stub(bin_dir / "devmem", "#!/bin/sh\n[ \"$1 $2\" = \"0x1ff0 32\" ] && echo 0xA10D0683\n")
+    _stub(bin_dir / "devmem", "#!/bin/sh\n[ \"$1 $2\" = \"0x4ff0 32\" ] && echo 0xA10D0683\n")
     _stub(bin_dir / "python3", "#!/bin/sh\necho 0xdeadbeef\n")
     assert _sh(_reader(board), bin_dir).stdout == b"rc=0 v=0xa10d0683\n"
 
@@ -938,7 +943,7 @@ def test_rproc_reader_prefers_devmem_and_lowercases(board: str, tmp_path: Path) 
 def test_rproc_reader_python_fallback_is_zero_padded(board: str, tmp_path: Path) -> None:
     bin_dir = _bin_dir(tmp_path)
     mem = tmp_path / "mem"
-    mem.write_bytes(b"\0" * 0x1FF0 + (5).to_bytes(4, "little") + b"\0" * 12)
+    mem.write_bytes(b"\0" * 0x4FF0 + (5).to_bytes(4, "little") + b"\0" * 12)
     _python3_on_file(bin_dir, mem)
     assert _sh(_reader(board), bin_dir).stdout == b"rc=0 v=0x00000005\n"
 
@@ -960,7 +965,7 @@ def test_rproc_reader_failure_says_why(
         _stub(bin_dir / tool, body)
     proc = _sh(_reader("v2m103"), bin_dir)
     assert proc.stdout == b"rc=1 v=\n"
-    assert b"HIL_RPROC_BAD read 0x1ff0" in proc.stderr
+    assert b"HIL_RPROC_BAD read 0x4ff0" in proc.stderr
     assert reason.encode() in proc.stderr
 
 
