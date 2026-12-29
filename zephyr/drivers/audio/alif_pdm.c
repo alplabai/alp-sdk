@@ -19,8 +19,8 @@
  * ch0/ch1 (PDM controller 0) ONLY, by a speaker-to-mic loopback
  * (2026-09-15 14:49Z, TAS2563 speakers -> PDM mics, gain 0x200
  * readback-confirmed; PROBE_LOOPBACK mode of
- * examples/aen/aen-i2s-tas2563-probe on branch
- * test/u46-i2s-tas2563-on-reworked-mux (commit 56631094d), issue #2143 --
+ * examples/aen/aen-i2s-tas2563-probe at tag
+ * evidence/i2s-tas2563-probe (commit 56631094d), issue #2143 --
  * not this example): Goertzel-bin analysis found the 1 kHz bin at 9.3/0.1
  * dB (ch0/ch1) in silence rising to 43.4/48.8 dB at volume 16 and 57.8/57.6
  * dB at volume 48, a 500 Hz bin at 54.7/56.6 dB that lit up only during the
@@ -284,8 +284,8 @@
  * issue #2133 round 4f -- acoustic capture VERIFIED (by a real method,
  * unlike round 4d/4e's non-clap), plus three more corrections:
  *  - A speaker-to-mic loopback on E1M-AEN803 serial 2026W36-0002 (PROBE_LOOPBACK mode of
- *    examples/aen/aen-i2s-tas2563-probe on branch
- *    test/u46-i2s-tas2563-on-reworked-mux, issue #2143 -- not this example;
+ *    examples/aen/aen-i2s-tas2563-probe at tag
+ *    evidence/i2s-tas2563-probe, issue #2143 -- not this example;
  *    TAS2563 speakers, independently verified audible, playing known tones
  *    into the PDM mics at gain 0x200) found frequency-correct, level-correct
  *    signal on mic ch0/ch1 (PDM controller 0) via Goertzel-bin analysis --

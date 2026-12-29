@@ -100,8 +100,8 @@ no channel over that floor reports `INCONCLUSIVE` instead of `PASS`.
 
 **Signal-level gate: AC RMS, not peak-to-peak (issue #2133).** Peak-to-peak
 is transient-prone: a probe loopback silence window (`PROBE_LOOPBACK` mode
-of `examples/aen/aen-i2s-tas2563-probe` (not on dev; on branch
-`test/u46-i2s-tas2563-on-reworked-mux`), commit `56631094d`, issue #2143,
+of `examples/aen/aen-i2s-tas2563-probe` (not on dev; at tag
+`evidence/i2s-tas2563-probe`), commit `56631094d`, issue #2143,
 E1M-AEN803 serial 2026W36-0002, 2026-09-15 14:49Z) measured peak-to-peak 545 on one
 channel with the room silent -- above the prior 512 floor, from a single
 sample excursion, not sustained signal. AC RMS averages over the whole
@@ -188,7 +188,7 @@ measurement.
 **Round 4f: acoustic capture on mic ch0/ch1 (PDM controller 0) is now
 VERIFIED by a speaker-to-mic loopback** on E1M-AEN803 serial 2026W36-0002, 2026-09-15
 14:49Z -- the `PROBE_LOOPBACK` mode of `examples/aen/aen-i2s-tas2563-probe`
-on branch `test/u46-i2s-tas2563-on-reworked-mux` (commit `56631094d`, issue
+at tag `evidence/i2s-tas2563-probe` (commit `56631094d`, issue
 #2143), **not this example**, which has no controlled stimulus of its own:
 the EVK's TAS2563 speakers (independently verified audible) played known
 tones while the PDM mics captured, gain `0x200` confirmed by readback.
