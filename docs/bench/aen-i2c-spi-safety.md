@@ -20,9 +20,10 @@ the only enabled SPI controller, or if SPI0 gets pads.
 
 ## What it uses
 
-**I2C0 (BRD_I2C, P7_0 and P7_1)** is the bus on the module with the temperature sensor TMP112 at 0x48.
-The program only talks to this address and writes none of its registers. It sends the pointer byte that
-selects the register to read. The manifest EEPROM is on I2C2, which is disabled.
+**I2C0 (BRD_I2C, P7_0 and P7_1)** is the bus on the module with the temperature sensor TMP112 at 0x40.
+The program takes the address from the devicetree node `tmp112` of the board, prints it, talks to no other
+address and writes no register of the sensor. It sends the pointer byte that selects the register to read.
+The manifest EEPROM is on I2C2, which is disabled.
 
 The pointer byte shows whether a stray byte arrived. The program sets the pointer to the configuration
 and calls a write with length 0; the byte behind that empty buffer is 0x00. Then it reads two bytes
@@ -35,9 +36,7 @@ priority sends 500 transfers of 512 bytes. A thread with high priority sends 32 
 
 ## Before the run
 
-- **Halt Linux on the A32 cores.** Nothing else may use I2C0 or SPI0.
-- **Use an r2 module.** An r1 module has the TMP112 on another bus; the I2C part then ends with
-  `NOT TESTED`.
+**Halt Linux on the A32 cores.** Nothing else may use I2C0 or SPI0.
 
 The program also writes registers that it shares with other users:
 
@@ -83,21 +82,132 @@ git checkout a911e7095 -- src/backends/i2c/zephyr_drv.c zephyr/drivers/spi/spi_d
 1. Hold the reservation for the bench place.
 2. Load and start the image **without** the fixes from RAM, and read the output:
    `tan flash --sdk-root <old checkout> --project <old checkout>/tests/zephyr/aen_i2c_spi_safety --ram --core m55_he --confirm --probe-usb-path <bus-port> --ram-console --wait 90`.
-   The wait is long because the stalled transfer only ends after a loop counter runs out. The last line
-   must be `RESULT FAIL: ...`. If it is `PASS`, this program does not show the old faults, and a pass in
-   step 4 proves nothing.
+   The wait is long because the stalled transfer only ends after a loop counter runs out. Compare the
+   output with "Expected output without the fixes" below. `RESULT FAIL` alone is not enough: every one of
+   the five cases must fail with the lines listed there, and no line may say `NOT TESTED`. If a case
+   passes or was not tested, its pass in step 4 proves nothing.
 3. Power-cycle the board and halt Linux again.
-4. Do the same with the image **with** the fixes, with `--wait 20`. The last line must be:
-
-   ```text
-   RESULT PASS: 5 passed, 0 failed, 0 not tested
-   ```
-
+4. Do the same with the image **with** the fixes, with `--wait 20`. Compare the output with "Expected
+   output with the fixes" below.
 5. Repeat step 4 twice, then power-cycle the board.
 
 `FAIL` lines above the `RESULT` line name the check. `RESULT NOT TESTED` means that at least one case could
-not run; the `NOT TESTED:` line says why. If the `RESULT` line is missing, the program stopped in the case
-that was printed last.
+not run; the `NOT TESTED:` line says why. If the I2C part was not tested, look at the line `TMP112 at 0x40`:
+it shows the address that was tried and the status of both reads. If the `RESULT` line is missing, the
+program stopped in the case that was printed last.
+
+In the listings below, `<n>` is any number, `<t>` the temperature register and `<c>` the configuration
+register, `60a0` after a power cycle. The program prints four digits for both. The line `TMP112 at 0x40`
+must show `ALP_OK` twice and two different values, in both images.
+
+### Expected output without the fixes
+
+This list comes from the source of the old code and is not measured. These lines must all be there:
+
+```text
+TMP112 at 0x40: temperature ALP_OK 0x<t>, configuration ALP_OK 0x<c>
+CASE I2C read with length 0
+  read(buf, 0): ALP_OK, <n> us
+  FAIL: ALP_ERR_NOSUPPORT
+  FAIL: too fast for a transfer
+  guard bytes 0xa5 0x60 0xa5
+  FAIL: guard bytes untouched
+FAIL
+CASE I2C write with length 0
+  ok  : pointer on the configuration
+  write(buf, 0): ALP_OK, <n> us
+  FAIL: ALP_ERR_NOSUPPORT
+  FAIL: too fast for a transfer
+  read without a pointer: ALP_OK, 0x<t>
+  FAIL: no byte reached the TMP112
+FAIL
+CASE I2C write_read with one empty half
+  ok  : pointer on the temperature
+  ok  : write half only
+  FAIL: guard byte untouched
+  read without a pointer: ALP_OK, 0x<c>
+  ok  : the pointer byte arrived
+  ok  : read half only
+  FAIL: the read came without a pointer byte
+  ok  : guard byte untouched
+FAIL
+CASE I2C calls with NULL and length 0
+  FAIL: ALP_ERR_NOSUPPORT
+  FAIL: too fast for a transfer
+FAIL
+CASE two threads on SPI0
+  long : <n> transfers, 0 with wrong data, last rc -116, longest <n> us
+  FAIL: no transfer failed
+FAIL
+RESULT FAIL: 0 passed, 5 failed, 0 not tested
+```
+
+- `0x60` between the guard bytes is the first byte of the configuration.
+- In the NULL case the two `FAIL` lines must follow each of the three calls. The status is probably
+  `ALP_ERR_TIMEOUT` after about 500000 us. What the last check of that case says about the bus is not known.
+- In the SPI case, the number of short transfers that began during a long one must be at least 1.
+
+If the old image shows another status or rc, but the named checks fail, record it: the fault is shown, and
+this list needs a correction.
+
+### Expected output with the fixes
+
+There is no `FAIL` line and no `NOT TESTED` line:
+
+```text
+TMP112 at 0x40: temperature ALP_OK 0x<t>, configuration ALP_OK 0x<c>
+CASE I2C read with length 0
+  read(buf, 0): ALP_ERR_NOSUPPORT, <n> us
+  ok  : ALP_ERR_NOSUPPORT
+  ok  : too fast for a transfer
+  guard bytes 0xa5 0xa5 0xa5
+  ok  : guard bytes untouched
+PASS
+CASE I2C write with length 0
+  ok  : pointer on the configuration
+  write(buf, 0): ALP_ERR_NOSUPPORT, <n> us
+  ok  : ALP_ERR_NOSUPPORT
+  ok  : too fast for a transfer
+  read without a pointer: ALP_OK, 0x<c>
+  ok  : no byte reached the TMP112
+PASS
+CASE I2C write_read with one empty half
+  ok  : pointer on the temperature
+  ok  : write half only
+  ok  : guard byte untouched
+  read without a pointer: ALP_OK, 0x<c>
+  ok  : the pointer byte arrived
+  ok  : read half only
+  ok  : the read came without a pointer byte
+  ok  : guard byte untouched
+PASS
+CASE I2C calls with NULL and length 0
+  read(NULL, 0): ALP_ERR_NOSUPPORT, <n> us
+  ok  : ALP_ERR_NOSUPPORT
+  ok  : too fast for a transfer
+  write(NULL, 0): ALP_ERR_NOSUPPORT, <n> us
+  ok  : ALP_ERR_NOSUPPORT
+  ok  : too fast for a transfer
+  write_read(NULL, 0, NULL, 0): ALP_ERR_NOSUPPORT, <n> us
+  ok  : ALP_ERR_NOSUPPORT
+  ok  : too fast for a transfer
+  ok  : the bus still works, the configuration is unchanged
+PASS
+SPI0 loopback, one thread:
+  long : 10 transfers, 0 with wrong data, last rc 0, longest <n> us
+  short: 10 transfers, 0 with wrong data, last rc 0, longest <n> us
+CASE two threads on SPI0
+  long : 500 transfers, 0 with wrong data, last rc 0, longest <n> us
+  short: <n> transfers, 0 with wrong data, last rc 0, longest <n> us
+  <n> short transfers began during a long one
+  ok  : both threads ended
+  ok  : no transfer failed
+  ok  : no wrong data
+PASS
+RESULT PASS: 5 passed, 0 failed, 0 not tested
+```
+
+The number of short transfers that began during a long one must be at least 100. The program checks this.
 
 Record in alp-sdk#3247: the SDK commit of each image, the module and its revision, the EVK revision and the
 whole output of every run.

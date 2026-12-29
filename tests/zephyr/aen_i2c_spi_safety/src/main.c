@@ -7,8 +7,8 @@
  *     the caller's buffer;
  *   - two threads can use one SPI controller at the same time.
  *
- * I2C: the TMP112 on BRD_I2C (SoC I2C0, address 0x48).  No register of it is
- * written.  Its pointer byte tells if a stray byte arrived: after the pointer
+ * I2C: the TMP112 on BRD_I2C (SoC I2C0), at the address in the devicetree of
+ * the board (0x40 on an E1M-AEN803).  No register of it is written.  Its pointer byte tells if a stray byte arrived: after the pointer
  * was set to the configuration, a plain read returns the configuration.  A
  * stray 0x00 sets the pointer to the temperature.
  *
@@ -35,6 +35,7 @@
 
 /* The conditions that make this program safe on a board. */
 BUILD_ASSERT(DT_SAME_NODE(DT_ALIAS(alp_i2c2), DT_NODELABEL(i2c0)), "must be BRD_I2C");
+BUILD_ASSERT(DT_SAME_NODE(DT_BUS(DT_NODELABEL(tmp112)), DT_NODELABEL(i2c0)), "wrong bus");
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(snps_designware_i2c) == 1, "the EEPROM's bus is not ours");
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(alif_dwc_ssi_spi) == 1, "SPI1 is the CC3501E's");
 BUILD_ASSERT(!DT_NODE_HAS_PROP(SPI_NODE, pinctrl_0), "SPI0 must not get pads");
@@ -44,7 +45,7 @@ BUILD_ASSERT(DT_SAME_NODE(DT_CHOSEN(zephyr_sram), DT_NODELABEL(dtcm)), "data mus
 BUILD_ASSERT(!IS_ENABLED(CONFIG_ALP_SDK_SOM_POWER), "the SoM power layer sets pads at boot");
 BUILD_ASSERT(!IS_ENABLED(CONFIG_FLASH), "no flash driver in this program");
 
-#define TMP112      0x48u
+#define TMP112      DT_REG_ADDR(DT_NODELABEL(tmp112))
 #define TMP112_TEMP 0x00u
 #define TMP112_CONF 0x01u
 #define GUARD       0xA5u
@@ -119,7 +120,8 @@ static bool tmp112_is_there(void)
 	const alp_status_t rc1     = read_reg(TMP112_TEMP, temp);
 	const alp_status_t rc2     = read_reg(TMP112_CONF, conf);
 
-	printk("TMP112: temperature %s 0x%02x%02x, configuration %s 0x%02x%02x\n",
+	printk("TMP112 at 0x%02x: temperature %s 0x%02x%02x, configuration %s 0x%02x%02x\n",
+	       (unsigned int)TMP112,
 	       alp_status_name(rc1),
 	       temp[0],
 	       temp[1],
@@ -222,7 +224,7 @@ static void run_i2c(void)
 		case_half_empty();
 		case_null();
 	} else {
-		not_tested("no TMP112 at 0x48 on BRD_I2C (an r1 module has it on another bus)");
+		not_tested("nothing at this address answered like a TMP112");
 	}
 	alp_i2c_close(bus);
 }
