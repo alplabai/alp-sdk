@@ -176,6 +176,13 @@
               "tbd",
               "deprecated"
             ]
+          },
+          "populated_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Parts this revision populates differently from the board's `populated:` block, e.g. `{bmi323: false}`.  The build applies them on top of `populated:` when the resolved carrier hw_rev is this revision; a project `chips:` entry can still turn a part on.  Every key must also be in `populated:` (checked by scripts/validate_metadata.py and by the board loaders)."
           }
         }
       }
