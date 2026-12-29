@@ -19,6 +19,7 @@
 #include <alp/peripheral.h>
 #include <alp/wdt.h>
 
+#include <reset_mark.h>
 #include <se_soc_reset.h>
 
 #include "fake_wdt.h"
@@ -28,20 +29,30 @@ enum { NMI_RETURNED = 0, CHIP_RESTARTED, STILL_ASKING };
 #define MANY_ATTEMPTS 1000
 
 static struct {
-	bool    ready;
-	int     restart_at; /* the attempt that restarts the chip, 0 = none */
-	int     ret;        /* what the others return */
-	int     attempts;
-	bool    armed;   /* seen by the first attempt: the watchdog is running, */
-	bool    pending; /* its status is set, */
-	uint8_t ctrl;    /* and these are its control bits */
-	jmp_buf way_out;
-	bool    way_out_set;
+	bool     ready;
+	int      restart_at; /* the attempt that restarts the chip, 0 = none */
+	int      ret;        /* what the others return */
+	int      attempts;
+	bool     armed;   /* seen by the first attempt: the watchdog is running, */
+	bool     pending; /* its status is set, */
+	uint8_t  ctrl;    /* and these are its control bits */
+	jmp_buf  way_out;
+	bool     way_out_set;
+	int      marks;        /* reasons noted for the next boot, */
+	uint32_t mark;         /* the last one, */
+	int      marked_after; /* and the attempts made before it */
 } se;
 
 bool alp_se_soc_reset_ready(void)
 {
 	return se.ready;
+}
+
+void alp_reset_mark_set(uint32_t mark)
+{
+	se.marks++;
+	se.mark         = mark;
+	se.marked_after = se.attempts;
 }
 
 int alp_se_soc_reset_try(void)
@@ -70,6 +81,7 @@ static void _before_any(const struct ztest_unit_test *test, void *fixture)
 	se.ret         = 0;
 	se.attempts    = 0;
 	se.way_out_set = false;
+	se.marks       = 0;
 }
 ZTEST_RULE(se_reset_rule, _before_any, NULL);
 
@@ -159,6 +171,21 @@ ZTEST(alp_wdt_se_reset, test_the_order_before_the_first_request)
 	zassert_equal(se.ctrl, 1u);
 }
 
+/* hwinfo_get_reset_cause() reports it after the restart. */
+ZTEST(alp_wdt_se_reset, test_the_reason_is_noted_once_before_the_first_request)
+{
+	alp_wdt_t *w = _open(ALP_WDT_RESET_SOC);
+
+	zassert_not_null(w, "open failed: %d", alp_last_error());
+	se.ret        = -EAGAIN;
+	se.restart_at = 5;
+	(void)_miss_deadline();
+	_stop(w);
+	zassert_equal(se.marks, 1);
+	zassert_equal(se.mark, ALP_RESET_MARK_WATCHDOG);
+	zassert_equal(se.marked_after, 0);
+}
+
 /* Neither a refusal nor "the request was read" ends the loop. */
 ZTEST(alp_wdt_se_reset, test_a_failed_request_is_repeated)
 {
@@ -213,6 +240,7 @@ ZTEST(alp_wdt_se_reset, test_an_nmi_without_a_status_does_not_restart)
 	fake_wdt_nmi_after_clear(f);
 	alp_wdt_close(w);
 	zassert_equal(after_feed, 0);
+	zassert_equal(se.marks, 1, "only for the missed deadline");
 	zassert_equal(ctrl, 3u);
 	zassert_equal(end, CHIP_RESTARTED);
 	zassert_equal(after_miss, 1);

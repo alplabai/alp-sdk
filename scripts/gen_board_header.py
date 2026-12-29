@@ -329,10 +329,13 @@ def _emit_mux_enums(enums: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _emit_board_aliases(routes: dict[str, Any]) -> list[str]:
+def _emit_board_aliases(slug: str, routes: dict[str, Any],
+                        revisions: dict[str, Any]) -> list[str]:
     """Emit portable BOARD_* aliases for every entry carrying a
     `board_alias:` (the e1m-spec §7.2 common roles).  Same BOARD_* name
-    on every board -> a board-agnostic example resolves per built board."""
+    on every board -> a board-agnostic example resolves per built board.
+    A revision that removes the route also loses the alias, so `#ifdef
+    BOARD_PIN_X` tells the truth on it (#3155)."""
     pairs: list[tuple[str, str]] = []
     for entries in routes.values():
         for entry in entries or []:
@@ -353,6 +356,15 @@ def _emit_board_aliases(routes: dict[str, Any]) -> list[str]:
     for alias, macro in pairs:
         out.append(f"#define {alias:<{widest}} {macro}")
     out.append("")
+    for rev_id, rev in sorted(revisions.items()):
+        if not rev_changes_routes(rev):
+            continue
+        left = {e["macro"] for es in apply_rev_routes(routes, rev).values()
+                for e in es}
+        gone = [alias for alias, macro in pairs if macro not in left]
+        if gone:
+            out += [f"#ifdef {rev_selector_define(slug, rev_id)}",
+                    *(f"#undef {alias}" for alias in gone), "#endif", ""]
     return out
 
 
@@ -540,7 +552,7 @@ def emit_board(name: str, doc: dict[str, Any]) -> str | None:
 
     lines.extend(_emit_mux_enums(mux_enums or []))
 
-    lines.extend(_emit_board_aliases(routes))
+    lines.extend(_emit_board_aliases(slug, routes, doc.get("hw_revisions") or {}))
 
     lines.extend([
         "#ifdef __cplusplus",

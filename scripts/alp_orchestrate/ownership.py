@@ -178,6 +178,46 @@ def validate_assignable(doc: dict, pinmux_pairs: set[tuple[str, str]],
     return msgs
 
 
+# CM33 numbers of the RZ/V2N SELECT slots SEL0..SEL126 (hal_renesas bsp_irq_id.h).
+M33_IRQSEL_RANGE = range(353, 480)
+# Slots Zephyr's r9a09g056.dtsi uses that the SoC JSON `peripheral_instances`
+# does not carry: the 32 TINT nodes and the three ADC units.
+_M33_IRQSEL_DTSI = {**{353 + n: f"tint{n}" for n in range(32)},
+                    **{403 + n: f"adc{n}" for n in range(3)}}
+
+
+def validate_m33_irqsel(doc: dict, soc: dict) -> list[str]:
+    """`m33_irqsel` cross-checks: every instance is assignable; every slot is
+    a CM33 SELECT slot, reserved once and not used by the SoC devicetree;
+    every event is routed once."""
+    taken = dict(_M33_IRQSEL_DTSI)
+    for units in (soc.get("peripheral_instances") or {}).values():
+        for u in units:
+            for q in u.get("interrupts") or []:
+                taken[q["irq"]] = u["label"]
+    msgs: list[str] = []
+    slots: dict[int, str] = {}
+    events: dict[int, str] = {}
+    for entry in doc.get("m33_irqsel") or []:
+        for inst in entry["instances"]:
+            if inst not in (doc.get("assignable") or {}):
+                msgs.append(f"m33_irqsel: {inst!r} is not an assignable instance")
+        for ev in entry["events"]:
+            name, num, irq = ev["name"], ev["event"], ev["irq"]
+            if irq not in M33_IRQSEL_RANGE:
+                msgs.append(f"m33_irqsel.{name}: irq {irq} is outside the CM33 SELECT slots "
+                            f"{M33_IRQSEL_RANGE.start}..{M33_IRQSEL_RANGE.stop - 1}")
+            elif irq in taken:
+                msgs.append(f"m33_irqsel.{name}: irq {irq} is already used by {taken[irq]} in the SoC devicetree")
+            if irq in slots:
+                msgs.append(f"m33_irqsel.{name}: irq {irq} is already reserved for {slots[irq]}")
+            if num in events:
+                msgs.append(f"m33_irqsel.{name}: event {num} is already routed as {events[num]}")
+            slots.setdefault(irq, name)
+            events.setdefault(num, name)
+    return msgs
+
+
 def m33_overlay(doc: Optional[dict], ownership: dict[str, str]) -> tuple[list[str], list[str]]:
     """(dts lines, Kconfig lines) enabling every assignable instance this
     project assigned to `m33`.  The board tree (gen_zephyr_board.py) carries

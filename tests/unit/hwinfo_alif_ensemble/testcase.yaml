@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp
+    - unit
+    - aen
+tests:
+  # M55-HE, only sys_reboot() restarts the chip: the default options.
+  alp.unit.hwinfo_alif_ensemble: {}
+
+  # M55-HP, and the watchdog restarts the chip too.
+  alp.unit.hwinfo_alif_ensemble.hp_watchdog:
+    extra_args:
+      - MARK_TEST_HP=y
+      - MARK_TEST_WATCHDOG=y
+
+  # Only the watchdog does.
+  alp.unit.hwinfo_alif_ensemble.watchdog_only:
+    extra_args:
+      - MARK_TEST_WATCHDOG=y
+      - MARK_TEST_NO_SYS_REBOOT=y

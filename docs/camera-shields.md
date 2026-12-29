@@ -18,7 +18,9 @@ re-bench on OV5647/OV9281 is pending. IMX335 (issue #2327) is
 bench-verified for raw capture ONLY -- 6/6 consecutive clean 1296x972 RAW10
 frames (bench runs 316-331), 0 CSI/IPI errors on the kept frame (the discarded first frame of each start reports one `SEQ_FRAME_FATAL`, status `0x1`); frame rate, ISP/AE/colour,
 and the sensor's full-resolution mode are all UNVERIFIED; see the driver
-section below.
+section below. IMX219 (Raspberry Pi Camera Module 2, issue #3245) is not one
+of the four: it uses an upstream Zephyr shield and driver, **builds only, and
+has not been tested on hardware**.
 
 ## Supported camera modules
 
@@ -28,6 +30,7 @@ section below.
 | RPi Camera Module 1 | OV5647 (5 Mpx raw Bayer) | `raspberry_pi_camera_module_1` | MIPI CSI-2 D-PHY, 2 lanes | up to 2592x1944 SBGGR8/SBGGR10P; 640x480 is a full-array subsampled+binned mode at 15 fps by default, not a crop (default format before any `set_format()` is now 640x480 SBGGR10P, not 2592x1944) | **Bench-verified (run 52, RAW10 640x480)** on an E1M-AEN803 on the E1M-EVK (J5), 2026-09-22: `PHY_FATAL` 7712 -> 0, `capture ALP_OK`, 60 frames at 15.96 fps (see the driver section below). Needed the J5 pin-11 pull-up rework -- [`docs/boards/e1m-evk.md`](boards/e1m-evk.md) -- to answer on I2C at all, and a PLL + MIPI-TX pad-drive divergence in the driver the earlier BLOCKED finding misdiagnosed as a module hardware fault. **Run 61 (2026-09-22, current)** replaced runs 56/58/60's Alif-derived 640x480/common-init mix with register values taken as hardware facts from the RPi/OmniVision reference driver (raspberrypi/linux branch rpi-6.6.y, `drivers/media/i2c/ov5647.c`): column fixed-pattern noise fell from 6-8 LSB (3.7-5.9% of signal) with the runs 56/58/60 mix to 1.0-1.5 LSB (~1.1% of signal) with the reference set, in the same dark lab at the same 0.51 s x15.5 gain exposure -- the visible vertical stripes runs 56/58/60 left in are gone; which specific register difference caused that is NOT ESTABLISHED (see the driver section). **Run 62 bench-verified the COMMITTED driver itself** (77/77 registers matched, zero CSI errors) and the maintainer confirmed a host-demosaiced render of the captured frame is the correct image (BGGR, unmirrored). **Run 62 also caught a pre-merge regression**, introduced earlier in this same unreleased PR chain by the run-61 PLL retarget and fixed before merge (never shipped): booting into the full-resolution crop had made the driver's own default 15 fps unreachable at boot, silently settling on 10 fps for every later 640x480 open too; `ov5647_init()` now boots straight into 640x480, where 15 fps is reachable. **Run 63 re-verified the committed fix** (VTS `0x0833`, `fps_x100=1501`, 77/0 register mismatches, column FPN unchanged) and its review, by mutation-testing the fix-up, found three further real behaviour bugs in this same PR (all fixed, all pre-merge, none shipped): the frame rate could still stick at a prior mode's clamped value after a LATER format change (distinct from the boot-time issue above); `ov5647_set_mode_regs()`'s whole-byte writes to `0x3820`/`0x3821` silently undid `VIDEO_CID_HFLIP`/`VIDEO_CID_VFLIP` on every format change; and the crop path's AEC band step reused the binned mode's line counts, capping banding-mode AEC at roughly 502 lines on a 1944-line crop (a calculation, not a bench measurement of actual under-exposure). **A round-4 review then found the fix for the first of those three had its own regression** (fixed, pre-merge, never shipped): the fix stored only the requested frame rate's denominator, silently turning a numerator-!=-1 request (e.g. the shape Zephyr's own `video frmival` shell command sends) into a different rate on the next format change; fixed by storing the whole requested `struct video_frmival`, written only after the rate is actually applied. The SAME round also replaced the crop path's byte-for-byte-copied mainline band-step values with values scaled to this driver's own (different) line time -- still BENCH-UNVERIFIED, not run on hardware -- and made `get_format()` report that `VIDEO_CID_HFLIP`/`VIDEO_CID_VFLIP` shift the Bayer colour order (no NEW register writes, but an API contract change: only the default (unflipped) SBGGR order is bench/maintainer-verified; the three flipped orders `get_format()` now reports are derived from the RPi/OmniVision reference's own flip-to-code mapping, not bench-checked on this module). **A round-5 review of that fix then found `set_format()` could not accept back what `get_format()` had just reported** (a `get_format()` -> `set_format()` round trip failed with `-ENOTSUP`, since `set_format()` still only matched the two base fourccs): fixed by mapping a flip-shifted request back to its base fourcc before validating, and reporting the flip-shifted fourcc back on success; also fixed the same round: `set_frmival()` could echo a request it never applied when no candidate rate was within reach, and the crop path's max-bands registers (`0x3a0d`/`0x3a0e`) were pinned to the 2592x1944 crop's own VTS for every crop size (see the driver section below for both). RAW10 only; RAW8 (SBGGR8) is unverified. CPI starvation-pause behaviour changed AGAIN by issue #2287 Stage B after this bench (re-arm responsibility moved to the ISP's own bottom half, after a mid-frame-corruption bug found in runs 304-310 -- see the IMX296 row above and the driver section below) -- re-bench on this sensor pending. |
 | INNO-MAKER CAM-IMX296RAW-TRIGGER | IMX296LQR-C (1.58 Mpx global-shutter colour) | `raspberry_pi_global_shutter_camera` | MIPI CSI-2 D-PHY, **1 lane** | 1456x1088 SRGGB10P full-frame (one fixed mode, 60.3 fps datasheet rate); 1280x960 SRGGB10P ROI crop (Stage B, same 60.3 fps, `VMAX` unchanged) | **Stage A + Stage B bench-verified** (issue #2287, E1M-AEN803 2026W36-0001, E1M-EVK, `csi_i2c` = I2C1 @ 0x49011000). Stage A: I2C identity (run 229 -- CCI 0x1A, undocumented `SENSOR_INFO` `0x3148`/`0x3149` reads `0x4A00`), CSI-2 streaming, a full 1456x1088 RAW10 frame through `<alp/camera.h>` (run 292, mean 61.19, 0.98 correlation against diag control run 293) -- both dim, ~1 code above black; a follow-up exposure/lighting pass is open. Stage B: the 1280x960 ROI crop (runs 294/295, 0.91 correlation against an offset crop of the full-frame capture), the ISP-Pico data path (run 297, `SRGGB10P` -> ISP-Pico -> YUV420, 0.83 correlation against the pre-ISP raw frame -- image quality/colour NOT verified, no IMX296 AWB/CCM table exists), auto-exposure through the ISP-Pico AE library (runs 309/310, converging correctly after the CPI-rearm fix below), and continuous MJPEG streaming via `examples/connectivity/camera-mjpeg-stream` (runs 312-314: 61 fps encode, 0 fail, up to 28.3 fps / 885 KB/s delivered to one client). See `changelog.d/2287.md` for the full bench history. Fast-trigger mode (below) is added but UNBENCHED. `SHS` < 14 in ROI mode (the datasheet's own tabulated frame-rate floor vs. this driver's fixed `VMAX`) is an open discrepancy -- see the driver section below. |
 | INNO-MAKER CAM-IMX335-5MP | IMX335 (5.0 Mpx colour, rolling shutter) | `innomaker_cam_imx335` | MIPI CSI-2 D-PHY, 2 lanes | 1296x972 SRGGB10P 2x2-binned (example default, requested explicitly -- driver boots at native 2592x1944) | **Bench-verified for raw capture ONLY** (issue #2327, bench runs 316-331, E1M-AEN803 2026W36-0001, E1M-EVK). 6/6 consecutive clean 1296x972 RAW10 raw captures (run 330): 0 CSI CRC errors, 0 IPI-fatal events on the kept frame (the discarded first frame of each start shows one `SEQ_FRAME_FATAL`, status `0x1`), correct stride, no overrun. Driver: upstream Zephyr v4.4.1 `drivers/video/imx335.c` (`CONFIG_VIDEO_IMX335`), reused as-is, with two repo patches (`zephyr/patches/zephyr/0004-imx335-2lane-link-freq-and-binning.patch` fixing three real driver defects, and `zephyr/patches/zephyr/0006-imx335-wait-for-sensor-after-power-up.patch` polling the first register write for up to 1 s so a cold power-up no longer NACKs `0x3000` and leaves the sensor NOT_READY) -- see the driver section below. Also builds for M55-HP (E1M-AEN803 HP bench-verified 2026-10-09; E1M-AEN401 HP compile-only). Frame rate/fps AT THE SENSOR, colour/AWB/CCM, and the sensor's full-resolution mode remain UNVERIFIED; do not claim otherwise. Stage B (issue #2327) adds ISP-Pico + AE + `camera-mjpeg-stream` support, bench-verified runs 332-334 (AE converges, 1280x960 ISP crop correct, MJPEG streaming at an app-reported 30 fps / ~773 KB/s) -- see this doc's own Stage B section for exactly what remains unverified. |
+| Raspberry Pi Camera Module 2 | IMX219 (8 Mpx colour) | `raspberry_pi_camera_module_2` (upstream Zephyr) | MIPI CSI-2 D-PHY, 2 lanes | 640x480 RAW10 in the first-light example (centred crop of 3280x2464) | **Builds only; not tested on hardware.** No frame is expected with the Zephyr v4.5.0 driver -- see the IMX219 section below. |
 E1M-AEN hw_rev r2 (2626-R2)'s camera-connector revision needs a P/N-crossing
 adapter regardless of which module is used: each differential pair's N and P
 pins are swapped -- 2↔3 (D0), 5↔6 (D1), 8↔9 (CLK); everything else —
@@ -43,7 +46,9 @@ know about any specific carrier or SoM — each just wires its sensor's
 (`chosen zephyr,camera`, `&csi_interface`, `&csi_ep_in`, `&csi_i2c`; see
 upstream `boards/shields/raspberry_pi_camera_module_2`). A separate carrier
 connector shield (owned outside this set, e.g. the E1M-EVK's
-`e1m_evk_rpi_csi`) supplies those labels.
+`e1m_evk_rpi_csi`) supplies those labels. Zephyr's own
+`raspberry_pi_camera_module_2` (IMX219) follows the same contract; it is an
+additional upstream shield, not one of these four (see its section below).
 
 | Shield | Sensor | Module oscillator | CCI address | Data lanes |
 |---|---|---|---|---|
@@ -1160,6 +1165,57 @@ west patch --dst-module zephyr apply
 python3 scripts/verify_west_patches.py   # must exit 0
 ```
 
+## IMX219: Raspberry Pi Camera Module 2 (upstream shield and driver)
+
+**Builds only. Not tested on hardware.**
+
+The shield `raspberry_pi_camera_module_2` and the driver
+`drivers/video/imx219.c` (`CONFIG_VIDEO_IMX219`) both come from the pinned
+Zephyr v4.5.0; this SDK adds no driver, shield or patch for them. The shield
+sets CCI address 0x10, a 24 MHz module oscillator and 2 data lanes, and the
+driver reports a 456 MHz link frequency.
+
+```sh
+west build -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  examples/aen/aen-camera-firstlight -- \
+  -DSHIELD="e1m_evk_rpi_csi raspberry_pi_camera_module_2"
+```
+
+For now this `-DSHIELD` must be written by hand on E1M-AEN: `board.yaml`
+`cameras:` selection does not support IMX219 on a Zephyr core.
+
+**Known problem in the pinned driver: expect no frame.** The v4.5.0 driver
+reports 456 MHz, but it programs `PLL_OP_MPY` = 50 with `PREPLLCK_OP_DIV` = 3
+from the 24 MHz oscillator, which works out to 24 / 3 * 50 = 400 Mbit/s per
+lane, not 912 Mbit/s. The CSI-2 receiver programs its D-PHY from the reported
+value. Upstream Zephyr corrected this after v4.5.0 (commits `f4cf2bb39c11`,
+"correct the output PLL", and `211938ceaa93`, "read the pixel array out at the
+link rate"). An earlier upstream commit, also after v4.5.0, `ba898d8c4dd`,
+changes the reported Bayer order from BGGR to RGGB. This SDK carries none of them. All of this is
+read from the source and the upstream commit messages; nothing was run.
+
+**Pixel clock**, for the reported 456 MHz:
+
+- RAW10: 456 MHz * 2 * 2 lanes / 10 = 182.4 Mpixel/s, below the 200 MHz
+  CSI-2 pixel-clock maximum.
+- RAW8: 228 Mpixel/s, above the maximum; refused with `-ERANGE`.
+
+For RAW10 the CSI-2 driver first asks for 1.2 x the pixel rate (218.88 MHz).
+That does not fit, so it falls back to the bare rate and runs at the maximum
+with less than 20% margin. This is the expected `LOG_WRN` path in
+`zephyr/drivers/video/video_csi_dw.c`; the first-light example sets
+`CONFIG_LOG=n`, so it prints nothing there. The margin is not proven on
+hardware.
+
+The example captures 640x480, a centred crop of the 3280x2464 array, not a
+binned view. A frame is 614400 bytes, so the default two buffers fit the 2 MiB
+pool.
+
+**Before a first run on the E1M-EVK:** an E1M-AEN hw_rev r2 SoM needs the
+P/N-crossing adapter described above. Whether the module enables itself on J5
+without the pin-11 pull-up rework
+([`docs/boards/e1m-evk.md`](boards/e1m-evk.md)) is unknown.
+
 ## Build coverage
 
 `tests/zephyr/video_sensors` runs a real ztest for OV9281 (`ov9281_test.c`)
@@ -1273,6 +1329,9 @@ driver section above) both capture a real frame off real silicon in this
 build mode -- see each driver section above for the bench numbers and what
 remains unverified (IMX296: ISP-Pico, AE, fast-trigger; IMX335: frame
 rate/fps, ISP/AE/colour, full-resolution mode).
+
+The IMX219 `#elif` (`raspberry_pi_camera_module_2` shield) builds only and has
+not been tested on hardware; see the IMX219 section above.
 
 The example also has an opt-in `-DAEN_CAMERA_TRIGGER=ON` CMake build mode
 (issue #2287): arms `IMX296_CID_TRIGGER_MODE`, then pulses a GPIO
