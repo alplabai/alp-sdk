@@ -16,6 +16,7 @@ ALL = list(s.LEGS)
 FULL = sum(leg.shards for leg in s.LEGS.values())
 FULL_ARGS = ("--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/zephyr/aen_se_soc_reset"
              " --testsuite-root alp-sdk/tests/zephyr/wdt_aen_expiry"
+             " --testsuite-root alp-sdk/tests/zephyr/aen_fix_probes"
              " --testsuite-root alp-sdk/tests/zephyr/aen_hwinfo_secure_storage")
 
 
@@ -57,7 +58,9 @@ def test_full_roots_exist_and_are_in_the_path_filter():
         if root != s.ROOT:
             assert s.narrowed_roots([f"{root}/src/main.c"], REPO) is None
     # What those programs test.
-    for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h"):
+    for path in ("src/backends/wdt/**", "src/wdt_dispatch.c", "include/alp/wdt.h",
+                 "src/backends/gpio/**", "src/backends/i2s/**",
+                 "src/gpio_dispatch.c", "src/i2s_dispatch.c"):
         assert wf.count(f"- '{path}'") == 2, path
     assert s.narrowed_roots(["src/backends/wdt/zephyr_drv.c"], REPO) is None
 
