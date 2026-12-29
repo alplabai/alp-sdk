@@ -242,7 +242,8 @@ Nothing in the SDK routes the bridge CRC to the engine:
 commit `05eaaf5e8` on an E1M-AEN803 M55-HE, 2026-12-29. Zephyr v4.5.0, `-O2`,
 FPU off, code in ITCM, data in DTCM, instruction cache on, data cache off
 (`ccr_ic=1`, `ccr_dc=0`). GCC 14.3.0 and Clang 19.1.7. The image was a bench
-image in RAM, built with the shell, boot banner and hardware info off. Linux had
+image in RAM, built with the shell, SDK console (`CONFIG_ALP_SDK_CONSOLE=n`),
+boot banner and hardware info off. Linux had
 booted and was halted. `crc16_table_*` is the SDK's C version of
 CRC-16/CCITT-FALSE, the bridge frame CRC. `crc16_hw_*` is the same CRC on the
 Alif engine through the Zephyr CRC driver. DWT cycles, minimum per call of 20
