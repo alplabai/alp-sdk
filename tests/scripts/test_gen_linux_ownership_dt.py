@@ -259,6 +259,18 @@ def test_both_can_channels_share_one_node_with_both_pin_groups():
     assert 'alp,e1m-can-netdev = "can1", "can0";' in text
 
 
+@pytest.mark.parametrize("m33_bus", ["e1m_can0", "e1m_can1"])
+def test_can_controller_split_between_cores_is_an_error(m33_bus):
+    """#2332: both buses are channels of one &canfd node, so disabling it for the
+    M33's bus would also disable Linux's bus."""
+    own = {**resolve_ownership(DOC), m33_bus: "m33"}
+    with pytest.raises(lo.GenError, match=rf"{m33_bus}: owned by m33.*&canfd.*one core must own"):
+        lo.render(DOC, SOC, LINKS, own)
+    # Both on the M33: no conflict, Linux leaves the controller alone.
+    text, _ = lo.render(DOC, SOC, LINKS, {**own, "e1m_can0": "m33", "e1m_can1": "m33"})
+    assert '&canfd {\n\tstatus = "disabled";' in text and "e1m_can0_pins" not in text
+
+
 def test_can_standby_is_not_a_hog_on_the_bridge_gpiochip():
     """#2332: the bridge driver refuses line 20 below protocol 0.13 and defers it
     while the bridge is silent.  A hog that cannot be requested fails the whole

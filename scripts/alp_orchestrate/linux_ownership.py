@@ -194,6 +194,14 @@ def render(doc: dict, soc: dict, links: dict,
             continue
         nodes.append(node + "};")
     for label, (at, insts) in shared.items():
+        # `&label { status = "disabled"; }` for the other core's channel would
+        # switch the whole controller off, Linux's channels included.
+        other = [i for i, e in sorted(doc["assignable"].items())
+                 if own[i] != "a55" and not e.get("hw_blocked")
+                 and linux_dt[e["soc_instance"]]["label"] == label]
+        if other:
+            raise GenError(f"assignable.{other[0]}: owned by {own[other[0]]}, but Linux enables other "
+                           f"channels of the same controller (&{label}); one core must own them all")
         nodes[at] = ("".join(h for h, _, _ in insts)
                      + f"&{label} {{\n\tpinctrl-0 = "
                      + ", ".join(f"<&{grp}>" for _, grp, _ in insts)

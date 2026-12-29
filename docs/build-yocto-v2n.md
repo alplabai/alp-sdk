@@ -233,8 +233,8 @@ ip -d link show can1                                   # clock, timing, state
 ```
 
 **Do not force the sample points.** With `sample-point 0.8` and
-`dsample-point 0.7`, a lone node went BUS-OFF on the first frame. With the values
-that the driver chooses it did not.
+`dsample-point 0.7`, a lone node went BUS-OFF on the first classic frame. With the
+values that the driver chooses, a classic frame did not cause this.
 
 #### Standby and the GD32 firmware
 
@@ -242,6 +242,23 @@ Both transceivers share one standby line, GD32 `PB13` (bridge line 20,
 `can-stby`). Linux drives it low on **every boot of every V2N/V2M module**, so
 both transceivers leave standby even if no CAN interface is used. A carrier that
 does not want this adds `&reg_can_stby { status = "disabled"; };`.
+
+**After a cold boot, wait for the standby line before you start CAN.** The CAN
+interfaces exist after about 1.7 s, but the GD32 bridge answers only after about
+5 s. Until then the transceivers are still in standby, and an interface that
+sends can go BUS-OFF. A start-up script has two ways to handle this:
+
+- Wait until `can-stby` is `out lo`, and only then run `ip link set ... up`:
+
+  ```bash
+  for n in $(seq 30); do
+    grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio && break
+    sleep 1
+  done
+  ```
+
+- Or add `restart-ms 100` to the `ip link set ... type can` command. Linux then
+  restarts the interface by itself after a BUS-OFF.
 
 The line needs GD32 bridge protocol 0.13 or newer. On an older bridge the driver
 refuses it: the `reg_can_stby` regulator does not probe, and the rest of the
@@ -285,16 +302,18 @@ the interfaces the runner reports `SKIP` and exits 1. To read a failure:
 
 - **Classic frames arrive, FD or FD+BRS frames do not, or a port goes BUS-OFF:**
   the data phase. The partner sends an ACK here, so these are real bit errors.
-  Look at `tdcv` in `ip -d link show`: 0 or nearly one bit (40 clocks at 80 MHz
-  and 2 Mbit/s) means that the measured transceiver delay is wrong.
+  If the driver supports it, `ip -d link show` prints `tdcv`, the measured
+  transceiver delay. 0 or nearly one bit (40 clocks at 80 MHz and 2 Mbit/s) then
+  points to a wrong measurement. This has not been checked on a board.
 - **Nothing arrives in either direction:** the cable, the termination or the
   standby line.
 - **Frames arrive in one direction only:** the transceiver or the wiring of one
   port.
 
-If only the data phase fails, set the delay compensation by hand on both ports
-and repeat the frames with `cansend` and `candump`. This needs an `iproute2` with
-`tdc-mode`:
+If only the data phase fails, you can try to set the delay compensation by hand on
+both ports and repeat the frames with `cansend` and `candump`. **This has not been
+checked on a board.** It works only if the CAN driver of this kernel supports
+`tdc-mode manual`, and it needs an `iproute2` with `tdc-mode`:
 
 ```bash
 for i in can0 can1; do
