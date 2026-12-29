@@ -128,7 +128,11 @@
  * there is no retry code here.  Note what this app CANNOT see: if every try
  * fails, alp_display_open() still succeeds, because the display device is the
  * SoC's scan-out engine, not the panel.  The game then runs with a dark
- * screen; the "panel: init attempt ..." lines on the console give it away.
+ * screen, and "panel: init attempt ..." lines on the console may say so.  No
+ * such line proves nothing: an absent panel still reports init success
+ * (docs/display-support-matrix.md, row 1).  On a dark screen check the panel
+ * on J6 and run examples/aen/aen-dsi-display, which reads the panel back over
+ * DSI (DCS read).
  * Every blit and clear result is still checked -- see blit_checked() below:
  * the first failure is printed once and the game keeps running.
  */
@@ -439,7 +443,8 @@ static void build_sprites(void)
  * height above the panel to fully on-screen -- so at game start the
  * starfield and the first wave of hazards/pickups look already in motion
  * instead of all queued at y=0.  A respawn (`initial` false, entity just
- * fell off the bottom) always starts just above the top edge.
+ * fell off the bottom) always starts just above the top edge.  `game_h` only
+ * sets this range, so a caller can pass less to keep the first spawn high up.
  */
 static void spawn_falling(falling_t *f,
                           uint16_t   w,
@@ -727,11 +732,13 @@ static void reset_game(alp_display_t *disp, uint16_t game_w, uint16_t game_h)
 		    &stars[i], STAR_W, STAR_H, game_w, game_h, STAR_SPEED_LO, STAR_SPEED_HI, true);
 	}
 	for (uint32_t i = 0U; i < N_HAZARDS; i++) {
+		/* Half the height: a first shard never starts on, or just above,
+		 * the skiff, which would end the run before the player can react. */
 		spawn_falling(&hazards[i],
 		              HAZARD_W,
 		              HAZARD_H,
 		              game_w,
-		              game_h,
+		              game_h / 2U,
 		              HAZARD_SPEED_LO,
 		              HAZARD_SPEED_HI_BASE,
 		              true);

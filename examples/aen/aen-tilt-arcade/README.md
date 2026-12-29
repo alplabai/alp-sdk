@@ -58,14 +58,20 @@ the workspace setup and the build directory. For the E1M-AEN801 use
 
 The overlay links the image for ITCM (no MRAM partition), so it is loaded as a
 J-Link RAM-run, like [`aen-dsi-display`](../aen-dsi-display/). The console is
-the RAM console: read `ram_console_buf` over SWD.
+the RAM console: read `ram_console_buf` over SWD. Read it soon after the start:
+the 8192-byte buffer wraps, and after some minutes the boot lines are lost.
 
 ## What to check on the board
 
 1. **The panel starts.** The console shows `display: 720x1280 RGB565` and the
    screen shows the game. `alp_display_open()` also succeeds when the panel
-   itself did not start: if the screen stays dark, look for
-   `panel: init attempt <n>/6 -> <error>` lines (#2199).
+   itself did not start. `panel: init attempt <n>/6 -> <error>` lines (#2199)
+   show a failed start, but having none does not prove the panel started: an
+   absent panel still reports init success
+   ([display support matrix](../../../docs/display-support-matrix.md), row 1).
+   If the screen stays dark, check the panel on J6 and run
+   [`aen-dsi-display`](../aen-dsi-display/), which does a DCS read from the
+   panel.
 2. **The sensor is used.** No `falling back to attract mode` line, and the
    periodic line ends in `steer=tilt`.
 3. **Direction.** Hold the board with the panel upright in front of you. Roll

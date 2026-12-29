@@ -41,7 +41,9 @@
 #define RR_TILT_STEER_SIGN (-1)
 #endif
 
-#define RR_STEER_DEAD_ZONE_Q8    15 /* ~0.06 g: a board lying still must not steer */
+/* ~0.08 g.  A board lying still must not steer, and the rest noise recorded on
+ * this axis spikes up to 18 (aen-trace-runner's tilt.h), so stay above that. */
+#define RR_STEER_DEAD_ZONE_Q8    20
 #define RR_STEER_SMOOTH_ALPHA_Q8 38 /* ~0.15: share of each new sample the filter takes */
 
 /* Margin below full scale that still counts as "pinned to the rail". */

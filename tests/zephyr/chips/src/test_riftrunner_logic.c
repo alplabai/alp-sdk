@@ -18,8 +18,9 @@ ZTEST(alp_chips, test_riftrunner_tilt_sign_scale_and_limits)
 	zassert_equal(rr_tilt_steer_q8(-8192), 128);
 	zassert_equal(rr_tilt_steer_q8(30000), -256, "clamped");
 	zassert_equal(rr_tilt_steer_q8(-30000), 256, "clamped");
-	zassert_equal(rr_tilt_steer_q8(14 * RR_RAW_PER_Q8), 0, "inside the dead zone");
-	zassert_equal(rr_tilt_steer_q8(-15 * RR_RAW_PER_Q8), 15, "first value outside it");
+	zassert_equal(rr_tilt_steer_q8(-18 * RR_RAW_PER_Q8), 0, "recorded rest noise");
+	zassert_equal(rr_tilt_steer_q8(19 * RR_RAW_PER_Q8), 0, "inside the dead zone");
+	zassert_equal(rr_tilt_steer_q8(-20 * RR_RAW_PER_Q8), 20, "first value outside it");
 }
 
 ZTEST(alp_chips, test_riftrunner_tilt_rejects_no_sample_values)
