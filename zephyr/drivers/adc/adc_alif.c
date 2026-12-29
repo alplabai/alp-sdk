@@ -51,6 +51,9 @@
  * fork sets it in adc_channel_setup() only, so with two inputs of one ADC set
  * up, reads of the first one failed.
  *
+ * adc_alif_channel_setup() takes the context lock, and adc_shared_lock guards
+ * the registers that all ADC blocks share (issue #3247).  The fork has neither.
+ *
  * Reapply these divergences if the file is ever re-synced from the fork.
  * -------------------------------------------------------------------------
  */
@@ -106,6 +109,10 @@ struct adc_config {
 	uint8_t adc24_output_rate;
 	uint8_t adc24_bias;
 };
+
+/* The analog control and PMU registers belong to all ADC blocks together, so
+ * the lock of one block is not enough for them. */
+static struct k_spinlock adc_shared_lock;
 
 struct adc_alif_data {
 	DEVICE_MMIO_NAMED_RAM(comp_reg);
@@ -1266,12 +1273,16 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 {
 	const struct adc_config *config = dev->config;
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	k_spinlock_key_t key;
 
 	if (config->drv_inst != ADC_INSTANCE_ADC24_0) {
+		key = k_spin_lock(&adc_shared_lock);
+
 		/* set differential control for ADC12 */
 		adc_set_differential_ctrl(dev, config->drv_inst, channel_cf->differential);
 
 		adc_set_comparator_ctrl(dev, config->drv_inst);
+		k_spin_unlock(&adc_shared_lock, key);
 	}
 
 	if (channel_cf->differential) {
@@ -1291,7 +1302,9 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 			return -EINVAL;
 		}
 
+		key = k_spin_lock(&adc_shared_lock);
 		enable_adc_pga_gain(dev, config->drv_inst, code);
+		k_spin_unlock(&adc_shared_lock, key);
 	}
 
 	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
@@ -1313,6 +1326,19 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 	adc_init_channel_select(regs, channel_cf->channel_id);
 
 	return 0;
+}
+
+/* Waits for a running read of this ADC: the setup changes its registers. */
+static int adc_alif_channel_setup(const struct device *dev, const struct adc_channel_cfg *channel_cf)
+{
+	struct adc_alif_data *data = dev->data;
+	int error;
+
+	adc_context_lock(&data->ctx, false, NULL);
+	error = adc_channel_select(dev, channel_cf);
+	adc_context_release(&data->ctx, error);
+
+	return error;
 }
 
 static int adc_init(const struct device *dev)
@@ -1345,6 +1371,8 @@ static int adc_init(const struct device *dev)
 		}
 	}
 
+	k_spinlock_key_t key = k_spin_lock(&adc_shared_lock);
+
 	/* adc clock configuration */
 	adc_clk_config();
 
@@ -1361,6 +1389,7 @@ static int adc_init(const struct device *dev)
 		/* Set adc24 bias from control register */
 		set_adc24_bias(dev, config->adc24_bias);
 	}
+	k_spin_unlock(&adc_shared_lock, key);
 
 	/* set Sample width value for ADC12/24 */
 	adc_set_sample_width(regs, config->sample_width);
@@ -1427,7 +1456,7 @@ static int adc_init(const struct device *dev)
 }
 
 DEVICE_API(adc, alif_adc_api) = {
-	.channel_setup = &adc_channel_select,
+	.channel_setup = &adc_alif_channel_setup,
 	.read = &adc_alif_read,
 };
 

@@ -54,6 +54,7 @@ struct model {
 static struct model models[3];
 static uint32_t     aon_periph;
 static uint32_t     other_reg;
+static bool         shared_unlocked; /* a shared register was used with interrupts on */
 
 /* Points where a test lets the converter finish inside the driver. */
 static struct model *finish_in_irq_lock;
@@ -112,10 +113,23 @@ static unsigned int hooked_irq_lock(void)
 	return arch_irq_lock();
 }
 
+static void check_shared(uintptr_t addr)
+{
+	if (addr == AON_PERIPH || addr == ADC_BLOCK + REG_ANALOG1) {
+		unsigned int key = arch_irq_lock();
+
+		if (arch_irq_unlocked(key)) {
+			shared_unlocked = true;
+		}
+		arch_irq_unlock(key);
+	}
+}
+
 static uint32_t *fake_reg(uintptr_t addr, struct model **owner)
 {
 	static const uint8_t index[8] = { 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 2 };
 
+	check_shared(addr);
 	*owner = NULL;
 	if (addr == AON_PERIPH) {
 		return &aon_periph;
@@ -673,6 +687,63 @@ ZTEST(adc_alif_limit, test_inputs_that_do_not_exist)
 	zassert_equal(read_inputs(ADC24, BIT(4), &buf, 1), -EINVAL);
 	zassert_equal(read_inputs(ADC12, 0, &buf, 1), -EINVAL);
 	zassert_equal(buf, GUARD);
+}
+
+static void setup_input6(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	setup_input(ADC12, 6);
+	helper_result = 0;
+}
+
+ZTEST(adc_alif_limit, test_setup_during_a_read)
+{
+	uint32_t buf = GUARD;
+
+	/* The helper sets up input 6 while input 0 is being converted. */
+	models[0].conv_us = 5000;
+	k_thread_create(&helper,
+	                helper_stack,
+	                K_THREAD_STACK_SIZEOF(helper_stack),
+	                setup_input6,
+	                NULL,
+	                NULL,
+	                NULL,
+	                K_PRIO_PREEMPT(1),
+	                0,
+	                K_MSEC(1));
+	zassert_ok(read_inputs(ADC12, BIT(0), &buf, 1));
+	zassert_equal(buf, sample_of(&models[0], 0));
+	zassert_ok(k_thread_join(&helper, K_MSEC(100)));
+}
+
+ZTEST(adc_alif_limit, test_setup_returns_during_a_stuck_read)
+{
+	models[0].stop_after = 0;
+	start_helper(read_input0, NULL);
+	zassert_equal(helper_result, 1);
+	setup_input(ADC12, 6);
+	zassert_ok(k_thread_join(&helper, K_MSEC(100)));
+	zassert_equal(helper_result, -ETIMEDOUT);
+}
+
+ZTEST(adc_alif_limit, test_shared_registers_are_locked)
+{
+	struct adc_channel_cfg cfg = {
+		.gain             = ADC_GAIN_1,
+		.reference        = ADC_REF_INTERNAL,
+		.acquisition_time = ADC_ACQ_TIME_DEFAULT,
+		.differential     = 1,
+	};
+
+	shared_unlocked = false;
+	zassert_ok(adc_channel_setup(ADC12, &cfg));
+	zassert_ok(adc_channel_setup(MULTI, &cfg));
+	zassert_ok(adc_channel_setup(ADC24, &cfg));
+	zassert_false(shared_unlocked);
+	zassert_not_equal(aon_periph, 0);
 }
 
 ZTEST_SUITE(adc_alif_limit, NULL, NULL, before, NULL, NULL);
