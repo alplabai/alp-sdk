@@ -176,6 +176,11 @@ typedef struct {
  * them to the channel before returning the handle.  For DMA-backed
  * continuous acquisition use @ref alp_adc_stream_open.
  *
+ * On the Alif backends the call waits while another thread reads an input of
+ * the same ADC.  At the devicetree defaults that is up to 10 ms (ADC12) or
+ * 2 s (ADC24) when that read does not finish, and longer if more readers
+ * are waiting.
+ *
  * @param[in] cfg  Configuration.  Must be non-NULL; @c channel_id must
  *                 be less than the selected form factor's ADC count
  *                 (@ref ALP_E1M_ADC_COUNT or @ref ALP_E1M_X_ADC_COUNT).
@@ -200,8 +205,10 @@ alp_adc_t *alp_adc_open(const alp_adc_config_t *cfg);
  * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_IO / ALP_ERR_NOSUPPORT /
  *         ALP_ERR_TIMEOUT: the converter did not finish.  The handle stays
  *         usable.  The Alif backends report it after 10 ms or more for an ADC12
- *         input and after about 0.5 s for an ADC24 input at the devicetree
- *         defaults; the limit follows averaging and output rate.
+ *         input and after about 2 s for an ADC24 input at the devicetree
+ *         defaults; the limit follows averaging and output rate.  The next
+ *         read of that ADC first waits for the time of one conversion: about
+ *         1 ms (ADC12) or 256 ms (ADC24) more.
  */
 alp_status_t alp_adc_read_raw(alp_adc_t *adc, int32_t *raw_out);
 
