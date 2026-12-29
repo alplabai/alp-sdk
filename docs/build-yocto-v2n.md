@@ -244,8 +244,8 @@ both transceivers leave standby even if no CAN interface is used. A carrier that
 does not want this adds `&reg_can_stby { status = "disabled"; };`.
 
 **After a cold boot, wait for the standby line before you start CAN.** The CAN
-interfaces exist after about 1.7 s, but the GD32 bridge answers only after about
-5 s. Until then the transceivers are still in standby, and an interface that
+interfaces exist before the GD32 bridge answers: after about 1.7 s and 5 s in one
+cold boot of an E1M-V2M103. Until then the transceivers are still in standby, and an interface that
 sends can go BUS-OFF. A start-up script has two ways to handle this:
 
 - Wait until `can-stby` is `out lo`, and only then run `ip link set ... up`:
@@ -255,7 +255,11 @@ sends can go BUS-OFF. A start-up script has two ways to handle this:
     grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio && break
     sleep 1
   done
+  grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio || echo "CAN still in standby"
   ```
+
+  Run it as root with debugfs mounted. The message also appears with a GD32
+  bridge older than protocol 0.13 and when `reg_can_stby` is disabled.
 
 - Or add `restart-ms 100` to the `ip link set ... type can` command. Linux then
   restarts the interface by itself after a BUS-OFF.
