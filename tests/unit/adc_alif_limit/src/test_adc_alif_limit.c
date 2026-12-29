@@ -645,4 +645,34 @@ ZTEST(adc_alif_limit, test_close_returns_during_a_stuck_read)
 	alp_adc_close(adc);
 }
 
+ZTEST(adc_alif_limit, test_two_inputs_alternating)
+{
+	const alp_adc_config_t cfg0 = { .channel_id = 0 }; /* input 0 */
+	const alp_adc_config_t cfg1 = { .channel_id = 1 }; /* input 6 */
+	alp_adc_t             *adc0 = alp_adc_open(&cfg0);
+	alp_adc_t             *adc1 = alp_adc_open(&cfg1);
+	int32_t                raw;
+
+	zassert_not_null(adc0);
+	zassert_not_null(adc1);
+	for (int i = 0; i < 3; i++) {
+		zassert_equal(alp_adc_read_raw(adc0, &raw), ALP_OK, "round %d", i);
+		zassert_equal((uint32_t)raw, sample_of(&models[0], 0));
+		zassert_equal(alp_adc_read_raw(adc1, &raw), ALP_OK, "round %d", i);
+		zassert_equal((uint32_t)raw, sample_of(&models[0], 6));
+	}
+	alp_adc_close(adc0);
+	alp_adc_close(adc1);
+}
+
+ZTEST(adc_alif_limit, test_inputs_that_do_not_exist)
+{
+	uint32_t buf = GUARD;
+
+	zassert_equal(read_inputs(ADC12, BIT(7), &buf, 1), -EINVAL);
+	zassert_equal(read_inputs(ADC24, BIT(4), &buf, 1), -EINVAL);
+	zassert_equal(read_inputs(ADC12, 0, &buf, 1), -EINVAL);
+	zassert_equal(buf, GUARD);
+}
+
 ZTEST_SUITE(adc_alif_limit, NULL, NULL, before, NULL, NULL);

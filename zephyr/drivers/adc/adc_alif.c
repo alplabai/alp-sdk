@@ -47,6 +47,10 @@
  * (issue #3247): adc_alif_wait(), adc_alif_abort(), adc_alif_settle() and the
  * `active` flag.  The fork waits for ever, and with it every later reader.
  *
+ * adc_start_read() selects the start input for each read (issue #3247).  The
+ * fork sets it in adc_channel_setup() only, so with two inputs of one ADC set
+ * up, reads of the first one failed.
+ *
  * Reapply these divergences if the file is ever re-synced from the fork.
  * -------------------------------------------------------------------------
  */
@@ -1037,6 +1041,8 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 {
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 	struct adc_alif_data *data = dev->data;
+	const struct adc_config *config = dev->config;
+	uint32_t usable;
 	uint32_t channel;
 	int error;
 
@@ -1051,6 +1057,16 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	adc_sequencer_msk_ch_control(regs, sequence->channels);
 
 	channel = ((sys_read32(regs + ADC_SEQUENCER_CTRL) & 0xF000) >> 12);
+
+	/* Each adc_channel_setup() moves the start input, so with two inputs open
+	 * it can be one that this sequence does not read (#3247). */
+	usable = sequence->channels & ((config->drv_inst == ADC_INSTANCE_ADC24_0)
+	                                   ? BIT_MASK(ADC24_SEQ_INPUTS)
+	                                   : BIT_MASK(ADC12_MAX_CHANNELS + 1U));
+	if (usable != 0U && (usable & BIT(channel)) == 0U) {
+		channel = find_lsb_set(usable) - 1U;
+		adc_init_channel_select(regs, channel);
+	}
 
 	/* check channel number passed is enabled or not */
 	if (((sys_read32(regs + ADC_SEQUENCER_CTRL)) & (1 << channel))) {
