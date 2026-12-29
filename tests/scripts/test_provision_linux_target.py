@@ -902,10 +902,30 @@ def test_census_reads_the_size_and_vendor_of_the_recorded_part():
 @pytest.mark.parametrize("sfdp", [
     "", od_b(b"\xff" * 128), "od: invalid option -- 'A'\n", od_b(V2M103_SFDP[:64]),
 ])
-def test_census_without_a_valid_sfdp_says_unknown(sfdp):
+def test_census_without_a_valid_sfdp_records_unread(sfdp):
     facts, notes, _ = _xspi_census((r"spi-nor/jedec_id", "c22539\n"), (r"spi-nor/sfdp", sfdp))
-    assert (facts["xspi_size_bytes"], facts["xspi_manufacturer"]) == ("unknown", "Macronix")
-    assert notes == ["xspi_size_bytes: unknown, no valid SFDP table in sysfs"]
+    assert facts["xspi_size_bytes"] == "unread (no valid SFDP table in sysfs)"
+    assert facts["xspi_manufacturer"] == "Macronix"
+    assert notes == ["xspi_size_bytes: no valid SFDP table in sysfs"]
+
+
+def test_census_records_unread_when_the_sfdp_read_fails():
+    # a complete dump with a non-zero exit status is not trusted either
+    facts, notes, _ = _xspi_census((r"spi-nor/sfdp", (255, od_b(V2M103_SFDP))))
+    assert facts["xspi_size_bytes"] == "unread (SFDP read failed, rc=255)"
+    assert notes == ["xspi_size_bytes: SFDP read failed, rc=255"]
+
+
+@pytest.mark.parametrize("row", [
+    "",                                                         # lost
+    "0000040 377 3x7 377",                                      # garbled byte
+    "0000040" + " 377" * 15,                                    # one byte short
+])
+def test_od_dump_with_a_bad_middle_row_gives_no_bytes(row):
+    lines = od_b(V2M103_SFDP).splitlines()
+    assert lt.od_octal_bytes("\n".join(lines)) == V2M103_SFDP
+    lines[2] = row                                              # offset 0o40
+    assert lt.od_octal_bytes("\n".join(lines)) == b""
 
 
 @pytest.mark.skipif(not (shutil.which("sh") and shutil.which("od")), reason="needs sh and od")

@@ -1235,9 +1235,14 @@ SFDP_READ_CMD = ("f=$(ls /sys/bus/spi/devices/*/spi-nor/sfdp 2>/dev/null | head 
 
 
 def od_octal_bytes(out: str) -> bytes:
-    """The bytes of an `od -v -b` dump: an octal offset, then up to 16 bytes of 3 octal digits."""
-    rows = re.findall(r"^[0-7]{7}((?: +[0-3][0-7]{2}){1,16})[ \r]*$", out, re.M)
-    return bytes(int(b, 8) for row in rows for b in row.split())
+    """The bytes of an `od -v -b` dump (an octal offset, then up to 16 bytes of 3 octal digits; the
+    last line is the length alone), or b"" when an offset does not match the bytes before it."""
+    data = bytearray()
+    for offset, row in re.findall(r"^([0-7]{7})((?: +[0-3][0-7]{2}){0,16})[ \r]*$", out, re.M):
+        if int(offset, 8) != len(data):
+            return b""                      # a row was lost or garbled: later bytes would shift
+        data += bytes(int(b, 8) for b in row.split())
+    return bytes(data)
 
 
 def sfdp_density_bytes(raw: bytes) -> int | None:
@@ -1331,11 +1336,16 @@ def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None
             notes.append("xspi_jedec_id: no spi-nor/jedec_id in sysfs")
         # The part's own SFDP density is its size. The partitions do not have to cover the whole
         # part, so their sum is never used. Linux shows the sfdp file only when it parsed the
-        # table, which it does not do for every part, so `unknown` is a normal result.
-        size = sfdp_density_bytes(od_octal_bytes(t.run(SFDP_READ_CMD, check=False).stdout))
-        facts["xspi_size_bytes"] = str(size) if size else "unknown"
-        if not size:
-            notes.append("xspi_size_bytes: unknown, no valid SFDP table in sysfs")
+        # table, which it does not do for every part, so `unread (...)` is a normal result; the
+        # catalogue's `ship_required` decides whether it blocks a unit.
+        r = t.run(SFDP_READ_CMD, check=False)
+        size = sfdp_density_bytes(od_octal_bytes(r.stdout)) if r.rc == 0 else None
+        if size:
+            facts["xspi_size_bytes"] = str(size)
+        else:
+            why = "no valid SFDP table in sysfs" if r.rc == 0 else f"SFDP read failed, rc={r.rc}"
+            facts["xspi_size_bytes"] = unread(why)
+            notes.append(f"xspi_size_bytes: {why}")
         for key, mtd, off, role in (("xspi_bl2_md5", 0, 0, "bl2"), ("xspi_fip_md5", 1, 0, "fip"),
                                     ("xspi_cm33_md5", 1, CM33_REGION_OFFSET, "cm33")):
             if role in sizes:

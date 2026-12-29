@@ -621,8 +621,8 @@ lock frame, only a re-read with bit 1 set counts.
   (`/sys/bus/spi/devices/*/spi-nor/sfdp`, read with `od -v -b`, which the image's busybox has).
   The NOR partitions do not have to cover the whole part, so their sum is never used. Linux shows
   the file only when its driver parsed the table, and for some parts it does not. Then
-  `xspi_size_bytes` is the word `unknown` and the step detail says so. A missing SFDP table does
-  not fail the step or block the unit.
+  `xspi_size_bytes` is `unread (<reason>)` and the step detail says so. This does not fail the
+  census step; it blocks the ship check only if the catalogue marks the key `ship_required`.
 
 These keys reach the unit ledger only if the private catalogue lists them as `auto`. An
 `unread (...)` value never satisfies a `ship_required` key in the ship check.
