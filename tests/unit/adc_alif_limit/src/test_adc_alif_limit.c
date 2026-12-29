@@ -635,8 +635,7 @@ ZTEST(adc_alif_limit, test_close_returns_during_a_stuck_read)
 	zassert_equal(helper_result, 1);
 	alp_adc_close(adc);
 	zassert_ok(k_thread_join(&helper, K_MSEC(100)));
-	zassert_not_equal(helper_result, 1);
-	zassert_not_equal(helper_result, ALP_OK);
+	zassert_equal(helper_result, ALP_ERR_TIMEOUT);
 
 	models[0].stop_after = NEVER_STOPS;
 	adc                  = alp_adc_open(&cfg);
