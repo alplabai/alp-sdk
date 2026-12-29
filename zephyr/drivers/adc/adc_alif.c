@@ -219,14 +219,15 @@ enum ADC_INSTANCE {
  * ADC12: a conversion takes avg_sample_num * clock_div clocks if each sample
  * needs one ADC_CLK (examples/aen/aen-adc-regcheck).  The estimate below adds
  * the sample width and 16 clocks to every sample, so it is on the slow side
- * already; the factor covers a slower PERIPH_CLK (~156 MHz measured, #1823).
+ * already (~156 MHz PERIPH_CLK measured, #1823).
  * ADC24: avg_sample_num samples at the output rate, 256 ms with the devicetree
  * defaults.  Calculated, not measured.
+ * The factor is large on purpose: a late error is better than cutting off a
+ * healthy read.
  */
 #define ADC12_PERIPH_CLK_MHZ (150U)
 #define ADC12_EXTRA_CLOCKS   (16U)
-#define ADC12_LIMIT_FACTOR   (8U)
-#define ADC24_LIMIT_FACTOR   (2U)
+#define ADC_LIMIT_FACTOR     (8U)
 #define ADC_LIMIT_FLOOR_US   (10000U)
 
 /****Comparator Macros****/
@@ -745,11 +746,7 @@ static uint32_t adc_alif_round_us(const struct device *dev)
 
 static uint32_t adc_alif_limit_us(const struct device *dev)
 {
-	const struct adc_config *config = dev->config;
-	uint32_t factor = (config->drv_inst == ADC_INSTANCE_ADC24_0) ? ADC24_LIMIT_FACTOR
-	                                                             : ADC12_LIMIT_FACTOR;
-
-	return MAX(adc_alif_round_us(dev) * factor, ADC_LIMIT_FLOOR_US);
+	return MAX(adc_alif_round_us(dev) * ADC_LIMIT_FACTOR, ADC_LIMIT_FLOOR_US);
 }
 
 /* One tick more: the first one counted may be almost over already. */

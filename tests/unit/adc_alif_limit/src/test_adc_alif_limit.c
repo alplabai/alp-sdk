@@ -380,7 +380,7 @@ ZTEST(adc_alif_limit, test_limits_for_the_devicetree_defaults)
 
 	zassert_ok(read_inputs(ADC24, BIT(0), buf, 1));
 	zassert_equal(adc_alif_round_us(ADC24), 256000);
-	zassert_equal(adc_alif_limit_us(ADC24), 512000);
+	zassert_equal(adc_alif_limit_us(ADC24), 2048000);
 }
 
 ZTEST(adc_alif_limit, test_done1_never)
@@ -419,7 +419,7 @@ ZTEST(adc_alif_limit, test_done1_never_on_adc24)
 	start                = k_uptime_ticks();
 	zassert_equal(read_inputs(ADC24, BIT(0), &buf, 1), -ETIMEDOUT);
 	us = elapsed_us(start);
-	zassert_between_inclusive(us, 512000, 513000, "%u us", us);
+	zassert_between_inclusive(us, 2048000, 2049000, "%u us", us);
 }
 
 ZTEST(adc_alif_limit, test_done1_after_the_return)
