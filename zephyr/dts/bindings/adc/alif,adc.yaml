@@ -89,8 +89,8 @@ properties:
       closest available and cuts the overrun from ~16x to ~2x.
 
       Divide-by-32 was tried on the bench and does not work: HWRM's "Others:
-      Reserved" is real -- the conversion never completes and adc_read() never
-      returns -- so the range stops at 16.  #1823 stays open as a vendor
+      Reserved" is real -- the conversion never completes and adc_read()
+      fails with -ETIMEDOUT -- so the range stops at 16.  #1823 stays open as a vendor
       question.
 
     enum: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

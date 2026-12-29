@@ -41,8 +41,13 @@
  * whenever DT `interrupt_en` has a comparator bit set regardless of whether
  * the triggering read supplied options. All three sites now guard on
  * data->comparator being non-NULL via adc_alif_sequence_comparator()
- * (adc_alif_comparator.h). Reapply this divergence if the file is ever
- * re-synced from the fork.
+ * (adc_alif_comparator.h).
+ *
+ * A read ends with -ETIMEDOUT when a sampling round does not finish in time
+ * (issue #3247): adc_alif_wait(), adc_alif_abort(), adc_alif_settle() and the
+ * `active` flag.  The fork waits for ever, and with it every later reader.
+ *
+ * Reapply these divergences if the file is ever re-synced from the fork.
  * -------------------------------------------------------------------------
  */
 
@@ -117,6 +122,12 @@ struct adc_alif_data {
 	uint32_t channels_count;
 	uint8_t  interrupts;
 	uint8_t *comparator;
+	/* A round is running: only then may an ISR touch the buffer.  Changes in
+	 * thread context need interrupts locked. */
+	volatile bool active;
+	bool          settle;       /* the last read was aborted */
+	int64_t       round_start;  /* uptime ticks */
+	int64_t       settle_until; /* uptime ticks */
 };
 
 enum ADC_INSTANCE {
@@ -181,6 +192,24 @@ enum ADC_INSTANCE {
 #define ADC_INTR_DONE1_CLEAR (0x02)
 #define ADC_INTR_COMPA_CLEAR (0x04)
 #define ADC_INTR_COMPB_CLEAR (0x08)
+#define ADC_INTR_ALL         (0x0F)
+
+/*
+ * Time limit of one sampling round.  Without it a missing DONE interrupt holds
+ * the reader and the context lock for ever (#3247).
+ *
+ * ADC12: a conversion takes avg_sample_num * clock_div clocks if each sample
+ * needs one ADC_CLK (examples/aen/aen-adc-regcheck).  The estimate below adds
+ * the sample width and 16 clocks to every sample, so it is on the slow side
+ * already; the factor covers a slower PERIPH_CLK (~156 MHz measured, #1823).
+ * ADC24: avg_sample_num samples at the output rate, 256 ms with the devicetree
+ * defaults.  Calculated, not measured.
+ */
+#define ADC12_PERIPH_CLK_MHZ (150U)
+#define ADC12_EXTRA_CLOCKS   (16U)
+#define ADC12_LIMIT_FACTOR   (8U)
+#define ADC24_LIMIT_FACTOR   (2U)
+#define ADC_LIMIT_FLOOR_US   (10000U)
 
 /****Comparator Macros****/
 #define ADC_CMP_THRHLD_ABOVE_A     (0)
@@ -677,6 +706,40 @@ static uint8_t adc_completed_input(uintptr_t regs, uint8_t num_inputs)
 	return next;
 }
 
+/* Calculated time of one round over all inputs of the sequence, rounded up. */
+static uint32_t adc_alif_round_us(const struct device *dev)
+{
+	const struct adc_config    *config = dev->config;
+	const struct adc_alif_data *data   = dev->data;
+	uint64_t                    us;
+
+	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
+		/* adc24_output_rate is the binding's index: 1, 2, 4, 8, 16 kS/s. */
+		us = DIV_ROUND_UP((uint64_t)config->avg_sample_num * USEC_PER_SEC,
+		                  1000U << config->adc24_output_rate);
+	} else {
+		us = DIV_ROUND_UP((uint64_t)config->avg_sample_num * config->clock_div *
+		                      (config->sample_width + ADC12_EXTRA_CLOCKS),
+		                  ADC12_PERIPH_CLK_MHZ);
+	}
+	return (uint32_t)(us * data->channels_count);
+}
+
+static uint32_t adc_alif_limit_us(const struct device *dev)
+{
+	const struct adc_config *config = dev->config;
+	uint32_t factor = (config->drv_inst == ADC_INSTANCE_ADC24_0) ? ADC24_LIMIT_FACTOR
+	                                                             : ADC12_LIMIT_FACTOR;
+
+	return MAX(adc_alif_round_us(dev) * factor, ADC_LIMIT_FLOOR_US);
+}
+
+/* One tick more: the first one counted may be almost over already. */
+static int64_t adc_alif_us_to_ticks(uint32_t us)
+{
+	return (int64_t)k_us_to_ticks_ceil64(us) + 1;
+}
+
 void adc_done0_irq_handler(const struct device *dev)
 {
 	uint32_t channel_sample_reg;
@@ -690,6 +753,11 @@ void adc_done0_irq_handler(const struct device *dev)
 	/* Clearing the done0 IRQ*/
 	sys_write32(ADC_INTR_DONE0_CLEAR, regs + ADC_INTERRUPT);
 
+	/* Late, after an aborted read: the buffer is no longer ours. */
+	if (!data->active) {
+		return;
+	}
+
 	if (config->conv_mode == ADC_CONV_MODE_CONTINUOUS) {
 		/* storing the address to be fetched for particular channels */
 		channel_sample_reg = sample_reg + sizeof(uint32_t) * channel;
@@ -700,6 +768,7 @@ void adc_done0_irq_handler(const struct device *dev)
 		/* Check if the required number of samples has been read */
 		if (data->curr_cnt >= data->channels_count) {
 			data->curr_cnt = 0U;
+			data->active   = false;
 			/* disable the interrupt*/
 			adc_mask_interrupt(regs, data->interrupts);
 			adc_context_on_sampling_done(&data->ctx, dev);
@@ -720,6 +789,11 @@ void adc_done1_irq_handler(const struct device *dev)
 	/* Clearing the done1 IRQ*/
 	sys_write32(ADC_INTR_DONE1_CLEAR, regs + ADC_INTERRUPT);
 
+	/* See adc_done0_irq_handler(). */
+	if (!data->active) {
+		return;
+	}
+
 	if (config->conv_mode == ADC_CONV_MODE_SINGLE_SHOT) {
 		/* storing the address to be fetched for particular channels */
 		channel_sample_reg = sample_reg + sizeof(uint32_t) * channel;
@@ -730,6 +804,7 @@ void adc_done1_irq_handler(const struct device *dev)
 		/* Check if the required number of samples has been read */
 		if (data->curr_cnt >= data->channels_count) {
 			data->curr_cnt = 0U;
+			data->active   = false;
 			/*disable the interrupt */
 			adc_mask_interrupt(regs, data->interrupts);
 			adc_context_on_sampling_done(&data->ctx, dev);
@@ -813,6 +888,12 @@ void adc_context_start_sampling(struct adc_context *ctx)
 
 	data->repeat_buffer = data->buffer;
 
+	/* Runs in the DONE and timer ISRs too, with the reader waiting on
+	 * ctx->sync: that semaphore is reset in adc_start_read() only. */
+	data->curr_cnt = 0U;
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+	data->round_start = k_uptime_ticks();
+	data->active      = true;
 	adc_unmask_interrupt(regs, data->interrupts);
 
 	if (config->conv_mode == ADC_CONV_MODE_SINGLE_SHOT) {
@@ -878,12 +959,88 @@ static void adc_context_on_complete(struct adc_context *ctx, int status)
 	disable_adc(data->dev);
 }
 
+/* Give up on the running round.  Call with interrupts locked. */
+static void adc_alif_abort(const struct device *dev)
+{
+	uintptr_t             regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	struct adc_alif_data *data = dev->data;
+
+	data->active     = false;
+	data->buffer     = NULL;
+	data->comparator = NULL;
+
+	adc_mask_interrupt(regs, ADC_INTR_ALL);
+	disable_adc(dev);
+	adc_context_disable_timer(&data->ctx);
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+
+	data->curr_cnt = 0U;
+	k_sem_reset(&data->ctx.sync);
+
+	data->settle       = true;
+	data->settle_until = k_uptime_ticks() + adc_alif_us_to_ticks(adc_alif_round_us(dev));
+}
+
+/* The converter may still finish what an aborted read started.  Let it, with
+ * the interrupts masked, so that the next read does not get that sample. */
+static void adc_alif_settle(const struct device *dev)
+{
+	uintptr_t             regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	struct adc_alif_data *data = dev->data;
+	int64_t               left;
+
+	if (!data->settle) {
+		return;
+	}
+	left = data->settle_until - k_uptime_ticks();
+	if (left > 0) {
+		k_sleep(K_TICKS(left));
+	}
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+	data->settle = false;
+}
+
+/*
+ * Wait for the end of the sequence.  The limit is per round, so interval_us,
+ * extra_samplings and a repeating callback may take as long as they need.
+ */
+static int adc_alif_wait(const struct device *dev)
+{
+	struct adc_alif_data *data  = dev->data;
+	const int64_t         limit = adc_alif_us_to_ticks(adc_alif_limit_us(dev));
+	int64_t               left  = limit;
+	unsigned int          key;
+
+	while (k_sem_take(&data->ctx.sync, K_TICKS(left)) != 0) {
+		key = irq_lock();
+		if (!data->active) {
+			/* It finished between the expiry and the lock, so the
+			 * semaphore is given.  Or it is between two rounds, and
+			 * the context timer starts the next. */
+			left = limit;
+		} else {
+			left = data->round_start + limit - k_uptime_ticks();
+			if (left <= 0) {
+				adc_alif_abort(dev);
+				irq_unlock(key);
+				LOG_ERR("%s: conversion did not finish", dev->name);
+				return -ETIMEDOUT;
+			}
+		}
+		irq_unlock(key);
+	}
+
+	return data->ctx.status;
+}
+
 static int adc_start_read(const struct device *dev, const struct adc_sequence *sequence)
 {
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 	struct adc_alif_data *data = dev->data;
 	uint32_t channel;
 	int error;
+
+	adc_alif_settle(dev);
 
 	data->buffer = (uint32_t *)sequence->buffer;
 	data->buffer_size = sequence->buffer_size;
@@ -926,11 +1083,10 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 		return error;
 	}
 
+	k_sem_reset(&data->ctx.sync);
 	adc_context_start_read(&data->ctx, sequence);
 
-	int result = adc_context_wait_for_completion(&data->ctx);
-
-	return result;
+	return adc_alif_wait(dev);
 }
 
 static int adc_alif_read(const struct device *dev, const struct adc_sequence *sequence)
@@ -1242,8 +1398,9 @@ static int adc_init(const struct device *dev)
 	/* set channel scan mode */
 	adc_set_ch_scan_mode(dev);
 
-	/* disabling the interrupts */
-	adc_unmask_interrupt(regs, data->interrupts);
+	/* disabling the interrupts; each round unmasks what it needs */
+	adc_mask_interrupt(regs, ADC_INTR_ALL);
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
 
 	/* Install ISR handler. */
 	config->irq_config_func(dev);

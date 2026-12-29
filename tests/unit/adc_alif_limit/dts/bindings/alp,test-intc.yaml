@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: Interrupt parent for the ADC nodes; native_sim has none.
+
+compatible: "alp,test-intc"
+
+include: [interrupt-controller.yaml, base.yaml]
+
+properties:
+  "#interrupt-cells":
+    const: 2
+
+interrupt-cells:
+  - irq
+  - priority
