@@ -59,8 +59,9 @@ with the bit-rate switch, and both came back unchanged (4 frames in total, 0
 errors). The first run was cold, the second warm.
 
 The run used a bench image, not this example as it ships: the program ran from
-RAM, only P0_4 (CAN RX) was muxed and P0_5 was not, and the shell, boot banner,
-hardware info, SoM power layer and data cache were off. Not tested: the shipped
+RAM, only P0_4 (CAN RX) was muxed and P0_5 was not, and the shell, SDK console
+(`CONFIG_ALP_SDK_CONSOLE=n`), boot banner, hardware info, SoM power layer and
+data cache were off. Not tested: the shipped
 image started from MRAM, the pins, a transceiver, a second node, normal mode,
 M55-HP and E1M-AEN801.
 
