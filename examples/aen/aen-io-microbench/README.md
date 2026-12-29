@@ -6,7 +6,8 @@ for other work while they run? This is the I/O part of the benchmark suite in
 `alp_uart_write()` sends one byte at a time with `uart_poll_out()`, and a later
 asynchronous transmit path can be compared against these numbers.
 
-It has been built, not yet run on a board. There are no measured figures.
+It has passed one run on an E1M-AEN803 M55-HE. The figures are in
+[`docs/bench/cpu-benchmarks.md`](../../../docs/bench/cpu-benchmarks.md).
 
 | Line | Transfer | Path measured | Data check |
 |---|---|---|---|
@@ -21,10 +22,11 @@ controller's internal loopback.
 
 - **The EEPROM is only read.** It holds the module manifest. The app sends it
   the two-byte read address and nothing else.
-- **No wire and no pad.** uart3 and spi0 run in their internal loopback, and the
-  overlay gives neither a `pinctrl-0`, so no pad is muxed to them. On the
-  E1M-EVK the SPI0 pads also reach the audio amplifiers and two Arduino header
-  pins.
+- **No wire, and this app muxes no pad.** uart3 and spi0 run in their internal
+  loopback, and the overlay gives neither a `pinctrl-0`. On the E1M-EVK the SPI0
+  pads also reach the audio amplifiers and two Arduino header pins. The app does
+  not set those pads to a safe function, so power-cycle the board first if an
+  earlier image used SPI0 or UART3.
 - The app sends nothing on the carrier console (uart5). The image runs from ITCM with its
   data in DTCM; it does not use SRAM0 or write MRAM.
 
@@ -65,8 +67,8 @@ BENCH name=<id> n=<bytes> min=<cyc> med=<cyc> us=<us> Bps=<bytes/s> cpu_free_pm=
 
 The UART write returns when the last byte is in the controller, so up to about
 two byte times are still on the wire. At 115200 8N1 the wire time of 4 KiB is
-about 356 ms, so expect a wall time close to that and almost no free CPU. That
-is an expectation from the code, not a measurement.
+about 356 ms. The run on the board took 355368 us, against about 355556 us of
+wire time, with no free CPU.
 
 ## Clocks
 
@@ -74,10 +76,10 @@ is an expectation from the code, not a measurement.
 |---|---|---|
 | UART | 115200 baud | requested; `tok` needs the wall time within -5 % / +10 % of the wire time |
 | SPI | `clk_assumed_hz` / `BAUDR` | `BAUDR` is read back from the controller. The 200 MHz input clock is the figure the CC3501E overlays record for the SSI clock (spi1); it has not been measured on spi0. `tok` fails if the throughput is above SCLK / 8, or below half of it |
-| I2C | 100 kHz requested | not measured on a scope; `tok` checks the throughput against 100 kHz |
+| I2C | 100 kHz requested | not measured on a scope in this run. `zephyr/dts/alif/ensemble_i2c_timing.dtsi` records 97 kHz measured on i2c2 of an E1M-AEN803. `tok` checks the throughput against 100 kHz |
 
-## If it fails on a board
+## Loopback without pads
 
-The two loopbacks have not been tried without muxed pads. `aen-uart-ns16550-loopback`
-and `aen-spi-regcheck` use the same internal loopback bits **with** pads muxed.
-If the UART or SPI data check fails, that difference is the first thing to check.
+Both loopbacks passed their data check with no pad muxed, in one run on an
+E1M-AEN803. `aen-uart-ns16550-loopback` and `aen-spi-regcheck` use the same
+internal loopback bits **with** pads muxed.

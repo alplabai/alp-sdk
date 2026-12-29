@@ -5,11 +5,12 @@
  * aen-io-microbench, E1M-AEN803 M55-HE: ITCM RAM-run, plus uart3 and spi0 in
  * their controllers' internal loopback.
  *
- * NO PINCTRL ON PURPOSE.  Neither uart3 nor spi0 gets a `pinctrl-0`, so no
- * pad is muxed to either controller and nothing is driven on the carrier.
- * This matters on the E1M-EVK: the SPI0 pads are also wired to the audio
- * amplifiers (chip-select = their enable, MISO = their fault line) and to two
- * Arduino header pins (metadata/boards/e1m-evk.yaml).
+ * NO PINCTRL ON PURPOSE.  Neither uart3 nor spi0 gets a `pinctrl-0`, so this
+ * app muxes no pad to either controller.  This matters on the E1M-EVK: the
+ * SPI0 pads are also wired to the audio amplifiers (chip-select = their enable,
+ * MISO = their fault line) and to two Arduino header pins
+ * (metadata/boards/e1m-evk.yaml).  The app does not move those pads to a safe
+ * function: power-cycle first if an earlier image used SPI0 or UART3.
  *
  * i2c2 (the on-module EEPROM bus, alias alp-i2c0) is already enabled and
  * muxed by the board devicetree.

@@ -297,6 +297,35 @@ from `ccr_dc` in `BENCH-HW`, not from Kconfig.
 The app does not reproduce table 1's five workloads (see the note under
 table 1), and the run used for table 2 is not published as a capture file.
 
+## Bulk I/O: 4 KiB of UART, SPI and I2C (#3205)
+
+**Setup.** [`aen-io-microbench`](../../examples/aen/aen-io-microbench/) at
+commit `e12b869d8` on an E1M-AEN803 M55-HE, 2026-12-29. Zephyr v4.5.0, the
+default GCC toolchain, `-O2`, program in RAM (ITCM and DTCM), 160 MHz CPU
+cycle rate. The image was a bench image with the boot banner and hardware info
+off. Linux had booted and was halted. These are the results of **one run**. The
+cache state was not recorded.
+
+| Line, 4096 bytes | Bus speed | Cycles (min / med of 5) | Time (us) | Bytes/s | CPU free (permille) |
+|---|---|---|---|---|---|
+| `uart_tx_4k` | 115200 baud 8N1 | 56858880 / 56858926 | 355368 | 11526 | 0 |
+| `spi_xfer_4k` | 10 MHz (`BAUDR` 20, assumed 200 MHz input clock) | 525646 / 525647 | 3285 | 1246770 | 0 |
+| `i2c_read_4k` | 100 kHz requested | 60894610 / 60894612 | 380591 | 10762 | 970 |
+
+Every line had `ok=1 tok=1`, the `cpu_control` line read 999, and the run ended
+with `RESULT PASS: aen-io-microbench 3 results`. UART and SPI ran in the
+controller's internal loopback with no pad muxed. The I2C line reads the
+module's EEPROM, so its checksum differs from module to module and is not given
+here.
+
+- **UART.** `alp_uart_write()` leaves no CPU time for other work during the
+  transfer. 355368 us is close to the wire time of about 355556 us.
+- **SPI.** The polled transfer also leaves no CPU time.
+- **I2C.** 970 permille of the CPU stays free during the read.
+
+The SPI input clock is assumed, not measured. The I2C clock was not measured on
+a scope. Not measured: M55-HP, Clang, and transfers on real pins.
+
 ## Caveats
 
 - **One SoM, one core.** All figures are from the M55-HE of an Alif
