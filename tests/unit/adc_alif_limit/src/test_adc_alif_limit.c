@@ -681,11 +681,13 @@ ZTEST(adc_alif_limit, test_two_inputs_alternating)
 
 ZTEST(adc_alif_limit, test_inputs_that_do_not_exist)
 {
+	uint32_t buf2[2];
 	uint32_t buf = GUARD;
 
 	zassert_equal(read_inputs(ADC12, BIT(7), &buf, 1), -EINVAL);
 	zassert_equal(read_inputs(ADC24, BIT(4), &buf, 1), -EINVAL);
 	zassert_equal(read_inputs(ADC12, 0, &buf, 1), -EINVAL);
+	zassert_equal(read_inputs(MULTI, BIT(0) | BIT(7), buf2, 2), -EINVAL);
 	zassert_equal(buf, GUARD);
 }
 
@@ -744,6 +746,18 @@ ZTEST(adc_alif_limit, test_shared_registers_are_locked)
 	zassert_ok(adc_channel_setup(ADC24, &cfg));
 	zassert_false(shared_unlocked);
 	zassert_not_equal(aon_periph, 0);
+}
+
+ZTEST(adc_alif_limit, test_scan_order_after_another_read)
+{
+	uint32_t buf[3];
+
+	setup_input(MULTI, 5);
+	zassert_ok(read_inputs(MULTI, BIT(5), buf, 1));
+	zassert_ok(read_inputs(MULTI, BIT(0) | BIT(2) | BIT(5), buf, 3));
+	zassert_equal(buf[0], sample_of(&models[1], 0));
+	zassert_equal(buf[1], sample_of(&models[1], 2));
+	zassert_equal(buf[2], sample_of(&models[1], 5));
 }
 
 ZTEST_SUITE(adc_alif_limit, NULL, NULL, before, NULL, NULL);

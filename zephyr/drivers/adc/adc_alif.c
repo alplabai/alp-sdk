@@ -15,8 +15,8 @@
  * docs/adr/0017-alp-sdk-over-the-vendor-sdk.md.
  * ==================================================================
  *
- * Vendored from the fork with ONE mechanical (non-functional) edit beyond this
- * provenance header:
+ * Vendored from the fork.  The functional changes are listed under "alp-sdk
+ * divergence" below; one more edit is mechanical:
  *   - struct adc_data -> struct adc_alif_data.  Upstream Zephyr v4.4 added a
  *     public `struct adc_data` to <zephyr/drivers/adc.h> (the ADC RTIO/decoder
  *     data type), which the older fork driver's private device-data struct
@@ -49,7 +49,8 @@
  *
  * adc_start_read() selects the start input for each read (issue #3247).  The
  * fork sets it in adc_channel_setup() only, so with two inputs of one ADC set
- * up, reads of the first one failed.
+ * up, reads of the first one failed.  A read of an input that the ADC does not
+ * have is refused.
  *
  * adc_alif_channel_setup() takes the context lock, and adc_shared_lock guards
  * the registers that all ADC blocks share (issue #3247).  The fork has neither.
@@ -1049,9 +1050,15 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 	struct adc_alif_data *data = dev->data;
 	const struct adc_config *config = dev->config;
-	uint32_t usable;
-	uint32_t channel;
+	const uint32_t inputs = (config->drv_inst == ADC_INSTANCE_ADC24_0)
+	                            ? BIT_MASK(ADC24_SEQ_INPUTS)
+	                            : BIT_MASK(ADC12_MAX_CHANNELS + 1U);
 	int error;
+
+	if (sequence->channels == 0U || (sequence->channels & ~inputs) != 0U) {
+		LOG_ERR("no input selected, or one that does not exist");
+		return -EINVAL;
+	}
 
 	adc_alif_settle(dev);
 
@@ -1063,28 +1070,10 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 
 	adc_sequencer_msk_ch_control(regs, sequence->channels);
 
-	channel = ((sys_read32(regs + ADC_SEQUENCER_CTRL) & 0xF000) >> 12);
-
-	/* Each adc_channel_setup() moves the start input, so with two inputs open
-	 * it can be one that this sequence does not read (#3247). */
-	usable = sequence->channels & ((config->drv_inst == ADC_INSTANCE_ADC24_0)
-	                                   ? BIT_MASK(ADC24_SEQ_INPUTS)
-	                                   : BIT_MASK(ADC12_MAX_CHANNELS + 1U));
-	if (usable != 0U && (usable & BIT(channel)) == 0U) {
-		channel = find_lsb_set(usable) - 1U;
-		adc_init_channel_select(regs, channel);
-	}
-
-	/* check channel number passed is enabled or not */
-	if (((sys_read32(regs + ADC_SEQUENCER_CTRL)) & (1 << channel))) {
-		LOG_ERR(" Error: channel is masked\n");
-		return -EINVAL;
-	}
-
-	if (data->channels_count == 0) {
-		LOG_ERR("No channels selected");
-		return -EINVAL;
-	}
+	/* The samples come in the order of the conversions, and Zephyr wants the
+	 * lowest input first.  adc_channel_setup() leaves the start input at the
+	 * one that was set up last (#3247). */
+	adc_init_channel_select(regs, find_lsb_set(sequence->channels) - 1U);
 
 	if (sequence->calibrate != 0U) {
 		LOG_ERR("calibrate not supported");
