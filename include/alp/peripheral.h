@@ -490,9 +490,11 @@ alp_i2c_t *alp_i2c_open(const alp_i2c_config_t *cfg);
  * @param[in] data  Source bytes.
  * @param[in] len   Byte count, at least 1.
  *
- * An empty transfer (@p len 0) is not a portable address probe.  On Zephyr
- * it puts nothing on the bus and returns ALP_ERR_NOSUPPORT.  To look for a
- * device, read one byte with @ref alp_i2c_read.
+ * An empty transfer (@p len 0) is not a portable address probe.  To look for
+ * a device, read one byte with @ref alp_i2c_read.  Every backend under Zephyr
+ * refuses an empty transfer: it puts nothing on the bus and returns
+ * ALP_ERR_NOSUPPORT.  On Linux and on bare metal the length goes to the
+ * driver below, and the result depends on that driver.
  *
  * After ALP_ERR_TIMEOUT:
  *   - The buffer is yours again.
@@ -549,9 +551,11 @@ alp_status_t alp_i2c_read(alp_i2c_t *bus, uint8_t addr, uint8_t *data, size_t le
  * @param[out] rdata  Receive buffer.
  * @param[in]  rlen   Read length.
  *
- * On Zephyr and Linux, if one length is 0, only the other half is sent, as a
- * plain read or write.  Do not call it with both lengths 0: on Zephyr that
- * returns ALP_ERR_NOSUPPORT and puts nothing on the bus.
+ * Portable code uses at least 1 for both lengths.  With one length 0, Zephyr
+ * and Linux do only the other half, as a plain read or write.  With both
+ * lengths 0 they put nothing on the bus; Zephyr returns ALP_ERR_NOSUPPORT,
+ * Linux ALP_OK.  On bare metal both halves always go to the driver below, and
+ * the result of an empty one depends on that driver.
  *
  * After ALP_ERR_TIMEOUT both buffers are yours again, but the content of
  * @p rdata is undefined.  It is not known how many of the @p wdata bytes

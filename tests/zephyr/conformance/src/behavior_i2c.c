@@ -178,6 +178,41 @@ ZTEST(alp_testing_i2c_behavior, test_write_read_round_trip)
 	alp_i2c_close(h);
 }
 
+/* The answers of the Zephyr backend to empty transfers (#3247).  They are not
+ * transfers, so an armed fault waits for the next real one. */
+ZTEST(alp_testing_i2c_behavior, test_empty_transfers_are_refused)
+{
+	const uint32_t bus_id = 27;
+	const uint8_t  addr   = 0x56;
+	const uint8_t  msg[]  = { 0x01, 0x02 };
+	const uint8_t  rsp[]  = { 0xAA, 0xBB };
+	uint8_t        rd[2]  = { 0 };
+	uint8_t        guard  = 0xA5;
+
+	zassert_equal(alp_testing_i2c_target_respond(bus_id, addr, rsp, sizeof(rsp)), ALP_OK);
+	alp_i2c_t *h = open_bus(bus_id);
+	zassert_not_null(h);
+
+	zassert_equal(alp_i2c_write_read(h, addr, msg, sizeof(msg), &guard, 0), ALP_OK, "plain write");
+	zassert_equal(alp_testing_i2c_fail_next(bus_id, addr, ALP_TESTING_FAULT_NACK, 0), ALP_OK);
+	zassert_equal(alp_i2c_write(h, addr, msg, 0), ALP_ERR_NOSUPPORT);
+	zassert_equal(alp_i2c_read(h, addr, &guard, 0), ALP_ERR_NOSUPPORT);
+	zassert_equal(alp_i2c_write_read(h, addr, msg, 0, &guard, 0), ALP_ERR_NOSUPPORT);
+	zassert_equal(guard, 0xA5);
+
+	uint8_t out[8] = { 0 };
+	size_t  got    = 0;
+	zassert_equal(alp_testing_i2c_last_write(bus_id, addr, out, sizeof(out), &got), ALP_OK);
+	zassert_equal(got, sizeof(msg), "an empty write replaced the captured one");
+	zassert_mem_equal(out, msg, sizeof(msg));
+
+	zassert_equal(alp_i2c_read(h, addr, rd, 2), ALP_ERR_IO, "the fault must still be armed");
+	zassert_equal(alp_i2c_write_read(h, addr, msg, 0, rd, 2), ALP_OK, "plain read");
+	zassert_mem_equal(rd, rsp, 2);
+
+	alp_i2c_close(h);
+}
+
 /* NACK: documented status (ALP_ERR_IO), zero bytes captured. */
 ZTEST(alp_testing_i2c_behavior, test_nack_returns_documented_status)
 {
