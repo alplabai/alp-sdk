@@ -1090,7 +1090,7 @@ alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);
  * stay on.  Supported on the Alif UARTs under Zephyr; check
  * @ref ALP_UART_CAP_WRITE_TIMEOUT in @ref alp_uart_capabilities.
  *
- * After @ref ALP_ERR_TIMEOUT:
+ * After @ref ALP_ERR_TIMEOUT these rules hold:
  *  - Exactly the first @p *written bytes were accepted, in order.  They are
  *    sent as soon as the line allows it, unless the port is opened again
  *    first: @ref alp_uart_open empties the transmitter, and up to 32
