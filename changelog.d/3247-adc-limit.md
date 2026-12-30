@@ -2,7 +2,7 @@
 
 **A read of an Alif ADC now ends with `ALP_ERR_TIMEOUT` when the converter does not finish.** Before, the caller waited for ever, and so did every later reader of that ADC and `alp_adc_close()`. The handle stays usable after a timeout.
 
-- **The limit is for one round over the inputs of a read, not for a whole sequence.** At the devicetree defaults it is 10 ms for an ADC12 input and about 2 s for an ADC24 input, whose normal time is 256 ms by calculation. It is eight times the calculated time, at least 10 ms, and follows the averaging, the clock divisor and the output rate. Sequences with intervals or repeating callbacks may take as long as they need.
+- **The limit is for one round over the inputs of a read, not for a whole sequence.** At the devicetree defaults it is 10 ms for an ADC12 input and about 2 s for an ADC24 input, whose normal time is 256 ms by calculation and was 210 ms on a board. It is eight times the calculated time, at least 10 ms, and follows the averaging, the clock divisor and the output rate. Sequences with intervals or repeating callbacks may take as long as they need.
 - A read directly after a timeout first waits the time of one conversion, so that it does not get the sample of the old one.
 - Zephyr's `adc_read()` on these ADCs returns `-ETIMEDOUT`.
 - The generic Zephyr backend also reports `-ETIMEDOUT` from a driver as `ALP_ERR_TIMEOUT` now. All other read errors stay `ALP_ERR_IO`.
@@ -15,4 +15,4 @@
 
 The header now also names the time limit of the I2C calls on the Alif modules, 500 ms for one message, and the two settings that change it.
 
-Tested on the host with the real driver and a model of the converter. **Not tested on a board yet.** The board program is `tests/zephyr/aen_adc_limit`; the steps are in `docs/bench/aen-adc-limit.md`.
+Tested on the host with the real driver and a model of the converter. On an E1M-AEN803, M55-HE, the board program `tests/zephyr/aen_adc_limit` passed 3 of 3 runs, and the old driver failed the four cases it was expected to fail. Steps and results are in `docs/bench/aen-adc-limit.md`.

@@ -4,7 +4,8 @@ The program in `tests/zephyr/aen_adc_limit` checks the time limit and the two lo
 driver on a real E1M-AEN module (alp-sdk#3247). The host tests in `tests/unit/adc_alif_limit` run
 the same driver against a model of the converter.
 
-**State: not run on a board yet.** The program was only built.
+**State: run on an E1M-AEN803, M55-HE, on 2026-12-30.** The new driver passed 7 of 7 cases in 3 of 3
+runs. The old driver ran once and failed cases 2 to 5, as listed below. See "Results".
 
 Target: E1M-AEN803 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM, data in DTCM).
 It does not write MRAM or SRAM0, uses no UART and no other bus, and has no watchdog. Nothing has to
@@ -42,14 +43,14 @@ They run in this order.
 | 3. a single-ended and a differential input in turn | 5 good reads of each. After each read the differential bit of `adc12_0` (`0x49020038`, bit 1) fits the input that was read |
 | 4. a read without its DONE1 interrupt | `-ETIMEDOUT` (-116) after 10 to 15 ms. When the interrupt is switched on again, nothing is written into the buffer or beside it, and the next read is good |
 | 5. second reader and close during a stuck read | both reads end with `ALP_ERR_TIMEOUT` (-4), `alp_adc_close()` returns, and the input can be opened and read again |
-| 6. one read of the ADC24 | no error. The calculated time is 256 ms and the limit 2048 ms; the real time was never measured, so this line is the first figure for it |
+| 6. one read of the ADC24 | no error. The calculated time is 256 ms and the limit 2048 ms; 209.7 ms were measured |
 | 7. sequences of four samples | with no interval and with 20 ms between the samples, which is longer than the limit of one sample. No error, and nothing is written behind the buffer |
 
 The measured values are printed but not judged. Input 6 is the temperature sensor inside the chip. Case 3 checks
 the mode bit, not that a voltage difference is measured.
 
-Cases 6 and 7 come last because they rest on what nobody has measured: how long the ADC24 takes, and
-whether the converter starts again while its start bit is still set. If a read hangs there and cannot
+Cases 6 and 7 come last because they rest on what had not been measured before the first run: how long
+the ADC24 takes, and whether the converter starts again while its start bit is still set (it does). If a read hangs there and cannot
 be ended, the program says so and goes on with the next case.
 
 ## Build
@@ -95,7 +96,8 @@ whole output.
 
 ### Expected output with the old driver
 
-This list comes from the source of the old driver and is not measured. `<n>` is a time and `<v>` a value.
+This list was written from the source of the old driver before the run. The run on 2026-12-30 printed the
+same lines. `<n>` is a time and `<v>` a value.
 `HANG` appears twice, in cases 4 and 5. A read that was freed ends with status 0.
 
 ```text
@@ -198,7 +200,7 @@ CASE sequences of four samples
 
 and the same six lines for the second interval, `PASS`, and `RESULT FAIL: 3 passed, 4 failed`.
 
-Uncertain:
+These points were uncertain before the run. None of the faults named here appeared on the E1M-AEN803:
 
 - **Cases 4 and 5:** a freed read ends with 0 only if the interrupt that waited in the core is delivered
   when DONE1 is switched on. If it is not, the program prints `HANG: ... cannot be ended` and stops there.
@@ -207,3 +209,22 @@ Uncertain:
 - **Case 7:** if the converter does not start again while its start bit is set, the old driver hangs and
   the program does not start the second interval. The new driver then returns -116 for both. That would be
   a fault that the old driver has too, not a fault of the limit.
+
+## Results
+
+E1M-AEN803, M55-HE, program in RAM, Linux halted, 2026-12-30. The ADC driver and the program were those of
+commit `d7fe9f218`. The board was power-cycled before each run.
+
+| Measured | Old driver, 1 run | New driver, 3 runs |
+|---|---|---|
+| Result | 3 passed, 4 failed (cases 2 to 5) | 7 passed, 0 failed, each time |
+| One ADC12 read | 460 us | 463 us |
+| Read without its DONE1 interrupt | hung until the program ended it after 200 ms, status 0 | -116 after 10.145 ms |
+| Two readers of a stuck input | hung until ended after 202 ms, status 0 | -4 after 10.223 ms and 20.503 ms |
+| `alp_adc_close()` during it | returned after 201 ms, when the read was ended | returned after 19.465 ms |
+| One ADC24 read | 209.742 ms | 209.744 ms |
+| Four samples, no interval / 20 ms interval | 1.806 ms / 60.503 ms | 1.811 ms / 60.468 ms |
+
+The three runs with the new driver gave the same times to the microsecond. The values themselves were not
+judged: there was no known voltage on the inputs, so the accuracy, also after a change between single-ended
+and differential inputs, is not verified.

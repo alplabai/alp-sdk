@@ -221,7 +221,7 @@ enum ADC_INSTANCE {
  * the sample width and 16 clocks to every sample, so it is on the slow side
  * already (~156 MHz PERIPH_CLK measured, #1823).
  * ADC24: avg_sample_num samples at the output rate, 256 ms with the devicetree
- * defaults.  Calculated, not measured.
+ * defaults by calculation, 210 ms measured on an E1M-AEN803.
  * The factor is large on purpose: a late error is better than cutting off a
  * healthy read.
  */
