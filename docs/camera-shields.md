@@ -1190,7 +1190,7 @@ For now this `-DSHIELD` must be written by hand on E1M-AEN: `board.yaml`
 456 MHz but sends 400 Mbit/s per lane. At 15 fps its readout, 60 Mpixel/s, is
 slower than that 80 Mpixel/s link, and with only the link fixed it is slower in
 both frame rate settings. It reports BGGR, but never writes
-`IMAGE_ORIENTATION` (0x0172), so the sensor sends RGGB. Three upstream Zephyr
+`IMX219_CCI_ORIENTATION` (0x0172), so the sensor sends RGGB. Three upstream Zephyr
 commits fix this, and the SDK carries them in
 `zephyr/patches/zephyr/0009-imx219-link-rate-and-bayer-order.patch` until the
 Zephyr pin contains them:
