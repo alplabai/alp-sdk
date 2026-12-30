@@ -11,8 +11,8 @@
  * backends now refuse ANY oversampling_ratio > 1 at open() instead,
  * because their vendored Alif driver rejects every non-zero
  * adc_sequence.oversampling outright, power-of-two or not
- * (zephyr/drivers/adc/adc_alif.c:779) -- so this guard no longer runs
- * there.  It is used by src/backends/adc/gd32_bridge.c instead: the GD32
+ * (adc_start_read() in zephyr/drivers/adc/adc_alif.c) -- so this guard no
+ * longer runs there.  It is used by src/backends/adc/gd32_bridge.c instead: the GD32
  * firmware floors a non-power-of-two ratio to the nearest power of two
  * rather than refusing it (docs/gd32-bridge-protocol.md:540), and the
  * portable layer must refuse it here to keep <alp/adc.h>'s documented
