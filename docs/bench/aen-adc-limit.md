@@ -228,3 +228,11 @@ commit `d7fe9f218`. The board was power-cycled before each run.
 The three runs with the new driver gave the same times to the microsecond. The values themselves were not
 judged: there was no known voltage on the inputs, so the accuracy, also after a change between single-ended
 and differential inputs, is not verified.
+
+Two things in the output are worth knowing:
+
+- In case 7 the old driver returned 0x839 to 0x84a for input 0, close to the values of the differential
+  input of case 3. The new driver returned 1 and 2, as for input 0 in case 1. The program does not judge
+  values, so this case passes with both.
+- The first read after a timeout takes about 1 ms longer (1417 us in case 5). The driver lets the time of
+  one conversion pass first, so that the read does not get the old sample.
