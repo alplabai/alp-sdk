@@ -21,6 +21,20 @@ def test_alif_isp_pico_backend_is_e8_only():
     }
 
 
+def test_alif_isp_pico_asks_rggb_sensors_for_srggb10p():
+    """A sensor missing here is asked for SBGGR10P and refuses the format."""
+    cond = re.search(
+        r"#if ((?:.*\\\n)*.*)\n#define ALIF_ISP_INPUT_FOURCC VIDEO_PIX_FMT_SRGGB10P",
+        _text("src/backends/camera/alif_isp_pico.c"),
+    )
+    assert cond
+    assert set(re.findall(r"sony_imx\d+", cond.group(1))) == {
+        "sony_imx219",
+        "sony_imx296",
+        "sony_imx335",
+    }
+
+
 def test_alif_camera_header_supported_silicon_is_e8_only():
     header = _text("include/alp/ext/alif/camera.h")
     supported_lines = [
