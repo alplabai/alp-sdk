@@ -17,7 +17,7 @@
  *
  * Devices on the bus -- E1M-AEN-2626-R2 netlist components CSV:
  *   U21  RV-3028-C7 32.768KHZ 1PPM-TA-QA (Micro Crystal RTC)   DNP=0 fitted, @0x52
- *   U20  TMP112DIDPWR (TI temp sensor), ADD0 tied to 0V        DNP=0 fitted, @0x48
+ *   U20  TMP112DIDPWR (TI temp sensor), ADD0 tied to 0V        DNP=0 fitted, @0x40
  *   IC1  SLS32AIA010MLUSON10XTMA2 (Infineon OPTIGA Trust M)    DNP=1 NOT fitted, @0x30
  * R93/R94 (0-ohm jumpers that would bridge BRD_I2C into the I2C2/EEPROM
  * segment) are also DNP, so this bus is isolated -- the EEPROM is NOT reachable

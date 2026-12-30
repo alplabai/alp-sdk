@@ -18,6 +18,7 @@ FULL_ARGS = ("--testsuite-root alp-sdk/examples --testsuite-root alp-sdk/tests/z
              " --testsuite-root alp-sdk/tests/zephyr/wdt_aen_expiry"
              " --testsuite-root alp-sdk/tests/zephyr/aen_fix_probes"
              " --testsuite-root alp-sdk/tests/zephyr/aen_hwinfo_secure_storage"
+             " --testsuite-root alp-sdk/tests/zephyr/aen_i2c_spi_safety"
              " --testsuite-root alp-sdk/tests/zephyr/aen_uart_write_timeout"
              " --testsuite-root alp-sdk/tests/zephyr/aen_adc_limit")
 

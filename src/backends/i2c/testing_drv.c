@@ -34,6 +34,12 @@
  * write_read() -- both of the above against the SAME one-shot fault
  *                  (a single armed fault covers the whole call, not
  *                  one arm per phase).
+ * length 0     -- the same answers as from zephyr_drv.c, so that a host
+ *                  test does not hide a mistake (#3247): an empty
+ *                  write() or read() returns ALP_ERR_NOSUPPORT, captures
+ *                  nothing and leaves an armed fault armed; a
+ *                  write_read() with one empty half is a plain read() or
+ *                  write().
  * close()      -- detaches the handle from its slot (be_data = NULL);
  *                  the bus's per-address canned responses / captures /
  *                  armed faults are NOT cleared by close() (mirrors
@@ -274,6 +280,7 @@ t_write(alp_i2c_backend_state_t *st, uint8_t addr, const uint8_t *data, size_t l
 {
 	alp_testing_i2c_slot_t *slot = live_slot(st);
 	if (slot == NULL) return ALP_ERR_NOT_READY;
+	if (len == 0) return ALP_ERR_NOSUPPORT;
 	alp_testing_i2c_addr_t *dev = addr_touch(slot, addr);
 	if (dev == NULL) return ALP_ERR_NOMEM;
 
@@ -301,6 +308,7 @@ static alp_status_t t_read(alp_i2c_backend_state_t *st, uint8_t addr, uint8_t *d
 {
 	alp_testing_i2c_slot_t *slot = live_slot(st);
 	if (slot == NULL) return ALP_ERR_NOT_READY;
+	if (len == 0) return ALP_ERR_NOSUPPORT;
 	alp_testing_i2c_addr_t *dev = addr_touch(slot, addr);
 	if (dev == NULL) return ALP_ERR_NOMEM;
 
@@ -333,6 +341,9 @@ static alp_status_t t_write_read(alp_i2c_backend_state_t *st,
                                  uint8_t                 *rdata,
                                  size_t                   rlen)
 {
+	if (wlen == 0) return t_read(st, addr, rdata, rlen);
+	if (rlen == 0) return t_write(st, addr, wdata, wlen);
+
 	alp_testing_i2c_slot_t *slot = live_slot(st);
 	if (slot == NULL) return ALP_ERR_NOT_READY;
 	alp_testing_i2c_addr_t *dev = addr_touch(slot, addr);

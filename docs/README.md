@@ -186,6 +186,8 @@ into the topic-specific docs.
   #1520, `metadata/model_perf/` stays empty until a real capture runs.
 - [bench/aen-fix-probes.md](bench/aen-fix-probes.md) — board steps for
   the E1M-AEN probes of three earlier fixes (#1618, #1619, #1637).
+- [bench/aen-i2c-spi-safety.md](bench/aen-i2c-spi-safety.md) — board
+  steps for empty I2C transfers and two threads on one SPI bus (#3247).
 - [bench/aen-uart-write-timeout.md](bench/aen-uart-write-timeout.md) —
   board steps for `alp_uart_write_timeout()` on a stuck line (#3247).
 - [bench/aen-adc-limit.md](bench/aen-adc-limit.md) — board steps for

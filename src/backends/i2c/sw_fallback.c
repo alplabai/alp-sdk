@@ -10,6 +10,8 @@
  *   zero-padded if shorter, truncated if longer.
  * write_read              -- write phase followed immediately by
  *   a read from the same addr (loopback echo for test coverage).
+ * Empty transfers get the same answers as from zephyr_drv.c, so that a
+ * host build does not hide a mistake (#3247).
  *
  * Priority 0, silicon_ref="*": always loses to zephyr_drv
  * (priority 100) on real silicon; picked only when the test build
@@ -54,6 +56,7 @@ static alp_status_t
 sw_write(alp_i2c_backend_state_t *st, uint8_t addr, const uint8_t *data, size_t len)
 {
 	(void)st;
+	if (len == 0u) return ALP_ERR_NOSUPPORT;
 	_buf_addr = addr;
 	_buf_len  = (len < SW_BUF_LEN) ? len : SW_BUF_LEN;
 	if (_buf_len > 0u && data != NULL) {
@@ -65,7 +68,7 @@ sw_write(alp_i2c_backend_state_t *st, uint8_t addr, const uint8_t *data, size_t 
 static alp_status_t sw_read(alp_i2c_backend_state_t *st, uint8_t addr, uint8_t *data, size_t len)
 {
 	(void)st;
-	if (len == 0u) return ALP_OK;
+	if (len == 0u) return ALP_ERR_NOSUPPORT;
 	if (addr != _buf_addr) {
 		/* Unknown address -- return all zeros */
 		memset(data, 0, len);
@@ -84,6 +87,8 @@ static alp_status_t sw_write_read(alp_i2c_backend_state_t *st,
                                   uint8_t                 *rdata,
                                   size_t                   rlen)
 {
+	if (wlen == 0u) return sw_read(st, addr, rdata, rlen);
+	if (rlen == 0u) return sw_write(st, addr, wdata, wlen);
 	alp_status_t rc = sw_write(st, addr, wdata, wlen);
 	if (rc != ALP_OK) return rc;
 	return sw_read(st, addr, rdata, rlen);
