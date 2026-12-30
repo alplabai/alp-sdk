@@ -81,26 +81,6 @@ _NEEDS_BASH = pytest.mark.skipif(
 )
 
 
-def _has_timeout_binary() -> bool:
-    """`flash-all-flowd.sh` wraps each child in `timeout 300`. macOS ships no
-    `timeout(1)` by default, so say which host cannot run this rather than
-    reporting a phantom batch-runner defect."""
-    try:
-        probe = subprocess.run(
-            ["bash", "-c", "command -v timeout >/dev/null 2>&1"], timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return probe.returncode == 0
-
-
-_NEEDS_TIMEOUT = pytest.mark.skipif(
-    not _has_timeout_binary(),
-    reason="no `timeout(1)` on this host; flash-all-flowd.sh wraps every "
-           "flash-jlink.sh call in it",
-)
-
-
 #: A stub `flash-jlink.sh`. Records its full argv, one call per line, into
 #: $FLASH_STUB_LOG, then exits with the next status listed in
 #: $FLASH_STUB_EXITS (whitespace separated; the LAST one repeats once the
@@ -186,7 +166,6 @@ def _run_batch(
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_atoc_unqueryable_before_the_app_list_is_forwarded_to_every_child(tmp_path):
     """The ordinary invocation. Every child must receive the flag -- not just
     the first -- because the acknowledgement is about the bench slot, and the
@@ -203,7 +182,6 @@ def test_atoc_unqueryable_before_the_app_list_is_forwarded_to_every_child(tmp_pa
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
     """The parser shape is load-bearing (alp-sdk#2189).
 
@@ -228,7 +206,6 @@ def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_the_flag_never_becomes_an_app_name(tmp_path):
     """The flag must be consumed by the scan, not left in the positional app
     list -- otherwise the batch looks for `$BENCH_ROOT/build/--atoc-unqueryable`
@@ -246,7 +223,6 @@ def test_the_flag_never_becomes_an_app_name(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_the_flag_is_opt_in_and_never_hardcoded(tmp_path):
     """Without the flag on argv, no child may receive it.
 
@@ -264,7 +240,6 @@ def test_the_flag_is_opt_in_and_never_hardcoded(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_replace_atoc_is_not_forwarded(tmp_path):
     """`--replace-atoc` is the "I checked and still want to replace it"
     override. It is deliberately not a batch-runner argument, and must not
@@ -283,7 +258,6 @@ def test_replace_atoc_is_not_forwarded(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_exit_8_is_labelled_stops_the_batch_and_still_summarises(tmp_path):
     """Exit 8 is `bench_flowd_atoc_guard`'s refusal: no `SE_UART` and no
     `--atoc-unqueryable`.
@@ -327,7 +301,6 @@ def test_exit_8_is_labelled_stops_the_batch_and_still_summarises(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_path):
     """The early stop must not rewrite what already happened: an app that
     failed on its own before the refusal keeps its own label."""
@@ -346,7 +319,6 @@ def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_p
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_exit_14_stops_the_batch(tmp_path):
     """alp-sdk#3293: the next app would be written to the same board."""
     proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [14, 0])
@@ -357,9 +329,8 @@ def test_exit_14_stops_the_batch(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
-@pytest.mark.parametrize("code,label", [(2, "FAILED"), (3, "UNVERIFIED"), (11, "RACE-DETECTED"), (137, "STOPPED"),
-                                        (143, "STOPPED")])
+@pytest.mark.parametrize("code,label", [(2, "FAILED"), (3, "UNVERIFIED"), (11, "RACE-DETECTED"), (15, "STATE-UNKNOWN"), (137, "STOPPED"),
+                                        (143, "STOPPED"), (1, "ERROR"), (5, "ERROR"), (13, "ERROR")])
 def test_a_failed_or_unknown_write_stops_the_batch(tmp_path, code, label):
     """alp-sdk#3331: the next app would be written to the same board, maybe with a halted core."""
     proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [code, 0])
@@ -369,32 +340,44 @@ def test_a_failed_or_unknown_write_stops_the_batch(tmp_path, code, label):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
-@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
-def test_a_stopped_batch_ends_the_flash_and_shows_its_last_words(tmp_path, name):
-    """alp-sdk#3331: `timeout` hides a Ctrl-C from flash-jlink.sh, which would write on unseen."""
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP", ""])
+def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name):
+    """alp-sdk#3331: a signal, or without one the time limit, must not cut J-Link in a write."""
     workdir, log = _make_bench(tmp_path, ["app-one", "app-two"], [0])
     (workdir / "flash-jlink.sh").write_text(
         "#!/usr/bin/env bash\ntrap 'echo THE LAST WORDS; echo ended >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
-        "echo started >>\"$FLASH_STUB_LOG\"\nsleep 30\n", encoding="utf-8")
+        "echo started >>\"$FLASH_STUB_LOG\"\nbash -c 'sleep 2; echo J-Link-done >>\"$FLASH_STUB_LOG\"'\nsleep 30\n",
+        encoding="utf-8")
     env = _sanitized_env()
     env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
-               FLASH_STUB_LOG=str(log))
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="60" if name else "1")
     proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one", "app-two"], cwd=workdir, env=env, text=True,
                             encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             start_new_session=True)
     end = time.monotonic() + 30
     while not log.read_text(encoding="utf-8") and time.monotonic() < end:
         time.sleep(0.02)
-    os.killpg(proc.pid, getattr(signal, name))
+    if name:
+        os.killpg(proc.pid, getattr(signal, name))  # as Ctrl-C in a terminal
     out = proc.communicate(timeout=25)[0]
-    assert proc.returncode == -getattr(signal, name), out
-    assert "BATCH STOPPED while it flashed app-one" in out and "THE LAST WORDS" in out, out
-    assert log.read_text(encoding="utf-8").split() == ["started", "ended"], "no second app"
+    assert log.read_text(encoding="utf-8").split() == ["started", "J-Link-done", "ended"], "no second app"
+    assert "THE LAST WORDS" in out and "Do not unplug the probe, do not reset the board" in out, out
+    if name:
+        assert proc.returncode == -getattr(signal, name), out
+        assert "BATCH STOPPED while it flashed app-one" in out, out
+    else:
+        assert "app-one : FLASH-TIMEOUT" in out.split("BATCH SUMMARY")[-1], out
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
+@pytest.mark.parametrize("code,kept", [(0, 0), (9, 1)])
+def test_the_output_file_goes_after_a_good_batch(tmp_path, monkeypatch, code, kept):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    proc, _calls = _run_batch(tmp_path, [] if code else ["not-built"], ["app-one"], [code])
+    assert len(list(tmp_path.glob("flowd-batch-app.*"))) == kept, proc.stdout
+
+
+@_NEEDS_BASH
 def test_a_timeout_stops_the_batch(tmp_path):
     """alp-sdk#3331: nobody knows what was written, and the other core may be halted."""
     proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [124, 0])
@@ -404,7 +387,6 @@ def test_a_timeout_stops_the_batch(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_a_per_app_failure_still_continues_the_batch(tmp_path):
     """`flash-all-flowd.sh` is resilient: an app that fails before its write is
     logged and the batch continues. A fix that stopped on any non-zero status

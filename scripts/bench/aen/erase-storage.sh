@@ -589,7 +589,7 @@ bench_wdt_check erase-storage "$ERASE_WRITE_JLINK" "$ERASE_WRITE_OUT" || {
 proof_failed=0
 held_unknown=0
 if ! bench_flowd_proof erase-storage "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread" hold; then
-	echo "!! READ-BACK PROOF FAILED -- the window is NOT uniformly 0x00. Do not ship this SoM."
+	bench_flowd_proof_failed "the erased window" "the window is NOT uniformly 0x00. Do not ship this SoM."
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -619,12 +619,12 @@ if [ "$race_failed" -eq 1 ]; then
 	exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-	exit 3
+	exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
 if [ "$held_unknown" -eq 1 ]; then
 	exit "$AEN_WDT_EXIT"
 fi
-bench_other_core_good || true
+bench_other_core_good || exit $?
 echo "NEXT (by hand, still owed): after the power cut below, switch the module on and"
 echo "     confirm the SE boots clean on the docs/aen-provisioning.md section 2"
 echo "     listener -- the ATOC band was not touched, so the banner must still show"

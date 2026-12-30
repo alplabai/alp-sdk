@@ -42,7 +42,8 @@
 #
 # THE OTHER M55 AND THE WATCHDOG (alp-sdk#3331, #3293): both M55 cores are halted for the
 # write, the watchdog of the old program is off, and nothing is written if that is not
-# proven (exit 14). After a failed or unknown write the M55-HP stays halted: run the same
+# proven (exit 14). Exit 15: the write session was good, but the read-back did not connect,
+# or it is not proven that the M55-HP started again. After a failed or unknown write the M55-HP stays halted: run the same
 # command again, without a reset. The hold was not tried on a board yet (alp-sdk#3331).
 # See "The other M55 core" in bench-env.sh. The A32 keeps running: Linux on it can still
 # restart the chip.
@@ -69,7 +70,9 @@ mkdir -p "$T"
 die() { echo "flash-release: $*" >&2; exit 1; }
 
 jlink_read() { # <commands...> -- one read-only session, generic device
-	{ printf 'si SWD\nspeed %s\ndevice %s\n%sconnect\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ" "${jlink_read_pin:-}"; printf '%s\n' "$@"; echo exit; } \
+	{ printf 'si SWD\nspeed %s\ndevice %s\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ"
+		if [ -n "${jlink_read_pin:-}" ]; then printf '%s\nconnect\n' "$jlink_read_pin"; else bench_read_connect_lines; fi
+		printf '%s\n' "$@"; echo exit; } \
 		>"$T/read.jlink"
 	"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$T/read.jlink" >"$T/read.out" 2>&1 || true
 	bench_jlink_assert_connected "$T/read.out" "tr-release read" || exit 7
@@ -161,26 +164,29 @@ do_write() { # <tag> <flags...> <file:addr>...
 	# during the write; else exit 14, which says if something was written.
 	bench_wdt_check "$tag" "$T/write.jlink" "$T/write.out" || exit $?
 	local proof=0 race=0
-	bench_flowd_proof "$tag" "$FLOWD_MANIFEST" "$scratch/postread" || proof=1
+	bench_flowd_proof "$tag" "$FLOWD_MANIFEST" "$scratch/postread" || {
+		proof=1
+		bench_flowd_proof_failed "what was written"
+	}
 	bench_wdt_session_whole "$tag" || proof=1
 	bench_flowd_check_race "$tag" "$FLOWD_SECTORS_FILE" "$scratch/sectors" "$scratch/prewrite" "$T/write.out" || race=1
 	echo "flowd scratch (pre-write sectors kept here): $scratch"
 	[ "$race" -eq 0 ] || { echo "!! RACE -- restore from $scratch/sectors + $scratch/prewrite"; exit 11; }
-	[ "$proof" -eq 0 ] || { echo "!! READ-BACK PROOF FAILED -- do not treat the board as flashed, do not resume (g)"; exit 3; }
+	[ "$proof" -eq 0 ] || exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 	echo "verify: read-back proof OK (fresh-session, NOT a cold-cycle persistence proof -- FLASH-RECIPE.md steps 6-7)"
 	if [ "$noreset" -eq 0 ]; then
 		echo "the write session's own trailing RSetType 2/r/g already resumed the target -- FLASH-RECIPE.md step 6 (cold cycle) is the persistence proof, not this run"
 	else
 		echo "NO boot reset was issued (--no-reset): the M55-HE runs its OLD image on, and the M55-HP stays halted. POWER-CYCLE the board (cold boot) -- FLASH-RECIPE.md step 6"
 	fi
-	bench_other_core_good || true
+	bench_other_core_good || exit $?
 }
 
 # Refuse to continue unless the A32 is confirmed running from SRAM1 (shared by `check-a32` and `write`).
 a32_check() {
 	# Attached to the core that writes: an earlier failed write may have left the M55-HP
 	# halted, and the end of a session on it would let it run on (alp-sdk#3331).
-	jlink_read_pin="$(bench_write_core_pin_lines)"$'\n' jlink_read "mem32 $A32_CHECK_ADDR, 1"
+	jlink_read_pin="$(bench_write_core_pin_lines)" jlink_read "mem32 $A32_CHECK_ADDR, 1"
 	local got
 	got=$(grep -oiE "^0*${A32_CHECK_ADDR#0x} = [0-9A-Fa-f]+" "$T/read.out" | awk '{print $3}')
 	[ -n "$got" ] || die "could not parse the mem32 read of $A32_CHECK_ADDR from $T/read.out -- read it by eye before proceeding"

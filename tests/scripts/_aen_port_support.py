@@ -18,6 +18,9 @@ State and log are in $TMPDIR: port.json, port.log. Knobs, in $PORT, several with
   halted     halted before the script     letsgo   a session of the other core frees it
   restart    the chip restarts after HOLD keeps    the reset pin does not free the core
   stuck      RELEASE has no effect        flaky    the first READ gives nothing
+  noreset    the reset pin has no effect  runs     the pin frees the core without a reset
+  lose       the first READ after the reset loses DHCSR, and clears its bit 25
+  gone       no answer after the reset
   slow-write, slow-release                that session takes 2 s and shows its start with
              the file `slow` in $TMPDIR. A signal can end it, as it ends J-Link"""
 from __future__ import annotations
@@ -43,6 +46,7 @@ class Port:
         self.halted = "halted" in knobs
         self.debug = self.halted
         self.was_reset = False
+        self.pulled = 0  # READs since the reset pin, plus 1
         self.reads = 0
         for name, value in (state or {}).items():
             setattr(self, name, value)
@@ -50,11 +54,19 @@ class Port:
         self.writes: list[tuple[int, int]] = []
 
     def state(self) -> dict:
-        return {name: getattr(self, name) for name in ("halted", "debug", "was_reset", "reads")}
+        return {name: getattr(self, name) for name in ("halted", "debug", "was_reset", "reads", "pulled")}
 
     def restart(self) -> None:
         self.halted = self.debug = "keeps" in self.knobs and self.halted
         self.was_reset = True
+
+    def pin(self) -> None:
+        self.pulled = 1
+        if "noreset" in self.knobs:
+            return
+        self.restart()
+        if "runs" in self.knobs:
+            self.was_reset = False
 
     def dhcsr(self) -> int:
         word = 0x01130003 if self.halted else 0x01150000 | self.debug
@@ -63,7 +75,7 @@ class Port:
         return word
 
     def silent(self) -> bool:
-        return "off" in self.knobs or "flaky" in self.knobs and self.reads == 1
+        return "off" in self.knobs or "gone" in self.knobs and self.pulled > 0 or "flaky" in self.knobs and self.reads == 1
 
     def access(self, line: str) -> str:
         """One command, answered as J-Link does."""
@@ -154,7 +166,11 @@ def main(stub: str, argv: list[str]) -> int:
         if kind == "RELEASE" and "slow-release" in knobs:
             _slow(folder)
         port.reads += 1
-        sys.stdout.write(port.session(lines))
+        port.pulled += port.pulled > 0
+        text = port.session(lines)
+        if "lose" in knobs and port.pulled == 2:
+            text = re.sub(r"(?m)^(Reading .P register 3 = )0x0\w1\w{5} ", r"\1? ", text)
+        sys.stdout.write(text)
         said.append(kind)
         if kind == "HOLD" and "restart" in knobs:
             port.restart()
@@ -174,7 +190,7 @@ def main(stub: str, argv: list[str]) -> int:
         generic = any(line.startswith("device Cortex-M55") for line in lines) and "connect" in lines
         named = any(line.startswith("exec CORESIGHT_AddAP") and line.endswith("0x00300000") for line in lines)
         if "RSetType 2" in ran and "r" in ran:
-            port.restart()
+            port.pin()
             said.append("RESET")
         elif port.halted and (generic and not named or "letsgo" in knobs):
             port.halted = port.debug = False

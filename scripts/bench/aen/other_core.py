@@ -28,14 +28,14 @@ reset (bit 25), so nothing else may read it between HOLD and that READ.
     other_core.py judge look|held|hold|release --core m55_hp <exit code>:<output> ...
     other_core.py resets    what J-Link writes when it resets the board on its own
 
-`judge` prints `state=`, `reason=`, `dhcsr=`, `before=`, one per line. `look` takes
+`judge` prints `state=`, `reason=`, `dhcsr=`, `before=`, `reset=`, one per line. `look` takes
 every READ so far and says `again` until they settle; the others take one."""
 from __future__ import annotations
 
 import argparse
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 # --------------------------------------------------------------------
@@ -66,6 +66,11 @@ LOOKS = 3
 #   bench_wdt_check only finds it afterwards.
 #   If the read-back after the reset, attached to the core that writes, connects as
 #   well as the generic device did.
+#   DHCSR of the M55-HP in the first read after the reset: is bit 25 (S_RESET_ST) set?
+#   Does any J-Link session of the write or of the reset read it and so clear it? A
+#   good write needs this bit, else the script ends with exit 15.
+#   Whether the M55-HE port answers 3 s after the reset, once with an image for both
+#   cores and once with one for the M55-HP only.
 #   BASE on the M55-HE (0xE00FF003 is from the M55-HP).
 #   What a stopped J-Link does to a core that HOLD halted.
 #
@@ -300,6 +305,9 @@ class Result:
     before: int | None = None
     #: `silent-once`: what must be the same in every look.
     silence: tuple[int | None, str] | None = None
+    #: S_RESET_ST: was the core reset since DHCSR was read the last time? None: not known.
+    #: A read clears the bit, so a look that read DHCSR without a usable answer leaves None.
+    was_reset: bool | None = None
 
 
 _CORE_READS = ("cpuid", "dtcmcr", "dhcsr")
@@ -331,11 +339,13 @@ def judge_read(port: Port, text: str, code: int) -> Result:
     found = answers(read_steps(port), text, code)
     if found.problem:
         return Result("not-proven", found.problem)
+    word, dtcmcr = found.get("dhcsr"), found.get("dtcmcr")
+    seen = _real(word) and word != dtcmcr and found.get("tar-dhcsr") == DHCSR
+    was_reset = bool(word & S_RESET_ST) if seen else None
     silence = _silence(found)
     if silence:
         return Result("silent-once", f"nothing answered at 0x{port.address:08X}",
                       silence=(found.get("dpidr"), silence))
-    word, dtcmcr = found.get("dhcsr"), found.get("dtcmcr")
     good = {
         ("IDR", "idr"): found.get("idr") == IDR,
         ("BASE", "base"): found.get("base") == BASE,
@@ -349,14 +359,18 @@ def judge_read(port: Port, text: str, code: int) -> Result:
     }
     wrong = [f"{what} is {_hex(found.get(name))}" for (what, name), ok in good.items() if not ok]
     wrong += [f"`{line}` was not confirmed" for line in found.unconfirmed]
-    return Result("not-proven", "; ".join(wrong)) if wrong else Result("proven", dhcsr=word)
+    if wrong:
+        return Result("not-proven", "; ".join(wrong), was_reset=was_reset)
+    return Result("proven", dhcsr=word, was_reset=was_reset)
 
 
 def judge_look(port: Port, sessions: list[tuple[int, str]]) -> Result:
-    """All READs before a HOLD together."""
+    """All READs before a HOLD, or after the reset, together. The first read clears
+    S_RESET_ST: one look that saw it set is enough, and all must have seen it clear."""
     looks = [judge_read(port, text, code) for code, text in sessions]
     if looks[-1].state == "proven":
-        return looks[-1]
+        bits = {look.was_reset for look in looks}
+        return replace(looks[-1], was_reset=True if True in bits else None if None in bits else False)
     if len(looks) < LOOKS:
         return Result("again", looks[-1].reason)
     if all(look.state == "silent-once" for look in looks) and len({look.silence for look in looks}) == 1:
@@ -457,6 +471,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         parser.error(f"{args.kind} takes one session")
     print(f"state={found.state}\nreason={found.reason}\ndhcsr={_hex(found.dhcsr)}\nbefore={_hex(found.before)}")
+    print("reset=" + {True: "yes", False: "no", None: "unknown"}[found.was_reset])
     return 0
 
 

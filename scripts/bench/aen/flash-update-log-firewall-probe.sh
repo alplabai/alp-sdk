@@ -27,7 +27,8 @@
 #
 # THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
 # program could restart the chip, and stops before the write (exit 14) if that is not
-# proven. It runs again after a good write. After a failed or unknown write it stays
+# proven. After a good write it runs again if the reset is proven to have come to it;
+# else the script says so, reads nothing more and ends with exit 15. After a failed or unknown write it stays
 # halted: run the same command again, without a reset. A port that gives no answer is
 # only a warning. See "The other M55 core" in bench-env.sh.
 # This hold was not tried on a board yet (alp-sdk#3331).
@@ -316,12 +317,12 @@ bench_wdt_check flash-update-log-firewall-probe "$FLOWD_WRITE_JLINK" "$FLOWD_WRI
 # persistence proof across a power cycle.
 proof_failed=0
 if ! bench_flowd_proof flash-update-log-firewall-probe "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-	echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded image for $PKG @ $ATOC_ADDR." >&2
-	echo "   Do not treat this board as flashed." >&2
+	bench_flowd_proof_failed "the padded image for $PKG @ $ATOC_ADDR" >&2
 	echo "   The board was NOT reset or booted (#1526): the reset/boot CommanderScript" >&2
-	echo "   runs only past this gate, so the HE probe never ran and" >&2
-	echo "   alp_ulog_partition is intact.  MRAM now holds an image that failed proof --" >&2
-	echo "   reflash before booting this board." >&2
+	echo "   runs only past this gate, so the HE probe never ran, and" >&2
+	echo "   alp_ulog_partition is intact." >&2
+	[ "$AEN_PROOF_EXIT" != 3 ] ||
+		echo "   MRAM now holds an image that failed proof -- reflash before booting this board." >&2
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -344,9 +345,9 @@ if [ "$race_failed" -eq 1 ]; then
 	exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-	exit 3
+	exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
-bench_other_core_good || true
+bench_other_core_good || exit $?
 
 # ONLY NOW reset into the image (#1526).  Separate CommanderScript so the boot
 # is genuinely downstream of the verify result -- inside one script JLinkExe
@@ -368,7 +369,7 @@ if grep -qiE "Could not connect to the target device|Cannot connect to the probe
 	echo "   board was not booted; alp_ulog_partition is untouched." >&2
 	exit 2
 fi
-bench_other_core_good booted || true
+bench_other_core_good booted || exit $? # before the generic device reads the beacons
 
 echo "flash complete; reading firewall-probe beacon" >&2
 sleep 3

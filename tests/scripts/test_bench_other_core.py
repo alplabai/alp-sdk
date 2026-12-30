@@ -258,7 +258,90 @@ def test_the_read_back_before_the_reset_does_not_free_it(tmp_path: Path, script:
 def test_released_when_the_reset_pin_does_not_free_it(tmp_path: Path, script: str, args: list[str], build) -> None:
     rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT="keeps")
     assert rc != 14 and not halted, out
-    assert seen == [*HOLD, "RESET", "READ", "RELEASE"] and "the M55-HP runs again" in out, out
+    assert seen == [*HOLD, "RESET", "READ", "RELEASE", "READ"] and "the M55-HP runs again" in out, out
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+@pytest.mark.parametrize("knob,looks,said", [
+    ("noreset", 1, "THE M55-HP STAYS HALTED. The write is good, but the reset did NOT come to it"),
+    ("keeps,lose", 2, "THE M55-HP STAYS HALTED. The write is good, but it is not known if the reset came to it"),
+    ("runs", 1, "THE OLD PROGRAM OF THE M55-HP MAY BE RUNNING"),
+    ("lose", 2, "THE OLD PROGRAM OF THE M55-HP MAY BE RUNNING"),
+    ("gone", 3, "The flash is good. If the new program uses the M55-HP")])
+def test_a_good_write_without_a_proven_reset_ends_with_15(
+        tmp_path: Path, script: str, args: list[str], build, knob: str, looks: int, said: str) -> None:
+    """No RELEASE, no session that would let the core run on, and the next script still says it."""
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT=knob)
+    assert rc == 15 and seen == [*HOLD, "RESET", *["READ"] * looks], out
+    assert halted == (knob in ("noreset", "keeps,lose")), out
+    assert said in out and "reads nothing more from the board (exit 15)" in out, out
+    assert bool(re.search(r"!! [\w-]+: THE ", out)) == (knob != "gone"), "a calm text for a core that no program uses"
+    note = _next_script()
+    assert "MAY STILL BE HALTED" in note and "a power cycle ends this" in note, note
+    assert "device Cortex-M55" not in (tmp_path / "all.log").read_text(encoding="utf-8").split(
+        "savebin")[-1], "a read after the read-back"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("knob,pinned", [("", False), ("keeps", True), ("noreset", True), ("lose", True), ("gone", True)])
+@pytest.mark.parametrize("script,args,build", IN_WRITE_ROWS, ids=IN_WRITE)
+def test_the_read_back_names_a_core_unless_the_other_one_has_started(
+        tmp_path: Path, script: str, args: list[str], build, knob: str, pinned: bool) -> None:
+    _writer(tmp_path, script, args, build, PORT=knob)
+    log = (tmp_path / "all.log").read_text(encoding="utf-8").split("SESSION\n")
+    proof = [part for part in log if "/postread/" in part]
+    assert len(proof) == 1 and ("Addr=0x00300000" in proof[0]) == pinned, proof
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_a_read_back_that_does_not_connect_is_no_bad_write(
+        tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, NO_PROOF="1")
+    said = out[out.index("COULD NOT READ BACK"):]
+    assert rc == 15 and "does NOT match" not in out and "is NOT uniformly" not in out and "RELEASE" not in seen, out
+    if script != r3.ES:  # it writes only data, and its old program must be cut
+        assert "run this command again" not in said and "power-cycle" not in said, said
+        assert "do not reset it, and do not unplug the probe" in " ".join(said.split()), said
+
+
+def test_the_bit_of_a_reset_over_all_looks() -> None:
+    def looks(*knobs: str, spoil: str = "") -> bool | None:
+        port = _port(*knobs)
+        _run(port, "hold")
+        _run(port, "read")
+        port.pin()
+        first = _run(port, "read")
+        if spoil == "lost":
+            first = re.sub(r"(?m)^(Reading .P register 3 = )0x0\w1\w{5} ", r"\1? ", first)
+        elif spoil == "dtcmcr":
+            first = first.replace("0x00000059", "0x00000049")
+        sessions = [(int(spoil == "ended"), first)]
+        if spoil:
+            assert oc.judge_look(HP, sessions).state == "again"
+            sessions.append((0, _run(port, "read")))
+        found = oc.judge_look(HP, sessions)
+        assert found.state == "proven"
+        return found.was_reset
+
+    assert looks() is True and looks("runs") is False and looks("noreset") is False
+    assert looks(spoil="lost") is None and looks(spoil="ended") is None
+    assert looks(spoil="dtcmcr") is True, "one look that saw the bit is enough"
+    assert looks("runs", spoil="dtcmcr") is False
+
+
+@r3._NEEDS_BASH
+def test_a_read_while_the_note_exists_names_the_core() -> None:
+    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; bench_read_connect_lines; echo -; _bench_other_core_note_write; "
+                    "bench_read_connect_lines")
+    before, after = res.stdout.split("-\n", 1)
+    assert before == "connect\n" and "Addr=0x00300000" in after and after.endswith("connect\n"), res.stdout
+    for path in (r3.EXAMPLES[r3.NPU], r3.EXAMPLES[r3.REL], wdt.BENCH / "reread.sh", wdt.BENCH / "flash-all-flowd.sh",
+                 wdt.BENCH / "read-update-log-proof.sh"):
+        assert "bench_read_connect_lines" in wdt._code(path), path.name
+    for name in ("reread.sh", "flash-all-flowd.sh", "read-update-log-proof.sh"):
+        assert not re.search(r"^\s*(echo )?connect$", wdt._code(wdt.BENCH / name), re.M), name
 
 
 @r3._NEEDS_BASH
@@ -280,6 +363,7 @@ def test_a_reset_that_j_link_made_before_the_write_proves_nothing(
     rc, out, seen, _halted = _writer(tmp_path, script, args, build, SELF_RESET="Executing connect under reset")
     assert rc == 14 and seen[:5] == ["READ", "HOLD", "READ", "SELF-RESET", "WRITE halted=False"], out
     assert "J-Link reset the board on its own before the write" in out and "NOT PROVEN" in out, out
+    assert "J-Link had started to write. The other core may have run during it." in out, out
     assert "STAYS HALTED" not in out and "is not halted after the reset" in out, out
 
 
@@ -353,8 +437,8 @@ def test_every_writer_ends_the_hold() -> None:
     assert check.index("_bench_other_core_hold ") < check.index("bench_jlink_run") < check.index("_still_held")
     for script, _args, _build in wdt.FLOWD:
         code = wdt._code(r3.EXAMPLES.get(script, wdt.BENCH / script))
-        assert code.count("bench_other_core_good || true\n") == 1, script
-        assert ("bench_other_core_good booted || true\n" in code) == (script in AFTER_WRITE), script
+        assert code.count("bench_other_core_good || exit $?\n") == 1, script
+        assert ("bench_other_core_good booted || exit $? " in code) == (script in AFTER_WRITE), script
         assert code.count("bench_other_core_nothing_written") >= 2, script
         assert not re.search(r"^\s*trap ", code, re.M), f"{script}: bench_other_core_on_exit sets the traps"
         traps = re.findall(r"^bench_other_core_on_exit (\S+)", code, re.M)

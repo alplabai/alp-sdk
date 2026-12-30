@@ -48,7 +48,8 @@
 #
 # THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
 # program could restart the chip, and stops before the write (exit 5) if that is not
-# proven. It runs again after a good write. After a failed or unknown write it stays
+# proven. After a good write it runs again if the reset is proven to have come to it;
+# else the script says so, reads nothing more and ends with exit 15. After a failed or unknown write it stays
 # halted: run the same command again, without a reset. A port that gives no answer is
 # only a warning. See "The other M55 core" in bench-env.sh.
 # This hold was not tried on a board yet (alp-sdk#3331).
@@ -547,8 +548,7 @@ fi
 # addition on top of it, not a replacement for it.
 proof_failed=0
 if ! bench_flowd_proof flash-jlink-mramxip "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-  echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded images."
-  echo "   slot0 content is NOT what you built.  Do not treat this board as flashed."
+  bench_flowd_proof_failed "the padded images"
   proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -578,9 +578,9 @@ if [ "$race_failed" -eq 1 ]; then
   exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-  exit 3
+  exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
-bench_other_core_good || true
+bench_other_core_good || exit $?
 
 # 4. SES has re-booted the app; attach read-only (generic device) + dump RAM console.
 sleep 3

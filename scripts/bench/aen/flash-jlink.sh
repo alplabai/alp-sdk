@@ -30,7 +30,8 @@
 #
 # THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
 # program could restart the chip, and stops before the write (exit 14) if that is not
-# proven. It runs again after a good write. After a failed or unknown write it stays
+# proven. After a good write it runs again if the reset is proven to have come to it;
+# else the script says so, reads nothing more and ends with exit 15. After a failed or unknown write it stays
 # halted: run the same command again, without a reset. A port that gives no answer is
 # only a warning. See "The other M55 core" in bench-env.sh.
 # This hold was not tried on a board yet (alp-sdk#3331).
@@ -142,13 +143,14 @@ JSON
 
 cd "$SET"
 echo ">>> FLOW-D J-Link flash $NAME  (ram_console_buf=${BUF_SYM:-none (UART console)})" >&2
+# Exit 9 is only for steps before the write: flash-all-flowd.sh goes on after it.
 # 2. build the signed ATOC package (app-gen-toc only -- NO SE-UART) + read its
 #    MRAM placement from the generated map (shifts per build/config -- never hardcode).
-./app-gen-toc -f "build/config/$NAME.json" >"${TMPDIR:-/tmp}/gentoc.log" 2>&1 || { echo "gen-toc FAILED"; tail "${TMPDIR:-/tmp}/gentoc.log"; exit 1; }
-bench_atoc_extent_guard build/app-package-map.txt || exit 1
+./app-gen-toc -f "build/config/$NAME.json" >"${TMPDIR:-/tmp}/gentoc.log" 2>&1 || { echo "gen-toc FAILED"; tail "${TMPDIR:-/tmp}/gentoc.log"; exit 9; }
+bench_atoc_extent_guard build/app-package-map.txt || exit 9
 PKG="$SET/build/AppTocPackage.bin"
 ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
-[ -z "$ADDR" ] && { echo "could not parse APP Package Start Address from build/app-package-map.txt"; exit 1; }
+[ -z "$ADDR" ] && { echo "could not parse APP Package Start Address from build/app-package-map.txt"; exit 9; }
 echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ADDR" >&2
 
 # 2b. SECTOR-PAD (alp-sdk#2233): SEGGER's built-in loader rewrites the WHOLE
@@ -290,8 +292,7 @@ bench_wdt_check flash-jlink "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 # read remains the standing end-to-end requirement on top of this.
 proof_failed=0
 if ! bench_flowd_proof flash-jlink "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-  echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded image for $PKG @ $ADDR."
-  echo "   Do not treat this board as flashed."
+  bench_flowd_proof_failed "the padded image for $PKG @ $ADDR"
   proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -321,9 +322,9 @@ if [ "$race_failed" -eq 1 ]; then
   exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-  exit 3
+  exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
-bench_other_core_good || true
+bench_other_core_good || exit $?
 
 # 4. SES has re-booted the app; attach read-only with the GENERIC device and dump
 #    the RAM console (the part-number profile can't re-halt the running secure core).

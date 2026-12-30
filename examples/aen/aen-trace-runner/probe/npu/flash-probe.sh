@@ -19,7 +19,8 @@
 #
 # THE OTHER M55 AND THE WATCHDOG (alp-sdk#3331, #3293): both M55 cores are halted for the
 # write, the watchdog of the old program is off, and nothing is written if that is not
-# proven (exit 14). After a failed or unknown write the M55-HP stays halted: run the same
+# proven (exit 14). If it is not proven after a good write that the M55-HP started again,
+# the script reads no results and ends with exit 15. After a failed or unknown write the M55-HP stays halted: run the same
 # command again, without a reset. The hold was not tried on a board yet (alp-sdk#3331).
 # See "The other M55 core" in bench-env.sh. The A32 keeps running: Linux on it can still
 # restart the chip.
@@ -39,7 +40,7 @@ mkdir -p "$T"
 die() { echo "flash-probe: $*" >&2; exit 1; }
 
 jlink_read() { # <commands...> -- one read-only session, generic device
-	{ printf 'si SWD\nspeed %s\ndevice %s\nconnect\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ"; printf '%s\n' "$@"; echo exit; } \
+	{ printf 'si SWD\nspeed %s\ndevice %s\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ"; bench_read_connect_lines; printf '%s\n' "$@"; echo exit; } \
 		>"$T/read.jlink"
 	"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$T/read.jlink" >"$T/read.out" 2>&1 || true
 	bench_jlink_assert_connected "$T/read.out" "tr-npu read" || exit 7
@@ -106,14 +107,17 @@ flowd_write() {
 	fi
 	bench_wdt_check "$tag" "$T/write.jlink" "$T/write.out" || exit $?
 	local proof=0 race=0
-	bench_flowd_proof "$tag" "$FLOWD_MANIFEST" "$scratch/postread" || proof=1
+	bench_flowd_proof "$tag" "$FLOWD_MANIFEST" "$scratch/postread" || {
+		proof=1
+		bench_flowd_proof_failed "what was written"
+	}
 	bench_wdt_session_whole "$tag" || proof=1
 	bench_flowd_check_race "$tag" "$FLOWD_SECTORS_FILE" "$scratch/sectors" "$scratch/prewrite" "$T/write.out" || race=1
 	echo "flowd scratch (pre-write sectors kept here): $scratch"
 	[ "$race" -eq 0 ] || { echo "!! RACE -- restore from $scratch/sectors + $scratch/prewrite"; exit 11; }
-	[ "$proof" -eq 0 ] || { echo "!! READ-BACK PROOF FAILED -- do not treat the board as flashed"; exit 3; }
+	[ "$proof" -eq 0 ] || exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 	echo "verify: read-back proof OK (not a cold-cycle persistence proof)"
-	bench_other_core_good || true
+	bench_other_core_good || exit $?
 }
 
 cmd="${1:-}"

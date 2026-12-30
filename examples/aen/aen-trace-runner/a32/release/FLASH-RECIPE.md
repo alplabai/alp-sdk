@@ -436,7 +436,8 @@ halt/noreset risk touches) -- this applies to ALL FOUR items, not just `bl32`.
 
 Before the write the script halts BOTH M55 cores and switches off the watchdog of the old program
 (alp-sdk#3331, #3293). If one of these is not proven it ends with exit 14 and says if something was
-written. After a failed or unknown write the M55-HP stays halted: do not reset the board, run the
+written. Exit 15 means that the write session was good, but that nothing could be read back, or that
+it is not proven that the M55-HP started again; the message says which. After a failed or unknown write the M55-HP stays halted: do not reset the board, run the
 same command again. Holding the M55-HP was not tried on a board yet (alp-sdk#3331).
 
 ### 5. Proof-of-write

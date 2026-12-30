@@ -106,6 +106,8 @@ for ln in lines:
         else:
             pin = ln.split("Addr=")[1]
             say("OK (returned: 0)")
+    elif p[0] == "connect" and os.environ.get("NO_PROOF") and "flowd-proof" in cmd:
+        say("Could not connect to the target device.")
     elif p[0] == "connect":
         say("Found SW-DP with ID 0x4C013477")
         if os.environ.get("SELF_RESET") and any(x.startswith("loadbin") for x in lines):
@@ -703,6 +705,44 @@ def test_openocd_script_exit_codes(tmp_path: Path) -> None:
 
 def _code(path: Path) -> str:
     return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
+
+
+#: Files that name a command that writes a target, and why they need no hold of the
+#: other M55 (alp-sdk#3331). A new file must use the helpers, or stand here.
+NO_HOLD = {
+    "examples/aen/aen-trace-runner/a32/stub/mkpayload.py": "loads RAM for the A32",
+    "scripts/aen_atoc.py": "comments only",
+    "scripts/alp_orchestrate/loader.py": "comments only",
+    "scripts/bench/aen/bench-env.sh": "the helpers",
+    "scripts/bench/aen/build.sh": "comments only",
+    "scripts/bench/aen/flash-run.sh": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+    "scripts/bench/aen/flash-run-dualcore.sh": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+    "scripts/bench/aen/flowd_sector_pad.py": "comments only",
+    "scripts/bench/aen/openocd-ram-run.sh": "writes RAM, no MRAM",
+    "scripts/bench/aen/ram-run.sh": "writes RAM, no MRAM",
+    "scripts/check_atoc_reservation.py": "comments and a message",
+    "scripts/flash_backends/swd_probe.py": "not for the AEN: the GD32 and the flash of other boards",
+    "scripts/flash_backends/zephyr_west_flash.py": "comments only",
+    "scripts/gen_zephyr_board.py": "comments only",
+    "scripts/provision/bench.py": "the GD32 of the V2N",
+    "scripts/provision/console_target.py": "the GD32 of the V2N",
+    "scripts/provision/steps.py": "the GD32 of the V2N",
+    "scripts/provision/store_swd_probe.py": "the GD32 of the V2N",
+    "scripts/west_commands/runners/alif_flash.py": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+}
+_WRITES = re.compile(r"\b(loadbin|loadfile|load_image|write_image|flash_file)\b|app-write-mram", re.I)
+
+
+def test_no_file_writes_a_target_without_the_hold_or_a_reason() -> None:
+    res = subprocess.run(["git", "ls-files", "*.sh", "*.py", "*.jlink"], cwd=r3.REPO, capture_output=True, text=True,
+                         encoding="utf-8")
+    if res.returncode:
+        pytest.skip("not a git checkout")
+    found = {name for name in res.stdout.splitlines()
+             if not re.match(r"(.*/)?tests/", name) and (r3.REPO / name).is_file()
+             and _WRITES.search((r3.REPO / name).read_text(encoding="utf-8", errors="replace"))}
+    writers = {str(r3.EXAMPLES.get(row[0], BENCH / row[0]).relative_to(r3.REPO).as_posix()) for row in FLOWD}
+    assert found == writers | set(NO_HOLD)
 
 
 def test_every_script_that_loads_uses_the_helper() -> None:
