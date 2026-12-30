@@ -503,6 +503,12 @@ alp_i2c_t *alp_i2c_open(const alp_i2c_config_t *cfg);
  *   - While a line is still held low, the next call can return
  *     ALP_ERR_BUSY or ALP_ERR_IO, or time out again.
  *
+ * The limit is a setting of the bus, not of the call.  On the Alif modules
+ * under Zephyr it is 500 ms for one message.  A project changes it for all
+ * buses with @c CONFIG_I2C_TRANSFER_TIMEOUT_MS, or for one bus with the
+ * devicetree property @c zephyr,transfer-timeout-ms.  The time that a call
+ * waits for another thread on the same bus comes on top.
+ *
  * @return ALP_OK / ALP_ERR_INVAL (@p data NULL with @p len > 0) /
  *         ALP_ERR_NOT_READY (NULL or closed @p bus) /
  *         ALP_ERR_IO (NACK / bus fault) /

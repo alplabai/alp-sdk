@@ -190,6 +190,8 @@ into the topic-specific docs.
   steps for empty I2C transfers and two threads on one SPI bus (#3247).
 - [bench/aen-uart-write-timeout.md](bench/aen-uart-write-timeout.md) —
   board steps for `alp_uart_write_timeout()` on a stuck line (#3247).
+- [bench/aen-adc-limit.md](bench/aen-adc-limit.md) — board steps for
+  the time limit of the Alif ADC driver (#3247).
 - [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md) — published CPU
   cycle counts on the E1M-AEN803 M55-HE: Clang vs GCC, `-O2` vs `-Os`,
   picolibc `memset` with the FPU on and off, and what they mean for

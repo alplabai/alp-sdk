@@ -190,10 +190,8 @@ static alp_status_t z_read_raw(alp_adc_backend_state_t *st, int32_t *raw_out)
 {
 	alp_z_adc_state_t *s = (alp_z_adc_state_t *)st->be_data;
 
-	/* Non-NULL options with a valid user_data: harmless on upstream
-	 * drivers, and REQUIRED on some vendor drivers (adc_alif derefs
-	 * sequence->options->user_data with no NULL guard -- see the
-	 * fault post-mortem in src/backends/adc/alif_e8.c). */
+	/* Non-NULL options with a valid user_data: some vendor drivers
+	 * dereference it without a check. */
 	uint8_t                           scratch = 0;
 	const struct adc_sequence_options opts    = {
 		.interval_us     = 0,
@@ -211,7 +209,7 @@ static alp_status_t z_read_raw(alp_adc_backend_state_t *st, int32_t *raw_out)
 	};
 	int err = adc_read(s->spec->dev, &seq);
 	if (err != 0) {
-		return ALP_ERR_IO;
+		return (err == -ETIMEDOUT) ? ALP_ERR_TIMEOUT : ALP_ERR_IO;
 	}
 	/* Drivers fill the buffer at their native sample width; a
 	 * conversion of 16 bits or less lands in the low half-word

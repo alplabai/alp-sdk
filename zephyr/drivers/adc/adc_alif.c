@@ -15,8 +15,8 @@
  * docs/adr/0017-alp-sdk-over-the-vendor-sdk.md.
  * ==================================================================
  *
- * Vendored from the fork with ONE mechanical (non-functional) edit beyond this
- * provenance header:
+ * Vendored from the fork.  The functional changes are listed under "alp-sdk
+ * divergence" below; one more edit is mechanical:
  *   - struct adc_data -> struct adc_alif_data.  Upstream Zephyr v4.4 added a
  *     public `struct adc_data` to <zephyr/drivers/adc.h> (the ADC RTIO/decoder
  *     data type), which the older fork driver's private device-data struct
@@ -41,8 +41,26 @@
  * whenever DT `interrupt_en` has a comparator bit set regardless of whether
  * the triggering read supplied options. All three sites now guard on
  * data->comparator being non-NULL via adc_alif_sequence_comparator()
- * (adc_alif_comparator.h). Reapply this divergence if the file is ever
- * re-synced from the fork.
+ * (adc_alif_comparator.h).
+ *
+ * A read ends with -ETIMEDOUT when a sampling round does not finish in time
+ * (issue #3247): adc_alif_wait(), adc_alif_abort(), adc_alif_settle() and the
+ * `active` flag.  The fork waits for ever, and with it every later reader.
+ *
+ * adc_start_read() selects the start input for each read (issue #3247).  The
+ * fork sets it in adc_channel_setup() only, so with two inputs of one ADC set
+ * up, reads of the first one failed.  A read of an input that the ADC does not
+ * have is refused, and so is one of several inputs on a SINGLE_CHANNEL_SCAN
+ * node.
+ *
+ * Each read programs the differential or single-ended mode of its own inputs,
+ * and a sequence that mixes them is refused (issue #3247).  In the fork the
+ * mode bit was only ever set, never cleared.
+ *
+ * adc_alif_channel_setup() takes the context lock, and adc_shared_lock guards
+ * the registers that all ADC blocks share (issue #3247).  The fork has neither.
+ *
+ * Reapply these divergences if the file is ever re-synced from the fork.
  * -------------------------------------------------------------------------
  */
 
@@ -98,6 +116,10 @@ struct adc_config {
 	uint8_t adc24_bias;
 };
 
+/* The analog control and PMU registers belong to all ADC blocks together, so
+ * the lock of one block is not enough for them. */
+static struct k_spinlock adc_shared_lock;
+
 struct adc_alif_data {
 	DEVICE_MMIO_NAMED_RAM(comp_reg);
 	DEVICE_MMIO_NAMED_RAM(analog_reg);
@@ -115,8 +137,15 @@ struct adc_alif_data {
 	uint32_t samples_count;
 	uint32_t channels;
 	uint32_t channels_count;
+	uint32_t differential; /* inputs set up as differential, one bit each */
 	uint8_t  interrupts;
 	uint8_t *comparator;
+	/* A round is running: only then may an ISR touch the buffer.  Changes in
+	 * thread context need interrupts locked. */
+	volatile bool active;
+	bool          settle;       /* the last read was aborted */
+	int64_t       round_start;  /* uptime ticks */
+	int64_t       settle_until; /* uptime ticks */
 };
 
 enum ADC_INSTANCE {
@@ -181,6 +210,25 @@ enum ADC_INSTANCE {
 #define ADC_INTR_DONE1_CLEAR (0x02)
 #define ADC_INTR_COMPA_CLEAR (0x04)
 #define ADC_INTR_COMPB_CLEAR (0x08)
+#define ADC_INTR_ALL         (0x0F)
+
+/*
+ * Time limit of one sampling round.  Without it a missing DONE interrupt holds
+ * the reader and the context lock for ever (#3247).
+ *
+ * ADC12: a conversion takes avg_sample_num * clock_div clocks if each sample
+ * needs one ADC_CLK (examples/aen/aen-adc-regcheck).  The estimate below adds
+ * the sample width and 16 clocks to every sample, so it is on the slow side
+ * already (~156 MHz PERIPH_CLK measured, #1823).
+ * ADC24: avg_sample_num samples at the output rate, 256 ms with the devicetree
+ * defaults by calculation, 210 ms measured on an E1M-AEN803.
+ * The factor is large on purpose: a late error is better than cutting off a
+ * healthy read.
+ */
+#define ADC12_PERIPH_CLK_MHZ (150U)
+#define ADC12_EXTRA_CLOCKS   (16U)
+#define ADC_LIMIT_FACTOR     (8U)
+#define ADC_LIMIT_FLOOR_US   (10000U)
 
 /****Comparator Macros****/
 #define ADC_CMP_THRHLD_ABOVE_A     (0)
@@ -677,6 +725,36 @@ static uint8_t adc_completed_input(uintptr_t regs, uint8_t num_inputs)
 	return next;
 }
 
+/* Calculated time of one round over all inputs of the sequence, rounded up. */
+static uint32_t adc_alif_round_us(const struct device *dev)
+{
+	const struct adc_config    *config = dev->config;
+	const struct adc_alif_data *data   = dev->data;
+	uint64_t                    us;
+
+	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
+		/* adc24_output_rate is the binding's index: 1, 2, 4, 8, 16 kS/s. */
+		us = DIV_ROUND_UP((uint64_t)config->avg_sample_num * USEC_PER_SEC,
+		                  1000U << config->adc24_output_rate);
+	} else {
+		us = DIV_ROUND_UP((uint64_t)config->avg_sample_num * config->clock_div *
+		                      (config->sample_width + ADC12_EXTRA_CLOCKS),
+		                  ADC12_PERIPH_CLK_MHZ);
+	}
+	return (uint32_t)(us * data->channels_count);
+}
+
+static uint32_t adc_alif_limit_us(const struct device *dev)
+{
+	return MAX(adc_alif_round_us(dev) * ADC_LIMIT_FACTOR, ADC_LIMIT_FLOOR_US);
+}
+
+/* One tick more: the first one counted may be almost over already. */
+static int64_t adc_alif_us_to_ticks(uint32_t us)
+{
+	return (int64_t)k_us_to_ticks_ceil64(us) + 1;
+}
+
 void adc_done0_irq_handler(const struct device *dev)
 {
 	uint32_t channel_sample_reg;
@@ -690,6 +768,11 @@ void adc_done0_irq_handler(const struct device *dev)
 	/* Clearing the done0 IRQ*/
 	sys_write32(ADC_INTR_DONE0_CLEAR, regs + ADC_INTERRUPT);
 
+	/* Late, after an aborted read: the buffer is no longer ours. */
+	if (!data->active) {
+		return;
+	}
+
 	if (config->conv_mode == ADC_CONV_MODE_CONTINUOUS) {
 		/* storing the address to be fetched for particular channels */
 		channel_sample_reg = sample_reg + sizeof(uint32_t) * channel;
@@ -700,6 +783,7 @@ void adc_done0_irq_handler(const struct device *dev)
 		/* Check if the required number of samples has been read */
 		if (data->curr_cnt >= data->channels_count) {
 			data->curr_cnt = 0U;
+			data->active   = false;
 			/* disable the interrupt*/
 			adc_mask_interrupt(regs, data->interrupts);
 			adc_context_on_sampling_done(&data->ctx, dev);
@@ -720,6 +804,11 @@ void adc_done1_irq_handler(const struct device *dev)
 	/* Clearing the done1 IRQ*/
 	sys_write32(ADC_INTR_DONE1_CLEAR, regs + ADC_INTERRUPT);
 
+	/* See adc_done0_irq_handler(). */
+	if (!data->active) {
+		return;
+	}
+
 	if (config->conv_mode == ADC_CONV_MODE_SINGLE_SHOT) {
 		/* storing the address to be fetched for particular channels */
 		channel_sample_reg = sample_reg + sizeof(uint32_t) * channel;
@@ -730,6 +819,7 @@ void adc_done1_irq_handler(const struct device *dev)
 		/* Check if the required number of samples has been read */
 		if (data->curr_cnt >= data->channels_count) {
 			data->curr_cnt = 0U;
+			data->active   = false;
 			/*disable the interrupt */
 			adc_mask_interrupt(regs, data->interrupts);
 			adc_context_on_sampling_done(&data->ctx, dev);
@@ -813,6 +903,12 @@ void adc_context_start_sampling(struct adc_context *ctx)
 
 	data->repeat_buffer = data->buffer;
 
+	/* Runs in the DONE and timer ISRs too, with the reader waiting on
+	 * ctx->sync: that semaphore is reset in adc_start_read() only. */
+	data->curr_cnt = 0U;
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+	data->round_start = k_uptime_ticks();
+	data->active      = true;
 	adc_unmask_interrupt(regs, data->interrupts);
 
 	if (config->conv_mode == ADC_CONV_MODE_SINGLE_SHOT) {
@@ -878,12 +974,111 @@ static void adc_context_on_complete(struct adc_context *ctx, int status)
 	disable_adc(data->dev);
 }
 
+/* Give up on the running round.  Call with interrupts locked. */
+static void adc_alif_abort(const struct device *dev)
+{
+	uintptr_t             regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	struct adc_alif_data *data = dev->data;
+
+	data->active     = false;
+	data->buffer     = NULL;
+	data->comparator = NULL;
+
+	adc_mask_interrupt(regs, ADC_INTR_ALL);
+	disable_adc(dev);
+	adc_context_disable_timer(&data->ctx);
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+
+	data->curr_cnt = 0U;
+	k_sem_reset(&data->ctx.sync);
+
+	data->settle       = true;
+	data->settle_until = k_uptime_ticks() + adc_alif_us_to_ticks(adc_alif_round_us(dev));
+}
+
+/* The converter may still finish what an aborted read started.  Let it, with
+ * the interrupts masked, so that the next read does not get that sample. */
+static void adc_alif_settle(const struct device *dev)
+{
+	uintptr_t             regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	struct adc_alif_data *data = dev->data;
+	int64_t               left;
+
+	if (!data->settle) {
+		return;
+	}
+	left = data->settle_until - k_uptime_ticks();
+	if (left > 0) {
+		k_sleep(K_TICKS(left));
+	}
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
+	data->settle = false;
+}
+
+/*
+ * Wait for the end of the sequence.  The limit is per round, so interval_us,
+ * extra_samplings and a repeating callback may take as long as they need.
+ */
+static int adc_alif_wait(const struct device *dev)
+{
+	struct adc_alif_data *data  = dev->data;
+	const int64_t         limit = adc_alif_us_to_ticks(adc_alif_limit_us(dev));
+	int64_t               left  = limit;
+	unsigned int          key;
+
+	while (k_sem_take(&data->ctx.sync, K_TICKS(left)) != 0) {
+		key = irq_lock();
+		if (!data->active) {
+			/* It finished between the expiry and the lock, so the
+			 * semaphore is given.  Or it is between two rounds, and
+			 * the context timer starts the next. */
+			left = limit;
+		} else {
+			left = data->round_start + limit - k_uptime_ticks();
+			if (left <= 0) {
+				adc_alif_abort(dev);
+				irq_unlock(key);
+				LOG_ERR("%s: conversion did not finish", dev->name);
+				return -ETIMEDOUT;
+			}
+		}
+		irq_unlock(key);
+	}
+
+	return data->ctx.status;
+}
+
+static void adc_alif_apply_mode(const struct device *dev, bool differential);
+
 static int adc_start_read(const struct device *dev, const struct adc_sequence *sequence)
 {
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 	struct adc_alif_data *data = dev->data;
-	uint32_t channel;
+	const struct adc_config *config = dev->config;
+	const uint32_t inputs = (config->drv_inst == ADC_INSTANCE_ADC24_0)
+	                            ? BIT_MASK(ADC24_SEQ_INPUTS)
+	                            : BIT_MASK(ADC12_MAX_CHANNELS + 1U);
+	uint32_t differential;
 	int error;
+
+	if (sequence->channels == 0U || (sequence->channels & ~inputs) != 0U) {
+		LOG_ERR("no input selected, or one that does not exist");
+		return -EINVAL;
+	}
+
+	if (config->scan_mode == ADC_SCAN_MODE_SINGLE_CH && !IS_POWER_OF_TWO(sequence->channels)) {
+		LOG_ERR("SINGLE_CHANNEL_SCAN converts one input per read");
+		return -ENOTSUP;
+	}
+
+	/* The mode is one bit for the whole ADC. */
+	differential = sequence->channels & data->differential;
+	if (differential != 0U && differential != sequence->channels) {
+		LOG_ERR("differential and single-ended inputs in one read");
+		return -EINVAL;
+	}
+
+	adc_alif_settle(dev);
 
 	data->buffer = (uint32_t *)sequence->buffer;
 	data->buffer_size = sequence->buffer_size;
@@ -893,18 +1088,10 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 
 	adc_sequencer_msk_ch_control(regs, sequence->channels);
 
-	channel = ((sys_read32(regs + ADC_SEQUENCER_CTRL) & 0xF000) >> 12);
-
-	/* check channel number passed is enabled or not */
-	if (((sys_read32(regs + ADC_SEQUENCER_CTRL)) & (1 << channel))) {
-		LOG_ERR(" Error: channel is masked\n");
-		return -EINVAL;
-	}
-
-	if (data->channels_count == 0) {
-		LOG_ERR("No channels selected");
-		return -EINVAL;
-	}
+	/* The samples come in the order of the conversions, and Zephyr wants the
+	 * lowest input first.  adc_channel_setup() leaves the start input at the
+	 * one that was set up last (#3247). */
+	adc_init_channel_select(regs, find_lsb_set(sequence->channels) - 1U);
 
 	if (sequence->calibrate != 0U) {
 		LOG_ERR("calibrate not supported");
@@ -926,11 +1113,12 @@ static int adc_start_read(const struct device *dev, const struct adc_sequence *s
 		return error;
 	}
 
+	adc_alif_apply_mode(dev, differential != 0U);
+
+	k_sem_reset(&data->ctx.sync);
 	adc_context_start_read(&data->ctx, sequence);
 
-	int result = adc_context_wait_for_completion(&data->ctx);
-
-	return result;
+	return adc_alif_wait(dev);
 }
 
 static int adc_alif_read(const struct device *dev, const struct adc_sequence *sequence)
@@ -992,21 +1180,22 @@ static inline void adc_set_differential_ctrl(const struct device *dev, uint8_t i
 {
 	uint32_t data = 0;
 	uint32_t value = 0;
+	uint32_t differential = 0;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC12_0: {
-		value |=
-			(differential_en << ADC120_DIFFERENTIAL_EN_Pos | (1 << ADC120_VCM_DIV_Pos));
+		value = 1U << ADC120_VCM_DIV_Pos;
+		differential = 1U << ADC120_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	case ADC_INSTANCE_ADC12_1: {
-		value |=
-			(differential_en << ADC121_DIFFERENTIAL_EN_Pos | (1 << ADC121_VCM_DIV_Pos));
+		value = 1U << ADC121_VCM_DIV_Pos;
+		differential = 1U << ADC121_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	case ADC_INSTANCE_ADC12_2: {
-		value |=
-			(differential_en << ADC122_DIFFERENTIAL_EN_Pos | (1 << ADC122_VCM_DIV_Pos));
+		value = 1U << ADC122_VCM_DIV_Pos;
+		differential = 1U << ADC122_DIFFERENTIAL_EN_Pos;
 		break;
 	}
 	default: {
@@ -1014,104 +1203,136 @@ static inline void adc_set_differential_ctrl(const struct device *dev, uint8_t i
 	}
 	}
 
+	if (differential_en) {
+		value |= differential;
+	}
+
 #ifdef CONFIG_ANALOG_ALIASING
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
 
 	data = sys_read32(regs + ADC_REG1);
-	data |= value;
+	data = (data & ~differential) | value;
 	sys_write32(data, regs + ADC_REG1);
 #else
 	uintptr_t adc_ctrl = DEVICE_MMIO_NAMED_GET(dev, analog_reg);
 
 	data = sys_read32(adc_ctrl + ADC_REG1);
-	data |= value;
+	data = (data & ~differential) | value;
 	sys_write32(data, adc_ctrl + ADC_REG1);
 #endif
 }
 
+/* One write, and only if something changes: clearing the field first would leave
+ * code 0 for a moment, which the ADC24 must not use (#3247). */
 static inline void enable_adc_pga_gain(const struct device *dev, uint8_t instance, uint32_t gain)
 {
+	uint32_t mask = 0;
+	uint32_t value = 0;
+	uint32_t data;
+	uintptr_t reg;
 
-	uint32_t data = 0;
 #ifdef CONFIG_ANALOG_ALIASING
-	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	reg = DEVICE_MMIO_NAMED_GET(dev, adc_reg) + ADC_PERIPH;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC24_0:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC24_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC24_PGA_EN | gain << ADC_PERIPH_ADC24_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC24_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC24_PGA_EN | gain << ADC_PERIPH_ADC24_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_0:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC1_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC1_PGA_EN | gain << ADC_PERIPH_ADC1_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC1_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC1_PGA_EN | gain << ADC_PERIPH_ADC1_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_1:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC2_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC2_PGA_EN | gain << ADC_PERIPH_ADC2_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC2_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC2_PGA_EN | gain << ADC_PERIPH_ADC2_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_2:
-		sys_clear_bits((regs + ADC_PERIPH), ADC_PERIPH_ADC3_PGA_GAIN_Msk);
-		data = sys_read32(regs + ADC_PERIPH);
-		data |= (ADC_PERIPH_ADC3_PGA_EN | gain << ADC_PERIPH_ADC3_PGA_GAIN_Pos);
+		mask = ADC_PERIPH_ADC3_PGA_GAIN_Msk;
+		value = ADC_PERIPH_ADC3_PGA_EN | gain << ADC_PERIPH_ADC3_PGA_GAIN_Pos;
 		break;
 	}
-
-	sys_write32(data, regs + ADC_PERIPH);
 #else
-	uintptr_t aon_ctrl = DEVICE_MMIO_NAMED_GET(dev, aon_regs);
+	reg = DEVICE_MMIO_NAMED_GET(dev, aon_regs) + PMU_PERIPH_OFFSET;
 
 	switch (instance) {
 	case ADC_INSTANCE_ADC24_0:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC24_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC24_PGA_EN | gain << PMU_PERIPH_ADC24_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC24_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC24_PGA_EN | gain << PMU_PERIPH_ADC24_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_0:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC1_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC1_PGA_EN | gain << PMU_PERIPH_ADC1_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC1_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC1_PGA_EN | gain << PMU_PERIPH_ADC1_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_1:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC2_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC2_PGA_EN | gain << PMU_PERIPH_ADC2_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC2_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC2_PGA_EN | gain << PMU_PERIPH_ADC2_PGA_GAIN_Pos;
 		break;
 	case ADC_INSTANCE_ADC12_2:
-		sys_clear_bits((aon_ctrl + PMU_PERIPH_OFFSET), PMU_PERIPH_ADC3_PGA_GAIN_Msk);
-		data = sys_read32(aon_ctrl + PMU_PERIPH_OFFSET);
-		data |= (PMU_PERIPH_ADC3_PGA_EN | gain << PMU_PERIPH_ADC3_PGA_GAIN_Pos);
+		mask = PMU_PERIPH_ADC3_PGA_GAIN_Msk;
+		value = PMU_PERIPH_ADC3_PGA_EN | gain << PMU_PERIPH_ADC3_PGA_GAIN_Pos;
 		break;
 	}
-
-	sys_write32(data, aon_ctrl + PMU_PERIPH_OFFSET);
 #endif
+
+	data = sys_read32(reg);
+	value |= data & ~mask;
+	if (value != data) {
+		sys_write32(value, reg);
+	}
+}
+
+static uint8_t adc_alif_gain_code(const struct adc_config *config)
+{
+	const uint8_t *ladder =
+	    (config->drv_inst == ADC_INSTANCE_ADC24_0) ? adc24_pga_gain_code : adc12_pga_gain_code;
+
+	return (config->pga_gain < ARRAY_SIZE(adc12_pga_gain_code)) ? ladder[config->pga_gain]
+	                                                            : ADC_PGA_GAIN_NA;
+}
+
+/*
+ * Program the mode of the inputs that are read next.  adc_channel_setup() of
+ * another input may have left the ADC in the other mode (#3247).
+ *
+ * The gain is one devicetree value per ADC, written at setup, so two inputs
+ * cannot differ in it and a read does not touch it.  The PGA also stays on for a
+ * single-ended read, as after a reset; all board results so far were taken that
+ * way.
+ */
+static void adc_alif_apply_mode(const struct device *dev, bool differential)
+{
+	const struct adc_config *config = dev->config;
+	k_spinlock_key_t key;
+
+	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
+		return; /* it has no mode bit */
+	}
+	key = k_spin_lock(&adc_shared_lock);
+	adc_set_differential_ctrl(dev, config->drv_inst, differential);
+	k_spin_unlock(&adc_shared_lock, key);
 }
 
 static int adc_channel_select(const struct device *dev, const struct adc_channel_cfg *channel_cf)
 {
 	const struct adc_config *config = dev->config;
+	struct adc_alif_data *data = dev->data;
 	uintptr_t regs = DEVICE_MMIO_NAMED_GET(dev, adc_reg);
+	k_spinlock_key_t key;
 
 	if (config->drv_inst != ADC_INSTANCE_ADC24_0) {
+		key = k_spin_lock(&adc_shared_lock);
+
 		/* set differential control for ADC12 */
 		adc_set_differential_ctrl(dev, config->drv_inst, channel_cf->differential);
 
 		adc_set_comparator_ctrl(dev, config->drv_inst);
+		k_spin_unlock(&adc_shared_lock, key);
 	}
 
 	if (channel_cf->differential) {
-		const uint8_t *ladder =
-		    (config->drv_inst == ADC_INSTANCE_ADC24_0) ? adc24_pga_gain_code : adc12_pga_gain_code;
-		uint8_t code;
+		uint8_t code = adc_alif_gain_code(config);
 
-		if (config->pga_gain >= ARRAY_SIZE(adc12_pga_gain_code)) {
-			return -EINVAL;
-		}
-
-		code = ladder[config->pga_gain];
 		if (code == ADC_PGA_GAIN_NA) {
 			/* The requested dB exists on the other ADC class, not this
 			 * one; writing the index anyway would silently deliver a
@@ -1119,7 +1340,9 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 			return -EINVAL;
 		}
 
+		key = k_spin_lock(&adc_shared_lock);
 		enable_adc_pga_gain(dev, config->drv_inst, code);
+		k_spin_unlock(&adc_shared_lock, key);
 	}
 
 	if (config->drv_inst == ADC_INSTANCE_ADC24_0) {
@@ -1139,8 +1362,22 @@ static int adc_channel_select(const struct device *dev, const struct adc_channel
 	}
 	/* set the channel to operate */
 	adc_init_channel_select(regs, channel_cf->channel_id);
+	WRITE_BIT(data->differential, channel_cf->channel_id, channel_cf->differential);
 
 	return 0;
+}
+
+/* Waits for a running read of this ADC: the setup changes its registers. */
+static int adc_alif_channel_setup(const struct device *dev, const struct adc_channel_cfg *channel_cf)
+{
+	struct adc_alif_data *data = dev->data;
+	int error;
+
+	adc_context_lock(&data->ctx, false, NULL);
+	error = adc_channel_select(dev, channel_cf);
+	adc_context_release(&data->ctx, error);
+
+	return error;
 }
 
 static int adc_init(const struct device *dev)
@@ -1173,6 +1410,8 @@ static int adc_init(const struct device *dev)
 		}
 	}
 
+	k_spinlock_key_t key = k_spin_lock(&adc_shared_lock);
+
 	/* adc clock configuration */
 	adc_clk_config();
 
@@ -1189,6 +1428,7 @@ static int adc_init(const struct device *dev)
 		/* Set adc24 bias from control register */
 		set_adc24_bias(dev, config->adc24_bias);
 	}
+	k_spin_unlock(&adc_shared_lock, key);
 
 	/* set Sample width value for ADC12/24 */
 	adc_set_sample_width(regs, config->sample_width);
@@ -1242,8 +1482,9 @@ static int adc_init(const struct device *dev)
 	/* set channel scan mode */
 	adc_set_ch_scan_mode(dev);
 
-	/* disabling the interrupts */
-	adc_unmask_interrupt(regs, data->interrupts);
+	/* disabling the interrupts; each round unmasks what it needs */
+	adc_mask_interrupt(regs, ADC_INTR_ALL);
+	sys_write32(ADC_INTR_ALL, regs + ADC_INTERRUPT);
 
 	/* Install ISR handler. */
 	config->irq_config_func(dev);
@@ -1254,7 +1495,7 @@ static int adc_init(const struct device *dev)
 }
 
 DEVICE_API(adc, alif_adc_api) = {
-	.channel_setup = &adc_channel_select,
+	.channel_setup = &adc_alif_channel_setup,
 	.read = &adc_alif_read,
 };
 
