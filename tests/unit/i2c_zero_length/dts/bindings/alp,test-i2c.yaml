@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: I2C controller whose driver is in this test
+
+compatible: "alp,test-i2c"
+
+include: i2c-controller.yaml

@@ -488,11 +488,27 @@ alp_i2c_t *alp_i2c_open(const alp_i2c_config_t *cfg);
  * @param[in] bus   Handle from @ref alp_i2c_open.
  * @param[in] addr  7-bit slave address.
  * @param[in] data  Source bytes.
- * @param[in] len   Byte count.
+ * @param[in] len   Byte count, at least 1.
+ *
+ * An empty transfer (@p len 0) is not a portable address probe.  To look for
+ * a device, read one byte with @ref alp_i2c_read.  Every backend under Zephyr
+ * refuses an empty transfer: it puts nothing on the bus and returns
+ * ALP_ERR_NOSUPPORT.  On Linux and on bare metal the length goes to the
+ * driver below, and the result depends on that driver.
+ *
+ * After ALP_ERR_TIMEOUT:
+ *   - The buffer is yours again.
+ *   - It is not known how many bytes reached the device.  Repeat only what
+ *     is safe to repeat.
+ *   - While a line is still held low, the next call can return
+ *     ALP_ERR_BUSY or ALP_ERR_IO, or time out again.
  *
  * @return ALP_OK / ALP_ERR_INVAL (@p data NULL with @p len > 0) /
  *         ALP_ERR_NOT_READY (NULL or closed @p bus) /
- *         ALP_ERR_IO (NACK / bus fault) / ALP_ERR_NOSUPPORT.
+ *         ALP_ERR_IO (NACK / bus fault) /
+ *         ALP_ERR_TIMEOUT (the transfer did not finish in time) /
+ *         ALP_ERR_BUSY (the bus is in use; on Linux also: a kernel driver
+ *         owns @p addr) / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_i2c_write(alp_i2c_t *bus, uint8_t addr, const uint8_t *data, size_t len);
 
@@ -502,11 +518,23 @@ alp_status_t alp_i2c_write(alp_i2c_t *bus, uint8_t addr, const uint8_t *data, si
  * @param[in]  bus   Handle from @ref alp_i2c_open.
  * @param[in]  addr  7-bit slave address.
  * @param[out] data  Destination buffer.
- * @param[in]  len   Byte count to read.
+ * @param[in]  len   Byte count to read, at least 1.
+ *
+ * An empty transfer (@p len 0) is not a portable address probe; see
+ * @ref alp_i2c_write.
+ *
+ * After ALP_ERR_TIMEOUT the buffer is yours again, but its content is
+ * undefined.  It is not known how many bytes the device has sent, so repeat
+ * the read only if that is safe for the device (a FIFO or a clear-on-read
+ * register may have lost data).  For a line that is still held low, see
+ * @ref alp_i2c_write.
  *
  * @return ALP_OK / ALP_ERR_INVAL (@p data NULL with @p len > 0) /
  *         ALP_ERR_NOT_READY (NULL or closed @p bus) /
- *         ALP_ERR_IO / ALP_ERR_NOSUPPORT.
+ *         ALP_ERR_IO (NACK / bus fault) /
+ *         ALP_ERR_TIMEOUT (the transfer did not finish in time) /
+ *         ALP_ERR_BUSY (the bus is in use; on Linux also: a kernel driver
+ *         owns @p addr) / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_i2c_read(alp_i2c_t *bus, uint8_t addr, uint8_t *data, size_t len);
 
@@ -523,9 +551,22 @@ alp_status_t alp_i2c_read(alp_i2c_t *bus, uint8_t addr, uint8_t *data, size_t le
  * @param[out] rdata  Receive buffer.
  * @param[in]  rlen   Read length.
  *
+ * Portable code uses at least 1 for both lengths.  With one length 0, Zephyr
+ * and Linux do only the other half, as a plain read or write.  With both
+ * lengths 0 they put nothing on the bus; Zephyr returns ALP_ERR_NOSUPPORT,
+ * Linux ALP_OK.  On bare metal both halves always go to the driver below, and
+ * the result of an empty one depends on that driver.
+ *
+ * After ALP_ERR_TIMEOUT both buffers are yours again, but the content of
+ * @p rdata is undefined.  It is not known how many of the @p wdata bytes
+ * reached the device, so repeat only what is safe to repeat.  For a line
+ * that is still held low, see @ref alp_i2c_write.
+ *
  * @return ALP_OK / ALP_ERR_INVAL (@p wdata NULL with @p wlen > 0, or
  *         @p rdata NULL with @p rlen > 0) / ALP_ERR_NOT_READY (NULL or
- *         closed @p bus) / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
+ *         closed @p bus) / ALP_ERR_IO (NACK / bus fault) /
+ *         ALP_ERR_TIMEOUT (the transfer did not finish in time) /
+ *         ALP_ERR_BUSY (the bus is in use) / ALP_ERR_NOSUPPORT.
  */
 alp_status_t alp_i2c_write_read(alp_i2c_t     *bus,
                                 uint8_t        addr,

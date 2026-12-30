@@ -88,6 +88,7 @@ ROOT = "examples"
 # examples/ (#3273).  A change to one of the latter runs the full split.
 FULL_ROOTS = (ROOT, "tests/zephyr/aen_se_soc_reset", "tests/zephyr/wdt_aen_expiry",
               "tests/zephyr/aen_fix_probes", "tests/zephyr/aen_hwinfo_secure_storage",
+              "tests/zephyr/aen_i2c_spi_safety",
               "tests/zephyr/aen_uart_write_timeout")
 
 # A PR touching more examples than this runs the full split instead.

@@ -66,15 +66,21 @@ z_open(const alp_i2c_config_t *cfg, alp_i2c_backend_state_t *st, alp_capabilitie
 	return ALP_OK;
 }
 
+/* No message of length 0 may reach a Zephyr driver.  Zephyr does not say what it
+ * means, and i2c_dw.c (Alif) turns it into ONE byte if the buffer is not NULL: a
+ * read then writes behind the caller's buffer, a write sends a byte that nobody
+ * asked for.  With a NULL buffer it starts nothing and waits for its timeout. */
 static alp_status_t
 z_write(alp_i2c_backend_state_t *st, uint8_t addr, const uint8_t *data, size_t len)
 {
+	if (len == 0u) return ALP_ERR_NOSUPPORT;
 	const struct device *dev = (const struct device *)st->dev;
 	return _errno_to_alp(i2c_write(dev, data, len, addr));
 }
 
 static alp_status_t z_read(alp_i2c_backend_state_t *st, uint8_t addr, uint8_t *data, size_t len)
 {
+	if (len == 0u) return ALP_ERR_NOSUPPORT;
 	const struct device *dev = (const struct device *)st->dev;
 	return _errno_to_alp(i2c_read(dev, data, len, addr));
 }
@@ -86,6 +92,9 @@ static alp_status_t z_write_read(alp_i2c_backend_state_t *st,
                                  uint8_t                 *rdata,
                                  size_t                   rlen)
 {
+	/* One empty half: a plain read or write.  Both empty: refused there. */
+	if (wlen == 0u) return z_read(st, addr, rdata, rlen);
+	if (rlen == 0u) return z_write(st, addr, wdata, wlen);
 	const struct device *dev = (const struct device *)st->dev;
 	return _errno_to_alp(i2c_write_read(dev, addr, wdata, wlen, rdata, rlen));
 }
