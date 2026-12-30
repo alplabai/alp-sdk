@@ -32,7 +32,9 @@ a plausible "simplification" of either re-opens a destructive path:
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -191,7 +193,7 @@ def test_atoc_unqueryable_before_the_app_list_is_forwarded_to_every_child(tmp_pa
     slot does not change between apps."""
     proc, calls = _run_batch(
         tmp_path, ["--atoc-unqueryable", "app-one", "app-two"],
-        ["app-one", "app-two"], [3],
+        ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, f"expected one child per app, got {calls}\n{proc.stdout}"
     for call in calls:
@@ -215,7 +217,7 @@ def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
     """
     proc, calls = _run_batch(
         tmp_path, ["app-one", "app-two", "--atoc-unqueryable"],
-        ["app-one", "app-two"], [3],
+        ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, f"expected one child per app, got {calls}\n{proc.stdout}"
     for call in calls:
@@ -328,14 +330,14 @@ def test_exit_8_is_labelled_stops_the_batch_and_still_summarises(tmp_path):
 @_NEEDS_TIMEOUT
 def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_path):
     """The early stop must not rewrite what already happened: an app that
-    genuinely failed its verify before the refusal keeps its own label."""
+    failed on its own before the refusal keeps its own label."""
     proc, calls = _run_batch(
         tmp_path, ["app-one", "app-two", "app-three"],
-        ["app-one", "app-two", "app-three"], [3, 8],
+        ["app-one", "app-two", "app-three"], [9, 8],
     )
     assert len(calls) == 2, f"expected two children, got {calls}\n{proc.stdout}"
     summary = proc.stdout.split("BATCH SUMMARY")[-1]
-    assert "app-one : FLASH-UNVERIFIED" in summary, (
+    assert "app-one : FLASH-ABORTED (sector-pad" in summary, (
         f"the first app's real verdict was lost:\n{summary}"
     )
     assert "app-two : FLASH-REFUSED" in summary, (
@@ -356,6 +358,43 @@ def test_exit_14_stops_the_batch(tmp_path):
 
 @_NEEDS_BASH
 @_NEEDS_TIMEOUT
+@pytest.mark.parametrize("code,label", [(2, "FAILED"), (3, "UNVERIFIED"), (11, "RACE-DETECTED"), (137, "STOPPED"),
+                                        (143, "STOPPED")])
+def test_a_failed_or_unknown_write_stops_the_batch(tmp_path, code, label):
+    """alp-sdk#3331: the next app would be written to the same board, maybe with a halted core."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [code, 0])
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert len(calls) == 1 and "ABORTING BATCH" in proc.stdout, proc.stdout
+    assert f"app-one : FLASH-{label}" in summary and "app-two" not in summary, summary
+
+
+@_NEEDS_BASH
+@_NEEDS_TIMEOUT
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_a_stopped_batch_ends_the_flash_and_shows_its_last_words(tmp_path, name):
+    """alp-sdk#3331: `timeout` hides a Ctrl-C from flash-jlink.sh, which would write on unseen."""
+    workdir, log = _make_bench(tmp_path, ["app-one", "app-two"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo THE LAST WORDS; echo ended >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nsleep 30\n", encoding="utf-8")
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log))
+    proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one", "app-two"], cwd=workdir, env=env, text=True,
+                            encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    end = time.monotonic() + 30
+    while not log.read_text(encoding="utf-8") and time.monotonic() < end:
+        time.sleep(0.02)
+    os.killpg(proc.pid, getattr(signal, name))
+    out = proc.communicate(timeout=25)[0]
+    assert proc.returncode == -getattr(signal, name), out
+    assert "BATCH STOPPED while it flashed app-one" in out and "THE LAST WORDS" in out, out
+    assert log.read_text(encoding="utf-8").split() == ["started", "ended"], "no second app"
+
+
+@_NEEDS_BASH
+@_NEEDS_TIMEOUT
 def test_a_timeout_stops_the_batch(tmp_path):
     """alp-sdk#3331: nobody knows what was written, and the other core may be halted."""
     proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [124, 0])
@@ -367,15 +406,11 @@ def test_a_timeout_stops_the_batch(tmp_path):
 @_NEEDS_BASH
 @_NEEDS_TIMEOUT
 def test_a_per_app_failure_still_continues_the_batch(tmp_path):
-    """The early stop is scoped to exit 8 alone.
-
-    `flash-all-flowd.sh` is deliberately resilient -- "a failed app is logged
-    and the batch continues" -- and exit 8 is the single documented departure
-    from that. A fix that stopped on any non-zero status would quietly turn a
-    one-app verify failure into a dead batch, so pin the other direction too.
-    """
+    """`flash-all-flowd.sh` is resilient: an app that fails before its write is
+    logged and the batch continues. A fix that stopped on any non-zero status
+    would turn one bad app into a dead batch, so pin this direction too."""
     proc, calls = _run_batch(
-        tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [3],
+        tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, (
         f"a per-app failure stopped the batch: {calls}\n{proc.stdout}"
@@ -384,5 +419,5 @@ def test_a_per_app_failure_still_continues_the_batch(tmp_path):
         f"a per-app failure was treated as a run-level refusal:\n{proc.stdout}"
     )
     summary = proc.stdout.split("BATCH SUMMARY")[-1]
-    assert "app-one : FLASH-UNVERIFIED" in summary, summary
-    assert "app-two : FLASH-UNVERIFIED" in summary, summary
+    assert "app-one : FLASH-ABORTED (sector-pad" in summary, summary
+    assert "app-two : FLASH-ABORTED (sector-pad" in summary, summary

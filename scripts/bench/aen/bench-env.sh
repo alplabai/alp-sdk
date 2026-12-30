@@ -848,10 +848,17 @@ bench_jlink_run() {
 		return 0
 	fi
 
+	# $BENCH_JLINK_LIMIT, in seconds: for the last step of a writer, which ignores a
+	# second Ctrl-C (alp-sdk#3331), so J-Link must not hang there. J-Link does not get
+	# descriptor 9, the terminal of that step.
+	local -a limit=()
+	[ -z "${BENCH_JLINK_LIMIT:-}" ] || ! command -v timeout >/dev/null 2>&1 ||
+		limit=(timeout --foreground -k 5 "$BENCH_JLINK_LIMIT")
+	rc=0
 	JLINK_BIN="$jlink" JLINK_TARGET_NODE="$target_node" JLINK_MASKS="$mask_args" \
 		JLINK_SYSMASKS="$sysmask_args" JLINK_EMPTY="$mask_empty" JLINK_SEL="-SelectEmuBySN $target_sn" \
 		JLINK_SYSFS_ROOT="$sysfs_root" \
-		unshare -rm --net --ipc --propagation private /bin/bash -c '
+		${limit[@]+"${limit[@]}"} unshare -rm --net --ipc --propagation private /bin/bash -c '
 			set -e
 			ip link set lo up 2>/dev/null || true
 			# alp-sdk#2174: the line above was failure-tolerant, so a
@@ -904,8 +911,9 @@ bench_jlink_run() {
 				exit 9
 			}
 			exec "$JLINK_BIN" $JLINK_SEL "$@"
-		' -- "$@"
-	rc=$?
+		' -- "$@" 9>&- || rc=$?
+	# 128 + the signal; 124 from the limit.
+	[ "$rc" -le 128 ] && [ "$rc" -ne 124 ] || AEN_JLINK_STOPPED="$SECONDS"
 	rm -f "$prelude"
 	rm -rf "$mask_empty"
 	return $rc
@@ -1255,8 +1263,10 @@ AEN_WDT_EXIT=14
 # python/tests/fixtures/jlink_transcripts/README.md); the next session without it
 # lets the core run.
 AEN_KEEP_HALTED="exec SetRestartOnClose = 0"
-# Advice after a session that wrote. erase-storage.sh has another one.
-AEN_WDT_NEXT_WRITTEN="keep the board switched on, do not reset it, and run this command again"
+# Advice after a session that wrote. erase-storage.sh has another one. The first
+# sessions of a writer do not forbid J-Link's own reset (bench_write_core_pin_lines).
+AEN_WDT_NEXT_WRITTEN="keep the board switched on, do not reset it, and run this command again
+   (if the core that writes does not answer then, J-Link itself can reset the board)"
 
 # _bench_wdt_reg <offset> -- the address of one register.
 _bench_wdt_reg() { printf '0x%08X' $((AEN_WDT_BASE + $1)); }
@@ -1494,7 +1504,12 @@ bench_wdt_check() {
 	# Prints: state, DHCSR word after the gates, last command, its error text,
 	# does the command file read LOAD VALUE CTRL after the load, their values.
 	# No `mapfile`: the bash 3.2 of macOS does not have it.
-	while IFS= read -r line; do v+=("$line"); done < <(awk -v base="${AEN_WDT_BASE#0x}" '
+	# J-Link can reset the board on its own at `connect`. Then the other core runs
+	# again, whatever the last look at it said (alp-sdk#3331).
+	local resets
+	resets="$(_bench_other_core_py resets)" || resets=""
+	while IFS= read -r line; do v+=("$line"); done < <(AEN_RESETS="$resets" awk -v base="${AEN_WDT_BASE#0x}" '
+	BEGIN { words = split(ENVIRON["AEN_RESETS"], own, "\n") }
 	{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
 	FNR == NR {
 		if ($0 == "mem32 0x" base ", 0x3") reads = 1
@@ -1511,6 +1526,7 @@ bench_wdt_check() {
 		next
 	}
 	/Downloading file|.loadbin.:/ { loaded = 1 }
+	!loaded { for (i = 1; i <= words; i++) if (own[i] != "" && index(tolower($0), own[i])) self = $0 }
 	/Script processing completed/ { ended = 1 }
 	tolower($0) ~ /error|fail|could not|cannot/ { why = $0; if (!loaded) bad[last] = 1 }
 	loaded && last == "mem32 0x" base ", 0x3" && index($0, base " = ") { regs = $2 == "=" ? $3 " " $4 " " $5 : "?" }
@@ -1518,7 +1534,9 @@ bench_wdt_check() {
 	$0 == "Verify successful." { good[last] = 1 }
 	/E000EDF0 = / && good[gate[1]] && good[gate[2]] { word = $0; sub(/^.*E000EDF0 = /, "", word); word = substr(word, 1, 8) }
 	END {
-		if (n == 2 && good[gate[1]] && good[gate[2]] && !bad[gate[1]] && !bad[gate[2]]) print "good"
+		if (!words) { why = "the list of J-Link'"'"'s own resets could not be read"; print "unproven" }
+		else if (self != "" && loaded) { why = "J-Link reset the board on its own before the write: " self; print "unproven" }
+		else if (n == 2 && good[gate[1]] && good[gate[2]] && !bad[gate[1]] && !bad[gate[2]]) print "good"
 		else if (!loaded && ended && (last in before) && why != "") print "refused"
 		else print "unproven"
 		print word; print last; print why; print reads + 0; print regs
@@ -1549,6 +1567,11 @@ bench_wdt_check() {
 	# shellcheck disable=SC2034 # read by erase-storage.sh
 	AEN_WDT_STATE="$state"
 	AEN_WDT_LAST="$last"
+	# After a reset nobody knows if the other core is still halted: the last step looks.
+	if [ "$AEN_OTHER_STATE" = writing ] &&
+		{ [ "$state" = reset ] || [[ "$why" == "J-Link reset the board on its own"* ]]; }; then
+		AEN_OTHER_STATE=reset
+	fi
 	case "$state" in
 	reset)
 		echo "!! $tag: the core was reset or its watchdog ran WHILE J-Link wrote: LOAD VALUE" >&2
@@ -1609,6 +1632,9 @@ bench_wdt_check() {
 # write, because it is what a board without a program for that core may look like;
 # the script warns then. Everything else that is not proven stops it.
 #
+# HOLD, RELEASE and what the core does around them were
+# not tried on a board yet (alp-sdk#3331); the list is at the top of other_core.py.
+#
 # How it ends, by AEN_OTHER_STATE, in the EXIT trap at the latest:
 #   held     nothing was written: RELEASE. Not if the core was halted before this
 #            run: then it stays as it was
@@ -1616,8 +1642,16 @@ bench_wdt_check() {
 #            says so. Its program could restart the chip, or be half written
 #   good     the write is good, but no reset was sent: it stays halted too, since
 #            its program may lie in the data that was written
-#   reset    the reset pin was pulled: look if it runs, RELEASE if not
+#   reset    the reset pin was pulled, but the write is not proven good: only look
+#            and say what the core does, never RELEASE
+#   booted   the write is good and the reset pin was pulled: look if it runs,
+#            RELEASE if not
 #   (empty)  nothing to do
+#
+# A stop: the scripts wait for J-Link, then the last step runs with signals ignored,
+# on the terminal, and then the script dies by the same signal, so that a loop around
+# it stops too (see ram-run.sh). kill -9 leaves only the note file, which the next
+# script that sources this file says.
 #
 # The generic device attaches to the M55-HP if both cores are on, and the end of
 # that session lets it run on. So while the core is held, and before that (an
@@ -1632,6 +1666,99 @@ AEN_OTHER_DIR=""
 AEN_OTHER_COUNT=0
 # 1: the core was halted before this run.
 AEN_OTHER_KEPT=0
+# When ($SECONDS) J-Link was stopped or crashed, until the wait for the probe. After
+# that the probe can leave USB and restart the chip some seconds later (measured by
+# tan-cli, docs/setools.md).
+AEN_JLINK_STOPPED=""
+AEN_STOPPED_BY=""
+AEN_EXIT_STEP=""
+
+# _bench_other_core_note -- the file that says that the core may be halted. One for
+# each probe, by its USB port; not in $TMPDIR, which can change.
+_bench_other_core_note() {
+	local key="${LG_SWD_PATH:-${LG_PLACE:-probe}}"
+	echo "${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/alp-sdk-bench/other-core-${key//[^A-Za-z0-9.-]/_}"
+}
+
+_bench_other_core_note_write() {
+	local note
+	note="$(_bench_other_core_note)"
+	{ mkdir -p "${note%/*}" && printf '%s\n' "$$" "${0##*/}" "$(_bench_other_core_name)" \
+		"$(date '+%Y-%m-%d %H:%M')" >"$note"; } 2>/dev/null ||
+		echo "?? $AEN_OTHER_TAG: cannot write $note, so after a kill -9 no script can say that the $(_bench_other_core_name) may be halted." >&2
+}
+
+# _bench_other_core_runs -- somebody has seen that the core is not halted.
+_bench_other_core_runs() { rm -f "$(_bench_other_core_note)" 2>/dev/null || true; }
+
+# bench_other_core_say_note -- at the end of this file, so at the start of every
+# bench script. Silent while the script that wrote the note is still running.
+bench_other_core_say_note() {
+	local note pid="" script="" core="" when=""
+	note="$(_bench_other_core_note)"
+	[ -s "$note" ] || return 0
+	{ read -r pid; read -r script; read -r core; read -r when; } <"$note" || true
+	! ps -p "${pid:-0}" -o args= 2>/dev/null | grep -qF -- "${script:-?}" || return 0
+	echo "?? bench-env: ${script:-a script} halted the ${core:-other M55} of the board at this probe ($when)," >&2
+	echo "   and no script has seen it run since. It MAY STILL BE HALTED. If that flash failed" >&2
+	echo "   or was stopped, keep the board switched on and run the flash again. Otherwise" >&2
+	echo "   power-cycle the board. If the board was off since then, delete this note:" >&2
+	echo "   $note" >&2
+}
+
+# bench_other_core_on_exit [function] -- the last step of a writer. The EXIT trap
+# runs with the redirections of the command that was stopped, so the terminal is
+# kept in descriptor 9. With these traps bash waits for J-Link before it ends.
+# shellcheck disable=SC2120 # erase-storage.sh gives the function
+bench_other_core_on_exit() {
+	exec 9>&2
+	AEN_EXIT_STEP="${1:-bench_other_core_end}"
+	trap _bench_on_exit EXIT
+	trap '_bench_stopped HUP 129' HUP
+	trap '_bench_stopped INT 130' INT
+	trap '_bench_stopped TERM 143' TERM
+	trap 'AEN_STOPPED_BY=PIPE; exit 141' PIPE
+}
+
+_bench_stopped() {
+	AEN_STOPPED_BY="$1"
+	AEN_JLINK_STOPPED="$SECONDS"
+	exit "$2"
+}
+
+_bench_on_exit() {
+	trap '' INT TERM HUP PIPE
+	{ BENCH_JLINK_LIMIT=75 "$AEN_EXIT_STEP" || true; } >&9 2>&9
+	[ -n "$AEN_STOPPED_BY" ] || return 0
+	trap - EXIT "$AEN_STOPPED_BY"
+	kill -"$AEN_STOPPED_BY" "$$"
+}
+
+# _bench_probe_settle -- before the next session after a stopped J-Link: until the
+# probe came back and stayed on USB for 3 s, or did not leave for 10 s after the
+# stop; at most 16 s. The rule and the times are those of `tan`.
+_bench_probe_settle() {
+	local at="$AEN_JLINK_STOPPED" root="${BENCH_JLINK_SYSFS_ROOT:-/sys/bus/usb/devices}" left=0 back="" now
+	[ -n "$at" ] || return 0
+	AEN_JLINK_STOPPED=""
+	echo ">>> $AEN_OTHER_TAG: J-Link was stopped, so the probe may restart: waiting for it, at most 16 s" >&2
+	while :; do
+		now=$((SECONDS - at))
+		[ "$now" -lt 16 ] || return 0
+		if [ -z "${LG_SWD_PATH:-}" ] || [ ! -d "$root" ] || [ -d "$root/$LG_SWD_PATH" ]; then
+			if [ "$left" = 1 ]; then
+				back="${back:-$now}"
+				[ $((now - back)) -lt 3 ] || return 0
+			else
+				[ "$now" -lt 10 ] || return 0
+			fi
+		else
+			left=1
+			back=""
+		fi
+		sleep 0.2
+	done
+}
 
 # _bench_other_core_id -- for other_core.py. Nothing for a device that is not an
 # M55 of the Ensemble E8.
@@ -1676,6 +1803,7 @@ bench_other_core_lines() {
 # _bench_other_core_session read|hold|release -- sets AEN_OTHER_SESSION for the judge.
 _bench_other_core_session() {
 	local base rc=0
+	_bench_probe_settle
 	AEN_OTHER_COUNT=$((AEN_OTHER_COUNT + 1))
 	base="$AEN_OTHER_DIR/other-core-$AEN_OTHER_COUNT-$1"
 	AEN_OTHER_SESSION="1:$base.out"
@@ -1739,8 +1867,8 @@ _bench_other_core_hold() {
 		echo "   core it must hold during the write (alp-sdk#3331)." >&2
 		return "$AEN_WDT_EXIT"
 	fi
-	# erase-storage.sh puts its own trap in this place later, which calls the same.
-	trap 'bench_other_core_end || true' EXIT
+	# erase-storage.sh puts its own step in this place later, which calls the same.
+	bench_other_core_on_exit
 	_bench_other_core_look
 	case "$AEN_OTHER_SAYS" in
 	proven) ;;
@@ -1758,6 +1886,7 @@ _bench_other_core_hold() {
 	! _bench_wdt_halted "$AEN_OTHER_DHCSR" || AEN_OTHER_KEPT=1
 	# Before the session: a stop in the middle of it must not forget the core.
 	AEN_OTHER_STATE=held
+	_bench_other_core_note_write
 	_bench_other_core_session hold
 	_bench_other_core_judge hold "$AEN_OTHER_SESSION"
 	! _bench_wdt_halted "$AEN_OTHER_BEFORE" || AEN_OTHER_KEPT=1
@@ -1795,56 +1924,65 @@ bench_other_core_nothing_written() {
 # has just reset the board in a session of its own.
 bench_other_core_good() {
 	[ -n "$AEN_OTHER_STATE" ] || return 0
-	[ "${1:-}" != booted ] || AEN_OTHER_STATE=reset
-	if [ "$AEN_OTHER_STATE" = reset ]; then
-		_bench_other_core_after_reset
+	if [ "$AEN_OTHER_STATE" = reset ] || [ "${1:-}" = booted ]; then
+		AEN_OTHER_STATE=booted # until the end: a stop in here runs the last step
+		_bench_other_core_after_reset release
+		AEN_OTHER_STATE=""
 	else
 		AEN_OTHER_STATE=good
 	fi
 }
 
-# _bench_other_core_after_reset -- the reset pin should start both cores. Not
-# measured for a core that HOLD halted, so look. Never fails: the write is over.
+# _bench_other_core_after_reset release|look -- the reset pin should start both
+# cores. Not measured for a core that HOLD halted, so look. `look`: the write is not
+# proven good, so a halted core stays halted. Never fails: the write is over.
 _bench_other_core_after_reset() {
 	local name
 	name="$(_bench_other_core_name)"
-	AEN_OTHER_STATE=""
 	_bench_other_core_look
 	case "$AEN_OTHER_SAYS" in
 	proven)
 		if [ $((0x$AEN_OTHER_DHCSR & 0x00020002)) -eq 0 ]; then
+			_bench_other_core_runs
 			echo ">>> $AEN_OTHER_TAG: the $name is not halted after the reset (DHCSR 0x$AEN_OTHER_DHCSR)" >&2
-			return 0
+		elif [ "$1" = release ]; then
+			echo ">>> $AEN_OTHER_TAG: the reset did not free the $name: it is halted until a line says that it runs again" >&2
+			_bench_other_core_release || true
+		else
+			echo "!! $AEN_OTHER_TAG: THE $name STAYS HALTED after the reset, because the write is not proven" >&2
+			echo "   good and its program could restart the chip or be half written." >&2
+			echo "   NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 		fi
-		_bench_other_core_release || true
 		;;
 	no-answer)
+		_bench_other_core_runs
 		echo ">>> $AEN_OTHER_TAG: the $name gives no answer after the reset, as a core that no program uses" >&2
 		;;
 	*)
 		echo "?? $AEN_OTHER_TAG: NOT PROVEN that the $name runs again after the reset: $AEN_OTHER_WHY." >&2
-		echo "   If its program does not run, power-cycle the board." >&2
+		[ "$1" = look ] || echo "   If its program does not run, power-cycle the board." >&2
 		;;
 	esac
 	return 0
 }
 
-# _bench_other_core_release -- READ, then RELEASE. Only for a core that is proven
-# held: DHCSR is written to no other one.
+# _bench_other_core_release -- RELEASE, for a core that the look before has proven
+# to be the right one and halted: DHCSR is written to no other one.
 _bench_other_core_release() {
 	local name
 	name="$(_bench_other_core_name)"
-	_bench_other_core_session read
-	_bench_other_core_judge held "$AEN_OTHER_SESSION"
-	if [ "$AEN_OTHER_SAYS" = held ]; then
-		_bench_other_core_session release
-		_bench_other_core_judge release "$AEN_OTHER_SESSION"
-	fi
+	_bench_other_core_session release
+	_bench_other_core_judge release "$AEN_OTHER_SESSION"
 	if [ "$AEN_OTHER_SAYS" = free ]; then
+		_bench_other_core_runs
 		echo ">>> $AEN_OTHER_TAG: the $name runs again" >&2
 		return 0
 	fi
-	echo "!! $AEN_OTHER_TAG: the $name MAY STILL BE HALTED. This script halted it, and it is not proven" >&2
+	_bench_other_core_may_be_halted
+}
+
+_bench_other_core_may_be_halted() {
+	echo "!! $AEN_OTHER_TAG: the $(_bench_other_core_name) MAY STILL BE HALTED. This script halted it, and it is not proven" >&2
 	echo "   that it runs again: ${AEN_OTHER_WHY:-no reason given}." >&2
 	echo "   NEXT: power-cycle the board. If an earlier flash of this board failed, do not" >&2
 	echo "   switch it off: only run the command again." >&2
@@ -1852,32 +1990,62 @@ _bench_other_core_release() {
 	return 1
 }
 
+# _bench_other_core_undo -- nothing was written: give the core back.
+_bench_other_core_undo() {
+	echo ">>> $AEN_OTHER_TAG: the $(_bench_other_core_name) may be halted until a line says that it runs again" >&2
+	_bench_other_core_look
+	if [ "$AEN_OTHER_SAYS" != proven ]; then
+		_bench_other_core_may_be_halted
+	elif [ $((0x$AEN_OTHER_DHCSR & 0x00020002)) -eq 0 ]; then
+		_bench_other_core_runs
+		echo ">>> $AEN_OTHER_TAG: the $(_bench_other_core_name) runs (DHCSR 0x$AEN_OTHER_DHCSR)" >&2
+	else
+		_bench_other_core_release
+	fi
+}
+
+# _bench_other_core_stop_words -- "stays halted" is only true while the probe does
+# not restart the chip, and a stopped session may have come to its reset.
+_bench_other_core_stop_words() {
+	[ -n "$AEN_JLINK_STOPPED" ] || return 0
+	echo "   The script or J-Link was stopped. Some seconds after such a stop the probe can" >&2
+	echo "   restart the chip, and then both M55 cores run, also with half-written data." >&2
+}
+
 # bench_other_core_end -- the last step of every writer, from its EXIT trap. The
 # table is at the top of this section.
 bench_other_core_end() {
-	local state="$AEN_OTHER_STATE" name
+	local state="$AEN_OTHER_STATE" name stays="STAYS HALTED" still="stays halted"
 	AEN_OTHER_STATE=""
 	name="$(_bench_other_core_name)"
+	if [ -n "$AEN_JLINK_STOPPED" ]; then
+		stays="MAY STILL BE HALTED"
+		still="may still be halted"
+	fi
 	case "$state" in
 	held)
 		if [ "$AEN_OTHER_KEPT" = 1 ]; then
-			echo "?? $AEN_OTHER_TAG: the $name was halted before this run, so it stays halted." >&2
+			echo "?? $AEN_OTHER_TAG: the $name was halted before this run, so it $still." >&2
+			_bench_other_core_stop_words
 		else
-			_bench_other_core_release
+			_bench_other_core_undo
 		fi
 		;;
 	writing)
 		echo "" >&2
-		echo "!! $AEN_OTHER_TAG: THE $name STAYS HALTED. This script halted it for the write, and the" >&2
+		echo "!! $AEN_OTHER_TAG: THE $name $stays. This script halted it for the write, and the" >&2
 		echo "   write failed or its result is not known. If its program ran on, it could" >&2
 		echo "   restart the chip or run half-written data." >&2
+		_bench_other_core_stop_words
 		echo "   NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 		;;
 	good)
-		echo "?? $AEN_OTHER_TAG: the $name stays halted, because this script sent no reset and its program" >&2
+		echo "?? $AEN_OTHER_TAG: the $name $still, because this script sent no reset and its program" >&2
 		echo "   may lie in the data that was written. A power cycle starts it." >&2
+		_bench_other_core_stop_words
 		;;
-	reset) _bench_other_core_after_reset ;;
+	reset) _bench_other_core_after_reset look ;;
+	booted) _bench_other_core_after_reset release ;;
 	esac
 }
 
@@ -3284,13 +3452,14 @@ for e in manifest:
 # J-Link was on another core or on one it does not name; that says nothing about
 # the core that wrote. Also says if the core was running when the session came.
 #
-# While the other M55 is held and no reset was sent, this session attaches to the
-# core that wrote too: the end of a session on the other one would let it run on.
+# While the other M55 may be halted, this session attaches to the core that wrote
+# too, also after a reset: the end of a session on the other one would let it run on
+# before anybody knows if the write is good.
 bench_flowd_proof() {
 	local tag="$1" manifest="$2" read_dir="$3" hold="${4:-}"
 	local want_ap="" seen_ap=""
 	case "$hold:$AEN_OTHER_STATE" in
-	hold:* | *:held | *:writing | *:good) want_ap="$(_bench_wdt_write_ap)" ;;
+	hold:* | *:held | *:writing | *:good | *:reset) want_ap="$(_bench_wdt_write_ap)" ;;
 	esac
 	AEN_HELD=0
 	[ -n "$manifest" ] || {
@@ -3433,3 +3602,5 @@ for e in manifest:
 
 	bench_flowd_python proof --manifest "$manifest" --read-dir "$read_dir"
 }
+
+bench_other_core_say_note || true

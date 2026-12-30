@@ -146,6 +146,7 @@
 # its old program could write its data back too. If nothing was written, it runs
 # again. A port that gives no answer is only a warning. See "The other M55 core" in
 # bench-env.sh.
+# This hold was not tried on a board yet (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running. Linux on it can write to the window, and can
 # still restart the chip during the write. If the halt of the M55-HE works in the
@@ -547,7 +548,7 @@ _last_words() {
 	echo "   data back into the erased window. Do not start another J-Link session first:" >&2
 	echo "   when it ends, the core runs on." >&2
 }
-trap _last_words EXIT
+bench_other_core_on_exit _last_words
 write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$ERASE_WRITE_JLINK" \
 	> "$ERASE_WRITE_OUT" 2>&1 || write_rc=$?

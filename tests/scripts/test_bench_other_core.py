@@ -7,8 +7,12 @@ what the scripts do, not that the board does the same."""
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -22,7 +26,7 @@ import other_core as oc  # noqa: E402
 
 HP, HE = oc.PORTS["m55_hp"], oc.PORTS["m55_he"]
 #: With the reset in the write session; in a session of its own; without one.
-IN_WRITE, AFTER_WRITE = (r3.FJ, r3.HP, r3.MX), (r3.DUAL, r3.FW)
+IN_WRITE, AFTER_WRITE = (r3.FJ, r3.HP, r3.MX, r3.NPU, r3.REL), (r3.DUAL, r3.FW)
 HOLD = ["READ", "HOLD", "READ", "WRITE halted=True"]
 
 
@@ -142,6 +146,12 @@ def test_looks(knob: str, state: str) -> None:
     assert oc.judge_look(HP, looks).state == state
 
 
+def test_another_rom_table_is_not_this_core(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(model.IDENTITY, "2", 0xE00FE003)
+    found = oc.judge_read(HP, _run(_port(), "read"), 0)
+    assert (found.state, found.reason) == ("not-proven", "BASE is 0xE00FE003")
+
+
 def test_looks_that_do_not_agree_prove_nothing() -> None:
     off, fail = (0, _run(_port("off"), "read")), (0, _run(_port("fail"), "read"))
     assert oc.judge_look(HP, [off, off, fail]).state == "not-proven"
@@ -150,6 +160,9 @@ def test_looks_that_do_not_agree_prove_nothing() -> None:
 
 
 # --- the scripts -------------------------------------------------------------
+
+IN_WRITE_ROWS = [row for row in wdt.FLOWD if row[0] in IN_WRITE]
+_WITH_RESET = pytest.mark.parametrize("script,args,build", wdt.FLOWD[:-1], ids=[row[0] for row in wdt.FLOWD[:-1]])
 
 def _writer(tmp_path: Path, script: str, args: list[str], build, **env: str) -> tuple[int, str, list[str], bool]:
     """Exit code, output, what the M55-HP saw, and whether it is halted at the end."""
@@ -224,14 +237,15 @@ def test_stays_halted_after_a_failed_or_unknown_write(
     if "RESET" in seen:  # all output of the gates is lost, but J-Link went on to the reset
         assert "LOST" in env and script in IN_WRITE and rc == 14, out
         return
-    assert rc in (3, 14) and seen == HOLD and halted, "no RELEASE, and no session lets it go"
+    looks = ["READ"] if "WDT" in env else []  # after a reset nobody knows, so the script looks
+    assert rc in (3, 14) and seen == [*HOLD, *looks] and halted, "no RELEASE, and no session lets it go"
     end = out[out.index("THE M55-HP STAYS HALTED"):]
     assert "NEXT:" in end and "run this command again" in end, out
     assert "do not reset it" in end or script == r3.ES, out
 
 
 @r3._NEEDS_BASH
-@pytest.mark.parametrize("script,args,build", [wdt.FLOWD[3], wdt.FLOWD[4]], ids=AFTER_WRITE)
+@pytest.mark.parametrize("script,args,build", wdt.FLOWD[3:5], ids=AFTER_WRITE)
 def test_the_read_back_before_the_reset_does_not_free_it(tmp_path: Path, script: str, args: list[str], build) -> None:
     ctx_env = {"OLD": "1"}  # the old program spoils the data: the read-back is bad
     rc, out, seen, halted = _writer(tmp_path, script, args, build, **ctx_env)
@@ -240,14 +254,47 @@ def test_the_read_back_before_the_reset_does_not_free_it(tmp_path: Path, script:
 
 
 @r3._NEEDS_BASH
-@pytest.mark.parametrize("script,args,build", wdt.FLOWD[:5], ids=[row[0] for row in wdt.FLOWD[:5]])
+@_WITH_RESET
 def test_released_when_the_reset_pin_does_not_free_it(tmp_path: Path, script: str, args: list[str], build) -> None:
     rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT="keeps")
     assert rc != 14 and not halted, out
-    if script in IN_WRITE:  # the end of their read-back, after the reset, lets it run on
-        assert seen == [*HOLD, "RESET", "FREED", "READ"], out
-    else:
-        assert seen == [*HOLD, "RESET", "READ", "READ", "RELEASE"] and "the M55-HP runs again" in out, out
+    assert seen == [*HOLD, "RESET", "READ", "RELEASE"] and "the M55-HP runs again" in out, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("script,args,build", IN_WRITE_ROWS, ids=IN_WRITE)
+@pytest.mark.parametrize("env,code", [({"BAD_READ": "1"}, 3), ({"RACE": "1"}, 11)])
+@pytest.mark.parametrize("knob", ["keeps", ""])
+def test_a_bad_write_with_a_reset_is_only_looked_at(
+        tmp_path: Path, script: str, args: list[str], build, env: dict[str, str], code: int, knob: str) -> None:
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT=knob, **env)
+    assert rc == code and seen == [*HOLD, "RESET", "READ"] and halted == bool(knob), out
+    assert ("THE M55-HP STAYS HALTED after the reset" in out) == bool(knob), out
+    assert ("the M55-HP is not halted after the reset" in out) != bool(knob), out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_a_reset_that_j_link_made_before_the_write_proves_nothing(
+        tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, SELF_RESET="Executing connect under reset")
+    assert rc == 14 and seen[:5] == ["READ", "HOLD", "READ", "SELF-RESET", "WRITE halted=False"], out
+    assert "J-Link reset the board on its own before the write" in out and "NOT PROVEN" in out, out
+    assert "STAYS HALTED" not in out and "is not halted after the reset" in out, out
+
+
+@pytest.mark.parametrize("words", oc._RESETS)
+@pytest.mark.parametrize("before", [True, False])
+def test_every_word_of_a_reset_counts_before_the_write_only(tmp_path: Path, words: str, before: bool) -> None:
+    gates = [f"verifybin /x/watchdog-{name}.bin 0x{at}" for name, at in (("ctrl", "40100008"), ("load", "40100000"))]
+    lines = [*gates, "mem32 0xE000EDF0, 0x1", "loadbin /x/a.bin 0x80000000, noreset", "exit"]
+    (tmp_path / "c").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = [f"J-Link>{gates[0]}", "Verify successful.", f"J-Link>{gates[1]}", "Verify successful.",
+           "J-Link>mem32 0xE000EDF0, 0x1", "E000EDF0 = 00130003", f"J-Link>{lines[3]}", "O.K.", "J-Link>exit"]
+    out.insert(0 if before else 7, words.upper())
+    (tmp_path / "o").write_text("\n".join([*out, "Script processing completed."]) + "\n", encoding="utf-8")
+    res = wdt._bash(f"bench_wdt_check t {tmp_path}/c {tmp_path}/o; echo $? $AEN_WDT_STATE")
+    assert res.stdout.split() == (["14", "unproven"] if before else ["0", "good"]), res.stderr
 
 
 @r3._NEEDS_BASH
@@ -258,9 +305,10 @@ def test_a_core_that_was_halted_before_stays_so_if_nothing_was_written(tmp_path:
 
 
 @r3._NEEDS_BASH
-def test_the_same_command_again_after_a_failed_write(tmp_path: Path) -> None:
+@_WITH_RESET
+def test_the_same_command_again_after_a_failed_write(tmp_path: Path, script: str, args: list[str], build) -> None:
     """The sessions before the hold must not let the core run on."""
-    rc, out, seen, halted = _writer(tmp_path, *wdt.FLOWD[0], PORT="halted")
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT="halted")
     assert rc != 14 and seen == [*HOLD, "RESET", "READ"] and not halted, out
 
 
@@ -272,15 +320,9 @@ def test_a_release_that_is_not_proven_is_said_loudly(tmp_path: Path) -> None:
 
 
 @r3._NEEDS_BASH
-@pytest.mark.parametrize("signal", ["TERM", "INT", "HUP"])
-def test_a_stopped_script_still_says_it(signal: str) -> None:
-    res = wdt._bash(f"trap 'bench_other_core_end || true' EXIT; AEN_OTHER_STATE=writing; kill -{signal} $$; sleep 5")
-    assert res.returncode != 0 and "THE M55-HP STAYS HALTED" in res.stderr, res.stderr
-
-
-@r3._NEEDS_BASH
-def test_a_device_that_is_no_m55_of_the_e8(tmp_path: Path) -> None:
-    rc, out, seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], JLINK_DEVICE_FLASH="SOME_M55")
+@pytest.mark.parametrize("row", [0, -1], ids=[r3.FJ, r3.ES])
+def test_a_device_that_is_no_m55_of_the_e8(tmp_path: Path, row: int) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, *wdt.FLOWD[row], JLINK_DEVICE_FLASH="SOME_M55")
     assert rc == 14 and seen == [] and "does not name an M55 of the Ensemble E8" in out, out
 
 
@@ -297,6 +339,8 @@ def test_every_session_before_the_hold_names_the_core_that_writes() -> None:
     want = ["exec CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr=0x00300000", "exec CORESIGHT_SetIndexAHBAPToUse = 0"]
     assert wdt._bash("bench_write_core_pin_lines").stdout.splitlines() == want
     for script, _args, _build in wdt.FLOWD:
+        if script in r3.EXAMPLES:
+            continue  # test_the_same_command_again_after_a_failed_write runs them
         code = wdt._code(wdt.BENCH / script).split("bench_wdt_halt_check ")[0]
         generic = re.findall(r"device \$JLINK_DEVICE_READ\n(?:(?!EOF).*\n)*?connect\n", code)
         assert generic and all("$(bench_write_core_pin_lines)\n" in session for session in generic), script
@@ -308,9 +352,171 @@ def test_every_writer_ends_the_hold() -> None:
     check = env[env.index("\nbench_wdt_halt_check() {"):].split("\n}\n")[0]
     assert check.index("_bench_other_core_hold ") < check.index("bench_jlink_run") < check.index("_still_held")
     for script, _args, _build in wdt.FLOWD:
-        code = wdt._code(wdt.BENCH / script)
+        code = wdt._code(r3.EXAMPLES.get(script, wdt.BENCH / script))
         assert code.count("bench_other_core_good || true\n") == 1, script
         assert ("bench_other_core_good booted || true\n" in code) == (script in AFTER_WRITE), script
         assert code.count("bench_other_core_nothing_written") >= 2, script
-        traps = re.findall(r"^trap (\S+) EXIT", code, re.M)
-        assert all("bench_other_core_end" in code[code.index(f"{name}() {{"):] for name in traps), script
+        assert not re.search(r"^\s*trap ", code, re.M), f"{script}: bench_other_core_on_exit sets the traps"
+        traps = re.findall(r"^bench_other_core_on_exit (\S+)", code, re.M)
+        assert len(traps) == (script == r3.ES) and all("bench_other_core_end" in code[code.index(f"{name}() {{"):] for name in traps), script
+
+
+def test_the_release_without_a_reset_leaves_it_halted(tmp_path: Path) -> None:
+    script, args, build = next(row for row in wdt.FLOWD if row[0] == r3.REL)
+    rc, out, seen, halted = _writer(tmp_path, script, args, lambda tp: [*build(tp), "--no-reset"])
+    assert rc == 0 and seen == HOLD and halted, out
+    assert "stays halted, because this script sent no reset" in out and "POWER-CYCLE" in out, out
+
+
+# --- a script that is stopped ------------------------------------------------
+
+def _stopped(tmp_path: Path, row, knob: str, stop, close: bool = False, **env: str) -> tuple[int, str, list[str], bool]:
+    """Calls `stop` with the process when the slow session has started. `close`: nobody reads the output any more."""
+    script, args, build = row
+    ctx = r3._setup(tmp_path)
+    Path(ctx["env"]["TRAP_STUB"]).write_text(wdt._STUB, encoding="utf-8")
+    process = subprocess.Popen(
+        ["bash", str(ctx["dir"] / script), *args, *build(tmp_path)], cwd=ctx["st"], text=True, encoding="utf-8",
+        env={**ctx["env"], "PORT": knob, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        start_new_session=True)
+    try:
+        end = time.monotonic() + 60
+        while not (tmp_path / "slow").exists():
+            assert process.poll() is None and time.monotonic() < end, process.communicate()[0]
+            time.sleep(0.02)
+        if close:
+            process.stdout.close()
+            process.stdout = None
+        stop(process)
+        out = process.communicate(timeout=60)[0] or ""
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+    log = tmp_path / "port.log"
+    halted = json.loads((tmp_path / "port.json").read_text(encoding="utf-8"))["halted"]
+    return process.returncode, out, log.read_text(encoding="utf-8").splitlines(), halted
+
+
+def _group(name: str):
+    """As Ctrl-C in a terminal, or `timeout`, does it."""
+    return lambda process: os.killpg(process.pid, getattr(signal, name))
+
+
+def _next_script() -> str:
+    """What the next bench script says at its start."""
+    return subprocess.run(["bash", "-c", "source ./bench-env.sh"], cwd=wdt.BENCH, capture_output=True, text=True,
+                          encoding="utf-8", timeout=60, env={k: v for k, v in os.environ.items()
+                                                             if not k.startswith("LG_")}).stderr
+
+
+#: "MAY", because the probe can restart the chip after such a stop.
+MAY = "THE M55-HP MAY STILL BE HALTED"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("row,name", [*((row, "SIGTERM") for row in wdt.FLOWD), (wdt.FLOWD[0], "SIGINT"),
+                                      (wdt.FLOWD[0], "SIGHUP"), (wdt.FLOWD[-1], "SIGINT")],
+                         ids=lambda x: x if isinstance(x, str) else x[0])
+def test_a_stop_during_the_write_is_said_on_the_terminal(tmp_path: Path, row, name: str) -> None:
+    rc, out, seen, halted = _stopped(tmp_path, row, "slow-write", _group(name))
+    # Killed by the signal, not `exit 130`: else a loop around the script goes on.
+    assert rc == -getattr(signal, name) and seen == ["READ", "HOLD", "READ"] and halted, (rc, out)
+    said = out[out.index(MAY):]
+    assert "the probe can" in said and "NEXT:" in said and "STAYS HALTED" not in out, out
+    assert ("CUT THE POWER" in said) == (row[0] == r3.ES), out
+    assert "MAY STILL BE HALTED" in _next_script()
+
+
+@r3._NEEDS_BASH
+def test_a_signal_to_the_script_alone_waits_for_j_link(tmp_path: Path) -> None:
+    start = time.monotonic()
+    rc, out, seen, _halted = _stopped(tmp_path, wdt.FLOWD[0], "slow-write",
+                                      lambda process: process.send_signal(signal.SIGTERM))
+    assert rc == -signal.SIGTERM and MAY in out and time.monotonic() - start > 2, out
+    assert seen == [*HOLD, "RESET"], "J-Link came to its end, and no session ran beside it or after it"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT", "SIGHUP"])
+@pytest.mark.parametrize("close", [False, True])
+def test_nothing_stops_the_release(tmp_path: Path, name: str, close: bool) -> None:
+    """The second Ctrl-C, also with an output that nobody reads any more."""
+    rc, out, seen, halted = _stopped(tmp_path, wdt.FLOWD[0], "slow-release", _group(name), close, WDT="ctrl")
+    assert rc == 14 and seen[-1] == "RELEASE" and not halted, out
+    assert close or 0 < out.index("may be halted until") < out.index("the M55-HP runs again"), out
+    assert "HALTED" not in _next_script()
+
+
+@r3._NEEDS_BASH
+def test_a_release_after_a_stop_waits_for_the_probe(tmp_path: Path) -> None:
+    """Stopped in the halt check: nothing was written yet, so the core is given back."""
+    ctx = "unset SECONDS; SECONDS=0 AEN_OTHER_STATE=held AEN_OTHER_TAG=t AEN_JLINK_STOPPED=0 AEN_OTHER_DIR=" + str(tmp_path)
+    res = wdt._bash(f"{ctx}; sleep() {{ SECONDS=$((SECONDS + 1)); }}; bench_jlink_run() {{ echo at $SECONDS >&9; }}; "
+                    "exec 9>&1; bench_other_core_end")
+    assert res.stdout.split()[:2] == ["at", "10"] and "waiting for it" in res.stderr, res.stdout + res.stderr
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("gone,back,end", [(99, 99, 10), (3, 5, 8), (3, 99, 16), (9, 11, 14)])
+def test_the_wait_for_the_probe(tmp_path: Path, gone: int, back: int, end: int) -> None:
+    usb = tmp_path / "usb"
+    (usb / "1-1").mkdir(parents=True)
+    res = wdt._bash(
+        f"export BENCH_JLINK_SYSFS_ROOT={usb} LG_SWD_PATH=1-1; unset SECONDS; SECONDS=100; AEN_JLINK_STOPPED=100; "
+        "sleep() { SECONDS=$((SECONDS + 1)); "
+        f"[ $SECONDS != {100 + gone} ] || rmdir {usb}/1-1; [ $SECONDS != {100 + back} ] || mkdir {usb}/1-1; }}; "
+        "_bench_probe_settle; echo $((SECONDS - 100)) [$AEN_JLINK_STOPPED]")
+    assert res.stdout.split() == [str(end), "[]"], res.stdout + res.stderr
+
+
+@r3._NEEDS_BASH
+def test_an_output_that_nobody_reads_leaves_the_note(tmp_path: Path) -> None:
+    rc, _out, seen, _halted = _stopped(tmp_path, wdt.FLOWD[0], "slow-write", lambda process: None, close=True)
+    assert rc in (141, -signal.SIGPIPE) and seen[:4] == HOLD and "MAY STILL BE HALTED" in _next_script(), (rc, seen)
+
+
+@r3._NEEDS_BASH
+@pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="no SIGKILL on this host")
+def test_the_next_script_says_it_after_a_kill_9(tmp_path: Path) -> None:
+    rc, out, _seen, halted = _stopped(tmp_path, wdt.FLOWD[0], "slow-write", _group("SIGKILL"))
+    said = _next_script()
+    assert rc == -signal.SIGKILL and halted and "HALTED" not in out, out
+    assert "flash-jlink.sh halted the M55-HP" in said and "It MAY STILL BE HALTED" in said, said
+    note = Path(re.findall(r"^ {3}(/\S+)$", said, re.M)[0])
+    assert note.is_file()
+    # The same command again ends it.
+    (tmp_path / "again").mkdir()
+    rc, out, _seen, halted = _writer(tmp_path / "again", *wdt.FLOWD[0])
+    assert not halted and "It MAY STILL BE HALTED" in out and not note.exists() and _next_script() == "", out
+
+
+@r3._NEEDS_BASH
+def test_the_note_is_silent_while_its_script_runs() -> None:
+    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write; bench_other_core_say_note; "
+                    "sed -i 1s/.*/999999999/ $(_bench_other_core_note); echo then >&2; bench_other_core_say_note")
+    before, after = res.stderr.split("then\n")
+    assert before == "" and "MAY STILL BE HALTED" in after, res.stderr
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("what,limit,stopped", [("kill -TERM $$", "", "yes"), ("exit 1", "", "no"),
+                                                ("trap '' TERM; while :; do sleep 0.1; done", "1", "yes")])
+def test_a_stopped_j_link_is_seen_and_the_last_step_does_not_hang(
+        tmp_path: Path, what: str, limit: str, stopped: str) -> None:
+    (tmp_path / "bin").mkdir()
+    for name, text in (("unshare", what), ("JLinkExe", "exit 0")):
+        r3_exe = tmp_path / "bin" / name
+        r3_exe.write_text(f"#!/usr/bin/env bash\n{text}\n", encoding="utf-8")
+        r3_exe.chmod(0o755)
+    probe = tmp_path / "usb" / "1-1"
+    probe.mkdir(parents=True)
+    for name, text in (("serial", "1"), ("busnum", "1"), ("devnum", "2"), ("idVendor", "1366")):
+        (probe / name).write_text(text, encoding="utf-8")
+    (tmp_path / "c").write_text("exit\n", encoding="utf-8")
+    start = time.monotonic()
+    res = wdt._bash(
+        f"PATH={tmp_path}/bin:$PATH JLINK_EXE={tmp_path}/bin/JLinkExe LG_SWD_PATH=1-1 BENCH_JLINK_LIMIT={limit}; "
+        f"BENCH_JLINK_SYSFS_ROOT={tmp_path}/usb; bench_jlink_run -CommanderScript {tmp_path}/c; "
+        "echo ${AEN_JLINK_STOPPED:+yes}")
+    assert (res.stdout.strip() or "no") == stopped, res.stdout + res.stderr
+    assert time.monotonic() - start < 20

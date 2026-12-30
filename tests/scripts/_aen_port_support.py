@@ -17,7 +17,9 @@ State and log are in $TMPDIR: port.json, port.log. Knobs, in $PORT, several with
   size       DTCMCR of the M55-HE         nohalt   the core takes no halt
   halted     halted before the script     letsgo   a session of the other core frees it
   restart    the chip restarts after HOLD keeps    the reset pin does not free the core
-  stuck      RELEASE has no effect        flaky    the first READ gives nothing"""
+  stuck      RELEASE has no effect        flaky    the first READ gives nothing
+  slow-write, slow-release                that session takes 2 s and shows its start with
+             the file `slow` in $TMPDIR. A signal can end it, as it ends J-Link"""
 from __future__ import annotations
 
 import json
@@ -25,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 IDENTITY = {"3": 0x34770008, "2": 0xE00FF003}
@@ -133,6 +136,11 @@ def _command_file(argv: list[str]) -> list[str]:
     return Path(argv[at + 1]).read_text(encoding="utf-8").splitlines()
 
 
+def _slow(folder: Path) -> None:
+    (folder / "slow").write_text(str(os.getpid()), encoding="utf-8")
+    time.sleep(2)
+
+
 def main(stub: str, argv: list[str]) -> int:
     folder = Path(os.environ["TMPDIR"])
     knobs = set(filter(None, os.environ.get("PORT", "").split(",")))
@@ -143,17 +151,24 @@ def main(stub: str, argv: list[str]) -> int:
     if "SWDSelect" in lines:
         keys = {"WriteAP 3 0xA05F0003": "HOLD", "WriteAP 3 0xA05F0000": "RELEASE"}
         kind = next((name for line, name in keys.items() if line in lines), "READ")
+        if kind == "RELEASE" and "slow-release" in knobs:
+            _slow(folder)
         port.reads += 1
         sys.stdout.write(port.session(lines))
         said.append(kind)
         if kind == "HOLD" and "restart" in knobs:
             port.restart()
     else:
+        if "slow-write" in knobs and any(line.startswith("loadbin ") for line in lines):
+            _slow(folder)
         run = subprocess.run([sys.executable, stub, *argv], capture_output=True, text=True, encoding="utf-8")
         sys.stdout.write(run.stdout)
         sys.stderr.write(run.stderr)
         code = run.returncode
         ran = [line[len("J-Link>"):] for line in run.stdout.splitlines() if line.startswith("J-Link>")]
+        if os.environ.get("SELF_RESET", "?") in run.stdout:
+            port.restart()
+            said.append("SELF-RESET")
         if any(line.startswith("loadbin ") for line in ran):
             said.append(f"WRITE halted={port.halted}")
         generic = any(line.startswith("device Cortex-M55") for line in lines) and "connect" in lines

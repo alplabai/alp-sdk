@@ -39,6 +39,13 @@
 # FLASH-RECIPE.md's recovery section for the exact SETOOLS command this
 # guard runs); pass --atoc-unqueryable only if this bench slot truly has
 # none wired.
+#
+# THE OTHER M55 AND THE WATCHDOG (alp-sdk#3331, #3293): both M55 cores are halted for the
+# write, the watchdog of the old program is off, and nothing is written if that is not
+# proven (exit 14). After a failed or unknown write the M55-HP stays halted: run the same
+# command again, without a reset. The hold was not tried on a board yet (alp-sdk#3331).
+# See "The other M55 core" in bench-env.sh. The A32 keeps running: Linux on it can still
+# restart the chip.
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -62,7 +69,7 @@ mkdir -p "$T"
 die() { echo "flash-release: $*" >&2; exit 1; }
 
 jlink_read() { # <commands...> -- one read-only session, generic device
-	{ printf 'si SWD\nspeed %s\ndevice %s\nconnect\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ"; printf '%s\n' "$@"; echo exit; } \
+	{ printf 'si SWD\nspeed %s\ndevice %s\n%sconnect\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ" "${jlink_read_pin:-}"; printf '%s\n' "$@"; echo exit; } \
 		>"$T/read.jlink"
 	"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$T/read.jlink" >"$T/read.out" 2>&1 || true
 	bench_jlink_assert_connected "$T/read.out" "tr-release read" || exit 7
@@ -88,7 +95,8 @@ do_write() { # <tag> <flags...> <file:addr>...
 	# with underscores).
 	bench_flowd_atoc_guard "$replace" "$unq" "$tag" BOOTLOAD A32_APP HP_APP HE_APP || exit $?
 	if [ -z "${FLOWD_DRY_RUN:-}" ]; then
-		printf 'si SWD\nspeed %s\ndevice %s\nconnect\nexit\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ" >"$T/pre.jlink"
+		printf 'si SWD\nspeed %s\ndevice %s\n%s\nconnect\nexit\n' "$JLINK_SPEED" "$JLINK_DEVICE_READ" \
+			"$(bench_write_core_pin_lines)" >"$T/pre.jlink"
 		"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$T/pre.jlink" >"$T/pre.out" 2>&1 || true
 		bench_jlink_assert_aen_dpidr "$T/pre.out" "MRAM write preflight" || exit 4
 	fi
@@ -119,72 +127,60 @@ do_write() { # <tag> <flags...> <file:addr>...
 	# handshake from a clean record), which a warm pin reset into it does not give.
 	local bootreset='RSetType 2\nr\ng\n'
 	[ "$noreset" -eq 0 ] || bootreset=''
-	printf 'si SWD\nspeed %s\ndevice %s\nconnect\nexec SetSkipProgOnCRCMatch = 0\nh\n%s\n%s\n'"$bootreset"'exit\n' \
-		"$JLINK_SPEED" "$JLINK_DEVICE_FLASH" "$prewrite" "$loadbin" >"$T/write.jlink"
+	local wdt_off wdt_gate wdt_written
+	wdt_off="$(bench_wdt_off_lines)" || exit 9
+	wdt_gate="$(bench_wdt_gate_lines "$scratch")" || exit 9
+	if [ "$noreset" -eq 0 ]; then
+		wdt_written="$(bench_wdt_written_lines gate "$scratch")" || exit 9
+	else
+		wdt_written="$(bench_wdt_written_lines restore)" || exit 9
+	fi
+	printf 'si SWD\nspeed %s\ndevice %s\nconnect\nexec SetSkipProgOnCRCMatch = 0\nh\n%s\n%s\n%s\n%s\n%s\n'"$bootreset"'exit\n' \
+		"$JLINK_SPEED" "$JLINK_DEVICE_FLASH" "$wdt_off" "$prewrite" "$wdt_gate" "$loadbin" "$wdt_written" >"$T/write.jlink"
 	if [ -n "${FLOWD_DRY_RUN:-}" ]; then
-		echo "--- DRY RUN: nothing written; manifest $FLOWD_MANIFEST; write session: ---"
+		echo "--- DRY RUN: nothing written; manifest $FLOWD_MANIFEST ---"
+		bench_other_core_lines
+		bench_wdt_halt_lines
+		echo "--- write session, only if the session above proves the halt (#3293) ---"
 		cat "$T/write.jlink"
 		exit 10
 	fi
+	# Nothing may open another session between this check and the write.
+	bench_wdt_halt_check "$tag" "$scratch" || exit $?
 	local rc=0
-	"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$T/write.jlink" >"$T/write.out" 2>&1 || rc=$?
-	[ "$rc" -ne 13 ] || die "bench_jlink_run refused the write session (rc=13)"
-	grep -qi "Could not connect to the target device" "$T/write.out" && die "$JLINK_DEVICE_FLASH did not connect"
-	# CONFIRM THE HALT, SCOPED TO BEFORE PROGRAMMING
-	# (scripts/bench/aen/flash-jlink-mramxip.sh:420-446, adopted verbatim): `h` prints a
-	# "PC = ........, CycleCnt = ..." register dump ONLY when the core
-	# actually halted; on failure it prints "WARNING: CPU could not be
-	# halted" and no PC line. The trailing RSetType 2/r/g that BOOTS the
-	# image at the end of this SAME session also tries to halt and is
-	# EXPECTED to fail on this part (AP[3] is gone after any reset) --
-	# scope strictly to the portion BEFORE the first "Downloading file"
-	# (where loadbin starts), or that harmless trailing failure reads as
-	# this check failing over a write that actually succeeded.
-	local preprog="$scratch/write.preprog"
-	awk '/Downloading file/{exit} {print}' "$T/write.out" >"$preprog"
-	# Fix round 3 ruling: run the SAME fresh-session proof + race check on a
-	# halt failure too, BEFORE claiming "NOTHING was written" -- that claim
-	# was previously an ASSUMPTION from "noreset means no fallback", never
-	# independently verified. If the halt somehow failed but the chip was
-	# still written (a prior session, a race, an unexpected recovery), the
-	# proof below is what actually knows that, not this script's guess.
-	local halted=1
-	if ! grep -qE '^PC = [0-9A-F]{8}, CycleCnt = ' "$preprog"; then
-		halted=0
-		echo "!! HALT FAILED before programming -- the core was RUNNING for the flash." >&2
-		grep -iE "Could not find core in Coresight setup|CPU could not be halted|Failed to halt CPU|Failed to preserve target RAM" "$preprog" | head -5 >&2
-	else
-		echo "halt: core halted before programming ($(grep -oE '^PC = [0-9A-F]{8}' "$preprog" | head -1))"
+	"${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$T/write.jlink" >"$T/write.out" 2>&1 || rc=$?
+	if [ "$rc" -eq 13 ]; then
+		bench_other_core_nothing_written
+		die "bench_jlink_run refused the write session (rc=13)"
 	fi
+	if grep -qi "Could not connect to the target device" "$T/write.out"; then
+		bench_other_core_nothing_written "$T/write.out"
+		die "$JLINK_DEVICE_FLASH did not connect"
+	fi
+	# The core that writes was halted, its watchdog was off, and the core was not reset
+	# during the write; else exit 14, which says if something was written.
+	bench_wdt_check "$tag" "$T/write.jlink" "$T/write.out" || exit $?
 	local proof=0 race=0
 	bench_flowd_proof "$tag" "$FLOWD_MANIFEST" "$scratch/postread" || proof=1
+	bench_wdt_session_whole "$tag" || proof=1
 	bench_flowd_check_race "$tag" "$FLOWD_SECTORS_FILE" "$scratch/sectors" "$scratch/prewrite" "$T/write.out" || race=1
 	echo "flowd scratch (pre-write sectors kept here): $scratch"
-	if [ "$halted" -eq 0 ]; then
-		if [ "$proof" -eq 0 ] && [ "$race" -eq 0 ]; then
-			echo "!! HALT FAILED, but the fresh-session proof PASSED -- something DID land." >&2
-			echo "   Do not assume 'noreset means nothing happened': treat the board as" >&2
-			echo "   WRITTEN and investigate the halt failure separately." >&2
-			exit 6
-		fi
-		echo "   With 'loadbin ..., noreset' there is no fallback reset, and the fresh-session" >&2
-		echo "   proof/race check above did NOT confirm a write either -- NOTHING was written" >&2
-		echo "   -- MRAM still holds its previous contents. This is NOT corruption." >&2
-		exit 5
-	fi
 	[ "$race" -eq 0 ] || { echo "!! RACE -- restore from $scratch/sectors + $scratch/prewrite"; exit 11; }
 	[ "$proof" -eq 0 ] || { echo "!! READ-BACK PROOF FAILED -- do not treat the board as flashed, do not resume (g)"; exit 3; }
 	echo "verify: read-back proof OK (fresh-session, NOT a cold-cycle persistence proof -- FLASH-RECIPE.md steps 6-7)"
 	if [ "$noreset" -eq 0 ]; then
 		echo "the write session's own trailing RSetType 2/r/g already resumed the target -- FLASH-RECIPE.md step 6 (cold cycle) is the persistence proof, not this run"
 	else
-		echo "NO boot reset was issued (--no-reset): the target is still halted/running its OLD image. POWER-CYCLE the board (cold boot) -- FLASH-RECIPE.md step 6"
+		echo "NO boot reset was issued (--no-reset): the M55-HE runs its OLD image on, and the M55-HP stays halted. POWER-CYCLE the board (cold boot) -- FLASH-RECIPE.md step 6"
 	fi
+	bench_other_core_good || true
 }
 
 # Refuse to continue unless the A32 is confirmed running from SRAM1 (shared by `check-a32` and `write`).
 a32_check() {
-	jlink_read "mem32 $A32_CHECK_ADDR, 1"
+	# Attached to the core that writes: an earlier failed write may have left the M55-HP
+	# halted, and the end of a session on it would let it run on (alp-sdk#3331).
+	jlink_read_pin="$(bench_write_core_pin_lines)"$'\n' jlink_read "mem32 $A32_CHECK_ADDR, 1"
 	local got
 	got=$(grep -oiE "^0*${A32_CHECK_ADDR#0x} = [0-9A-Fa-f]+" "$T/read.out" | awk '{print $3}')
 	[ -n "$got" ] || die "could not parse the mem32 read of $A32_CHECK_ADDR from $T/read.out -- read it by eye before proceeding"

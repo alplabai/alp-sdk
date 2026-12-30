@@ -108,6 +108,8 @@ for ln in lines:
             say("OK (returned: 0)")
     elif p[0] == "connect":
         say("Found SW-DP with ID 0x4C013477")
+        if os.environ.get("SELF_RESET") and any(x.startswith("loadbin") for x in lines):
+            say(os.environ["SELF_RESET"])  # J-Link resets the board on its own
         if "_M55_" in device:
             say("AP map detection skipped. User specified AP map and usage.\nAP[4]: Core found")
         elif pin:
@@ -145,7 +147,9 @@ for ln in lines:
         say("Writing %08X -> %08X" % (v, a))
     elif p[0] == "mem32":
         a = int(p[1], 0)
-        if a == 0xE000EDF0:
+        if a == 0x02401184:
+            say("02401184 = 02500000")  # flash-release.sh: the A32 runs from SRAM1
+        elif a == 0xE000EDF0:
             say("E000EDF0 = " + ("00130003 " if halted else "00110003 " if no_halt else "00110001 "))
         else:
             say("%08X = " % a + " ".join("%08X" % reg.get(a + 4 * i, 0) for i in range(int(p[2], 0))))
@@ -155,7 +159,10 @@ for ln in lines:
         say("Verify failed @ address 0x%08X.\nERROR: Verify failed." % a if bad else "Verify successful.")
     elif p[0] == "savebin":
         a, n = int(p[2], 0), int(p[3], 0)
-        open(p[1], "wb").write(b"".join(sector(a + i) for i in range(0, n, SEC))[:n])
+        read = b"".join(sector(a + i) for i in range(0, n, SEC))[:n]
+        if os.environ.get("BAD_READ") and "flowd-proof" in cmd:
+            read = b"BAD" + read[3:]
+        open(p[1], "wb").write(read)
         say("Reading %d bytes from addr 0x%08X into file...O.K." % (n, a))
     elif p[0] == "loadbin":
         a, data = int(p[2], 0), open(p[1], "rb").read()
@@ -204,6 +211,8 @@ FLOWD = [
     (r3.MX, ["--atoc-unqueryable"], lambda tp: [str(r3._fake_build_dir(tp, "app", slot0=True))]),
     (r3.DUAL, ["--replace-atoc"], lambda tp: [str(r3._fake_build_dir(tp, "hp")), str(r3._fake_build_dir(tp, "he"))]),
     (r3.FW, ["--replace-atoc"], lambda tp: [str(r3._fake_build_dir(tp, "he", firewall_probe=True))]),
+    (r3.NPU, ["write"], r3._npu_write),
+    (r3.REL, ["write"], r3._release_write),
     (r3.ES, [], lambda tp: []),
 ]
 _ALL_FLOWD = pytest.mark.parametrize("script,args,build", FLOWD, ids=[row[0] for row in FLOWD])
@@ -698,7 +707,11 @@ def _code(path: Path) -> str:
 
 def test_every_script_that_loads_uses_the_helper() -> None:
     jlink, openocd = set(), set()
-    for path in BENCH.glob("*.sh"):
+    # Every script that sources bench-env.sh, so that a new writer elsewhere cannot hide.
+    sources = [path for top in ("scripts", "examples", "tools") for path in (r3.REPO / top).rglob("*.sh")
+               if "bench-env.sh" in path.read_text(encoding="utf-8", errors="replace")]
+    assert {*r3.EXAMPLES.values(), BENCH / r3.FJ} <= set(sources)
+    for path in sources:
         if path.name == "bench-env.sh":
             continue
         code = _code(path)

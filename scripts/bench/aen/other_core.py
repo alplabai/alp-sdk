@@ -26,6 +26,7 @@ reset (bit 25), so nothing else may read it between HOLD and that READ.
 
     other_core.py lines read|hold|release --core m55_hp
     other_core.py judge look|held|hold|release --core m55_hp <exit code>:<output> ...
+    other_core.py resets    what J-Link writes when it resets the board on its own
 
 `judge` prints `state=`, `reason=`, `dhcsr=`, `before=`, one per line. `look` takes
 every READ so far and says `again` until they settle; the others take one."""
@@ -60,9 +61,22 @@ LOOKS = 3
 #   then bench_other_core_after_reset looks, and releases it if needed.
 #   The pin lines of the generic device without `exec InhibitConnectRetries = 1`
 #   (bench_write_core_pin_lines).
+#   If the write session should have `exec InhibitConnectRetries = 1` too: without it
+#   J-Link can reset the board at `connect`, and the other core runs again. Until then
+#   bench_wdt_check only finds it afterwards.
+#   If the read-back after the reset, attached to the core that writes, connects as
+#   well as the generic device did.
+#   BASE on the M55-HE (0xE00FF003 is from the M55-HP).
+#   What a stopped J-Link does to a core that HOLD halted.
+#
+# The documents that say so use the words "not tried on a board yet (alp-sdk#3331)":
+# `git grep -i "tried on a board yet"` finds them all.
 # --------------------------------------------------------------------
 
 IDR = 0x34770008
+#: The ROM table of the port. Measured on the M55-HP only: if the M55-HE gives another
+#: number, a write with the M55-HP is refused, and this needs one number for each core.
+BASE = 0xE00FF003
 M55_CPUID = 0x411FD220
 CPUID, DTCMCR, DHCSR = 0xE000ED00, 0xE001E014, 0xE000EDF0
 #: Written to DHCSR: the key, then halt and debug on, or both off.
@@ -324,6 +338,7 @@ def judge_read(port: Port, text: str, code: int) -> Result:
     word, dtcmcr = found.get("dhcsr"), found.get("dtcmcr")
     good = {
         ("IDR", "idr"): found.get("idr") == IDR,
+        ("BASE", "base"): found.get("base") == BASE,
         ("CSW", "csw"): _word_access(found.get("csw")),
         ("TAR", "tar"): found.get("tar") == CPUID,
         ("CPUID", "cpuid"): found.get("cpuid") == M55_CPUID,
@@ -416,12 +431,16 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     lines = sub.add_parser("lines")
     lines.add_argument("kind", choices=STEPS)
+    sub.add_parser("resets")
     judge = sub.add_parser("judge")
     judge.add_argument("kind", choices=["look", *_JUDGES])
     for one in (lines, judge):
         one.add_argument("--core", choices=PORTS, required=True)
     judge.add_argument("sessions", nargs="+", metavar="<exit code>:<output>")
     args = parser.parse_args(argv)
+    if args.command == "resets":
+        print("\n".join(_RESETS))
+        return 0
     port = PORTS[args.core]
     if args.command == "lines":
         sys.stdout.write(script(args.kind, port))
