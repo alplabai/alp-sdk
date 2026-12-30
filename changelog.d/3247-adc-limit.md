@@ -13,4 +13,6 @@
 
 **Opening an input no longer disturbs a running read.** `alp_adc_open()` waits until a read of the same ADC is over, on the ADC24 for up to about 2 s if that read does not finish. A Zephyr `adc_read()` with intervals or a repeating callback keeps the ADC until its whole sequence ends. Registers that all ADC blocks share are changed under a lock.
 
+The header now also names the time limit of the I2C calls on the Alif modules, 500 ms for one message, and the two settings that change it.
+
 Tested on the host with the real driver and a model of the converter. **Not tested on a board yet.** The board program is `tests/zephyr/aen_adc_limit`; the steps are in `docs/bench/aen-adc-limit.md`.
