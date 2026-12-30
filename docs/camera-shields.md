@@ -1201,7 +1201,7 @@ Zephyr pin contains them:
 - `ba898d8c4dd2`: the reported formats are SRGGB8 / SRGGB10P (RGGB).
 
 `scripts/bootstrap.sh`, or `west patch --dst-module zephyr apply`, applies
-it; `zephyr/cmake/alp_patch_guard.cmake` stops an IMX219 build without it.
+it. An IMX219 build without it stops at configure time and says what to run.
 The ISP-Pico camera backend asks this sensor for SRGGB10P.
 
 With the patch, from the 24 MHz oscillator and 2 lanes:
