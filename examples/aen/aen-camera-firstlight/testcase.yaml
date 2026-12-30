@@ -152,8 +152,8 @@ tests:
 
   # Raspberry Pi Camera Module 2 (IMX219) on Zephyr's UPSTREAM shield and
   # driver (issue #3245).  Compile proof ONLY: never run on hardware.  Needs
-  # zephyr/patches.yml 0009 + 0010, which make the pinned driver send the
-  # link frequency it reports -- see docs/camera-shields.md.
+  # zephyr/patches.yml 0009, which makes the pinned driver send the link
+  # frequency and Bayer order it reports -- see docs/camera-shields.md.
   alp_sdk.examples.aen.camera_firstlight.imx219:
     platform_allow:
       - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he

@@ -109,13 +109,18 @@ _alp_pg_check(zephyr/0006 zephyr "${ZEPHYR_BASE}"
   drivers/video/imx335.c IMX335_POWER_UP_TIMEOUT_MS
   CONFIG_VIDEO_IMX335)
 
-# IMX219: upstream v4.5.0 sends 400 Mbit/s per lane while reporting a 456 MHz
-# link frequency, and reads the pixel array out slower than the link sends it.
+# IMX219, one patch with three upstream fixes, a marker for each: v4.5.0 sends
+# 400 Mbit/s per lane while reporting a 456 MHz link frequency; at 15 fps its
+# readout, 60 Mpixel/s, is slower than the 80 Mpixel/s link (with only the link
+# fix it is slower in both settings); and it reports BGGR for an RGGB sensor.
 _alp_pg_check(zephyr/0009 zephyr "${ZEPHYR_BASE}"
   drivers/video/imx219.c "24 / 3 * 114 = 912"
   CONFIG_VIDEO_IMX219)
-_alp_pg_check(zephyr/0010 zephyr "${ZEPHYR_BASE}"
+_alp_pg_check(zephyr/0009 zephyr "${ZEPHYR_BASE}"
   drivers/video/imx219.c IMX219_PIXEL_RATE_HZ
+  CONFIG_VIDEO_IMX219)
+_alp_pg_check(zephyr/0009 zephyr "${ZEPHYR_BASE}"
+  drivers/video/imx219.c VIDEO_PIX_FMT_SRGGB10P
   CONFIG_VIDEO_IMX219)
 
 # ISP IMX335 AE envelope (hal_alif patch 0014 adds this header).

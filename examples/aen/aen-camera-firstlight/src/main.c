@@ -306,7 +306,7 @@ static bool trigger_capture_loop(alp_camera_t *cam)
  * under the 200 MHz CSI-2 pixel-clock maximum; RAW8 is 228 Mpixel/s and is refused (-ERANGE).
  *
  * The Zephyr v4.5.0 driver REPORTS 456 MHz but sends 400 Mbit/s per lane, so it needs
- * zephyr/patches.yml 0009 + 0010 (upstream's fixes) for the D-PHY rate to be right; see
+ * zephyr/patches.yml 0009 (upstream's fixes) for the D-PHY rate and Bayer order to be right; see
  * docs/camera-shields.md's IMX219 section. */
 #define CAM_FORMAT          ALP_PIXFMT_RAW10
 #define CAM_WIDTH           640

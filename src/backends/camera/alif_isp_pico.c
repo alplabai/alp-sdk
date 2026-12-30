@@ -199,6 +199,9 @@ static uint32_t _to_video_fourcc(alp_pixfmt_t fmt)
  * ships today has exactly one Bayer sensor wired to the ISP, so "the one sony,imx296 node exists"
  * is an unambiguous stand-in for "IMX296 is this board's sensor" -- a board wiring both OV5647 and
  * IMX296 to the same ISP input at once is not a configuration this SDK supports.
+ *
+ * IMX219 (issue #3245) is SRGGB10P too, with zephyr/patches.yml 0009; from the driver sources,
+ * not from a picture, and never run on this backend.
  */
 #if DT_HAS_COMPAT_STATUS_OKAY(sony_imx296) && DT_HAS_COMPAT_STATUS_OKAY(sony_imx335)
 #error "IMX296 and IMX335 both DT_HAS_COMPAT_STATUS_OKAY at once -- ALIF_ISP_INPUT_FOURCC/WIDTH/" \
@@ -208,7 +211,8 @@ static uint32_t _to_video_fourcc(alp_pixfmt_t fmt)
 	" reworked, not silently picking one."
 #endif
 
-#if DT_HAS_COMPAT_STATUS_OKAY(sony_imx296) || DT_HAS_COMPAT_STATUS_OKAY(sony_imx335)
+#if DT_HAS_COMPAT_STATUS_OKAY(sony_imx219) || DT_HAS_COMPAT_STATUS_OKAY(sony_imx296) || \
+    DT_HAS_COMPAT_STATUS_OKAY(sony_imx335)
 #define ALIF_ISP_INPUT_FOURCC VIDEO_PIX_FMT_SRGGB10P
 #else
 #define ALIF_ISP_INPUT_FOURCC VIDEO_PIX_FMT_SBGGR10P
