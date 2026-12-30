@@ -403,6 +403,20 @@ def test_a_reset_that_j_link_made_in_the_write_session_proves_nothing(
     assert "It MAY STILL BE HALTED" in _next_script()
 
 
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+@pytest.mark.parametrize("knob", ["", "keeps"])
+def test_a_reset_by_j_link_without_a_write_gives_the_core_back(
+        tmp_path: Path, script: str, args: list[str], build, knob: str) -> None:
+    """`keeps`: the core is still halted after that reset."""
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT=knob, WDT="ctrl",
+                                    SELF_RESET="Executing connect under reset")
+    assert rc == 14 and "NOTHING was written" in out and not halted, out
+    assert seen == ["READ", "HOLD", "READ", "SELF-RESET", "READ", *(["RELEASE"] if knob else [])], out
+    assert "changed MRAM" not in out and "HALTED" not in out and "the M55-HP runs" in out, out
+    assert _next_script() == ""
+
+
 @pytest.mark.parametrize("words", oc._RESETS)
 @pytest.mark.parametrize("at,code", [(0, 14), (7, 14), (9, 14), (11, 0)])
 @pytest.mark.parametrize("asked", [True, False])

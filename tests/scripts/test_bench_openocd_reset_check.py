@@ -571,6 +571,30 @@ def test_debug_off_tcl_fails_if_either_core_is_still_in_debug(tmp_path: Path, ta
     assert out[-2:] == ["SHUTDOWN error", "RC 1"]
 
 
+def _write_note(good: str = "") -> None:
+    """The note of a flash script that halted the other M55."""
+    subprocess.run(
+        ["bash", "-c", "unset LG_PLACE LG_COORDINATOR LG_SWD_PATH; source ./bench-env.sh >/dev/null 2>&1; "
+         f"_bench_other_core_note_write {good}"], cwd=BENCH, check=True, timeout=60)
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("good", ["", "good"])
+def test_debug_off_is_refused_while_the_other_core_may_be_halted(tmp_path: Path, good: str) -> None:
+    """alp-sdk#3331: it would let that core run on an MRAM that may be incomplete."""
+    _write_note(good)
+    res = _run_script(tmp_path, "pass", "--debug-off", _debug_off_lines())
+    assert res.returncode == 14 and "Nothing was loaded" in res.stderr, res.stderr
+    assert not (tmp_path / "argv.log").exists(), "OpenOCD was started"
+
+
+@_NEEDS_BASH
+def test_the_note_does_not_stop_a_run_without_debug_off(tmp_path: Path) -> None:
+    _write_note()
+    res = _run_script(tmp_path, "pass")
+    assert res.returncode == 0, res.stderr
+
+
 @_NEEDS_BASH
 def test_script_debug_off_runs_between_resume_and_shutdown(tmp_path: Path) -> None:
     res = _run_script(tmp_path, "pass", "--debug-off", _debug_off_lines())

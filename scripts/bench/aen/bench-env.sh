@@ -1583,7 +1583,9 @@ bench_wdt_check() {
 	AEN_WDT_LAST="$last"
 	AEN_SELF_RESET="${v[6]:-0}"
 	# After a reset nobody knows if the other core is still halted: the last step looks.
-	if [ "$AEN_OTHER_STATE" = writing ] && { [ "$state" = reset ] || [ "$AEN_SELF_RESET" = 1 ]; }; then
+	# `refused`: nothing was written, so the core is given back below as always.
+	if [ "$AEN_OTHER_STATE" = writing ] && [ "$state" != refused ] &&
+		{ [ "$state" = reset ] || [ "$AEN_SELF_RESET" = 1 ]; }; then
 		AEN_OTHER_STATE=reset
 	fi
 	case "$state" in

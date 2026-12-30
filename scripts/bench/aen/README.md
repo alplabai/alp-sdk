@@ -245,7 +245,11 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
   `~/.local/state/alp-sdk-bench/`. The next bench script at this probe says it, until a
   script sees the core start again. While it exists, `ram-run.sh` loads nothing (exit 14), and
   sessions that only read attach to the core that writes. `erase-storage.sh` refuses
-  (exit 14) if the note is about a flash that was not proven good.
+  (exit 14) if the note is about a flash that was not proven good, and
+  `openocd-ram-run.sh --debug-off` refuses with any note (exit 14).
+- **The note is only about a halted core.** A flash that ended with an error, but whose
+  other core started again, leaves no note. `erase-storage.sh` does not see such a flash:
+  if your last flash failed, repeat it before you erase.
 - `flash-probe.sh` and `flash-release.sh` of `examples/aen/aen-trace-runner/` do the same.
 - A program on the M55-HP stands still during the write, so its control loops stop too.
 - **Not covered:** Linux on the A32 can restart the chip as well. Shut it down first.
