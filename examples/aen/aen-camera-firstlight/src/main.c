@@ -25,8 +25,7 @@
  * three, and for what remains unverified on IMX296 (colour AWB/CCM,
  * fast-trigger mode).
  * The IMX219 (Raspberry Pi Camera Module 2) choice is BUILD-ONLY: it has
- * never run on hardware, and with the Zephyr v4.5.0 driver no frame is
- * expected -- see the IMX219 #elif below.
+ * never run on hardware -- see the IMX219 #elif below.
  * This app still prints enough detail on every path (including a failed
  * open() or a capture TIMEOUT) that a bench engineer can tell which stage
  * broke if the sensor isn't seated or the shield stack is wrong.
@@ -306,9 +305,9 @@ static bool trigger_capture_loop(alp_camera_t *cam)
  * RAW10, not RAW8: at the driver's 456 MHz link frequency on 2 lanes, RAW10 is 182.4 Mpixel/s,
  * under the 200 MHz CSI-2 pixel-clock maximum; RAW8 is 228 Mpixel/s and is refused (-ERANGE).
  *
- * Do not expect a frame yet: the Zephyr v4.5.0 driver REPORTS 456 MHz but its PLL settings work
- * out to 400 Mbit/s per lane, so the D-PHY is tuned for a rate the sensor does not send.
- * Upstream corrected it after v4.5.0; see docs/camera-shields.md's IMX219 section. */
+ * The Zephyr v4.5.0 driver REPORTS 456 MHz but sends 400 Mbit/s per lane, so it needs
+ * zephyr/patches.yml 0009 + 0010 (upstream's fixes) for the D-PHY rate to be right; see
+ * docs/camera-shields.md's IMX219 section. */
 #define CAM_FORMAT          ALP_PIXFMT_RAW10
 #define CAM_WIDTH           640
 #define CAM_HEIGHT          480

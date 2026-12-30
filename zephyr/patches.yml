@@ -1163,3 +1163,37 @@ patches:
       bintools has a flag for it. GCC builds are unchanged. A missing
       patch fails the build, so alp_patch_guard.cmake needs no entry
       (alp-sdk#3200). Upstream to Zephyr then drop.
+  - path: zephyr/0009-imx219-correct-output-pll.patch
+    sha256sum: 64c703cd56565499360d8681067016184f3cac1e367bcc62f55313275bff4005
+    module: zephyr
+    author: Sandeep Sheriker M
+    email: sandeep.sheriker@microchip.com
+    date: 2026-08-28
+    upstreamable: false
+    comments: |
+      alp-sdk#3245. Upstream commit f4cf2bb39c11 ("drivers: video: imx219:
+      correct the output PLL"), already merged upstream after v4.5.0.
+      v4.5.0 drivers/video/imx219.c reports a 456 MHz link frequency but
+      programs PLL_OP_MPY = 50, which from the 24 MHz oscillator and
+      PREPLLCK_OP_DIV = 3 is 400 Mbit/s per lane. The patch programs 114
+      (912 Mbit/s per lane). Silent when absent, so alp_patch_guard.cmake
+      checks it. Drop once the Zephyr pin contains the commit. Built only,
+      not tested with a camera.
+  - path: zephyr/0010-imx219-read-array-at-link-rate.patch
+    sha256sum: e656a50422582badfa4dfbccd21d8d998451f6f7b2d6f4e4a153678f0640db36
+    module: zephyr
+    author: Sandeep Sheriker M
+    email: sandeep.sheriker@microchip.com
+    date: 2026-08-31
+    upstreamable: false
+    comments: |
+      alp-sdk#3245, applies on top of 0009. Upstream commit 211938ceaa93
+      ("drivers: video: imx219: read the pixel array out at the link rate"),
+      already merged upstream after v4.5.0. With 0009 alone the video timing
+      PLL reads the array out slower than the link sends it, and upstream saw
+      no line at 1920 pixels per line. The patch sets VTPXCK_DIV = 5 and
+      PLL_VT_MPY = 57, picks the frame rate through the frame length, and
+      starts at 30 frames per second instead of 15. The last hunk is rebased
+      because v4.5.0 lacks upstream's reset-gpios support (07facef0a917).
+      Silent when absent, so alp_patch_guard.cmake checks it. Drop once the
+      Zephyr pin contains the commit. Built only, not tested with a camera.

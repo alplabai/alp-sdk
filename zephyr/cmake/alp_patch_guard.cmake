@@ -109,6 +109,15 @@ _alp_pg_check(zephyr/0006 zephyr "${ZEPHYR_BASE}"
   drivers/video/imx335.c IMX335_POWER_UP_TIMEOUT_MS
   CONFIG_VIDEO_IMX335)
 
+# IMX219: upstream v4.5.0 sends 400 Mbit/s per lane while reporting a 456 MHz
+# link frequency, and reads the pixel array out slower than the link sends it.
+_alp_pg_check(zephyr/0009 zephyr "${ZEPHYR_BASE}"
+  drivers/video/imx219.c "24 / 3 * 114 = 912"
+  CONFIG_VIDEO_IMX219)
+_alp_pg_check(zephyr/0010 zephyr "${ZEPHYR_BASE}"
+  drivers/video/imx219.c IMX219_PIXEL_RATE_HZ
+  CONFIG_VIDEO_IMX219)
+
 # ISP IMX335 AE envelope (hal_alif patch 0014 adds this header).
 _alp_pg_check(hal_alif/0014 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h IMX335_AE_
