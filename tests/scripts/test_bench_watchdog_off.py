@@ -443,7 +443,6 @@ def test_erase_read_back_attaches_to_the_core_that_wrote(tmp_path: Path) -> None
 @pytest.mark.parametrize("env,core", [
     ({"BOTH": "1", "NO_PIN": "1"}, "the M55-HP"),
     ({"LOST": "^AP|User specified|AP.*Core found"}, "a core that the J-Link output does not identify"),
-    ({"JLINK_DEVICE_FLASH": "SOME_M55"}, "the M55-HE"),
 ])
 def test_erase_names_another_core_and_is_not_proven(tmp_path: Path, env: dict[str, str], core: str) -> None:
     rc, out, _window = _erase(tmp_path, **env)

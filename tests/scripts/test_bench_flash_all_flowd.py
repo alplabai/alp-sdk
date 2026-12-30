@@ -80,7 +80,7 @@ _NEEDS_BASH = pytest.mark.skipif(
 
 
 def _has_timeout_binary() -> bool:
-    """`flash-all-flowd.sh` wraps each child in `timeout 120`. macOS ships no
+    """`flash-all-flowd.sh` wraps each child in `timeout 300`. macOS ships no
     `timeout(1)` by default, so say which host cannot run this rather than
     reporting a phantom batch-runner defect."""
     try:
@@ -352,6 +352,16 @@ def test_exit_14_stops_the_batch(tmp_path):
     assert "ABORTING BATCH" in proc.stdout, proc.stdout
     summary = proc.stdout.split("BATCH SUMMARY")[-1]
     assert "app-one : FLASH-WATCHDOG-NOT-OFF" in summary and "app-two" not in summary, summary
+
+
+@_NEEDS_BASH
+@_NEEDS_TIMEOUT
+def test_a_timeout_stops_the_batch(tmp_path):
+    """alp-sdk#3331: nobody knows what was written, and the other core may be halted."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [124, 0])
+    assert len(calls) == 1 and "flash app-one again" in proc.stdout, proc.stdout
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert "app-one : FLASH-TIMEOUT" in summary and "app-two" not in summary, summary
 
 
 @_NEEDS_BASH

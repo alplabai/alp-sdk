@@ -26,10 +26,17 @@
 # $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
 # halts it and switches its watchdog off before the write. Exit 14 if one of these
 # is not proven, or if the core was reset during the write.
-# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
-# still restart the chip during the write. If the halt works in the first session
-# and fails only in the second, J-Link V9.74 writes although the old program runs
-# (V10.16 stops); the script reports that afterwards with exit 14. When the write
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
+# program could restart the chip, and stops before the write (exit 14) if that is not
+# proven. It runs again after a good write. After a failed or unknown write it stays
+# halted: run the same command again, without a reset. A port that gives no answer is
+# only a warning. See "The other M55 core" in bench-env.sh.
+#
+# NOT covered: the A32 keeps running, and Linux on it can still restart the chip
+# during the write. If the halt of the M55-HE works in the first session and fails
+# only in the second, J-Link V9.74 writes although the old program runs (V10.16
+# stops); the script reports that afterwards with exit 14. When the write
 # session ends, the old program runs on (watchdog off) until the boot step.
 set -e
 
@@ -84,6 +91,7 @@ cat > "${TMPDIR:-/tmp}/firmware-update-log-dual-preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -223,6 +231,7 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
 	# alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
 	# -- the read-only DPIDR preflight above already opened one.
 	echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+	bench_other_core_lines
 	bench_wdt_halt_lines
 	echo "--- write session, only if the session above proves the halt (#3293) ---"
 	cat "$FLOWD_WRITE_JLINK"
@@ -246,6 +255,7 @@ write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
 	> "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
+	bench_other_core_nothing_written
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
 	echo "   Refusing before any race check, proof, or boot." >&2
 	exit 13
@@ -256,6 +266,7 @@ grep -iE "could not connect|fail|error|Verify|O\\.K\\.|Reset|Writing|Programming
 if grep -qiE "Could not connect to the target device|Cannot connect to the probe/programmer" \
 	"$FLOWD_WRITE_OUT"; then
 	echo "!! $JLINK_DEVICE_FLASH profile failed to connect" >&2
+	bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
 	exit 2
 fi
 bench_wdt_check flash-update-log-dual "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
@@ -317,6 +328,7 @@ fi
 if [ "$proof_failed" -eq 1 ]; then
 	exit 3
 fi
+bench_other_core_good || true
 
 # ONLY NOW reset into the image (#1526).  Separate CommanderScript so the boot
 # is genuinely downstream of the verify result -- inside one script JLinkExe
@@ -338,6 +350,7 @@ if grep -qiE "Could not connect to the target device|Cannot connect to the probe
 	echo "   board was not booted; alp_ulog_partition is untouched." >&2
 	exit 2
 fi
+bench_other_core_good booted || true
 
 echo "flash complete; capture labgrid console for HP owner + HE client output" >&2
 sleep 3

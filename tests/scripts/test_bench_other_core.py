@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: Apache-2.0
+"""alp-sdk#3331 -- every script in scripts/bench/aen/ that writes MRAM through J-Link
+holds the other M55 first, proves it, and ends in a state that it names.
+
+No probe is touched: `_aen_port_support.py` stands in for the debug port. It shows
+what the scripts do, not that the board does the same."""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.scripts import _aen_port_support as model
+from tests.scripts import test_bench_watchdog_off as wdt
+from tests.scripts import test_flowd_review_round3 as r3
+
+sys.path.insert(0, str(wdt.BENCH))
+import other_core as oc  # noqa: E402
+
+HP, HE = oc.PORTS["m55_hp"], oc.PORTS["m55_he"]
+#: With the reset in the write session; in a session of its own; without one.
+IN_WRITE, AFTER_WRITE = (r3.FJ, r3.HP, r3.MX), (r3.DUAL, r3.FW)
+HOLD = ["READ", "HOLD", "READ", "WRITE halted=True"]
+
+
+# --- the lines ---------------------------------------------------------------
+
+_OPEN = """si SWD|speed 1000|SWDSelect|SWDReadDP 0|ReadDP 1|WriteDP 0 0x0000001E|WriteDP 2 0x00000000
+WriteDP 1 0x50000000|Sleep 50|ReadDP 1"""
+_AIM = """WriteDP 2 0x00200D00|WriteDP 2 0x00200D00|WriteAP 0 0x03000002|WriteAP 0 0x03000002|ReadAP 0|ReadDP 3
+WriteAP 1 0xE000EDF0|ReadAP 3|ReadDP 3|WriteAP 1 0xE000EDF0|WriteAP 1 0xE000EDF0|ReadAP 1|ReadDP 3"""
+#: The lines of `tan flash` (tan-cli#1825) and of the board test. Another line needs
+#: another board test.
+LINES = {
+    "read": f"""{_OPEN}|WriteDP 2 0x00200DF0|ReadAP 3|ReadDP 3|ReadAP 2|ReadDP 3|WriteDP 2 0x00200D00
+ReadAP 0|ReadDP 3|WriteAP 0 0x03000002|ReadAP 0|ReadDP 3|WriteAP 1 0xE000ED00|ReadAP 1|ReadDP 3|ReadAP 3|ReadDP 3
+WriteAP 1 0xE001E014|ReadAP 3|ReadDP 3|WriteAP 1 0xE000EDF0|ReadAP 1|ReadDP 3|ReadAP 3|ReadDP 3|ReadDP 1|exit""",
+    "hold": f"""{_OPEN}|{_AIM}|WriteAP 3 0xA05F0003|ReadDP 3|ReadAP 3|ReadDP 3|Sleep 1000|ReadAP 3|ReadDP 3
+ReadDP 1|exit""",
+    "release": f"{_OPEN}|{_AIM}|WriteAP 3 0xA05F0000|ReadDP 3|ReadAP 3|ReadDP 3|ReadDP 1|exit",
+}
+
+
+@pytest.mark.parametrize("kind", LINES)
+def test_the_lines(kind: str) -> None:
+    assert oc.script(kind, HP).splitlines() == re.split(r"[|\n]", LINES[kind])
+    assert oc.script(kind, HE) == oc.script(kind, HP).replace("0x00200D", "0x00300D")
+    assert not re.search(r"connect|device|0x00040|RSetType", oc.script(kind, HP))
+
+
+@pytest.mark.parametrize("kind", ["hold", "release"])
+def test_the_key_reaches_no_other_register_when_a_line_has_no_effect(kind: str) -> None:
+    """J-Link goes on after a failed line."""
+    lines = oc.script(kind, HP).splitlines()
+    for lost in range(len(lines)):
+        for select, tar in ((0x00300D00, 0xE001E014), (0x00200D00, 0xE000ED04)):
+            port = model.Port()
+            port.select, port.tar = select, tar  # of the session before
+            port.session(lines[:lost] + lines[lost + 1:])
+            assert {at for at, _word in port.writes} <= {oc.DHCSR}, lines[lost]
+
+
+def test_the_cores_are_those_of_the_soc_metadata() -> None:
+    text = wdt.E8.read_text(encoding="utf-8")
+    json.loads(text)
+    for core in ("m55_hp", "m55_he"):
+        found = re.search(rf'"SRAM\d_{core.upper()}_DTCM": (\d+)', text)
+        assert found and int(found[1]) == oc.PORTS[core].dtcm_kb
+
+
+# --- the verdicts ------------------------------------------------------------
+
+def _run(port: model.Port, kind: str) -> str:
+    return port.session(["exec DisableAutoUpdateFW", *oc.script(kind, HP).splitlines()])
+
+
+def _port(*knobs: str) -> model.Port:
+    return model.Port(set(knobs))
+
+
+def test_read_hold_read_release() -> None:
+    port = _port()
+    assert oc.judge_look(HP, [(0, _run(port, "read"))]).state == "proven"
+    assert oc.judge_held(HP, _run(port, "read"), 0).state == "free"
+    hold = oc.judge_hold(HP, _run(port, "hold"), 0)
+    assert (hold.state, hold.before) == ("halt-taken", 0x01150000)
+    assert oc.judge_held(HP, _run(port, "read"), 0).state == "held"
+    assert oc.judge_release(HP, _run(port, "release"), 0).state == "free"
+    assert oc.judge_held(HP, _run(port, "read"), 0).state == "free"
+
+
+def test_no_verdict_is_good_when_any_line_or_answer_is_lost_or_wrong() -> None:
+    port = _port()
+    _run(port, "hold")
+    for kind, judge, good in (("read", oc.judge_held, "held"), ("hold", oc.judge_hold, "halt-taken")):
+        lines = _run(port, kind).splitlines()
+        first = lines.index("J-Link>SWDSelect")
+        assert judge(HP, "\n".join(lines), 0).state == good
+        for at in range(first, len(lines)):
+            text = "\n".join(lines[:at] + lines[at + 1:])
+            assert judge(HP, text, 0).state != good, lines[at]
+            if " register " in lines[at]:
+                for wrong in ("Reading failed.", re.sub(r"0x\w{8}", "0x12345678", lines[at])):
+                    text = "\n".join(lines[:at] + [wrong] + lines[at + 1:])
+                    before = lines[at - 1].endswith(("ReadDP 1", "SWDReadDP 0"))
+                    after_write = lines[at - 2].startswith("Writing AP register 3")
+                    if not after_write and (not before or wrong == "Reading failed."):
+                        assert judge(HP, text, 0).state != good, (lines[at - 1], wrong)
+
+
+def test_a_session_that_did_not_end_or_reset_the_board_proves_nothing() -> None:
+    port = _port()
+    _run(port, "hold")
+    text = _run(port, "read")
+    assert oc.judge_held(HP, text, 0).state == "held"
+    assert oc.judge_held(HP, text, 1).state == "not-proven"
+    assert oc.judge_held(HP, text + "Segmentation fault\n", 0).state == "not-proven"
+    assert oc.judge_held(HP, text + text, 0).state == "not-proven"
+    noisy = text.replace("J-Link>ReadDP 1\n", "J-Link>ReadDP 1\nExecuting connect under reset\n", 1)
+    assert "reset the board" in oc.judge_held(HP, noisy, 0).reason
+    unknown = re.sub(r"(?m)^(J-Link>.*)$", r"\1\nNote: a line of a later version, 0x12345678", text)
+    assert oc.judge_held(HP, unknown, 0).state == "held"
+
+
+def test_a_reset_after_the_hold_shows() -> None:
+    port = _port("keeps")
+    _run(port, "hold")
+    port.restart()
+    found = oc.judge_held(HP, _run(port, "read"), 0)
+    assert (found.state, found.reason) == ("not-proven", "the core was reset")
+
+
+@pytest.mark.parametrize("knob,state", [("off", "no-answer"), ("fail", "no-answer"),
+                                        ("size", "not-proven"), ("part", "not-proven")])
+def test_looks(knob: str, state: str) -> None:
+    port = _port(knob)
+    looks = [(0, _run(port, "read")) for _ in range(oc.LOOKS)]
+    assert [oc.judge_look(HP, looks[:n]).state for n in range(1, oc.LOOKS)] == ["again"] * (oc.LOOKS - 1)
+    assert oc.judge_look(HP, looks).state == state
+
+
+def test_looks_that_do_not_agree_prove_nothing() -> None:
+    off, fail = (0, _run(_port("off"), "read")), (0, _run(_port("fail"), "read"))
+    assert oc.judge_look(HP, [off, off, fail]).state == "not-proven"
+    assert oc.judge_look(HP, [off, (0, ""), off]).state == "not-proven"
+    assert oc.judge_look(HP, [off, off, (0, _run(_port(), "read"))]).state == "proven"
+
+
+# --- the scripts -------------------------------------------------------------
+
+def _writer(tmp_path: Path, script: str, args: list[str], build, **env: str) -> tuple[int, str, list[str], bool]:
+    """Exit code, output, what the M55-HP saw, and whether it is halted at the end."""
+    rc, out, _lines = wdt._flowd(tmp_path, script, args, build, **env)
+    log, state = tmp_path / "port.log", tmp_path / "port.json"
+    seen = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return rc, out, seen, state.exists() and json.loads(state.read_text(encoding="utf-8"))["halted"]
+
+
+def _refused(script: str) -> int:
+    return 5 if script == r3.MX else 14
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_a_good_write(tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, halted = _writer(tmp_path, script, args, build)
+    # 3/7: this stand-in has no beacon or console to read after a good flash.
+    assert rc != 14 and "is held for the write (DHCSR 0x01130003)" in out, out
+    if script == r3.ES:
+        assert seen == HOLD and halted, "its old program must not write its data back"
+        assert "stays halted, because this script sent no reset" in out and "CUT THE POWER" in out, out
+    else:
+        assert seen == [*HOLD, "RESET", "READ"] and not halted
+        assert "the M55-HP is not halted after the reset" in out, out
+    assert "STAYS HALTED" not in out, out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+@pytest.mark.parametrize("knob,seen", [
+    ("size", ["READ"] * 3), ("part", ["READ"] * 3),  # nothing is written to a core that is not proven
+    ("nohalt", ["READ", "HOLD", "READ"]), ("restart", ["READ", "HOLD", "READ", "READ"]),
+    ("letsgo", ["READ", "HOLD", "FREED", "READ", "READ"])])
+def test_no_write_without_a_proven_hold(
+        tmp_path: Path, script: str, args: list[str], build, knob: str, seen: list[str]) -> None:
+    rc, out, found, halted = _writer(tmp_path, script, args, build, PORT=knob)
+    assert rc == _refused(script) and found == seen, out
+    assert "STOPPED BEFORE THE WRITE -- NOTHING was written" in out and "the M55-HP, is halted" in out, out
+    assert not halted and "STAYS HALTED" not in out and "CUT THE POWER" not in out, out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+@pytest.mark.parametrize("knob", ["off", "fail"])
+def test_no_answer_is_a_warning(tmp_path: Path, script: str, args: list[str], build, knob: str) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, PORT=knob)
+    assert rc != 14 and seen[:4] == ["READ", "READ", "READ", "WRITE halted=False"] and "HOLD" not in seen, out
+    assert "gives no answer, so it is NOT held" in out and "does not prove that it is off" in out, out
+
+
+@r3._NEEDS_BASH
+def test_one_silent_look_is_not_enough(tmp_path: Path) -> None:
+    _rc, out, seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], PORT="flaky")
+    assert seen[:5] == ["READ", *HOLD] and "NOT held" not in out, out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_released_when_nothing_was_written(tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, WDT="ctrl")
+    assert rc == 14 and seen == ["READ", "HOLD", "READ", "READ", "RELEASE"], out
+    assert not halted and "the M55-HP runs again" in out, out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+@pytest.mark.parametrize("env", [{"FAIL_LOAD": "1"}, {"WDT": "reset"}, {"LOST": "Verify successful"}])
+def test_stays_halted_after_a_failed_or_unknown_write(
+        tmp_path: Path, script: str, args: list[str], build, env: dict[str, str]) -> None:
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, **env)
+    if "RESET" in seen:  # all output of the gates is lost, but J-Link went on to the reset
+        assert "LOST" in env and script in IN_WRITE and rc == 14, out
+        return
+    assert rc in (3, 14) and seen == HOLD and halted, "no RELEASE, and no session lets it go"
+    end = out[out.index("THE M55-HP STAYS HALTED"):]
+    assert "NEXT:" in end and "run this command again" in end, out
+    assert "do not reset it" in end or script == r3.ES, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("script,args,build", [wdt.FLOWD[3], wdt.FLOWD[4]], ids=AFTER_WRITE)
+def test_the_read_back_before_the_reset_does_not_free_it(tmp_path: Path, script: str, args: list[str], build) -> None:
+    ctx_env = {"OLD": "1"}  # the old program spoils the data: the read-back is bad
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, **ctx_env)
+    assert "FREED" not in seen, out
+    assert halted or "RESET" in seen, (rc, out)
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("script,args,build", wdt.FLOWD[:5], ids=[row[0] for row in wdt.FLOWD[:5]])
+def test_released_when_the_reset_pin_does_not_free_it(tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, halted = _writer(tmp_path, script, args, build, PORT="keeps")
+    assert rc != 14 and not halted, out
+    if script in IN_WRITE:  # the end of their read-back, after the reset, lets it run on
+        assert seen == [*HOLD, "RESET", "FREED", "READ"], out
+    else:
+        assert seen == [*HOLD, "RESET", "READ", "READ", "RELEASE"] and "the M55-HP runs again" in out, out
+
+
+@r3._NEEDS_BASH
+def test_a_core_that_was_halted_before_stays_so_if_nothing_was_written(tmp_path: Path) -> None:
+    rc, out, seen, halted = _writer(tmp_path, *wdt.FLOWD[0], PORT="halted", WDT="ctrl")
+    assert rc == 14 and halted and seen == ["READ", "HOLD", "READ"], out
+    assert "was halted before this run, so it stays halted" in out, out
+
+
+@r3._NEEDS_BASH
+def test_the_same_command_again_after_a_failed_write(tmp_path: Path) -> None:
+    """The sessions before the hold must not let the core run on."""
+    rc, out, seen, halted = _writer(tmp_path, *wdt.FLOWD[0], PORT="halted")
+    assert rc != 14 and seen == [*HOLD, "RESET", "READ"] and not halted, out
+
+
+@r3._NEEDS_BASH
+def test_a_release_that_is_not_proven_is_said_loudly(tmp_path: Path) -> None:
+    rc, out, seen, halted = _writer(tmp_path, *wdt.FLOWD[0], PORT="stuck", WDT="ctrl")
+    assert rc == 14 and seen[-1] == "RELEASE" and halted, out
+    assert "MAY STILL BE HALTED" in out and "power-cycle the board" in out[out.index("MAY STILL"):], out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("signal", ["TERM", "INT", "HUP"])
+def test_a_stopped_script_still_says_it(signal: str) -> None:
+    res = wdt._bash(f"trap 'bench_other_core_end || true' EXIT; AEN_OTHER_STATE=writing; kill -{signal} $$; sleep 5")
+    assert res.returncode != 0 and "THE M55-HP STAYS HALTED" in res.stderr, res.stderr
+
+
+@r3._NEEDS_BASH
+def test_a_device_that_is_no_m55_of_the_e8(tmp_path: Path) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], JLINK_DEVICE_FLASH="SOME_M55")
+    assert rc == 14 and seen == [] and "does not name an M55 of the Ensemble E8" in out, out
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_a_dry_run_shows_the_lines_and_sends_none(tmp_path: Path, script: str, args: list[str], build) -> None:
+    _rc, out, seen, _halted = _writer(tmp_path, script, args, build, FLOWD_DRY_RUN="1")
+    assert seen == [] and all(oc.script(kind, HP) in out for kind in oc.STEPS), out
+
+
+@r3._NEEDS_BASH
+def test_every_session_before_the_hold_names_the_core_that_writes() -> None:
+    """The generic device attaches to the M55-HP if both cores are on."""
+    want = ["exec CORESIGHT_AddAP = Index=0 Type=AHB-AP Addr=0x00300000", "exec CORESIGHT_SetIndexAHBAPToUse = 0"]
+    assert wdt._bash("bench_write_core_pin_lines").stdout.splitlines() == want
+    for script, _args, _build in wdt.FLOWD:
+        code = wdt._code(wdt.BENCH / script).split("bench_wdt_halt_check ")[0]
+        generic = re.findall(r"device \$JLINK_DEVICE_READ\n(?:(?!EOF).*\n)*?connect\n", code)
+        assert generic and all("$(bench_write_core_pin_lines)\n" in session for session in generic), script
+
+
+def test_every_writer_ends_the_hold() -> None:
+    """The hold itself is in bench_wdt_halt_check, which test_bench_watchdog_off.py demands."""
+    env = (wdt.BENCH / "bench-env.sh").read_text(encoding="utf-8")
+    check = env[env.index("\nbench_wdt_halt_check() {"):].split("\n}\n")[0]
+    assert check.index("_bench_other_core_hold ") < check.index("bench_jlink_run") < check.index("_still_held")
+    for script, _args, _build in wdt.FLOWD:
+        code = wdt._code(wdt.BENCH / script)
+        assert code.count("bench_other_core_good || true\n") == 1, script
+        assert ("bench_other_core_good booted || true\n" in code) == (script in AFTER_WRITE), script
+        assert code.count("bench_other_core_nothing_written") >= 2, script
+        traps = re.findall(r"^trap (\S+) EXIT", code, re.M)
+        assert all("bench_other_core_end" in code[code.index(f"{name}() {{"):] for name in traps), script

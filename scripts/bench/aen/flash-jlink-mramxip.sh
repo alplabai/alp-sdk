@@ -45,10 +45,17 @@
 # WATCHDOG (alp-sdk#3293): a read-only session proves that the M55-HE halts (exit 5
 # if not); then the write session halts it and switches its watchdog off before the
 # write. Exit 14 if that is not proven, or if the core was reset during the write.
-# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
-# still restart the chip during the write. If the halt works in the first session
-# and fails only in the second, J-Link V9.74 writes although the old program runs
-# (V10.16 stops); the script reports that afterwards with exit 5 or 14.
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
+# program could restart the chip, and stops before the write (exit 5) if that is not
+# proven. It runs again after a good write. After a failed or unknown write it stays
+# halted: run the same command again, without a reset. A port that gives no answer is
+# only a warning. See "The other M55 core" in bench-env.sh.
+#
+# NOT covered: the A32 keeps running, and Linux on it can still restart the chip
+# during the write. If the halt of the M55-HE works in the first session and fails
+# only in the second, J-Link V9.74 writes although the old program runs (V10.16
+# stops); the script reports that afterwards with exit 5 or 14.
 #
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
@@ -214,6 +221,7 @@ cat > "${TMPDIR:-/tmp}/flowd-mramxip-preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -407,6 +415,7 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
   # alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
   # -- the read-only DPIDR preflight above already opened one.
   echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+  bench_other_core_lines
   bench_wdt_halt_lines
   echo "--- write session, only if the session above proves the halt (#3293) ---"
   cat "$FLOWD_WRITE_JLINK"
@@ -434,6 +443,7 @@ bench_wdt_halt_check flash-jlink-mramxip "$FLOWD_SCRATCH" || halt_rc=$?
 write_rc=0
 bench_jlink_run -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
+  bench_other_core_nothing_written
   echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
   echo "   Refusing before any halt/loadbin check, race check, proof, or boot." >&2
   exit 13
@@ -441,7 +451,9 @@ fi
 grep -iE "could not connect|fail|error|Verify|O\.K\.|Writing|Programming|Reset|Cortex|Found|= " "$FLOWD_WRITE_OUT" | head -40
 echo "----- (full log: $FLOWD_WRITE_OUT) -----"
 if grep -qi "Could not connect to the target device" "$FLOWD_WRITE_OUT"; then
-  echo "!! $DEV profile FAILED to connect -- flow D not unlocked on this probe."; exit 2
+  echo "!! $DEV profile FAILED to connect -- flow D not unlocked on this probe."
+  bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
+  exit 2
 fi
 
 # #1902 -- CONFIRM THE HALT, SCOPED TO BEFORE PROGRAMMING.
@@ -479,6 +491,7 @@ if ! grep -qE "^PC = [0-9A-F]{8}, CycleCnt = " "$FLOWD_WRITE_PREPROG"; then
   fi
   echo "   No loadbin was sent.  NOTHING was written -- slot0 still holds its previous"
   echo "   contents.  This is NOT MRAM corruption."
+  bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
   exit 5
 fi
 echo "halt: core halted before programming ($(grep -oE '^PC = [0-9A-F]{8}' "$FLOWD_WRITE_PREPROG" | head -1))"
@@ -566,6 +579,7 @@ fi
 if [ "$proof_failed" -eq 1 ]; then
   exit 3
 fi
+bench_other_core_good || true
 
 # 4. SES has re-booted the app; attach read-only (generic device) + dump RAM console.
 sleep 3

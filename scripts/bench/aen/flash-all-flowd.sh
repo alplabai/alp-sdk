@@ -122,8 +122,12 @@ for a in "${APPS[@]}"; do
   # the very diagnostic that was just captured into $flog (the echo below
   # would never run) and never reaching the "BATCH SUMMARY" cat at the
   # bottom. Reset frc every iteration.
+  #
+  # 300 s, not 120: holding the other core (alp-sdk#3331) adds four J-Link sessions,
+  # and up to four more if its port does not answer clearly. Too short a time here
+  # would stop J-Link in the middle of the write.
   frc=0
-  flog=$(timeout 120 bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" 2>&1) || frc=$?
+  flog=$(timeout 300 bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" 2>&1) || frc=$?
   echo "$flog" | grep -iE "package:|Connecting to J-Link|Verify|FAILED|Could not connect|Programming flash|PASS 0x|FAIL 0x|RACE DETECTED|DRY RUN" | head -6
   # The grep|head -6 above is a summary, and on a failure it is the WRONG six
   # lines: flash-jlink.sh displays up to 30 transcript lines of its own before
@@ -159,7 +163,7 @@ for a in "${APPS[@]}"; do
   14)
     # The next app goes to the same board, and its write would meet the same
     # core or a half-written MRAM (alp-sdk#3293). Break, like exit 8 and 10.
-    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (halt or watchdog of the old program not proven, or a reset during the write -- alp-sdk#3293; see the tail above)"
+    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (halt or watchdog of the old program, or the halt of the other core, not proven, or a reset during the write -- alp-sdk#3293, #3331; see the tail above)"
     echo "$a : FLASH-WATCHDOG-NOT-OFF (see the log)" >>"$SUM"
     echo "!! ABORTING BATCH: no further write to this board. Do what the message above says first."
     break
@@ -202,6 +206,13 @@ for a in "${APPS[@]}"; do
     echo "   This is a run-level setting, so every remaining app would refuse identically."
     echo "   Either export SE_UART for a slot that has one wired, or re-run this script"
     echo "   with --atoc-unqueryable to acknowledge this slot has no SE-UART."
+    break
+    ;;
+  124)
+    # Stopped by `timeout`, maybe in the middle of the write (alp-sdk#3331).
+    echo ">> $a : FLASH-TIMEOUT (what was written is not known; see the tail above)"
+    echo "$a : FLASH-TIMEOUT (see the log)" >>"$SUM"
+    echo "!! ABORTING BATCH: keep the board switched on, do not reset it, and flash $a again."
     break
     ;;
   *)

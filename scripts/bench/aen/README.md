@@ -154,6 +154,7 @@ operator holds refuses exactly like a lapsed one.
 | `aen-flowc-itcm.conf` | **C** | Flow-C-ONLY Kconfig HALF of the ITCM retarget: `CONFIG_USE_DT_CODE_PARTITION=n` + `CONFIG_FLASH_LOAD_OFFSET=0x0`, forcing the link base back to ITCM `0x0` for a RAM-run. Layer on top of `aen-bench-shared.conf` via `-DEXTRA_CONF_FILE=...`; never use on a Flow A/D (production MRAM) build — it silently relocates a slot0-by-design app to `0x0`. **Needs the overlay half below too** — the conf fragment alone still links into MRAM. |
 | `aen-flowc-itcm.overlay` | **C** | Flow-C-ONLY devicetree HALF of the ITCM retarget: `zephyr,flash = &itcm;` (path-ref form, not `<&itcm>`) + `/delete-property/ zephyr,code-partition;`. Apply via `-DEXTRA_DTC_OVERLAY_FILE=...`, layered alongside `aen-flowc-itcm.conf`. Never use on a Flow A/D build. |
 | `flowd_sector_pad.py plan\|build\|proof` | — | **Pure, host-side (#2233)** — no probe access from this file. `plan --write <blob>:<hex-addr> [--write ...]` prints the sector base(s) (e.g. `0x802E4000`) that must be pre-read before a write can be padded, refusing (exit 1, `REFUSE: ...` on stderr) a blob outside the `0x80000000`-`0x8057FFFF` MRAM window or two blobs overlapping with different bytes. `build --sector-dir <dir> --out-dir <dir> --write ...` overlays the blob(s) on `<sector-dir>`'s pre-read `<ADDR>.bin` sector images (one per merged, sector-aligned range — two writes sharing a sector merge into ONE padded image) and writes `<out-dir>/manifest.json` (`address`/`size`/`image`/`sha256`/`sectors`/`writes` per range) plus one `<out-dir>/<ADDR>.bin` per range. `proof --manifest <manifest.json> --read-dir <dir>` `cmp`s each range's padded image against a FRESH post-write read from `<read-dir>` and prints `PASS`/`FAIL 0x<addr>: ...` per range (exit 1 if any FAIL). `--sector-size`/`--window-lo`/`--window-hi` override the 16 KiB/`0x80000000`/`0x8057FFFF` defaults, and `--sector-size 0`/a non-power-of-two are refused, not a traceback. `plan`/`build` also compute a GUARD sector immediately before/after each padded range (where still inside the window) — pre-read and proved alongside the range itself, so collateral damage just outside the write is visible too, not just damage inside it. `proof` re-checks each padded image's own sha256/size against the manifest before comparing (a corrupted/hand-edited image between `build` and `proof` must not silently become the new "expected"), and refuses an empty manifest outright. Driven by `bench-env.sh`'s `bench_flowd_*` shell functions (see below), never invoked stand-alone by a Flow D writer. |
+| `other_core.py lines\|judge` | — | **Pure, host-side (#3331)** — no probe access. Prints the J-Link lines that look at, halt and release the M55 that a write does not halt, and judges J-Link's answers. Used by `bench-env.sh`; its top lists what is not measured on a board yet. |
 | `atoc_trailer.py resolve` | — | **Pure, host-side (#2233 review blocker 2)** — no probe access. Parses the 16-byte trailer SETOOLS leaves at the top of the `atoc` region (bench-measured on ONE real E1M-AEN803 board, serial 2026W36-0001, 2026-09-19 — NOT a documented SETOOLS spec) to resolve where the RESIDENT ATOC package actually starts. `resolve --sector-file <pre-read sector> --sector-base <hex> --window-lo <hex> --window-end <hex>` prints `NO_ATOC` for a blank (all-`0x00`/all-`0xFF`) trailer, or `PACKAGE_START=0x...`/`PACKAGE_SIZE=0x...`/`HEADER_ADDRESS=0x...` on success; refuses (exit 1, `REFUSE: ...`) if the header signature (`OEMTOC01`) is missing, `package_start + package_size != window_end`, or `package_start` is below `window_lo` — an inconsistent trailer is never guessed past. Used by `erase-storage.sh` before any write. |
 
 ## Environment variables
@@ -206,9 +207,32 @@ The four bench flows are defined and compared in
 before the first write; **exit 14** means it is not proven, or that the core was reset during
 the write, and the message says whether anything was written. The MRAM writers prove the halt
 in a session of its own first, and `flash-all-flowd.sh` ends the batch at exit 14. Not
-covered: the watchdogs of the cores that keep running (the other M55, the A32), and Flow A,
-which writes over the SE-UART and halts no core. **After `erase-storage.sh`, cut the power
+covered: the watchdogs of the A32, and Flow A, which writes over the SE-UART and halts no
+core. **After `erase-storage.sh`, cut the power
 before anything else:** the old program still has its old storage data in RAM.
+
+**The other M55 core (#3331).** A program on the core that the write does not halt can
+restart the whole chip in the middle of it: with `sys_reboot()`, or at a missed watchdog
+deadline. So the Flow D writers and `erase-storage.sh` also halt that core (the M55-HP,
+unless `JLINK_DEVICE_FLASH` names it) through its own debug port, prove it, and only then
+write. The lines and the checks are in `other_core.py`, the steps in `bench-env.sh`.
+
+- **Not proven: nothing is written**, exit 14 (exit 5 in `flash-jlink-mramxip.sh`).
+- **No answer from its debug port** (three looks agree) is only a warning. A core that no
+  program uses may look like this, but so may one that sleeps and wakes up later.
+- **After a good write** it runs again. `erase-storage.sh` leaves it halted until you cut
+  the power.
+- **After a failed or unknown write it stays halted**, and the script says so. Keep the
+  board switched on, do not reset it, and run the same command again.
+- A program on the M55-HP stands still during the write, so its control loops stop too.
+- **Not covered:** Linux on the A32 can restart the chip as well. Shut it down first.
+- `ram-run.sh` and `openocd-ram-run.sh` do not hold the other core: they write no MRAM.
+
+**Board test still open:** the look at the M55-HP is measured (E1M-AEN803, J-Link V10.16),
+without its last check of the address. The halt, the release, J-Link V9.74 and the hold
+during a whole write are not. The top of `other_core.py` lists them. Which other ways to
+write the MRAM have no such protection is in
+[`docs/debugging-aen.md`](../../../docs/debugging-aen.md), section 3.
 
 ## `west flash` (the `alif_flash` runner) = Flow A, productised
 

@@ -188,10 +188,12 @@ bench_jlink_run() {
     BENCH_JLINK_RUN_DRY_RUN=1 _real_bench_jlink_run "$@" >/dev/null
   _r=$?
   if [ "$_r" -ne 0 ]; then echo "REAL bench_jlink_run REFUSED rc=$_r" >>"$TRAP_LOG"; return "$_r"; fi
-  python3 "$TRAP_STUB" "$@"
+  python3 "$PORT_STUB" "$TRAP_STUB" "$@"
 }
 bench_tool_prefix() { echo /nonexistent/x; }
 bench_require_setools() { return 0; }
+# The waits for a board; a stand-in needs none.
+sleep() { :; }
 ''')
 
 FJ = "flash-jlink.sh"
@@ -241,6 +243,7 @@ def _setup(tmp_path: Path) -> dict:
         env.pop(v, None)
     env.update(
         TRAP_MRAM=str(mram), TRAP_LOG=str(tmp_path / "sessions.log"), TRAP_STUB=str(stub), TRAP_EXE=str(stub),
+        PORT_STUB=str(Path(__file__).with_name("_aen_port_support.py")),
         TRAP_SYSFS=str(tmp_path / "sys"), TRAP_DEV=str(tmp_path / "dev"), TMPDIR=str(tmp_path),
         SETOOLS_DIR=str(st), ALP_SDK_DIR=str(REPO), BENCH_ROOT=str(tmp_path),
         ALP_CONFIRM_DESTRUCTIVE_FLASH="yes",
