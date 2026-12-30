@@ -8,8 +8,9 @@ The program in `tests/zephyr/aen_i2c_spi_safety` checks two fixes on a real E1M-
 
 The host tests are `tests/unit/i2c_zero_length` and `tests/unit/spi_dw_alif_lock`.
 
-**State: the image without the fixes ran once on an E1M-AEN803 (2026-12-30).** The four I2C cases failed as
-expected, and the SPI case crashed the program. The image with the fixes has not run on a board yet.
+**State: both images ran on an E1M-AEN803 (2026-12-30).** Without the fixes, in one run, the four I2C cases
+failed as expected, and the SPI case crashed the program. With the fixes, all five cases passed in three of
+three runs. In each of them, 500 short SPI transfers began during a long one.
 
 Target: E1M-AEN803 of revision r2 on an E1M-EVK, M55-HE. The program runs from RAM (code in ITCM,
 data in DTCM). It has no flash driver and no watchdog, and it does not write MRAM or SRAM0.
@@ -52,7 +53,7 @@ A power cycle after the run puts all of them back.
 
 ## Cases
 
-| Case | Expected with the fixes (not measured yet) | Without them (seen in one run) |
+| Case | With the fixes (seen in three runs) | Without them (seen in one run) |
 |---|---|---|
 | I2C read with length 0 | `ALP_ERR_NOSUPPORT` in less than 50 us, guard bytes stay 0xA5 | `ALP_OK`, the middle guard byte is overwritten |
 | I2C write with length 0 | `ALP_ERR_NOSUPPORT`, the pointer has not moved | `ALP_OK`, the read returns the temperature |

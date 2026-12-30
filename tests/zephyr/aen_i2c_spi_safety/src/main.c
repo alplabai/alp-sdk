@@ -8,9 +8,10 @@
  *   - two threads can use one SPI controller at the same time.
  *
  * I2C: the TMP112 on BRD_I2C (SoC I2C0), at the address in the devicetree of
- * the board (0x40 on an E1M-AEN803).  No register of it is written.  Its pointer byte tells if a stray byte arrived: after the pointer
- * was set to the configuration, a plain read returns the configuration.  A
- * stray 0x00 sets the pointer to the temperature.
+ * the board (0x40 on an E1M-AEN803).  No register of it is written.  Its
+ * pointer byte tells if a stray byte arrived: after the pointer was set to the
+ * configuration, a plain read returns the configuration.  A stray 0x00 sets the
+ * pointer to the temperature.
  *
  * SPI: SPI0 in internal loopback, without pads.
  *
