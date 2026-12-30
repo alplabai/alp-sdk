@@ -552,7 +552,8 @@ exit
 > The raw session also does not stop the watchdog of the program that is on the board, which
 > can restart the chip in the middle of the write. The scripts in `scripts/bench/aen/` halt
 > the core, switch its watchdog off and check that before they write (alp-sdk#3293; exit 14
-> if it is not proven).
+> if it is not proven). They also hold the other M55 core, whose program can restart the
+> chip too (alp-sdk#3331); the raw session does not.
 
 Invoke: `JLinkExe -CommanderScript <script>` (Linux) / `JLink.exe -CommandFile <script>`
 (Windows). On success J-Link prints `Program & Verify` + `Verify successful.` for both blobs and
