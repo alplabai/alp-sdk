@@ -21,7 +21,7 @@ State and log are in $TMPDIR: port.json, port.log. Knobs, in $PORT, several with
   noreset    the reset pin has no effect  runs     the pin frees the core without a reset
   lose       the first READ after the reset loses DHCSR, and clears its bit 25
   gone       no answer after the reset
-  slow-write, slow-release                that session takes 2 s and shows its start with
+  slow-write, slow-release, slow-first (any session with `connect`)       that session takes 2 s and shows its start with
              the file `slow` in $TMPDIR. A signal can end it, as it ends J-Link"""
 from __future__ import annotations
 
@@ -177,6 +177,9 @@ def main(stub: str, argv: list[str]) -> int:
     else:
         if "slow-write" in knobs and any(line.startswith("loadbin ") for line in lines):
             _slow(folder)
+        if "slow-first" in knobs and not (folder / "slow").exists():
+            _slow(folder)
+            said.append("END")
         run = subprocess.run([sys.executable, stub, *argv], capture_output=True, text=True, encoding="utf-8")
         sys.stdout.write(run.stdout)
         sys.stderr.write(run.stderr)

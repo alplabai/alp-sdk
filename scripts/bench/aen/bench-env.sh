@@ -1511,7 +1511,8 @@ bench_wdt_check() {
 	local tag="$1" cmdfile="$2" out="$3" line
 	local -a v=()
 	# Prints: state, DHCSR word after the gates, last command, its error text,
-	# does the command file read LOAD VALUE CTRL after the load, their values.
+	# does the command file read LOAD VALUE CTRL after the load, their values, did
+	# J-Link reset the board on its own.
 	# No `mapfile`: the bash 3.2 of macOS does not have it.
 	# J-Link can reset the board on its own at `connect`. Then the other core may run
 	# again, whatever the last look at it said (alp-sdk#3331).
@@ -1531,11 +1532,15 @@ bench_wdt_check() {
 	/J-Link>/ {
 		cmd = $0; sub(/^.*J-Link>[ \t]*/, "", cmd)
 		if (cmd ~ /^loadbin/) loaded = 1
+		if (cmd ~ /^RSetType/) asked = 1
 		last = cmd; why = ""
 		next
 	}
 	/Downloading file|.loadbin.:/ { loaded = 1 }
-	!loaded { for (i = 1; i <= words; i++) if (own[i] != "" && index(tolower($0), own[i])) self = $0 }
+	# Up to the reset that this script asked for, also during the write.
+	!asked && self == "" {
+		for (i = 1; i <= words; i++) if (own[i] != "" && index(tolower($0), own[i])) { self = $0; when = loaded ? "during" : "before" }
+	}
 	/Script processing completed/ { ended = 1 }
 	tolower($0) ~ /error|fail|could not|cannot/ { why = $0; if (!loaded) bad[last] = 1 }
 	loaded && last == "mem32 0x" base ", 0x3" && index($0, base " = ") { regs = $2 == "=" ? $3 " " $4 " " $5 : "?" }
@@ -1544,11 +1549,11 @@ bench_wdt_check() {
 	/E000EDF0 = / && good[gate[1]] && good[gate[2]] { word = $0; sub(/^.*E000EDF0 = /, "", word); word = substr(word, 1, 8) }
 	END {
 		if (!words) { why = "the list of J-Link'"'"'s own resets could not be read"; print "unproven" }
-		else if (self != "" && loaded) { why = "J-Link reset the board on its own before the write: " self; print "unproven" }
+		else if (self != "" && loaded) { why = "J-Link reset the board on its own " when " the write: " self; print "unproven" }
 		else if (n == 2 && good[gate[1]] && good[gate[2]] && !bad[gate[1]] && !bad[gate[2]]) print "good"
 		else if (!loaded && ended && (last in before) && why != "") print "refused"
 		else print "unproven"
-		print word; print last; print why; print reads + 0; print regs
+		print word; print last; print why; print reads + 0; print regs; print (self != "") + 0
 	}' "$cmdfile" "$out")
 	local state="${v[0]:-unproven}" word="${v[1]:-}" last="${v[2]:-}" why="${v[3]:-}"
 	local marker="${AEN_WDT_MARKER#0x}" regs="${v[5]:-}"
@@ -1576,9 +1581,9 @@ bench_wdt_check() {
 	# shellcheck disable=SC2034 # read by erase-storage.sh
 	AEN_WDT_STATE="$state"
 	AEN_WDT_LAST="$last"
+	AEN_SELF_RESET="${v[6]:-0}"
 	# After a reset nobody knows if the other core is still halted: the last step looks.
-	if [ "$AEN_OTHER_STATE" = writing ] &&
-		{ [ "$state" = reset ] || [[ "$why" == "J-Link reset the board on its own"* ]]; }; then
+	if [ "$AEN_OTHER_STATE" = writing ] && { [ "$state" = reset ] || [ "$AEN_SELF_RESET" = 1 ]; }; then
 		AEN_OTHER_STATE=reset
 	fi
 	case "$state" in
@@ -1693,6 +1698,9 @@ AEN_OTHER_RESET=unknown
 # 1: the look after the reset has been made; its answer is in AEN_OTHER_SAYS, _DHCSR
 # and _RESET.
 AEN_OTHER_LOOKED=0
+# 1: J-Link itself reset the board in the write session. Bit 25 then does not say that
+# the core started after the write.
+AEN_SELF_RESET=0
 
 # _bench_other_core_note -- the file that says that the core may be halted. One for
 # each probe, by its USB port; not in $TMPDIR, which can change.
@@ -1705,6 +1713,8 @@ _bench_other_core_note() {
 _bench_other_core_note_write() {
 	local note
 	note="$(_bench_other_core_note)"
+	# An erase does not repair the flash that such a note is about.
+	[ "$AEN_OTHER_TAG" != erase-storage ] || ! _bench_other_core_flash_unknown || return 0
 	{ mkdir -p "${note%/*}" && printf '%s\n' "$$" "${0##*/}" "$(_bench_other_core_name)" \
 		"$(date '+%Y-%m-%d %H:%M')" "${1:-unknown}" >"$note"; } 2>/dev/null ||
 		echo "?? $AEN_OTHER_TAG: cannot write $note, so after a kill -9 no script can say that the $(_bench_other_core_name) may be halted." >&2
@@ -1725,12 +1735,43 @@ bench_other_core_say_note() {
 	echo "   and no script has seen it start again since. It MAY STILL BE HALTED." >&2
 	if [ "$write" = good ]; then
 		echo "   That flash was good, so a power cycle ends this." >&2
+	elif [ "$script" = erase-storage.sh ]; then
+		echo "   Cut the power of the module, then run that erase again." >&2
 	else
 		echo "   That flash may be incomplete: keep the board switched on, do not reset it, and" >&2
 		echo "   run the flash again." >&2
 	fi
 	echo "   If the board was off since then, delete this note:" >&2
 	echo "   $note" >&2
+}
+
+# _bench_other_core_flash_unknown -- 0: there is a note of a flash that was not proven
+# good. Not a note of erase-storage.sh itself: that says to run the erase again.
+_bench_other_core_flash_unknown() {
+	local note pid="" script="" core="" when="" write=""
+	note="$(_bench_other_core_note)"
+	[ -s "$note" ] || return 1
+	{ read -r pid; read -r script; read -r core; read -r when; read -r write; } <"$note" || true
+	[ "$write" != good ] && [ "$script" != erase-storage.sh ]
+}
+
+# bench_other_core_refuse_note <tag> any|unknown <what> -- not 0 while a note says that
+# the core may be halted (`unknown`: only after a flash that is not proven good).
+bench_other_core_refuse_note() {
+	local note
+	note="$(_bench_other_core_note)"
+	[ -s "$note" ] || return 0
+	[ "$2" = any ] || _bench_other_core_flash_unknown || return 0
+	echo "!! $1: STOPPED. $3" >&2
+	echo "   A note says that a flash script halted the other M55 of this board:" >&2
+	if _bench_other_core_flash_unknown; then
+		echo "   that flash may be incomplete. NEXT: keep the board switched on, do not reset it," >&2
+		echo "   and run that flash again. If the board was off since then, delete this note:" >&2
+	else
+		echo "   NEXT: power-cycle the board, then delete this note:" >&2
+	fi
+	echo "   $note" >&2
+	return "$AEN_WDT_EXIT"
 }
 
 # bench_read_connect_lines -- `connect` for a session that only reads with the generic
@@ -1898,6 +1939,7 @@ _bench_other_core_hold() {
 	AEN_OTHER_DIR="$2"
 	AEN_OTHER_KEPT=0
 	AEN_OTHER_LOOKED=0
+	AEN_SELF_RESET=0
 	if [ -z "$(_bench_other_core_id)" ]; then
 		echo "!! $1: STOPPED BEFORE THE WRITE -- NOTHING was written. $JLINK_DEVICE_FLASH" >&2
 		echo "   does not name an M55 of the Ensemble E8, so this script cannot tell which" >&2
@@ -1989,6 +2031,7 @@ _bench_other_core_look_after_reset() {
 	sleep 3 # until the ports answer again, as in bench_flowd_proof
 	_bench_other_core_look
 	[ "$seen" != yes ] || AEN_OTHER_RESET=yes
+	[ "$AEN_SELF_RESET" = 0 ] || AEN_OTHER_RESET=unknown
 	AEN_OTHER_LOOKED=1
 }
 
@@ -2151,8 +2194,10 @@ bench_flowd_proof_failed() {
 		echo "   Do not treat this board as flashed."
 		return 0
 	fi
-	echo "!! COULD NOT READ BACK $1. So it is not known what the MRAM holds now. The write"
-	echo "   session itself reported no error."
+	echo "!! COULD NOT READ BACK $1. So it is not known what the MRAM holds now."
+	# bench_wdt_session_whole says the rest, with the advice for an incomplete write.
+	[ "${AEN_WDT_LAST:-}" = exit ] || return 0
+	echo "   The write session itself reported no error."
 	# For the later messages too. erase-storage.sh has an advice of its own.
 	[ "$AEN_OTHER_TAG" = erase-storage ] || AEN_WDT_NEXT_WRITTEN="keep the board switched on, do not reset it, and do not unplug the probe. Find out
    why J-Link does not read the board (transcript above)"

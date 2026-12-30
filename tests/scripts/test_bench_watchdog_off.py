@@ -110,7 +110,7 @@ for ln in lines:
         say("Could not connect to the target device.")
     elif p[0] == "connect":
         say("Found SW-DP with ID 0x4C013477")
-        if os.environ.get("SELF_RESET") and any(x.startswith("loadbin") for x in lines):
+        if os.environ.get("SELF_RESET") and not os.environ.get("SELF_RESET_LATE") and any(x.startswith("loadbin") for x in lines):
             say(os.environ["SELF_RESET"])  # J-Link resets the board on its own
         if "_M55_" in device:
             say("AP map detection skipped. User specified AP map and usage.\nAP[4]: Core found")
@@ -169,6 +169,8 @@ for ln in lines:
     elif p[0] == "loadbin":
         a, data = int(p[2], 0), open(p[1], "rb").read()
         loads += 1
+        if os.environ.get("SELF_RESET_LATE"):
+            say(os.environ["SELF_RESET"])
         if os.environ.get("FAIL_LOAD") == str(loads):
             say("Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X\n"
                 "Failed to perform RAMCode-sided Prepare()" % a if loads == 2 else
@@ -610,8 +612,21 @@ def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> Non
     rc, out, lines = _ram(tmp_path, **env)
     assert rc == 14 and said in out, out
     if "WDT" in env:
+        assert "if an earlier flash of this board failed or was stopped, keep it switched on" in out, out
         assert "go" not in lines
         assert any(ln.startswith("loadbin ") for ln in lines) == (env["WDT"] == "restart")
+
+
+@ram._needs_e2e
+@pytest.mark.parametrize("good", ["", "good"])
+def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, good: str) -> None:
+    """alp-sdk#3331. Its load resets the board."""
+    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write {good}")
+    rc, out, lines = _ram(tmp_path)
+    assert rc == 14 and lines == [] and "Nothing was loaded" in out, out
+    refused = out[out.index("Nothing was loaded"):]
+    assert ("power-cycle the board" in refused) == bool(good), refused
+    assert ("do not reset it" in refused) != bool(good), refused
 
 
 @ram._needs_e2e

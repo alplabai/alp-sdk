@@ -340,8 +340,9 @@ def test_a_failed_or_unknown_write_stops_the_batch(tmp_path, code, label):
 
 
 @_NEEDS_BASH
-@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP", ""])
-def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name):
+@pytest.mark.parametrize("name,close", [("SIGINT", False), ("SIGTERM", False), ("SIGHUP", False), ("", False),
+                                        ("SIGINT", True), ("SIGTERM", True), ("SIGHUP", True)])
+def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name, close):
     """alp-sdk#3331: a signal, or without one the time limit, must not cut J-Link in a write."""
     workdir, log = _make_bench(tmp_path, ["app-one", "app-two"], [0])
     (workdir / "flash-jlink.sh").write_text(
@@ -357,16 +358,52 @@ def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name
     end = time.monotonic() + 30
     while not log.read_text(encoding="utf-8") and time.monotonic() < end:
         time.sleep(0.02)
+    if close:  # nobody reads the output any more, as when the terminal is gone
+        proc.stdout.close()
+        proc.stdout = None
     if name:
         os.killpg(proc.pid, getattr(signal, name))  # as Ctrl-C in a terminal
     out = proc.communicate(timeout=25)[0]
     assert log.read_text(encoding="utf-8").split() == ["started", "J-Link-done", "ended"], "no second app"
+    if close:
+        assert proc.returncode == -getattr(signal, name)
+        return
     assert "THE LAST WORDS" in out and "Do not unplug the probe, do not reset the board" in out, out
     if name:
         assert proc.returncode == -getattr(signal, name), out
         assert "BATCH STOPPED while it flashed app-one" in out, out
     else:
         assert "app-one : FLASH-TIMEOUT" in out.split("BATCH SUMMARY")[-1], out
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("case", ["the batch is gone", "another program"])
+def test_the_time_limit_stops_only_its_own_script(tmp_path, case):
+    """alp-sdk#3331: the number of the process can belong to somebody else by then."""
+    workdir, log = _make_bench(tmp_path, ["app-one"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo TERM >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nfor i in $(seq 30); do sleep 0.1; done\necho end >>\"$FLASH_STUB_LOG\"\n",
+        encoding="utf-8")
+    if case == "another program":
+        ps = tmp_path / "bin" / "ps"
+        ps.write_text("#!/bin/sh\ncase \"$*\" in *args=*) echo vim notes ;; *) exec /usr/bin/env -i PATH=/usr/bin:/bin ps \"$@\" ;; esac\n",
+                      encoding="utf-8")
+        ps.chmod(0o755)
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="1")
+    proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one"], cwd=workdir, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.monotonic() + 30
+    while not log.read_text(encoding="utf-8") and time.monotonic() < end:
+        time.sleep(0.02)
+    if case == "the batch is gone":
+        proc.kill()
+    proc.wait(timeout=60)
+    while len(log.read_text(encoding="utf-8").split()) < 2 and time.monotonic() < end:
+        time.sleep(0.05)
+    assert log.read_text(encoding="utf-8").split() == ["started", "end"]
 
 
 @_NEEDS_BASH

@@ -135,6 +135,9 @@ _flash_one() {
   CHILD=$!
   (
     sleep "$LIMIT"
+    # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
+    [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] || exit 0
+    ps -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh || exit 0
     : >"$FLOG.limit"
     echo "!! $a: $LIMIT s are over. flash-jlink.sh ends when J-Link has ended; J-Link itself is not" >&2
     echo "   stopped, because it may be writing. Do not unplug the probe, do not reset the board." >&2
@@ -150,15 +153,18 @@ _flash_one() {
   rm -f "$FLOG.limit"
 }
 
+# The output of this script may be closed: then every `echo` fails, and that must not end
+# it before flash-jlink.sh has ended.
 _batch_stopped() {
   trap '' INT TERM HUP PIPE
+  set +e
   if [ -n "$CHILD" ]; then
+    kill -TERM "$CHILD" 2>/dev/null
     echo "!! BATCH STOPPED while it flashed $a. Waiting for J-Link, which may be writing, and for the" >&2
     echo "   last step of flash-jlink.sh. Do not unplug the probe, do not reset the board." >&2
-    kill -TERM "$CHILD" 2>/dev/null || true
-    wait "$CHILD" 2>/dev/null || true
+    wait "$CHILD" 2>/dev/null
     _stop_timer
-    tail -20 "$FLOG" >&2 || true
+    tail -20 "$FLOG" >&2
     echo "   What was written is not known. Full output: $FLOG" >&2
   fi
   trap - "$1"

@@ -301,9 +301,40 @@ def test_a_read_back_that_does_not_connect_is_no_bad_write(
     rc, out, seen, _halted = _writer(tmp_path, script, args, build, NO_PROOF="1")
     said = out[out.index("COULD NOT READ BACK"):]
     assert rc == 15 and "does NOT match" not in out and "is NOT uniformly" not in out and "RELEASE" not in seen, out
+    assert "session itself reported no error" in said, said
     if script != r3.ES:  # it writes only data, and its old program must be cut
         assert "run this command again" not in said and "power-cycle" not in said, said
         assert "do not reset it, and do not unplug the probe" in " ".join(said.split()), said
+
+
+@r3._NEEDS_BASH
+@wdt._ALL_FLOWD
+def test_a_failed_loadbin_keeps_its_advice_when_the_read_back_does_not_connect(
+        tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, _seen, _halted = _writer(tmp_path, script, args, build, NO_PROOF="1", FAIL_LOAD="1")
+    assert rc not in (0, 15) and "the write session ended early" in out, out
+    said = " ".join(out[out.index("COULD NOT READ BACK"):].split())
+    assert "reported no error" not in said and "do not unplug the probe. Find out" not in said, said
+    assert "run this command again" in said, said
+
+
+@r3._NEEDS_BASH
+def test_an_erase_leaves_the_note_of_an_incomplete_flash(tmp_path: Path) -> None:
+    row = wdt.FLOWD[-1]
+    write = "JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write"
+    wdt._bash(write)
+    said = _next_script()
+    rc, out, seen, _halted = _writer(tmp_path, *row)
+    assert rc == 14 and seen == [] and "Nothing was erased" in out and "run that flash again" in out, out
+    res = wdt._bash("AEN_OTHER_TAG=erase-storage; _bench_other_core_note_write good; cat $(_bench_other_core_note)")
+    assert "unknown" in res.stdout and _next_script() == said
+    # A good flash does not stop it, and its own note neither.
+    for number, note in enumerate((f"{write} good", f"{write}; sed -i 2s/.*/erase-storage.sh/ $(_bench_other_core_note)")):
+        wdt._bash(note)
+        (tmp_path / str(number)).mkdir()
+        rc, out, seen, _halted = _writer(tmp_path / str(number), *row)
+        assert rc == 0 and seen == HOLD, out
+    assert "a power cycle ends this" in _next_script()
 
 
 def test_the_bit_of_a_reset_over_all_looks() -> None:
@@ -338,9 +369,9 @@ def test_a_read_while_the_note_exists_names_the_core() -> None:
     before, after = res.stdout.split("-\n", 1)
     assert before == "connect\n" and "Addr=0x00300000" in after and after.endswith("connect\n"), res.stdout
     for path in (r3.EXAMPLES[r3.NPU], r3.EXAMPLES[r3.REL], wdt.BENCH / "reread.sh", wdt.BENCH / "flash-all-flowd.sh",
-                 wdt.BENCH / "read-update-log-proof.sh"):
+                 wdt.BENCH / "read-update-log-proof.sh", wdt.BENCH / "ram-run.sh", wdt.BENCH / "flash-run.sh"):
         assert "bench_read_connect_lines" in wdt._code(path), path.name
-    for name in ("reread.sh", "flash-all-flowd.sh", "read-update-log-proof.sh"):
+    for name in ("reread.sh", "flash-all-flowd.sh", "read-update-log-proof.sh", "ram-run.sh", "flash-run.sh"):
         assert not re.search(r"^\s*(echo )?connect$", wdt._code(wdt.BENCH / name), re.M), name
 
 
@@ -358,27 +389,38 @@ def test_a_bad_write_with_a_reset_is_only_looked_at(
 
 @r3._NEEDS_BASH
 @wdt._ALL_FLOWD
-def test_a_reset_that_j_link_made_before_the_write_proves_nothing(
-        tmp_path: Path, script: str, args: list[str], build) -> None:
-    rc, out, seen, _halted = _writer(tmp_path, script, args, build, SELF_RESET="Executing connect under reset")
+@pytest.mark.parametrize("late", ["", "1"])
+def test_a_reset_that_j_link_made_in_the_write_session_proves_nothing(
+        tmp_path: Path, script: str, args: list[str], build, late: str) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, SELF_RESET="Executing connect under reset",
+                                     SELF_RESET_LATE=late)
     assert rc == 14 and seen[:5] == ["READ", "HOLD", "READ", "SELF-RESET", "WRITE halted=False"], out
-    assert "J-Link reset the board on its own before the write" in out and "NOT PROVEN" in out, out
+    assert f"reset the board on its own {'during' if late else 'before'} the write" in out and "NOT PROVEN" in out, out
     assert "J-Link had started to write. The other core may have run during it." in out, out
-    assert "STAYS HALTED" not in out and "is not halted after the reset" in out, out
+    assert "STAYS HALTED" not in out and "RELEASE" not in seen and "is not halted after the reset" not in out, out
+    # Bit 25 is set, but maybe by that reset: the core may run the old program or half of the new one.
+    assert "MAY BE RUNNING" in out and "it is not known if the reset came to it" in out, out
+    assert "It MAY STILL BE HALTED" in _next_script()
 
 
 @pytest.mark.parametrize("words", oc._RESETS)
-@pytest.mark.parametrize("before", [True, False])
-def test_every_word_of_a_reset_counts_before_the_write_only(tmp_path: Path, words: str, before: bool) -> None:
-    gates = [f"verifybin /x/watchdog-{name}.bin 0x{at}" for name, at in (("ctrl", "40100008"), ("load", "40100000"))]
-    lines = [*gates, "mem32 0xE000EDF0, 0x1", "loadbin /x/a.bin 0x80000000, noreset", "exit"]
+@pytest.mark.parametrize("at,code", [(0, 14), (7, 14), (9, 14), (11, 0)])
+@pytest.mark.parametrize("asked", [True, False])
+def test_every_word_of_a_reset_counts_until_the_reset_of_the_script(
+        tmp_path: Path, words: str, at: int, code: int, asked: bool) -> None:
+    gates = [f"verifybin /x/watchdog-{name}.bin 0x{addr}" for name, addr in (("ctrl", "40100008"), ("load", "40100000"))]
+    lines = [*gates, "mem32 0xE000EDF0, 0x1", "loadbin /x/a.bin 0x80000000, noreset",
+             *(["RSetType 2", "r"] if asked else ["Sleep 1", "Sleep 1"]), "exit"]
     (tmp_path / "c").write_text("\n".join(lines) + "\n", encoding="utf-8")
     out = [f"J-Link>{gates[0]}", "Verify successful.", f"J-Link>{gates[1]}", "Verify successful.",
-           "J-Link>mem32 0xE000EDF0, 0x1", "E000EDF0 = 00130003", f"J-Link>{lines[3]}", "O.K.", "J-Link>exit"]
-    out.insert(0 if before else 7, words.upper())
+           "J-Link>mem32 0xE000EDF0, 0x1", "E000EDF0 = 00130003", f"J-Link>{lines[3]}", "O.K.",
+           "J-Link>Sleep 1", *(f"J-Link>{line}" for line in lines[4:])]
+    out.insert(at, words.upper())
     (tmp_path / "o").write_text("\n".join([*out, "Script processing completed."]) + "\n", encoding="utf-8")
-    res = wdt._bash(f"bench_wdt_check t {tmp_path}/c {tmp_path}/o; echo $? $AEN_WDT_STATE")
-    assert res.stdout.split() == (["14", "unproven"] if before else ["0", "good"]), res.stderr
+    res = wdt._bash(f"bench_wdt_check t {tmp_path}/c {tmp_path}/o; echo $? $AEN_WDT_STATE $AEN_SELF_RESET")
+    if not asked:
+        code = 14
+    assert res.stdout.split() == (["14", "unproven", "1"] if code else ["0", "good", "0"]), res.stderr
 
 
 @r3._NEEDS_BASH
@@ -518,6 +560,17 @@ def test_a_signal_to_the_script_alone_waits_for_j_link(tmp_path: Path) -> None:
                                       lambda process: process.send_signal(signal.SIGTERM))
     assert rc == -signal.SIGTERM and MAY in out and time.monotonic() - start > 2, out
     assert seen == [*HOLD, "RESET"], "J-Link came to its end, and no session ran beside it or after it"
+
+
+@r3._NEEDS_BASH
+def test_a_signal_before_the_hold_waits_for_j_link_too(tmp_path: Path) -> None:
+    def stop(process: subprocess.Popen[str]) -> None:
+        process.send_signal(signal.SIGTERM)
+        process.wait(timeout=60)
+        assert (tmp_path / "port.log").exists(), "the script ended before J-Link"
+
+    rc, out, seen, _halted = _stopped(tmp_path, wdt.FLOWD[0], "slow-first", stop)
+    assert rc == -signal.SIGTERM and seen == ["END"], (seen, out)
 
 
 @r3._NEEDS_BASH

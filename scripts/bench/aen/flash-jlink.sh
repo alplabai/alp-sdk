@@ -31,9 +31,9 @@
 # THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
 # program could restart the chip, and stops before the write (exit 14) if that is not
 # proven. After a good write it runs again if the reset is proven to have come to it;
-# else the script says so, reads nothing more and ends with exit 15. After a failed or unknown write it stays
-# halted: run the same command again, without a reset. A port that gives no answer is
-# only a warning. See "The other M55 core" in bench-env.sh.
+# else the script says so, reads nothing more and ends with exit 15. After a failed or
+# unknown write it stays halted: run the same command again, without a reset. A port
+# that gives no answer is only a warning. See "The other M55 core" in bench-env.sh.
 # This hold was not tried on a board yet (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running, and Linux on it can still restart the chip
@@ -47,6 +47,10 @@ set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/bench-env.sh"
+
+# From here on a stopped script waits for its J-Link session: flash-all-flowd.sh stops
+# only this script (alp-sdk#3331).
+bench_other_core_on_exit
 
 # #2025/#2027 -- Flow D has no SE-UART BY DESIGN ("J-Link only, no serial
 # device required"), so when one is not exported it cannot query the

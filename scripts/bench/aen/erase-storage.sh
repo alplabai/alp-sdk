@@ -127,7 +127,8 @@
 #      FLOWD_DRY_RUN is now treated exactly like --dry-run and exits before
 #      any write session is even built; kept as defense in depth, same as
 #      every other Flow D writer
-#  14  the halt, or the watchdog of the old program being off, was not proven
+#  14  a note says that a flash of this board was not proven good (nothing written);
+#      or the halt, or the watchdog of the old program being off, was not proven
 #      before the write, or the core was reset during the write (alp-sdk#3293),
 #      or the read-back was good but did not show the core that wrote; the
 #      message says whether anything was written
@@ -442,6 +443,10 @@ fi
 # aligned or not.
 if [ "$DRY_RUN" = 1 ]; then
 	export FLOWD_DRY_RUN=1
+else
+	# The advice after an erase is to cut the power. After an incomplete flash that would
+	# start half-written data.
+	bench_other_core_refuse_note erase-storage unknown "Nothing was erased." || exit $?
 fi
 FLOWD_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/flowd-erase-storage-XXXXXX")" || exit 5
 bench_flowd_prepare_write erase-storage "$FLOWD_SCRATCH" "$ZEROS:$BASE" || exit 5
