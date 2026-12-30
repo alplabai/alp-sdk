@@ -4,7 +4,9 @@
  *
  * Two threads on one SPI controller (#3247).  The real driver,
  * zephyr/drivers/spi/spi_dw_alif.c, runs here against a model of the
- * controller: two FIFOs in internal loopback, which SSIENR = 0 empties.
+ * controller: two FIFOs in internal loopback, which SSIENR = 0 empties.  A
+ * data register write with SSIENR = 0 counts as an error: on an E1M-AEN803 the
+ * old lock order ended in a bus fault.
  *
  * No devicetree node with its compatible exists in this test, so the driver
  * makes no device of its own; the one below is built by hand.
@@ -34,9 +36,10 @@ static struct {
 	struct fifo tx;
 	struct fifo rx;
 
-	k_tid_t  user;        /* whose transfer is running */
-	unsigned foreign_off; /* SSIENR cleared by another thread meanwhile */
-	unsigned bad_writes;  /* registers that need SSIENR = 0, written with 1 */
+	k_tid_t  user;         /* whose transfer is running */
+	unsigned foreign_off;  /* SSIENR cleared by another thread meanwhile */
+	unsigned bad_writes;   /* registers that need SSIENR = 0, written with 1 */
+	unsigned dr_while_off; /* data register writes with SSIENR = 0 */
 	unsigned overflows;
 	unsigned dr_writes;
 	unsigned wake_at; /* let the other thread run at this DR write */
@@ -89,7 +92,11 @@ static void hw_write(uint8_t size, uint32_t data, mm_reg_t base, uint32_t off)
 	ARG_UNUSED(size);
 	ARG_UNUSED(base);
 	if (off == DW_SPI_REG_DR) {
-		if (hw.enabled) push(&hw.tx, data);
+		if (hw.enabled) {
+			push(&hw.tx, data);
+		} else {
+			hw.dr_while_off++;
+		}
 		if (++hw.dr_writes == hw.wake_at) k_sem_give(&wake);
 		return;
 	}
@@ -259,7 +266,9 @@ ZTEST(spi_dw_alif_lock, test_second_thread_waits_with_its_hands_off)
 	zassert_ok(k_thread_join(&thread_a, K_SECONDS(30)));
 	zassert_ok(k_thread_join(&thread_b, K_SECONDS(30)));
 
-	zassert_equal(hw.foreign_off, 0u, "SSIENR cleared under the transfer of another thread");
+	/* Both are reported, whichever comes first. */
+	zexpect_equal(hw.foreign_off, 0u, "SSIENR cleared under the transfer of another thread");
+	zexpect_equal(hw.dr_while_off, 0u, "%u DR writes with SSIENR = 0", hw.dr_while_off);
 	check_job(&job_a, "first thread");
 	check_job(&job_b, "second thread");
 	zassert_equal(hw.overflows, 0u);
@@ -272,6 +281,7 @@ ZTEST(spi_dw_alif_lock, test_registers_are_written_with_the_controller_off)
 	run_job(&job_a);
 	check_job(&job_a, "controller");
 	zassert_equal(hw.bad_writes, 0u, "CTRLR0, CTRLR1 or BAUDR written with SSIENR = 1");
+	zassert_equal(hw.dr_while_off, 0u, "DR written with SSIENR = 0");
 	zassert_false(hw.enabled);
 }
 

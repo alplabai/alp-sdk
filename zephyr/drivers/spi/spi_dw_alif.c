@@ -1273,7 +1273,8 @@ static int transceive(const struct device *dev,
 
 	/* Disabling the controller: the registers written below need SSIENR = 0.
 	 * Only with the lock held: this empties the FIFOs, and another thread's
-	 * transfer may still be using them (#3247). */
+	 * transfer may still be using them.  On an E1M-AEN803, clearing SSIENR
+	 * first ended in a bus fault in that other thread (#3247). */
 	clear_bit_ssienr(dev);
 
 #ifdef CONFIG_PM_DEVICE
