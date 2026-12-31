@@ -387,7 +387,7 @@ def test_what_a_note_says_and_stops(note: tuple, said: list[str], unsaid: list[s
 @r3._NEEDS_BASH
 @_WITH_RESET
 @pytest.mark.parametrize("knob", ["", "keeps", "gone", "off"])
-@pytest.mark.parametrize("earlier", ["other.sh", "erase-storage.sh"])
+@pytest.mark.parametrize("earlier", ["flash-run.sh", "erase-storage.sh"])
 def test_a_good_write_while_another_one_is_open(
         tmp_path: Path, script: str, args: list[str], build, knob: str, earlier: str) -> None:
     """Exit 15 however the M55-HP ends, and only the other script can close its write."""
@@ -403,23 +403,23 @@ def test_a_good_write_while_another_one_is_open(
     assert ("RESET" in seen) == (script in IN_WRITE)
     assert _said(note)[1] == "good" and _said(note)[3] == earlier, note.read_text(encoding="utf-8")
     assert ("HALTED" in said) == held and ("The M55-HP is not halted" in said) == (not held and knob in ("", "keeps")), said
-    assert (_RUN_ERASE if earlier == "erase-storage.sh" else "The flash by other.sh may be incomplete") in said, said
+    assert (_RUN_ERASE if earlier == "erase-storage.sh" else "The flash by flash-run.sh may be incomplete") in said, said
 
 
 @r3._NEEDS_BASH
 def test_a_release_without_a_reset_says_no_power_cycle_while_a_flash_is_open(tmp_path: Path) -> None:
     script, args, build = next(row for row in wdt.FLOWD if row[0] == r3.REL)
-    _note("other.sh", "unknown")
+    _note("flash-run.sh", "unknown")
     rc, out, seen, _halted = _writer(tmp_path, script, args, lambda tp: [*build(tp), "--no-reset"])
-    assert rc == 15 and seen == HOLD and "do not reset it, and run other.sh again" in out, out
+    assert rc == 15 and seen == HOLD and "do not reset it, and run flash-run.sh again" in out, out
     assert "power-cycle" not in out.lower() and "power cycle" not in out.lower(), out
 
 
 @r3._NEEDS_BASH
 def test_two_other_open_flashes_are_both_named(tmp_path: Path) -> None:
-    _note("a.sh", "unknown", "held", "erase-storage.sh b.sh")
+    _note("flash-run.sh", "unknown", "held", "erase-storage.sh flash-probe.sh")
     rc, out, _seen, _halted = _writer(tmp_path, *wdt.FLOWD[0])
-    assert rc == 15 and "do not reset it, and run each of them again: a.sh, b.sh." in out, out
+    assert rc == 15 and "do not reset it, and run each of them again: flash-run.sh, flash-probe.sh." in out, out
     assert "ut the power" not in out, out
 
 
@@ -434,18 +434,58 @@ def test_a_full_disk_does_not_empty_the_note() -> None:
 
 @r3._NEEDS_BASH
 @pytest.mark.parametrize("change,script", [
-    (lambda text: "", "unknown-script"), (lambda text: "\n", "unknown-script"),
+    (lambda text: "", ""), (lambda text: "\n", ""), (lambda text: text[:text.index(".sh")], ""),
     (lambda text: text[:text.index("runs") + 2], "flash-jlink.sh"), (lambda text: text[:text.index("runs")], "flash-jlink.sh"),
     (lambda text: text.replace("runs", "other"), "flash-jlink.sh"),
-    (lambda text: text.replace("\n", "\r\n"), "flash-jlink.sh")], ids=["empty", "line", "cut", "no core", "word", "crlf"])
+    (lambda text: text.replace("\n", "\r\n"), "flash-jlink.sh")], ids=["empty", "line", "cut name", "cut", "no core", "word", "crlf"])
 def test_a_note_that_is_not_whole_counts_as_open_and_halted(change, script: str) -> None:
     note = _note("flash-jlink.sh", "unknown", "runs")
     note.write_bytes(change(note.read_text(encoding="utf-8")).encode())
     said = _next_script()
-    assert f"{script} halted the" in said and "MAY STILL BE HALTED" in said, said
-    assert f"The flash by {script} may be incomplete" in said, said
+    assert f"{script or 'an unknown script'} halted the" in said and "MAY STILL BE HALTED" in said, said
+    assert (f"The flash by {script} may be incomplete" in said) if script else _damaged(said, note), said
     for kind in ("held", "flash", "any"):
-        assert wdt._bash(f"bench_other_core_refuse_note x {kind} no").returncode == 14
+        res = wdt._bash(f"bench_other_core_refuse_note x {kind} no")
+        assert res.returncode == 14 and _damaged(res.stderr, note) == (not script), res
+
+
+def _damaged(said: str, note: Path) -> bool:
+    """The text of a note that names no script, with its path, and nothing that leads in a circle."""
+    text = " ".join(said.split())
+    return ("The note is damaged and does not say which flash. Keep the board switched on, do not reset it, and repeat "
+            "the last flash." in text and text.count(f"If that was good, delete this note: {note}") == 1
+            and "unknown-script" not in text and "ower cycle" not in text and "ower-cycle" not in text)
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("name", ["", "flash-jli", "flash-jlink-old.sh", "../aen/flash-jlink.sh"])
+@pytest.mark.parametrize("knob", ["", "gone"])
+def test_a_good_write_over_a_damaged_note_leads_out(tmp_path: Path, name: str, knob: str) -> None:
+    note = _note("flash-jlink.sh", "unknown")
+    lines = note.read_text(encoding="utf-8").splitlines()
+    note.write_text("\n".join([lines[0], name, *lines[2:]]) + "\n" if name else "", encoding="utf-8")
+    rc, out, _seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], PORT=knob)
+    end = out[out.index("This write is good, but"):]
+    assert rc == 15 and _damaged(end, note) and f"run {name} again" not in end, out
+    assert _damaged(_next_script(), note), "still so for the next script"
+    note.unlink()
+    (tmp_path / "2").mkdir()
+    rc, out, _seen, _halted = _writer(tmp_path / "2", *wdt.FLOWD[0])
+    assert rc == 0 and _next_script() == "", out
+
+
+@r3._NEEDS_BASH
+def test_a_damaged_name_does_not_hide_the_others(tmp_path: Path) -> None:
+    note = _note("flash-jlink-hp.sh", "unknown", "held", "erase-storage.sh flash-pro")
+    said = _next_script()
+    assert _damaged(said.replace("The note also names flashes that you must run again first: flash-jlink-hp.sh.", ""), note), said
+    assert "again first: flash-jlink-hp.sh." in said and "ut the power" not in said, said
+
+
+@r3._NEEDS_BASH
+def test_every_writer_is_a_known_script() -> None:
+    names = [row[0] for row in wdt.FLOWD]
+    assert wdt._bash("for n in " + " ".join(names) + "; do _bench_other_core_is_script $n || exit 1; done").returncode == 0
 
 
 @r3._NEEDS_BASH
@@ -529,7 +569,7 @@ def test_a_core_that_was_silent_and_starts_is_good(tmp_path: Path, script: str, 
 @r3._NEEDS_BASH
 @_WITH_RESET
 @pytest.mark.parametrize("knob", ["gone", "off", ""])
-@pytest.mark.parametrize("earlier,write", [("", "unknown"), ("other.sh", "good")])
+@pytest.mark.parametrize("earlier,write", [("", "unknown"), ("flash-run.sh", "good")])
 def test_a_good_write_closes_its_own_note(
         tmp_path: Path, script: str, args: list[str], build, knob: str, earlier: str, write: str) -> None:
     _note(earlier or Path(script).name, write)
@@ -544,7 +584,7 @@ def test_a_good_write_closes_its_own_note(
 @r3._NEEDS_BASH
 @pytest.mark.parametrize("knob", ["", "off"])
 @pytest.mark.parametrize("before,left", [
-    ((), []), (("flash-jlink.sh", "unknown"), ["unknown", ""]), (("other.sh", "unknown"), ["nothing", "other.sh"])])
+    ((), []), (("flash-jlink.sh", "unknown"), ["unknown", ""]), (("flash-run.sh", "unknown"), ["nothing", "flash-run.sh"])])
 def test_a_run_that_wrote_nothing_leaves_the_open_writes(tmp_path: Path, knob: str, before: tuple, left: list[str]) -> None:
     note = _note(*(before or ("x", "unknown")))
     if not before:

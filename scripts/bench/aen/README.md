@@ -252,6 +252,10 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
   script at this probe says it and what to do. The table is in `bench-env.sh`.
   - Only a good write by the **same** script closes its write. While a write by another
     script is open, a good write ends with exit 15 and names it.
+    `flash-update-log-dual.sh` and `flash-update-log-firewall-probe.sh` stop before their own
+    reset then, so they do not start the new program. Do what the script says, then run it again.
+  - If the file is damaged and names no script, the text says so: repeat the last flash, and
+    if that was good, delete the file.
   - While a flash is open, `erase-storage.sh` and `ram-run.sh` refuse (exit 14).
   - While the other core may be halted, `ram-run.sh` and `openocd-ram-run.sh --debug-off`
     refuse (exit 14), and sessions that only read attach to the core that writes.

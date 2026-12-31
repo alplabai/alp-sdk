@@ -34,6 +34,9 @@
 # ends with exit 15. After a failed or unknown write it stays
 # halted: run the same command again, without a reset. A port that gives no answer is
 # only a warning. See "The other M55 core" in bench-env.sh.
+# While a write by another script is not proven good, this script stops after its own good
+# write and before its reset (exit 15). So it does not start the new program: do what it
+# says, then run it again.
 # This hold was not tried after a real flash write yet (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running, and Linux on it can still restart the chip

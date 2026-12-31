@@ -1530,10 +1530,10 @@ bench_wdt_check() {
 	# J-Link prints the paths of its files. A folder `failsafe-board` is no error, so
 	# the search for words of an error does not see the paths of this run.
 	while IFS= read -r line; do v+=("$line"); done < <(AEN_RESETS="$resets" AEN_FOLDERS="$(_bench_wdt_folders "$cmdfile" "$out")" awk -v base="${AEN_WDT_BASE#0x}" '
-	# Longest first. A word without a slash or a dot is no path: it stays in the line.
+	# Longest first. A name without a slash is no path: it stays in the line.
 	function add_path(p,   i) {
 		p = tolower(p); sub(/[\/\\]+$/, "", p)
-		if (length(p) < 2 || p !~ /[\/\\.]/) return
+		if (length(p) < 2 || p !~ /[\/\\]/) return
 		for (i = ++paths; i > 1 && length(path[i - 1]) < length(p); i--) path[i] = path[i - 1]
 		path[i] = p
 	}
@@ -1807,7 +1807,8 @@ bench_other_core_list() {
 # open: the advice is about the flash, because a power cut would start half-written data.
 # "By the last script of the list: 0" is only so if the check of the other core is good
 # too; else 15, as in the table above. A note that is empty or cut off counts as an open
-# flash and a halted core.
+# flash and a halted core. If it names no bench script for an open write, nobody can close
+# that write: the text then says to repeat the last flash and delete the note.
 _bench_other_core_note() {
 	local key="${LG_SWD_PATH:-${LG_PLACE:-probe}}"
 	echo "${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/alp-sdk-bench/other-core-${key//[^A-Za-z0-9.-]/_}"
@@ -1835,8 +1836,37 @@ _bench_other_core_note_write() {
 	}
 }
 
+# _bench_other_core_is_script <name> -- is it the name of a bench script? A cut off name
+# is not.
+_bench_other_core_is_script() {
+	local dir="${AEN_OTHER_CORE_PY%/*}"
+	[[ "$1" == *.sh && "$1" != */* ]] && {
+		[ -f "$dir/$1" ] || [ -f "$dir/../../../examples/aen/aen-trace-runner/a32/release/$1" ] ||
+			[ -f "$dir/../../../examples/aen/aen-trace-runner/probe/npu/$1" ]
+	}
+}
+
+# _bench_other_core_note_damaged <open flashes> -- 0, with the next step, if one of them is
+# no bench script: "run it again" would send the user in a circle.
+_bench_other_core_note_damaged() {
+	local name known="" damaged=0
+	for name in $1; do
+		if _bench_other_core_is_script "$name"; then
+			known="${known:+$known, }$name"
+		else
+			damaged=1
+		fi
+	done
+	[ "$damaged" = 1 ] || return 1
+	echo "   The note is damaged and does not say which flash. Keep the board switched on," >&2
+	echo "   do not reset it, and repeat the last flash." >&2
+	[ -z "$known" ] || echo "   The note also names flashes that you must run again first: $known." >&2
+	echo "   If that was good, delete this note:" >&2
+	echo "   $(_bench_other_core_note)" >&2
+}
+
 # _bench_other_core_note_read -- sets AEN_NOTE_*. 0: it says something. _OPEN: all open
-# writes, _FLASHES: without the erase.
+# writes, _FLASHES: without the erase. _WHO: the script, for a message.
 _bench_other_core_note_read() {
 	local note name
 	note="$(_bench_other_core_note)"
@@ -1856,6 +1886,8 @@ _bench_other_core_note_read() {
 	# right counts as an open write and a halted core.
 	AEN_NOTE_SCRIPT="${AEN_NOTE_SCRIPT//$'\r'/}"
 	AEN_NOTE_SCRIPT="${AEN_NOTE_SCRIPT:-unknown-script}"
+	AEN_NOTE_WHO="$AEN_NOTE_SCRIPT"
+	_bench_other_core_is_script "$AEN_NOTE_SCRIPT" || AEN_NOTE_WHO="an unknown script"
 	AEN_NOTE_OPEN="${AEN_NOTE_OPEN//$'\r'/}"
 	case "$AEN_NOTE_CORE" in
 	silent | runs | reset-sent) ;;
@@ -1902,7 +1934,7 @@ bench_other_core_say_note() {
 	_bench_other_core_note_read || return 0
 	! ps -p "${AEN_NOTE_PID:-0}" -o args= 2>/dev/null | grep -qF -- "$AEN_NOTE_SCRIPT" || return 0
 	if [ "$AEN_NOTE_CORE" = held ]; then
-		echo "?? bench-env: $AEN_NOTE_SCRIPT halted the ${AEN_NOTE_NAME:-other M55} of the board at this probe ($AEN_NOTE_WHEN)," >&2
+		echo "?? bench-env: $AEN_NOTE_WHO halted the ${AEN_NOTE_NAME:-other M55} of the board at this probe ($AEN_NOTE_WHEN)," >&2
 		echo "   and no script has seen it start again since. It MAY STILL BE HALTED." >&2
 	else
 		echo "?? bench-env: a write to the board at this probe is not proven good ($AEN_NOTE_WHEN)." >&2
@@ -1917,6 +1949,7 @@ bench_other_core_say_note() {
 
 # _bench_other_core_note_next -- the next step and the file, by the last note_read.
 _bench_other_core_note_next() {
+	! _bench_other_core_note_damaged "$AEN_NOTE_FLASHES" || return 0
 	if [[ "$AEN_NOTE_FLASHES" == *" "* ]]; then
 		echo "   Several flashes may be incomplete. NEXT: keep the board switched on, do not reset it," >&2
 		echo "   and run each of them again: ${AEN_NOTE_FLASHES// /, }." >&2
@@ -1948,7 +1981,7 @@ bench_other_core_refuse_note() {
 	esac
 	echo "!! $1: STOPPED. $3" >&2
 	if [ "$AEN_NOTE_CORE" = held ]; then
-		echo "   A note says that $AEN_NOTE_SCRIPT halted the other M55 of this board." >&2
+		echo "   A note says that $AEN_NOTE_WHO halted the other M55 of this board." >&2
 	else
 		echo "   A note says that a flash of this board is not proven good." >&2
 	fi
@@ -2269,7 +2302,7 @@ _bench_other_core_started() {
 # _bench_other_core_next_good -- the next step after a good write whose core is not proven
 # to run.
 _bench_other_core_next_good() {
-	local name flashes=""
+	local name said flashes=""
 	if [ -z "$AEN_OTHER_EARLIER" ]; then
 		echo "   NEXT: the MRAM is complete, so power-cycle the board." >&2
 		return 0
@@ -2277,6 +2310,10 @@ _bench_other_core_next_good() {
 	for name in $AEN_OTHER_EARLIER; do
 		[ "$name" = erase-storage.sh ] || flashes="${flashes:+$flashes, }$name"
 	done
+	if said="$(_bench_other_core_note_damaged "${flashes//,/}" 2>&1)"; then
+		printf '%s\n' "   This write is good, but an earlier one was not proven good." "$said" >&2
+		return 0
+	fi
 	echo "   This write is good, but an earlier one by ${flashes:-erase-storage.sh} was not proven good." >&2
 	if [[ "$flashes" == *,* ]]; then
 		echo "   NEXT: keep the board switched on, do not reset it, and run each of them again: $flashes." >&2

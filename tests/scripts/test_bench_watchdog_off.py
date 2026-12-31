@@ -605,17 +605,18 @@ _T = "/t/Failsafe-Board"
     # Not the path of this run, and names that only begin or end like it.
     ("/other/fail.bin", 14), (f"{_T}-2/x", 14), (f"/x{_T}/x", 14),
     # The user can call a file or a folder like the word itself.
-    ("Error", 14), ("fail", 14),
+    ("Error", 14), ("fail", 14), ("Using fallback: reset pin.", 14),
 ])
 def test_check_takes_only_the_known_paths_out(tmp_path: Path, said: str, code: int) -> None:
     script = [*OFF, f"verifybin {_T}/watchdog-ctrl.bin 0x40100008", f"verifybin {_T}/watchdog-load.bin 0x40100000",
               "mem32 0xE000EDF0, 0x1", "loadbin error 0x80010000, noreset",
               "loadbin /images/no-error/app-fail.bin 0x80020000, noreset", "exit"]
+    scratch = "pin." if "pin." in said else "fail"
     (tmp_path / "s").write_text("\n".join(script) + "\n", encoding="utf-8")
     (tmp_path / "o").write_text(
         f"J-Link>{script[-6]}\n{said}\nVerify successful.\nJ-Link>{script[-5]}\nVerify successful.\n"
         f"J-Link>{script[-4]}\nE000EDF0 = 00130003\nJ-Link>{script[-3]}\nO.K.\nJ-Link>exit\n", encoding="utf-8")
-    res = _bash(f'TMPDIR={_T}; FLOWD_SCRATCH=fail; bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
+    res = _bash(f'TMPDIR={_T}; FLOWD_SCRATCH="{scratch}"; bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
     assert res.returncode == code, res.stderr
     assert code == 0 or "NOT PROVEN" in res.stderr, res.stderr
 
@@ -682,10 +683,12 @@ def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> Non
 @pytest.mark.parametrize("write,core", [("unknown", "held"), ("good", "held"), ("unknown", "runs")])
 def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, write: str, core: str) -> None:
     """alp-sdk#3331. Its load resets the board, so also not while a flash may be incomplete."""
-    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}")
+    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}; "
+          "sed -i '2s/.*/flash-jlink.sh/' $(_bench_other_core_note)")
     rc, out, lines = _ram(tmp_path)
     assert rc == 14 and lines == [] and "Nothing was loaded" in out, out
     refused = out[out.index("Nothing was loaded"):]
+    assert "damaged" not in refused, refused
     assert ("a power cycle ends this" in refused) == (write == "good"), refused
     assert ("do not reset it" in refused) == (write != "good"), refused
 
