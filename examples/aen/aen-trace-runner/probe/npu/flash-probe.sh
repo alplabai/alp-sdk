@@ -21,7 +21,7 @@
 # write, the watchdog of the old program is off, and nothing is written if that is not
 # proven (exit 14). If it is not proven after a good write that the M55-HP started again,
 # the script reads no results and ends with exit 15. After a failed or unknown write the M55-HP stays halted: run the same
-# command again, without a reset. The hold was not tried on a board yet (alp-sdk#3331).
+# command again, without a reset. The hold was not tried after a real flash write yet (alp-sdk#3331).
 # See "The other M55 core" in bench-env.sh. The A32 keeps running: Linux on it can still
 # restart the chip.
 set -euo pipefail

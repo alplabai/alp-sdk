@@ -42,13 +42,26 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 # --------------------------------------------------------------------
-# NOT MEASURED ON A BOARD YET (alp-sdk#3331) -- the one place for it
+# MEASURED, AND NOT MEASURED YET (alp-sdk#3331) -- the one place for it
 # --------------------------------------------------------------------
-# Measured: READ on the M55-HP of an E1M-AEN803 with J-Link V10.16, without the
-# two lines that read TAR back before DHCSR. All else below is from the Arm
-# documents or from similar sessions, and a board test must confirm or change it:
+# Measured on the M55-HP of an E1M-AEN803 with J-Link V10.16, without a write to the
+# MRAM (319 sessions, J-Link returned 0 in all):
 #
-#   HOLD and RELEASE as a whole, and J-Link V9.74 for all three.
+#   READ, HOLD and RELEASE as a whole.
+#   A held core stays held: 20 of 20 with a program that sleeps, 5 of 5 with a running
+#   watchdog, which stands still meanwhile.
+#   A held core runs again after the reset pin (`r`), 10 of 10, and after the pin reset
+#   of `tan reset`, 5 of 5.
+#   Bit 25 (S_RESET_ST) is set in the first read of DHCSR after the reset, 15 of 15
+#   (0x03150000), and gone in the next one. A session with `connect` to the M55-HE in
+#   between does not clear it, 6 of 6. The first look came 0.17 to 0.51 s after the end
+#   of the reset session.
+#   The port of the M55-HE answers 3.0 s after the boot text. Nobody looked earlier.
+#
+# NOT measured. It is from the Arm documents or from similar sessions, and a board test
+# must confirm or change it:
+#
+#   All of this around a real flash write, and with J-Link V9.74.
 SPEED_KHZ = 1000  #: the only speed that was tried; not $JLINK_SPEED.
 #   How long after HOLD a restart that was asked for before can still come. In the
 #   watchdog test of tan-cli#1754 it came up to 686 ms later.
@@ -58,10 +71,8 @@ HOLD_WAIT_MS = 1000
 #   here and stops the write. If a switched-off core answers like that, a board
 #   that runs only the M55-HE could not be written: then this rule must change.
 LOOKS = 3
-#   That the core stays halted while J-Link runs the write session on the other one.
-#   If not, `held` right before the write says too little.
-#   That the reset pin (`RSetType 2`, `r`, `g`) frees a core that HOLD halted. Until
-#   then bench_other_core_after_reset looks, and releases it if needed.
+#   That the core stays halted while J-Link writes with the other one. If not, `held`
+#   right before the write says too little.
 #   The pin lines of the generic device without `exec InhibitConnectRetries = 1`
 #   (bench_write_core_pin_lines).
 #   If the write session should have `exec InhibitConnectRetries = 1` too: without it
@@ -69,16 +80,15 @@ LOOKS = 3
 #   bench_wdt_check only finds it afterwards.
 #   If the read-back after the reset, attached to the core that writes, connects as
 #   well as the generic device did.
-#   DHCSR of the M55-HP in the first read after the reset: is bit 25 (S_RESET_ST) set?
-#   Does any J-Link session of the write or of the reset read it and so clear it? A
-#   good write needs this bit, else the script ends with exit 15.
-#   Whether the M55-HE port answers 3 s after the reset, once with an image for both
-#   cores and once with one for the M55-HP only.
+#   If bit 25 is also still set for the first look after a write session with its own
+#   reset. A core that answers needs this bit, else the script ends with exit 15.
+#   If the port of the M55-HE answers 3 s after the reset with an image for the M55-HP
+#   only.
 #   BASE on the M55-HE (0xE00FF003 is from the M55-HP).
 #   What a stopped J-Link does to a core that HOLD halted.
 #
-# The documents that say so use the words "not tried on a board yet (alp-sdk#3331)":
-# `git grep -i "tried on a board yet"` finds them all.
+# The documents that say so use the words "not tried after a real flash write yet
+# (alp-sdk#3331)": `git grep -i "tried after a real flash write yet"` finds them all.
 # --------------------------------------------------------------------
 
 IDR = 0x34770008

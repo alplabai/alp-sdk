@@ -1650,8 +1650,9 @@ bench_wdt_check() {
 # write, because it is what a board without a program for that core may look like;
 # the script warns then. Everything else that is not proven stops it.
 #
-# HOLD, RELEASE and what the core does around them were
-# not tried on a board yet (alp-sdk#3331); the list is at the top of other_core.py.
+# HOLD, RELEASE and the reset are measured on an E1M-AEN803, but all this was
+# not tried after a real flash write yet (alp-sdk#3331); the list is at the top of
+# other_core.py.
 #
 # How it ends, by AEN_OTHER_STATE, in the EXIT trap at the latest:
 #   held     nothing was written: RELEASE. Not if the core was halted before this
@@ -2121,8 +2122,9 @@ _bench_other_core_next_good() {
 }
 
 # _bench_other_core_after_reset release|look -- the reset pin should start both
-# cores. Not measured for a core that HOLD halted, so look. `look`: the write is not
-# proven good, so a halted core stays halted. 0: the core has started again.
+# cores, also one that HOLD halted (measured without a write). `look`: the write is not
+# proven good, so a halted core stays halted. 0: the core has started again, or it has
+# no program in the new boot list and its port is silent.
 _bench_other_core_after_reset() {
 	local name bit
 	name="$(_bench_other_core_name)"

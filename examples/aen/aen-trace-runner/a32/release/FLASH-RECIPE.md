@@ -438,7 +438,7 @@ Before the write the script halts BOTH M55 cores and switches off the watchdog o
 (alp-sdk#3331, #3293). If one of these is not proven it ends with exit 14 and says if something was
 written. Exit 15 means that the write session was good, but that nothing could be read back, or that
 it is not proven that the M55-HP started again; the message says which. After a failed or unknown write the M55-HP stays halted: do not reset the board, run the
-same command again. Holding the M55-HP was not tried on a board yet (alp-sdk#3331).
+same command again. Holding the M55-HP was not tried after a real flash write yet (alp-sdk#3331).
 
 ### 5. Proof-of-write
 

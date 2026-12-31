@@ -262,10 +262,16 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
 - **Not covered:** Linux on the A32 can restart the chip as well. Shut it down first.
 - `ram-run.sh` and `openocd-ram-run.sh` do not hold the other core: they write no MRAM.
 
-**Board test still open:** the hold was not tried on a board yet (alp-sdk#3331). The look at the M55-HP is measured (E1M-AEN803, J-Link V10.16),
-without its last check of the address. The halt, the release, J-Link V9.74 and the hold
-during a whole write are not. The top of `other_core.py` lists them. Which other ways to
-write the MRAM have no such protection is in
+**Board test partly open:** the hold was not tried after a real flash write yet (alp-sdk#3331).
+Measured without a write, on the M55-HP of an E1M-AEN803 with J-Link V10.16:
+
+- A held core stayed held, 20 of 20 with a program that sleeps and 5 of 5 with a running
+  watchdog, which stands still meanwhile.
+- It ran again after the reset pin, 10 of 10, and after the pin reset of `tan reset`, 5 of 5.
+- The first read of its DHCSR after the reset showed the reset, 15 of 15.
+
+J-Link V9.74 is not measured. The top of `other_core.py` has the whole list. Which other
+ways to write the MRAM have no such protection is in
 [`docs/debugging-aen.md`](../../../docs/debugging-aen.md), section 3.
 
 ## `west flash` (the `alif_flash` runner) = Flow A, productised

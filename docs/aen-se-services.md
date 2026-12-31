@@ -84,7 +84,7 @@ watchdog stays off by default (`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=n`). The bench 
 and `tan flash` switch off the watchdog of the core that they halt before they write
 ([#3293](https://github.com/alplabai/alp-sdk/issues/3293)). The bench scripts also hold the
 other M55 for the write ([#3331](https://github.com/alplabai/alp-sdk/issues/3331)), which was
-not tried on a board yet (alp-sdk#3331). Linux on the A32 can still restart the chip.
+not tried after a real flash write yet (alp-sdk#3331). Linux on the A32 can still restart the chip.
 
 - `SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same: the whole chip restarts,
   including the other M55 core and Linux on the A32. Linux gets no clean shutdown,
@@ -181,7 +181,7 @@ of `alp_wdt_open()` with `ALP_WDT_RESET_SOC` restarts the whole chip:
 > ([alp-sdk#3293](https://github.com/alplabai/alp-sdk/issues/3293)) and `tan flash`
 > ([tan-cli#1754](https://github.com/alplabai/tan-cli/issues/1754)) switch it off before
 > they write over the debug port. The scripts also hold the other M55 core, which was
-> not tried on a board yet (alp-sdk#3331); `tan flash` does not
+> not tried after a real flash write yet (alp-sdk#3331); `tan flash` does not
 > yet ([tan-cli#1825](https://github.com/alplabai/tan-cli/issues/1825)). For other ways to
 > write the MRAM, see section 3 of [debugging-aen.md](debugging-aen.md).
 
