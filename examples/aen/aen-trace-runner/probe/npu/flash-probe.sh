@@ -127,7 +127,7 @@ case "$cmd" in
 readback)
 	out="$(realpath -m "${1:?OUT.bin}")"
 	jlink_read "savebin $(bench_flowd_jlink_path "$out") $MRAM_LO $MRAM_LEN"
-	[ "$(stat -c %s "$out")" -eq $((MRAM_LEN)) ] || die "short read-back: $out"
+	[ "$(bench_file_size "$out")" -eq $((MRAM_LEN)) ] || die "short read-back: $out"
 	echo "MRAM $MRAM_LO..+$MRAM_LEN -> $out  md5 $(md5sum <"$out" | cut -d' ' -f1)"
 	;;
 write)
@@ -139,7 +139,7 @@ write)
 	[ -f "$pkg" ] && [ -n "$addr" ] || die "no ATOC package in $st/build (run app-gen-toc, README.md)"
 	grep -aq tr_npu_probe_hp.bin "$st/build/app-package-map.txt" || die "$st's package is not the NPU probe's"
 	# restore below puts back 0x80100000..0x8040FFFF and 0x80550000..0x8057FFFF only.
-	[ $((PAYLOAD_ADDR + $(stat -c %s "$pl"))) -le $((0x80410000)) ] || die "payload past 0x80410000: widen restore"
+	[ $((PAYLOAD_ADDR + $(bench_file_size "$pl"))) -le $((0x80410000)) ] || die "payload past 0x80410000: widen restore"
 	[ $((addr)) -ge $((0x80550000)) ] || die "ATOC package starts below 0x80550000: widen restore"
 	flowd_write tr-npu-probe "$@" "$pl:$PAYLOAD_ADDR" "$pkg:$addr"
 	sleep 5 # SE boot + the probe's two passes (~2 s of sustained loop each)
@@ -151,7 +151,7 @@ results)
 restore)
 	rb="$(realpath "${1:?OUT.bin from readback}")"
 	shift
-	[ "$(stat -c %s "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
+	[ "$(bench_file_size "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
 	# The sectors a probe write touches: the payload's and the probe ATOC's
 	# (whole 16 KiB sectors, from the package map; README.md step 4).
 	blobs=()

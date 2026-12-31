@@ -158,7 +158,7 @@ bench_other_core_list build/config/firmware-update-log-firewall-probe.json
 PKG="$SET/build/AppTocPackage.bin"
 ATOC_ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ATOC_ADDR" ] && { echo "could not parse APP Package Start Address" >&2; exit 1; }
-echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ATOC_ADDR" >&2
+echo "    package: $PKG ($(bench_file_size "$PKG") B) -> MRAM $ATOC_ADDR" >&2
 
 if [ "$PACKAGE_ONLY" -eq 1 ]; then
 	echo "package-only: not flashing MRAM" >&2

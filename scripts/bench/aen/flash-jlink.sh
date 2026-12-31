@@ -158,7 +158,7 @@ bench_other_core_list "build/config/$NAME.json"
 PKG="$SET/build/AppTocPackage.bin"
 ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ADDR" ] && { echo "could not parse APP Package Start Address from build/app-package-map.txt"; exit 9; }
-echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ADDR" >&2
+echo "    package: $PKG ($(bench_file_size "$PKG") B) -> MRAM $ADDR" >&2
 
 # 2b. SECTOR-PAD (alp-sdk#2233): SEGGER's built-in loader rewrites the WHOLE
 #    16 KiB sector(s) $PKG touches and never reads their prior contents first,

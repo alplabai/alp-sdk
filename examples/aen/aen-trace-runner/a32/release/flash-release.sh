@@ -219,7 +219,7 @@ case "$cmd" in
 readback)
 	out="$(realpath -m "${1:?OUT.bin}")"
 	jlink_read "savebin $(bench_flowd_jlink_path "$out") $MRAM_LO $MRAM_LEN"
-	[ "$(stat -c %s "$out")" -eq $((MRAM_LEN)) ] || die "short read-back: $out"
+	[ "$(bench_file_size "$out")" -eq $((MRAM_LEN)) ] || die "short read-back: $out"
 	echo "MRAM $MRAM_LO..+$MRAM_LEN -> $out  md5 $(md5sum <"$out" | cut -d' ' -f1)"
 	;;
 check-a32)
@@ -229,7 +229,7 @@ write)
 	st="$(realpath "${1:?SETOOLS_COPY}")"
 	rb="$(realpath "${2:?READBACK.bin, from the readback step and build-release.sh 3rd arg}")"
 	shift 2
-	[ "$(stat -c %s "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
+	[ "$(bench_file_size "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
 	# The A32 must not be fetching from MRAM while it is rewritten: require the check-a32
 	# precondition here instead of trusting the operator to have run it. A dry run has no
 	# board attached, so it skips the (J-Link) check.
@@ -255,7 +255,7 @@ write)
 		# address (fix round 2: this used to be bl32-only; the ruling is
 		# every blob) -- one fewer sector rewritten for no reason, and one
 		# fewer sector this write session's own halt/noreset risk touches.
-		sz=$(stat -c %s "$f")
+		sz=$(bench_file_size "$f")
 		off=$(( (16#${addr#0x}) - (16#${MRAM_LO#0x}) ))
 		if cmp -s <(dd if="$rb" bs=1 skip="$off" count="$sz" status=none) "$f"; then
 			echo "flash-release: $name unchanged vs the read-back -- skipping" >&2
@@ -284,7 +284,7 @@ write)
 restore)
 	rb="$(realpath "${1:?READBACK.bin}")"
 	shift
-	[ "$(stat -c %s "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
+	[ "$(bench_file_size "$rb")" -eq $((MRAM_LEN)) ] || die "$rb is not a full $MRAM_LEN B read-back"
 	# Restores exactly RESTORE_RANGES -- the ranges `write` refuses to leave.
 	blobs=()
 	for r in "${RESTORE_RANGES[@]}"; do

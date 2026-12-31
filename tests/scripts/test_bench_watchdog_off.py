@@ -683,8 +683,10 @@ def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> Non
 @pytest.mark.parametrize("write,core", [("unknown", "held"), ("good", "held"), ("unknown", "runs")])
 def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, write: str, core: str) -> None:
     """alp-sdk#3331. Its load resets the board, so also not while a flash may be incomplete."""
-    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}; "
-          "sed -i '2s/.*/flash-jlink.sh/' $(_bench_other_core_note)")
+    res = _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}; "
+                "_bench_other_core_note")
+    note = Path(res.stdout.strip())
+    note.write_text(note.read_text(encoding="utf-8").replace("\nbash\n", "\nflash-jlink.sh\n", 1), encoding="utf-8")
     rc, out, lines = _ram(tmp_path)
     assert rc == 14 and lines == [] and "Nothing was loaded" in out, out
     refused = out[out.index("Nothing was loaded"):]

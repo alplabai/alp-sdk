@@ -575,6 +575,37 @@ bench_jlink_exe() {
 	echo "$exe"
 }
 
+# bench_file_size <file> -- its size in bytes. `stat` has other options on macOS, and
+# `wc` prints blanks before the number there.
+bench_file_size() {
+	local size
+	size="$(wc -c <"$1")" || return 1
+	echo "$((size))"
+}
+
+# _bench_limit <seconds> <command...> -- `timeout --foreground -k 5` for a host without
+# it (macOS): TERM after that time, KILL 5 s later. Then it returns 124 or 137.
+_bench_limit() {
+	local over=$((SECONDS + $1)) pid sent="" rc=0
+	shift
+	"$@" &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		if [ "$SECONDS" -ge "$over" ]; then
+			if [ -n "$sent" ]; then
+				kill -KILL "$pid" 2>/dev/null || true
+				break
+			fi
+			sent=1 over=$((SECONDS + 5))
+			kill -TERM "$pid" 2>/dev/null || true
+		fi
+		sleep 0.2
+	done
+	wait "$pid" || rc=$?
+	[ -z "$sent" ] || [ "$rc" -eq 137 ] || rc=124
+	return "$rc"
+}
+
 # bench_jlink_run <JLinkExe args...> — run JLinkExe against ONLY the probe
 # belonging to LG_PLACE (alp-sdk#2064). Drop-in replacement for invoking
 # `$(bench_jlink_exe)` directly: callers build JLINK_ARGS=(bench_jlink_run)
@@ -852,8 +883,13 @@ bench_jlink_run() {
 	# second Ctrl-C (alp-sdk#3331), so J-Link must not hang there. J-Link does not get
 	# descriptor 9, the terminal of that step.
 	local -a limit=()
-	[ -z "${BENCH_JLINK_LIMIT:-}" ] || ! command -v timeout >/dev/null 2>&1 ||
-		limit=(timeout --foreground -k 5 "$BENCH_JLINK_LIMIT")
+	if [ -n "${BENCH_JLINK_LIMIT:-}" ]; then
+		if command -v timeout >/dev/null 2>&1; then
+			limit=(timeout --foreground -k 5 "$BENCH_JLINK_LIMIT")
+		else
+			limit=(_bench_limit "$BENCH_JLINK_LIMIT")
+		fi
+	fi
 	rc=0
 	JLINK_BIN="$jlink" JLINK_TARGET_NODE="$target_node" JLINK_MASKS="$mask_args" \
 		JLINK_SYSMASKS="$sysmask_args" JLINK_EMPTY="$mask_empty" JLINK_SEL="-SelectEmuBySN $target_sn" \
@@ -2023,6 +2059,7 @@ _bench_on_exit() {
 	[ -n "$AEN_STOPPED_BY" ] || return 0
 	trap - EXIT "$AEN_STOPPED_BY"
 	kill -"$AEN_STOPPED_BY" "$$"
+	: # bash 3.2 (macOS) dies by the signal only when another command follows
 }
 
 # _bench_probe_settle -- before the next session after a stopped J-Link: until the

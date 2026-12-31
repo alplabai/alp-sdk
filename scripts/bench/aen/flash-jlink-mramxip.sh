@@ -299,8 +299,8 @@ bench_other_core_list "build/config/$NAME-slot0.json"
 PKG="$SET/build/AppTocPackage.bin"
 ATOC_ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ATOC_ADDR" ] && { echo "could not parse APP Package Start Address"; exit 1; }
-echo "    app  -> $APP_ADDR ($(stat -c%s "$SET/build/images/$NAME.bin") B)" >&2
-echo "    atoc -> $ATOC_ADDR ($(stat -c%s "$PKG") B)" >&2
+echo "    app  -> $APP_ADDR ($(bench_file_size "$SET/build/images/$NAME.bin") B)" >&2
+echo "    atoc -> $ATOC_ADDR ($(bench_file_size "$PKG") B)" >&2
 
 # SECTOR-PAD (alp-sdk#2233): the built-in loader rewrites the WHOLE 16 KiB
 # sector(s) EITHER blob touches and never reads their prior contents first --

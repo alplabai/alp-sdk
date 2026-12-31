@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -323,9 +325,11 @@ _SILENT_ROWS = pytest.mark.parametrize("script,args,build", _HE_ONLY, ids=[row[0
 def _note(script: str, write: str, core: str = "held", older: str = "") -> Path:
     """A note as an earlier run of `script` left it."""
     res = wdt._bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE AEN_OTHER_OWN={write} AEN_OTHER_EARLIER='{older}'; "
-                    f"_bench_other_core_note_write {core}; f=$(_bench_other_core_note); "
-                    f"sed -i '1s/.*/999999999/;2s/.*/{script}/' $f; echo $f")
-    return Path(res.stdout.strip())
+                    f"_bench_other_core_note_write {core}; _bench_other_core_note")
+    note = Path(res.stdout.strip())
+    lines = note.read_text(encoding="utf-8").splitlines()
+    note.write_text("\n".join(["999999999", script, *lines[2:]]) + "\n", encoding="utf-8")
+    return note
 
 
 def _said(note: Path) -> list[str]:
@@ -911,6 +915,25 @@ def test_the_release_without_a_reset_leaves_it_halted(tmp_path: Path) -> None:
     assert "stays halted, because this script sent no reset" in out and "POWER-CYCLE" in out, out
 
 
+@r3._NEEDS_BASH
+def test_the_size_of_a_file_is_a_bare_number(tmp_path: Path) -> None:
+    """`stat -c` does not exist on macOS, and `wc` there prints blanks first."""
+    (tmp_path / "f f").write_bytes(b"x" * 1280)
+    blanks = 'wc() { echo "    $(command wc "$@")"; }; '
+    for start in ("", blanks):
+        assert wdt._bash(f'{start}bench_file_size "{tmp_path}/f f"').stdout == "1280\n"
+        assert wdt._bash(f'{start}bench_file_size "{tmp_path}/none"').returncode == 1
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("what,code", [("exit 0", 0), ("exit 7", 7), ("sleep 30", 124), ("trap '' TERM; while :; do sleep 0.1; done", 137)])
+def test_the_limit_without_timeout_gives_the_codes_of_timeout(what: str, code: int) -> None:
+    """Also under `set -e`, and with the variables that stand before the call."""
+    command = shlex.quote('echo "$FOO"; ' + what)
+    res = wdt._bash(f'set -e; rc=0; FOO=bar _bench_limit 1 bash -c {command} || rc=$?; echo "rc=$rc"')
+    assert res.stdout == f"bar\nrc={code}\n", res
+
+
 # --- a script that is stopped ------------------------------------------------
 
 def _stopped(tmp_path: Path, row, knob: str, stop, close: bool = False, **env: str) -> tuple[int, str, list[str], bool]:
@@ -1047,7 +1070,8 @@ def test_the_next_script_says_it_after_a_kill_9(tmp_path: Path) -> None:
 @r3._NEEDS_BASH
 def test_the_note_is_silent_while_its_script_runs() -> None:
     res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN=unknown; _bench_other_core_note_write held; bench_other_core_say_note; "
-                    "sed -i 1s/.*/999999999/ $(_bench_other_core_note); echo then >&2; bench_other_core_say_note")
+                    "f=$(_bench_other_core_note); { echo 999999999; tail -n +2 $f; } >$f.new; mv $f.new $f; "
+                    "echo then >&2; bench_other_core_say_note")
     before, after = res.stderr.split("then\n")
     assert before == "" and "MAY STILL BE HALTED" in after, res.stderr
 
@@ -1055,8 +1079,12 @@ def test_the_note_is_silent_while_its_script_runs() -> None:
 @r3._NEEDS_BASH
 @pytest.mark.parametrize("what,limit,stopped", [("kill -TERM $$", "", "yes"), ("exit 1", "", "no"),
                                                 ("trap '' TERM; while :; do sleep 0.1; done", "1", "yes")])
+@pytest.mark.parametrize("tool", ["timeout", "none"])
 def test_a_stopped_j_link_is_seen_and_the_last_step_does_not_hang(
-        tmp_path: Path, what: str, limit: str, stopped: str) -> None:
+        tmp_path: Path, what: str, limit: str, stopped: str, tool: str) -> None:
+    """`none`: macOS has no `timeout`."""
+    if tool == "timeout" and not shutil.which("timeout"):
+        tool = "none"
     (tmp_path / "bin").mkdir()
     for name, text in (("unshare", what), ("JLinkExe", "exit 0")):
         r3_exe = tmp_path / "bin" / name
@@ -1067,10 +1095,11 @@ def test_a_stopped_j_link_is_seen_and_the_last_step_does_not_hang(
     for name, text in (("serial", "1"), ("busnum", "1"), ("devnum", "2"), ("idVendor", "1366")):
         (probe / name).write_text(text, encoding="utf-8")
     (tmp_path / "c").write_text("exit\n", encoding="utf-8")
+    hide = 'command() { [ "$2" != timeout ] && builtin command "$@"; }; ' if tool == "none" else ""
     start = time.monotonic()
     res = wdt._bash(
         f"PATH={tmp_path}/bin:$PATH JLINK_EXE={tmp_path}/bin/JLinkExe LG_SWD_PATH=1-1 BENCH_JLINK_LIMIT={limit}; "
-        f"BENCH_JLINK_SYSFS_ROOT={tmp_path}/usb; bench_jlink_run -CommanderScript {tmp_path}/c; "
+        f"BENCH_JLINK_SYSFS_ROOT={tmp_path}/usb; {hide}bench_jlink_run -CommanderScript {tmp_path}/c; "
         "echo ${AEN_JLINK_STOPPED:+yes}")
     assert (res.stdout.strip() or "no") == stopped, res.stdout + res.stderr
     assert time.monotonic() - start < 20
