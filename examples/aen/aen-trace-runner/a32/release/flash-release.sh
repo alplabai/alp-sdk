@@ -174,12 +174,13 @@ do_write() { # <tag> <flags...> <file:addr>...
 	[ "$race" -eq 0 ] || { echo "!! RACE -- restore from $scratch/sectors + $scratch/prewrite"; exit 11; }
 	[ "$proof" -eq 0 ] || exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 	echo "verify: read-back proof OK (fresh-session, NOT a cold-cycle persistence proof -- FLASH-RECIPE.md steps 6-7)"
+	# Before any advice to cut the power: another flash may still be open.
+	bench_other_core_good || exit $?
 	if [ "$noreset" -eq 0 ]; then
 		echo "the write session's own trailing RSetType 2/r/g already resumed the target -- FLASH-RECIPE.md step 6 (cold cycle) is the persistence proof, not this run"
 	else
 		echo "NO boot reset was issued (--no-reset): the M55-HE runs its OLD image on, and the M55-HP stays halted. POWER-CYCLE the board (cold boot) -- FLASH-RECIPE.md step 6"
 	fi
-	bench_other_core_good || exit $?
 }
 
 # Refuse to continue unless the A32 is confirmed running from SRAM1 (shared by `check-a32` and `write`).

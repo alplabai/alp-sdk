@@ -1499,6 +1499,15 @@ bench_flowd_race_state() {
 	fi
 }
 
+# _bench_wdt_folders <command-file> <transcript> -- the folders of this run, one per
+# line, as J-Link prints them.
+_bench_wdt_folders() {
+	local dir
+	for dir in "$(dirname "$1")" "$(dirname "$2")" "${TMPDIR:-/tmp}" "${FLOWD_SCRATCH:-}" "$(dirname "$AEN_OTHER_CORE_PY")"; do
+		[ -z "$dir" ] || printf '%s\n' "$(bench_flowd_jlink_path "$dir")"
+	done
+}
+
 # bench_wdt_check <tag> <command-file> <transcript> -- after the session.
 # Returns 0 only if the transcript shows, before the first `loadbin`, both gates
 # good and after them a halted core, and, if the command file has the lines of
@@ -1518,10 +1527,40 @@ bench_wdt_check() {
 	# again, whatever the last look at it said (alp-sdk#3331).
 	local resets
 	resets="$(_bench_other_core_py resets)" || resets=""
-	while IFS= read -r line; do v+=("$line"); done < <(AEN_RESETS="$resets" awk -v base="${AEN_WDT_BASE#0x}" '
-	BEGIN { words = split(ENVIRON["AEN_RESETS"], own, "\n") }
+	# J-Link prints the paths of its files. A folder `failsafe-board` is no error, so
+	# the search for words of an error does not see the paths of this run.
+	while IFS= read -r line; do v+=("$line"); done < <(AEN_RESETS="$resets" AEN_FOLDERS="$(_bench_wdt_folders "$cmdfile" "$out")" awk -v base="${AEN_WDT_BASE#0x}" '
+	# Longest first. A word without a slash or a dot is no path: it stays in the line.
+	function add_path(p,   i) {
+		p = tolower(p); sub(/[\/\\]+$/, "", p)
+		if (length(p) < 2 || p !~ /[\/\\.]/) return
+		for (i = ++paths; i > 1 && length(path[i - 1]) < length(p); i--) path[i] = path[i - 1]
+		path[i] = p
+	}
+	# The line in small letters, without these paths. Only a whole name counts.
+	function without_paths(text,   i, at, from, end) {
+		text = tolower(text)
+		for (i = 1; i <= paths; i++) {
+			from = 1
+			while (at = index(substr(text, from), path[i])) {
+				at += from - 1; end = at + length(path[i]); from = at + 1
+				if (at > 1 && substr(text, at - 1, 1) ~ /[a-z0-9_]/ || substr(text, end, 1) ~ /[a-z0-9_-]/) continue
+				text = substr(text, 1, at - 1) " " substr(text, end)
+			}
+		}
+		return text
+	}
+	BEGIN {
+		words = split(ENVIRON["AEN_RESETS"], own, "\n")
+		n = split(ENVIRON["AEN_FOLDERS"], folder, "\n")
+		for (i = 1; i <= n; i++) add_path(folder[i])
+		n = 0
+	}
 	{ sub(/\r$/, ""); sub(/[ \t]+$/, "") }
 	FNR == NR {
+		if ($0 ~ /^(loadbin|savebin|verifybin) /) {
+			file = $0; sub(/^[a-z]+ +/, "", file); sub(/[, ]+0x[0-9A-Fa-f]+.*$/, "", file); add_path(file)
+		}
 		if ($0 == "mem32 0x" base ", 0x3") reads = 1
 		if ($0 == "" || seen) next
 		if ($0 ~ /^loadbin /) { seen = 1; next }
@@ -1539,10 +1578,10 @@ bench_wdt_check() {
 	/Downloading file|.loadbin.:/ { loaded = 1 }
 	# Up to the reset that this script asked for, also during the write.
 	!asked && self == "" {
-		for (i = 1; i <= words; i++) if (own[i] != "" && index(tolower($0), own[i])) { self = $0; when = loaded ? "during" : "before" }
+		for (i = 1; i <= words; i++) if (own[i] != "" && index(without_paths($0), own[i])) { self = $0; when = loaded ? "during" : "before" }
 	}
 	/Script processing completed/ { ended = 1 }
-	tolower($0) ~ /error|fail|could not|cannot/ { why = $0; if (!loaded) bad[last] = 1 }
+	tolower($0) ~ /error|fail|could not|cannot/ && without_paths($0) ~ /error|fail|could not|cannot/ { why = $0; if (!loaded) bad[last] = 1 }
 	loaded && last == "mem32 0x" base ", 0x3" && index($0, base " = ") { regs = $2 == "=" ? $3 " " $4 " " $5 : "?" }
 	loaded { next }
 	$0 == "Verify successful." { good[last] = 1 }
@@ -1710,6 +1749,9 @@ AEN_OTHER_LOOKED=0
 # 1: J-Link itself reset the board in the write session. Bit 25 then does not say that
 # the core started after the write.
 AEN_SELF_RESET=0
+# 1: the core gave no answer before the write, and the reset of this script is not proven.
+# Bit 25 says nothing then either.
+AEN_OTHER_BLIND=0
 # 1: J-Link came to its end after the reset of this script.
 AEN_OTHER_RESET_SENT=0
 # yes, no or unknown: has the boot list that this script writes a program for the core?
@@ -1763,6 +1805,9 @@ bench_other_core_list() {
 # Every writer puts itself on the list before it writes, so kill -9 leaves the right note.
 # Only a good write of the SAME script takes it off again. A flash and the erase both
 # open: the advice is about the flash, because a power cut would start half-written data.
+# "By the last script of the list: 0" is only so if the check of the other core is good
+# too; else 15, as in the table above. A note that is empty or cut off counts as an open
+# flash and a halted core.
 _bench_other_core_note() {
 	local key="${LG_SWD_PATH:-${LG_PLACE:-probe}}"
 	echo "${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/alp-sdk-bench/other-core-${key//[^A-Za-z0-9.-]/_}"
@@ -1770,7 +1815,7 @@ _bench_other_core_note() {
 
 # _bench_other_core_note_write [core state] -- from AEN_OTHER_OWN, _EARLIER and _CORE.
 _bench_other_core_note_write() {
-	local note
+	local note new=""
 	note="$(_bench_other_core_note)"
 	AEN_OTHER_CORE="${1:-$AEN_OTHER_CORE}"
 	if [ "$AEN_OTHER_OWN" != unknown ] && [ -z "$AEN_OTHER_EARLIER" ]; then
@@ -1781,9 +1826,13 @@ _bench_other_core_note_write() {
 			;;
 		esac
 	fi
-	{ mkdir -p "${note%/*}" && printf '%s\n' "$$" "${0##*/}" "$(_bench_other_core_name)" "$(date '+%Y-%m-%d %H:%M')" \
-		"$AEN_OTHER_OWN" "$AEN_OTHER_CORE" "$AEN_OTHER_EARLIER" >"$note"; } 2>/dev/null ||
-		echo "?? $AEN_OTHER_TAG: cannot write $note, so after a kill -9 no script can say what this one left." >&2
+	# In one step: a full disk must not empty the record of an open flash.
+	{ mkdir -p "${note%/*}" && new="$(mktemp "${note%/*}/.new.XXXXXX")" &&
+		printf '%s\n' "$$" "${0##*/}" "$(_bench_other_core_name)" "$(date '+%Y-%m-%d %H:%M')" \
+			"$AEN_OTHER_OWN" "$AEN_OTHER_CORE" "$AEN_OTHER_EARLIER" >"$new" && mv -f "$new" "$note"; } 2>/dev/null || {
+		[ -z "$new" ] || rm -f "$new" 2>/dev/null || true
+		echo "?? $AEN_OTHER_TAG: cannot write $note, so the next script does not know what this one left." >&2
+	}
 }
 
 # _bench_other_core_note_read -- sets AEN_NOTE_*. 0: it says something. _OPEN: all open
@@ -1793,7 +1842,7 @@ _bench_other_core_note_read() {
 	note="$(_bench_other_core_note)"
 	AEN_NOTE_PID="" AEN_NOTE_SCRIPT="" AEN_NOTE_NAME="" AEN_NOTE_WHEN="" AEN_NOTE_WRITE="" AEN_NOTE_CORE=""
 	AEN_NOTE_OPEN="" AEN_NOTE_FLASHES=""
-	[ -s "$note" ] || return 1
+	[ -e "$note" ] || return 1
 	{
 		read -r AEN_NOTE_PID
 		read -r AEN_NOTE_SCRIPT
@@ -1802,9 +1851,16 @@ _bench_other_core_note_read() {
 		read -r AEN_NOTE_WRITE
 		read -r AEN_NOTE_CORE
 		read -r AEN_NOTE_OPEN
-	} <"$note" || true
-	AEN_NOTE_SCRIPT="${AEN_NOTE_SCRIPT:-a-script}"
-	AEN_NOTE_CORE="${AEN_NOTE_CORE:-held}"
+	} <"$note" 2>/dev/null || true
+	# The names must still be found with CRLF. The states must not: what is not exactly
+	# right counts as an open write and a halted core.
+	AEN_NOTE_SCRIPT="${AEN_NOTE_SCRIPT//$'\r'/}"
+	AEN_NOTE_SCRIPT="${AEN_NOTE_SCRIPT:-unknown-script}"
+	AEN_NOTE_OPEN="${AEN_NOTE_OPEN//$'\r'/}"
+	case "$AEN_NOTE_CORE" in
+	silent | runs | reset-sent) ;;
+	*) AEN_NOTE_CORE=held ;;
+	esac
 	case "$AEN_NOTE_WRITE" in
 	good | nothing) ;;
 	*) AEN_NOTE_OPEN="$AEN_NOTE_SCRIPT${AEN_NOTE_OPEN:+ $AEN_NOTE_OPEN}" ;;
@@ -1861,7 +1917,10 @@ bench_other_core_say_note() {
 
 # _bench_other_core_note_next -- the next step and the file, by the last note_read.
 _bench_other_core_note_next() {
-	if [ -n "$AEN_NOTE_FLASHES" ]; then
+	if [[ "$AEN_NOTE_FLASHES" == *" "* ]]; then
+		echo "   Several flashes may be incomplete. NEXT: keep the board switched on, do not reset it," >&2
+		echo "   and run each of them again: ${AEN_NOTE_FLASHES// /, }." >&2
+	elif [ -n "$AEN_NOTE_FLASHES" ]; then
 		echo "   The flash by $AEN_NOTE_FLASHES may be incomplete. NEXT: keep the board switched on," >&2
 		echo "   do not reset it, and run that flash again." >&2
 	elif [ -n "$AEN_NOTE_OPEN" ]; then
@@ -2063,6 +2122,7 @@ _bench_other_core_hold() {
 	AEN_OTHER_KEPT=0
 	AEN_OTHER_LOOKED=0
 	AEN_SELF_RESET=0
+	AEN_OTHER_BLIND=0
 	AEN_OTHER_RESET_SENT=0
 	_bench_other_core_note_start
 	if [ -z "$(_bench_other_core_id)" ]; then
@@ -2156,6 +2216,10 @@ bench_other_core_good() {
 	if [ "${1:-}" = booted ] && grep -qE 'J-Link>[[:space:]]*r[[:space:]]*$' "$2" &&
 		grep -q "Script processing completed" "$2"; then
 		_bench_other_core_reset_sent
+	elif [ "${1:-}" = booted ] && [ "$AEN_OTHER_STATE:$AEN_OTHER_LISTED" = ":yes" ]; then
+		# Nobody has read bit 25 before, so it can be from an old reset.
+		AEN_OTHER_BLIND=1
+		AEN_OTHER_STATE=reset
 	fi
 	AEN_OTHER_OWN=good
 	_bench_other_core_note_write
@@ -2189,7 +2253,7 @@ _bench_other_core_look_after_reset() {
 	sleep 3 # until the ports answer again, as in bench_flowd_proof
 	_bench_other_core_look
 	[ "$seen" != yes ] || AEN_OTHER_RESET=yes
-	[ "$AEN_SELF_RESET" = 0 ] || AEN_OTHER_RESET=unknown
+	[ "$AEN_SELF_RESET$AEN_OTHER_BLIND" = 00 ] || AEN_OTHER_RESET=unknown
 	AEN_OTHER_LOOKED=1
 }
 
@@ -2214,7 +2278,9 @@ _bench_other_core_next_good() {
 		[ "$name" = erase-storage.sh ] || flashes="${flashes:+$flashes, }$name"
 	done
 	echo "   This write is good, but an earlier one by ${flashes:-erase-storage.sh} was not proven good." >&2
-	if [ -n "$flashes" ]; then
+	if [[ "$flashes" == *,* ]]; then
+		echo "   NEXT: keep the board switched on, do not reset it, and run each of them again: $flashes." >&2
+	elif [ -n "$flashes" ]; then
 		echo "   NEXT: keep the board switched on, do not reset it, and run $flashes again." >&2
 	else
 		echo "   NEXT: cut the power of the module, then run that erase again." >&2

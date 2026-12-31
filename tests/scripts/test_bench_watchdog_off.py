@@ -157,10 +157,12 @@ for ln in lines:
             say("%08X = " % a + " ".join("%08X" % reg.get(a + 4 * i, 0) for i in range(int(p[2], 0))))
     elif p[0] == "verifybin":
         a = int(p[2], 0)
+        say("Opening binary file for reading... [%s]" % p[1])
         bad = open(p[1], "rb").read() != reg[a].to_bytes(4, "little")
         say("Verify failed @ address 0x%08X.\nERROR: Verify failed." % a if bad else "Verify successful.")
     elif p[0] == "savebin":
         a, n = int(p[2], 0), int(p[3], 0)
+        say("Opening binary file for writing... [%s]" % p[1])
         read = b"".join(sector(a + i) for i in range(0, n, SEC))[:n]
         if os.environ.get("BAD_READ") and "flowd-proof" in cmd:
             read = b"BAD" + read[3:]
@@ -177,7 +179,7 @@ for ln in lines:
                 "Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X" % a)
             bad = True
         else:
-            say("Downloading file [x]...\nO.K.")
+            say("Downloading file [%s]...\nO.K." % p[1])
         if "noreset" not in p:
             reg = dict(RUNNING)
         elif wdt == "reset":
@@ -561,6 +563,65 @@ def test_check(tmp_path: Path, transcript: str, code: int, said: str) -> None:
     (tmp_path / "o").write_bytes(transcript.encode())
     res = _bash(f'bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
     assert (res.returncode, said in res.stderr) == (code, True), res.stderr
+
+
+@r3._NEEDS_BASH
+@_ALL_FLOWD
+def test_an_error_word_in_a_folder_name_is_no_error(tmp_path: Path, script: str, args: list[str], build) -> None:
+    folder = tmp_path / "failsafe-board" / "cannot-error" / "tmp"
+    folder.mkdir(parents=True)
+    rc, out, _lines = _flowd(tmp_path, script, args, build, TMPDIR=str(folder))
+    # Two scripts read a beacon after the good flash, and this stand-in has none.
+    beacon = script in (r3.DUAL, r3.FW)
+    assert (rc, "magic mismatch" in out) == ((1, True) if beacon else (0, False)), out
+    assert "J-Link ended early" not in out, out
+    assert f"[{folder}/" in _transcripts(folder), "the test is only good if J-Link printed the folder"
+
+
+@r3._NEEDS_BASH
+def test_a_real_error_in_such_a_folder_still_counts(tmp_path: Path) -> None:
+    folder = tmp_path / "failsafe-board" / "tmp"
+    folder.mkdir(parents=True)
+    rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="ctrl", TMPDIR=str(folder))
+    assert rc == 14 and "NOTHING was written" in out and "ERROR: Verify failed." in out, out
+
+
+_T = "/t/Failsafe-Board"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("said,code", [
+    (f"Opening binary file for reading... [{_T}/watchdog-ctrl.bin]", 0),
+    (f"Opening binary file for reading... [{_T.upper()}/WATCHDOG-CTRL.BIN]", 0),
+    (f"Script file read: {_T}/s", 0),
+    (f"Reading from {_T}/watchdog-ctrl.bin, then {_T}/watchdog-ctrl.bin", 0),
+    ("Opening binary file for reading... [/images/no-error/app-fail.bin]", 0),  # an image of the user
+    ("/images/no-error/app-fail.bin: opening /images/no-error/app-fail.bin", 0),
+    # A real error in a line with the path, before, behind and between two.
+    (f"ERROR: File [{_T}/watchdog-ctrl.bin]", 14),
+    (f"Failed to open file [{_T}/watchdog-ctrl.bin]", 14),
+    (f"[{_T}/watchdog-ctrl.bin] could not be read", 14),
+    (f"{_T}/watchdog-ctrl.bin: cannot read {_T}/watchdog-ctrl.bin", 14),
+    # Not the path of this run, and names that only begin or end like it.
+    ("/other/fail.bin", 14), (f"{_T}-2/x", 14), (f"/x{_T}/x", 14),
+    # The user can call a file or a folder like the word itself.
+    ("Error", 14), ("fail", 14),
+])
+def test_check_takes_only_the_known_paths_out(tmp_path: Path, said: str, code: int) -> None:
+    script = [*OFF, f"verifybin {_T}/watchdog-ctrl.bin 0x40100008", f"verifybin {_T}/watchdog-load.bin 0x40100000",
+              "mem32 0xE000EDF0, 0x1", "loadbin error 0x80010000, noreset",
+              "loadbin /images/no-error/app-fail.bin 0x80020000, noreset", "exit"]
+    (tmp_path / "s").write_text("\n".join(script) + "\n", encoding="utf-8")
+    (tmp_path / "o").write_text(
+        f"J-Link>{script[-6]}\n{said}\nVerify successful.\nJ-Link>{script[-5]}\nVerify successful.\n"
+        f"J-Link>{script[-4]}\nE000EDF0 = 00130003\nJ-Link>{script[-3]}\nO.K.\nJ-Link>exit\n", encoding="utf-8")
+    res = _bash(f'TMPDIR={_T}; FLOWD_SCRATCH=fail; bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
+    assert res.returncode == code, res.stderr
+    assert code == 0 or "NOT PROVEN" in res.stderr, res.stderr
+
+
+def _transcripts(folder: Path) -> str:
+    return "".join(f.read_text(encoding="utf-8", errors="replace") for f in folder.rglob("*.out"))
 
 
 def _bash(command: str) -> subprocess.CompletedProcess[str]:
