@@ -1378,10 +1378,12 @@ static void print_header(void)
 	 * registers say what happened (a boot stage could have left a cache on
 	 * or off):
 	 *   SCB->CCR bit 16 (DC) / bit 17 (IC): data / instruction cache enabled.
-	 *     On an AEN RAM-run these can read 1 while the build has
-	 *     CONFIG_DCACHE=n: a boot stage or an earlier image left the cache
-	 *     on, and a DCACHE=n Zephyr does not turn it off.  The app reports
-	 *     the register as it finds it and never changes the cache state.
+	 *     A DCACHE=n Zephyr does not turn off a D-cache that is already on,
+	 *     so DC can read 1 on such a build.  `tan flash --ram` from
+	 *     v0.9.0-rc5 resets the caches before the load, unless J-Link does
+	 *     not report the expected data cache size.  The app reports the
+	 *     register as it finds it and never changes the D-cache or the
+	 *     I-cache (only LOB, below).
 	 *   SCB->CCR bit 19 (LOB): the loop and branch info cache of Armv8.1-M,
 	 *     which the low-overhead loops (DLS/LE, DLSTP/LETP) use.  This is the
 	 *     state the image started in, under which every line outside the copy

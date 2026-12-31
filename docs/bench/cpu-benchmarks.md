@@ -386,7 +386,11 @@ UART and SPI transfers on real pins.
 - **Cache state is only partly recorded.** Table 3 ran with caches on;
   table 1 does not record it. On an AEN RAM-run the D-cache state can be
   inherited from an earlier boot stage (see the `ccr_dc` note in the
-  `aen-core-microbench` README).
+  `aen-core-microbench` README). No table here records the loop and branch
+  info cache (`CCR.LOB`). An earlier AEN RAM-run capture read `CCR` =
+  `0x000b0611`, which has it on (see the app's `prj.conf`). New captures of
+  `aen-core-microbench`, loaded with `tan flash --ram` from `v0.9.0-rc5`, have
+  it off outside the `_lob` lines; `ccr_lob=` reports what the image found.
 - **A dated snapshot.** These numbers will not be updated in place; the
   #3205 suite will publish new tables per release.
 
