@@ -134,14 +134,21 @@ _flash_one() {
   bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" </dev/null >"$FLOG" 2>&1 &
   CHILD=$!
   (
-    sleep "$LIMIT"
+    sleep "$LIMIT" || :
     # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
-    [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] || exit 0
-    ps -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh || exit 0
-    : >"$FLOG.limit"
-    echo "!! $a: $LIMIT s are over. flash-jlink.sh ends when J-Link has ended; J-Link itself is not" >&2
-    echo "   stopped, because it may be writing. Do not unplug the probe, do not reset the board." >&2
-    kill -TERM "$CHILD"
+    # One look without the right answer must not switch the limit off, so it looks again
+    # every second; `_stop_timer` ends this when flash-jlink.sh has ended.
+    while kill -0 "$$" 2>/dev/null; do
+      if [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] &&
+        ps -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh; then
+        : >"$FLOG.limit"
+        echo "!! $a: $LIMIT s are over. flash-jlink.sh ends when J-Link has ended; J-Link itself is not" >&2
+        echo "   stopped, because it may be writing. Do not unplug the probe, do not reset the board." >&2
+        kill -TERM "$CHILD"
+        exit 0
+      fi
+      sleep 1 || :
+    done
   ) </dev/null &
   TIMER=$!
   set +m

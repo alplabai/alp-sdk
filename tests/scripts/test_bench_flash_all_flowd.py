@@ -407,6 +407,29 @@ def test_the_time_limit_stops_only_its_own_script(tmp_path, case):
 
 
 @_NEEDS_BASH
+@pytest.mark.parametrize("question", ["ppid=", "args="])
+def test_one_missing_answer_does_not_switch_the_time_limit_off(tmp_path, question):
+    """alp-sdk#3331: without the limit, a script that hangs would hold the batch forever."""
+    workdir, log = _make_bench(tmp_path, ["app-one"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo TERM >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nfor i in $(seq 200); do sleep 0.1; done\necho end >>\"$FLASH_STUB_LOG\"\n",
+        encoding="utf-8")
+    ps = tmp_path / "bin" / "ps"
+    ps.write_text(f"#!/bin/sh\ncase \"$*\" in *{question}*) [ -e '{tmp_path}/asked' ] || {{ : >'{tmp_path}/asked'; exit 1; }} ;; esac\n"
+                  "exec /usr/bin/env -i PATH=/usr/bin:/bin ps \"$@\"\n", encoding="utf-8")
+    ps.chmod(0o755)
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="1")
+    proc = subprocess.run(["bash", "flash-all-flowd.sh", "app-one"], cwd=workdir, env=env, text=True, encoding="utf-8",
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    assert (tmp_path / "asked").exists()
+    assert log.read_text(encoding="utf-8").split() == ["started", "TERM"], proc.stdout
+    assert "app-one : FLASH-TIMEOUT" in proc.stdout.split("BATCH SUMMARY")[-1], proc.stdout
+
+
+@_NEEDS_BASH
 @pytest.mark.parametrize("code,kept", [(0, 0), (9, 1)])
 def test_the_output_file_goes_after_a_good_batch(tmp_path, monkeypatch, code, kept):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
