@@ -11,6 +11,9 @@
  *   DWT cycle counter and prints one machine-readable line per result:
  *
  *     memcpy / memset   64 B, 1 KiB, 64 KiB; aligned and misaligned
+ *     copy candidates   8, 64, 256 B, 4 KiB at three alignments: memcpy(), the
+ *                       SDK's word loop (GCC), an LDM/STM loop and, with the
+ *                       FPU on, a Helium loop (#3227)
  *     short memset      12 sizes, 1 to 256 B, at offsets 0, 1 and 3
  *     CRC-32            64 KiB, table-driven and bitwise (same answer)
  *     CRC-16            8 B to 4 KiB, the SDK's alp_crc16_ccitt_false(); the
@@ -74,7 +77,22 @@
 #include <zephyr/drivers/crc.h>
 #endif
 
+#include "copy_kernels.h"
 #include "kernels.h"
+
+/* CMakeLists.txt sets this for GCC, the only compiler the SDK's word loop
+ * builds with. */
+#if defined(AEN_MICROBENCH_COPY_WORD)
+#include "alp_fast_memcpy_core.h"
+#endif
+
+/* The Helium copy needs the MVE registers, which Zephyr enables (CPACR) only
+ * with CONFIG_FPU=y. */
+#if defined(COPY_HAS_MVE) && defined(CONFIG_FPU)
+#define RUN_COPY_MVE 1
+#else
+#define RUN_COPY_MVE 0
+#endif
 
 /* ------------------------------------------------------------------------ */
 /* Knobs (set from CMakeLists.txt; see the README "Knobs" section)           */
@@ -559,8 +577,13 @@ static __noinline uint32_t bench_empty(void)
  * itself; the SDK has no separately callable public copy function).  The
  * BENCH-CFG line says which one this image has.
  */
-static void *(*volatile memcpy_fn)(void *, const void *, size_t) = memcpy;
-static void *(*volatile memset_fn)(void *, int, size_t)          = memset;
+typedef void *(*copy_impl)(void *, const void *, size_t);
+
+/* The copy under test: the C library's memcpy, or one of the candidates of
+ * #3227.  All go through this pointer and bench_copy(), so they pay the same
+ * call. */
+static copy_impl volatile copy_fn                       = memcpy;
+static void *(*volatile memset_fn)(void *, int, size_t) = memset;
 
 /* Arguments for the current copy case.  Plain globals keep the bench_fn
  * signature argument-free. */
@@ -568,9 +591,9 @@ static uint8_t       *cur_dst;
 static const uint8_t *cur_src;
 static size_t         cur_len;
 
-static __noinline uint32_t bench_memcpy(void)
+static __noinline uint32_t bench_copy(void)
 {
-	(void)memcpy_fn(cur_dst, cur_src, cur_len);
+	(void)copy_fn(cur_dst, cur_src, cur_len);
 	return 0u;
 }
 
@@ -626,14 +649,12 @@ static bool fill_intact(size_t len)
 	return true;
 }
 
-static void run_mem_case(const char *op, const char *size_name, size_t len, bool misaligned)
+static void run_memset_case(const char *size_name, size_t len, bool misaligned)
 {
 	char         name[40];
 	struct stats st;
-	bool         ok;
 
 	cur_dst = dst_buf + (misaligned ? MIS_DST : 0u);
-	cur_src = src_buf + (misaligned ? MIS_SRC : 0u);
 	cur_len = len;
 
 	/* Prefill dst so the guard check and the checksum see only what this
@@ -641,7 +662,9 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 	 * result after RUNS runs equals the result after one. */
 	memset(dst_buf, GUARD_BYTE, sizeof(dst_buf));
 
-	snprintk(name, sizeof(name), "%s_%s_%s", op, size_name, misaligned ? "misaligned" : "aligned");
+	snprintk(name, sizeof(name), "memset_%s_%s", size_name, misaligned ? "misaligned" : "aligned");
+
+	measure(bench_memset, 1u, &st);
 
 	/*
 	 * All checks run after the timed runs, outside every timed window.  The
@@ -651,27 +674,155 @@ static void run_mem_case(const char *op, const char *size_name, size_t len, bool
 	 * before hashing alone is not enough -- a write that lands between the
 	 * check and the hash gives ok=1 next to a wrong sum.
 	 */
-	const bool is_memcpy = strcmp(op, "memcpy") == 0;
-
-	measure(is_memcpy ? bench_memcpy : bench_memset, 1u, &st);
-
 	const uint32_t sum = fnv1a(cur_dst, len);
+	bool           ok  = fill_intact(len) && guards_intact(cur_dst, len);
 
-	if (is_memcpy) {
-		/* The whole copy must equal the source, and the source must still
-		 * hold the fixed-seed bytes it was filled with. */
-		ok = memcmp(cur_dst, cur_src, len) == 0 && src_intact();
-	} else {
-		ok = fill_intact(len);
-	}
-	ok = ok && guards_intact(cur_dst, len);
 	ok = ok && fnv1a(cur_dst, len) == sum;
 
 	report(name, (uint32_t)len, "call", 1u, &st, sum, ok);
 }
 
+/* A copy's destination starts this far into dst_buf, so there are guard bytes
+ * in front of it; 32 keeps the alignment phase of the buffer. */
+#define COPY_DST_BASE 32u
+/* Guard bytes checked behind a copy. */
+#define COPY_TAIL_GUARD 16u
+/* The self-test tries every length up to here at every offset pair. */
+#define COPY_SELFTEST_LEN 96u
+
+static bool all_guard(const uint8_t *p, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		if (p[i] != GUARD_BYTE) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* The copy held against a plain byte compare, with every byte in front of it
+ * and COPY_TAIL_GUARD bytes behind it still GUARD_BYTE. */
+static bool copy_correct(const uint8_t *dst, const uint8_t *src, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		if (dst[i] != src[i]) {
+			return false;
+		}
+	}
+	return all_guard(dst_buf, (size_t)(dst - dst_buf)) && all_guard(dst + len, COPY_TAIL_GUARD);
+}
+
+/* The timed sizes are all multiples of 8, so they never reach a candidate's
+ * byte and word tails.  This does, untimed: lengths 0..COPY_SELFTEST_LEN at
+ * source and destination offsets 0..3. */
+static bool copy_selftest(copy_impl impl)
+{
+	copy_fn = impl;
+
+	for (size_t len = 0; len <= COPY_SELFTEST_LEN; len++) {
+		for (size_t off = 0; off < 16u; off++) {
+			const uint8_t *src = src_buf + (off & 3u);
+			uint8_t       *dst = dst_buf + COPY_DST_BASE + (off >> 2);
+
+			memset(dst_buf, GUARD_BYTE, COPY_DST_BASE + COPY_SELFTEST_LEN + 32u);
+			if (copy_fn(dst, src, len) != dst || !copy_correct(dst, src, len)) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static void run_copy_case(const char *prefix,
+                          copy_impl   impl,
+                          bool        impl_ok,
+                          const char *size_name,
+                          size_t      len,
+                          const char *align_name,
+                          size_t      src_off,
+                          size_t      dst_off)
+{
+	char         name[40];
+	struct stats st;
+
+	copy_fn = impl;
+	cur_dst = dst_buf + COPY_DST_BASE + dst_off;
+	cur_src = src_buf + src_off;
+	cur_len = len;
+
+	memset(dst_buf, GUARD_BYTE, sizeof(dst_buf));
+	snprintk(name, sizeof(name), "%s_%s_%s", prefix, size_name, align_name);
+
+	measure(bench_copy, 1u, &st);
+
+	/* Hash, check, hash again, as in run_memset_case().  The source must
+	 * also still hold the fixed-seed bytes it was filled with. */
+	const uint32_t sum = fnv1a(cur_dst, len);
+	bool           ok  = impl_ok && copy_correct(cur_dst, cur_src, len) && src_intact();
+
+	ok = ok && fnv1a(cur_dst, len) == sum;
+
+	report(name, (uint32_t)len, "call", 1u, &st, sum, ok);
+}
+
+/*
+ * The memcpy() candidates of #3227, side by side per size and alignment.  The
+ * C library's 64-byte aligned case is the memcpy_64_aligned line above, so it
+ * is not timed twice.  `off1`: source and destination both 1 byte past a
+ * 32-byte boundary (same phase).  `srcoff1`: only the source (different
+ * phase).
+ */
+static void run_copy_suite(void)
+{
+	static const struct {
+		const char *prefix;
+		copy_impl   fn;
+	} variants[] = {
+		{ "memcpy", memcpy },
+#if defined(AEN_MICROBENCH_COPY_WORD)
+		{ "copy_word", alp_fast_memcpy_core },
+#endif
+		{ "copy_ldm", copy_ldm },
+#if RUN_COPY_MVE
+		{ "copy_mve", copy_mve },
+#endif
+	};
+	static const struct {
+		const char *name;
+		size_t      len;
+	} sizes[] = { { "8", 8u }, { "64", 64u }, { "256", 256u }, { "4k", 4096u } };
+	static const struct {
+		const char *name;
+		size_t      src_off, dst_off;
+	} aligns[] = { { "aligned", 0u, 0u }, { "off1", 1u, 1u }, { "srcoff1", 1u, 0u } };
+
+	bool variant_ok[ARRAY_SIZE(variants)];
+
+	for (size_t v = 0; v < ARRAY_SIZE(variants); v++) {
+		variant_ok[v] = copy_selftest(variants[v].fn);
+	}
+
+	for (size_t s = 0; s < ARRAY_SIZE(sizes); s++) {
+		for (size_t a = 0; a < ARRAY_SIZE(aligns); a++) {
+			for (size_t v = 0; v < ARRAY_SIZE(variants); v++) {
+				if (variants[v].fn == memcpy && sizes[s].len == 64u && aligns[a].src_off == 0u) {
+					continue;
+				}
+				run_copy_case(variants[v].prefix,
+				              variants[v].fn,
+				              variant_ok[v],
+				              sizes[s].name,
+				              sizes[s].len,
+				              aligns[a].name,
+				              aligns[a].src_off,
+				              aligns[a].dst_off);
+			}
+		}
+	}
+}
+
 /* One short fill, `off` bytes past a 32-byte boundary.  Same checks, in the
- * same order, as run_mem_case(). */
+ * same order, as run_memset_case(). */
 static void run_small_memset_case(size_t len, size_t off)
 {
 	char         name[40];
@@ -718,13 +869,16 @@ static void run_mem_suite(void)
 		{ "64k", BIG_LEN },
 	};
 
+	const bool libc_ok = copy_selftest(memcpy);
+
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
-		run_mem_case("memcpy", sizes[i].name, sizes[i].len, false);
-		run_mem_case("memcpy", sizes[i].name, sizes[i].len, true);
+		run_copy_case("memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "aligned", 0u, 0u);
+		run_copy_case(
+		    "memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "misaligned", MIS_SRC, MIS_DST);
 	}
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
-		run_mem_case("memset", sizes[i].name, sizes[i].len, false);
-		run_mem_case("memset", sizes[i].name, sizes[i].len, true);
+		run_memset_case(sizes[i].name, sizes[i].len, false);
+		run_memset_case(sizes[i].name, sizes[i].len, true);
 	}
 	run_small_memset_suite();
 }
@@ -1090,7 +1244,7 @@ static void print_header(void)
 	 * the SDK (the control row for fast_memcpy=1). */
 	printk("BENCH-CFG fmt=2 app=aen-core-microbench board=%s zephyr=%s cc=%s cc_ver=%d.%d.%d "
 	       "opt=%s lto=%d dcache=%d icache=%d fpu=%d fpu_sharing=%d alp_sdk=%d fast_memcpy=%d "
-	       "fast_memset=%d crc_hw=%d buf=%s runs=%d\n",
+	       "fast_memset=%d crc_hw=%d buf=%s runs=%d copy_word=%d copy_mve=%d\n",
 	       CONFIG_BOARD_TARGET,
 	       KERNEL_VERSION_STRING,
 	       CC_ID,
@@ -1108,7 +1262,9 @@ static void print_header(void)
 	       IS_ENABLED(CONFIG_ALP_SDK_FAST_MEMSET),
 	       IS_ENABLED(CONFIG_CRC_ALIF),
 	       BUF_REGION,
-	       RUNS);
+	       RUNS,
+	       IS_ENABLED(AEN_MICROBENCH_COPY_WORD),
+	       RUN_COPY_MVE);
 
 	/*
 	 * BENCH-HW: the run-time state.  Most fields are read back from the
@@ -1198,6 +1354,7 @@ int main(void)
 	run_mac_suite();
 	run_ksem_suite();
 	run_crc16_suite();
+	run_copy_suite();
 
 	printk("BENCH-DONE results=%u fails=%u timing_warnings=%u dwt_stalls=%u dwt_rearm=%u\n",
 	       n_results,

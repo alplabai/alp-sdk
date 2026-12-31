@@ -15,6 +15,12 @@ target_sources(app PRIVATE
 )
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/common)
 
+# The LDM/STM memcpy() candidate that aen-core-microbench times (#3227): its
+# plain C parts, with C word moves in place of the Arm blocks.
+set(_microbench ${CMAKE_CURRENT_SOURCE_DIR}/../../../examples/aen/aen-core-microbench/src)
+target_sources(app PRIVATE src/test_copy_ldm.c ${_microbench}/copy_kernels.c)
+target_include_directories(app PRIVATE ${_microbench})
+
 # Activate the core's test-only word-alignment guard (see
 # alp_fast_memcpy_core.c) -- this target only, never a real Ensemble
 # image, so a mutated alignment prologue aborts here instead of
