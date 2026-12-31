@@ -395,6 +395,8 @@ per call, with the data warm in the cache.
   without.
 - The alp-sdk FIR takes 263358 ns at `-O2 -mcpu=cortex-a55`, less than at
   `-O3`.
+- The alp-sdk FIR figures are of its loop before the change in #3205; the new
+  loop has no board numbers yet.
 - The FFT columns give the same result by different algorithms.
 
 The [README](../../tests/bench/a55/) has every workload, both `-O2`

@@ -250,7 +250,7 @@ the inline gain step of the audio backend, with no API call.  Both at `-O3` a55,
 | Workload | SDK | CMSIS-DSP, compiler | CMSIS-DSP, Neon paths | Same work? |
 |---|---|---|---|---|
 | `fft1024_mag_f32` | 107890 | 24708 | 10126 | same result, another algorithm: the SDK runs a radix-2 complex FFT, CMSIS-DSP a real FFT |
-| `fir64_f32` | 314262 | 32914 | 38477 | yes; the SDK's loop also shifts its delay line for every sample |
+| `fir64_f32` | 314262 | 32914 | 38477 | yes; the SDK loop measured here also shifted its delay line for every sample |
 | `biquad4_f32` | 80352 | 45210 | 46446 | yes: four direct form 1 sections |
 | `stats_f32` | 6751 | 18526 | 13515 | same five values; the SDK reads the data once (and derives the variance), the CMSIS-DSP side calls five kernels |
 | `scale_q15` | 1536 | 1320 | 1317 | yes |
@@ -259,6 +259,13 @@ At `-O2` a55 the SDK's `fir64_f32` takes 263358 ns, still about 8 times the
 CMSIS-DSP time.  `decim3_q15`,
 `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` have no CMSIS-DSP line, and
 the dot and matrix workloads have no SDK line.
+
+The `fir64_f32` numbers, vector forms and disassembly notes of the SDK on this
+page are of the loop before its change in #3205, which now moves its history
+once per block and computes eight outputs side by side.  In the new loop GCC
+14.2.0 computes on vectors already at `-O2`.
+
+TODO(#3205): board numbers for the new loop.
 
 ### Why the two FIR results
 
