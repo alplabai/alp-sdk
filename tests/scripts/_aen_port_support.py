@@ -21,6 +21,8 @@ State and log are in $TMPDIR: port.json, port.log. Knobs, in $PORT, several with
   noreset    the reset pin has no effect  runs     the pin frees the core without a reset
   lose       the first READ after the reset loses DHCSR, and clears its bit 25
   gone       no answer after the reset
+  mixed      no answer after the reset, but the second look is silent in another way
+  half       after the reset the port identifies itself, but no memory read works
   slow-write, slow-release, slow-first (any session with `connect`)       that session takes 2 s and shows its start with
              the file `slow` in $TMPDIR. A signal can end it, as it ends J-Link"""
 from __future__ import annotations
@@ -74,8 +76,12 @@ class Port:
         self.was_reset = False
         return word
 
+    def fails(self) -> bool:
+        return "fail" in self.knobs or "mixed" in self.knobs and self.pulled == 3
+
     def silent(self) -> bool:
-        return "off" in self.knobs or "gone" in self.knobs and self.pulled > 0 or "flaky" in self.knobs and self.reads == 1
+        gone = bool({"gone", "mixed"} & self.knobs) and self.pulled > 0
+        return "off" in self.knobs or gone or "flaky" in self.knobs and self.reads == 1
 
     def access(self, line: str) -> str:
         """One command, answered as J-Link does."""
@@ -87,7 +93,7 @@ class Port:
             word = int(value[0], 16)
             if port == "DP" and register == "2":
                 self.select = word
-            elif port == "AP" and "fail" in self.knobs:
+            elif port == "AP" and self.fails():
                 return "Writing failed."
             elif port == "AP":
                 self.write(register, word)
@@ -118,7 +124,7 @@ class Port:
                 self.halted = self.debug = False
 
     def read(self, register: str) -> int | None:
-        if "fail" in self.knobs:
+        if self.fails():
             return None
         if self.silent():
             return 0
@@ -127,7 +133,7 @@ class Port:
         if self.select != 0x00200D00:
             return 0
         if register == "3":
-            if "part" in self.knobs:
+            if "part" in self.knobs or "half" in self.knobs and self.pulled > 0:
                 return None
             if self.tar == 0xE001E014 and "size" in self.knobs:
                 return 0x00000049

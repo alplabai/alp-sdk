@@ -27,12 +27,15 @@ reset (bit 25), so nothing else may read it between HOLD and that READ.
     other_core.py lines read|hold|release --core m55_hp
     other_core.py judge look|held|hold|release --core m55_hp <exit code>:<output> ...
     other_core.py resets    what J-Link writes when it resets the board on its own
+    other_core.py listed --core m55_hp <json>   `yes`, `no` or `unknown`: has the boot
+                            list that app-gen-toc makes from it a program for the core?
 
 `judge` prints `state=`, `reason=`, `dhcsr=`, `before=`, `reset=`, one per line. `look` takes
 every READ so far and says `again` until they settle; the others take one."""
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from dataclasses import dataclass, field, replace
@@ -434,6 +437,24 @@ def judge_release(port: Port, text: str, code: int) -> Result:
 
 _JUDGES = {"held": judge_held, "hold": judge_hold, "release": judge_release}
 
+#: The cores that `cpu_id` can name on the E8.
+_CPU_IDS = {"m55_he", "m55_hp", "a32_0", "a32_1", "a32_2", "a32_3"}
+
+
+def listed(core: str, text: str) -> bool | None:
+    """Has a boot list a program for this core? `text`: the JSON that app-gen-toc gets.
+    Also one that is only loaded counts: the program of another core can start it. None:
+    not known, also when one entry is not understood."""
+    try:
+        entries = json.loads(text)
+        used = {str(entry["cpu_id"]).lower() for name, entry in entries.items()
+                if name != "DEVICE" and entry.get("disabled", False) is not True}
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return None
+    if core in used:
+        return True
+    return False if used and used <= _CPU_IDS else None
+
 
 def _session(word: str) -> tuple[int, str]:
     code, _colon, path = word.partition(":")
@@ -448,12 +469,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("resets")
     judge = sub.add_parser("judge")
     judge.add_argument("kind", choices=["look", *_JUDGES])
-    for one in (lines, judge):
+    in_list = sub.add_parser("listed")
+    for one in (lines, judge, in_list):
         one.add_argument("--core", choices=PORTS, required=True)
     judge.add_argument("sessions", nargs="+", metavar="<exit code>:<output>")
+    in_list.add_argument("json", type=Path)
     args = parser.parse_args(argv)
     if args.command == "resets":
         print("\n".join(_RESETS))
+        return 0
+    if args.command == "listed":
+        try:
+            found = listed(args.core, args.json.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            found = None
+        print({True: "yes", False: "no", None: "unknown"}[found])
         return 0
     port = PORTS[args.core]
     if args.command == "lines":

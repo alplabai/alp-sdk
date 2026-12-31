@@ -223,8 +223,13 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
 - **After a good write** the script looks if the reset came to that core (bit 25 of its
   DHCSR). If it did, the core runs again, and the script releases it if it is still
   halted. If that is not proven, the script never releases it, reads nothing more from
-  the board, says what to do and ends with **exit 15**. This is also so if the core gives
-  no answer any more, as when the new image has no program for it: that flash is good.
+  the board, says what to do and ends with **exit 15**.
+- **If the new boot list has no program for that core,** its debug port gives no answer
+  after the reset. Then the flash is good (exit 0) and the script says so in one line. It
+  reads this from the JSON that it gave to `app-gen-toc`, and wants the same silence in
+  three looks. It stays exit 15 if the list has a program for that core, if the script does
+  not know the list (`flash-probe.sh`, `flash-release.sh`), or while an earlier write by
+  another script is not proven good.
 - `erase-storage.sh` leaves it halted until you cut the power.
 - **If the read-back does not connect,** the script says "could not read back" and also
   ends with exit 15: what the MRAM holds is not known. Do not reset the board and do not
@@ -246,7 +251,9 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
   script sees the core start again. While it exists, `ram-run.sh` loads nothing (exit 14), and
   sessions that only read attach to the core that writes. `erase-storage.sh` refuses
   (exit 14) if the note is about a flash that was not proven good, and
-  `openocd-ram-run.sh --debug-off` refuses with any note (exit 14).
+  `openocd-ram-run.sh --debug-off` refuses with any note (exit 14). After a good flash
+  whose boot list has no program for that core the file stays, marked `reset-sent`. Then it
+  stops nothing and no script speaks of it.
 - **The note is only about a halted core.** A flash that ended with an error, but whose
   other core started again, leaves no note. `erase-storage.sh` does not see such a flash:
   if your last flash failed, repeat it before you erase.

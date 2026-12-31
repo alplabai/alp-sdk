@@ -1606,8 +1606,9 @@ bench_wdt_check() {
 		echo ">>> $tag: the watchdog of the old program was off before the write" >&2
 		if [ "$last" != "exit" ]; then
 			echo "?? $tag: J-Link ended early, at '$last': ${why:-no error text}. Later lines, a reset too, were not sent." >&2
-		elif [ "$AEN_OTHER_STATE" = writing ] && grep -q '^RSetType' "$cmdfile"; then
-			AEN_OTHER_STATE=reset
+		elif grep -q '^RSetType' "$cmdfile"; then
+			AEN_OTHER_RESET_SENT=1
+			[ "$AEN_OTHER_STATE" != writing ] || AEN_OTHER_STATE=reset
 		fi
 		return 0
 		;;
@@ -1668,7 +1669,10 @@ bench_wdt_check() {
 #                                     MRAM. Exit 15
 #              not halted, reset      good
 #              not halted, else       a warning, exit 15: maybe the old program runs
-#              no answer              exit 15, but a calm text
+#              no answer              good if three looks agree, the boot list just
+#                                     written has no program for this core, and no
+#                                     earlier write by another script is open. Such a
+#                                     core has no port to answer. Else exit 15
 #   (empty)  nothing to do
 #
 # A stop: the scripts wait for J-Link, then the last step runs with signals ignored,
@@ -1703,6 +1707,22 @@ AEN_OTHER_LOOKED=0
 # 1: J-Link itself reset the board in the write session. Bit 25 then does not say that
 # the core started after the write.
 AEN_SELF_RESET=0
+# 1: J-Link came to its end after the reset of this script.
+AEN_OTHER_RESET_SENT=0
+# yes, no or unknown: has the boot list that this script writes a program for the core?
+AEN_OTHER_LISTED=unknown
+# The other script whose write was not proven good, by the note from before this run.
+AEN_OTHER_EARLIER=""
+
+# bench_other_core_list <json> -- the file that app-gen-toc has just made the boot list
+# from. Without this call AEN_OTHER_LISTED stays unknown.
+bench_other_core_list() {
+	local core
+	core="$(_bench_other_core_id)"
+	AEN_OTHER_LISTED=unknown
+	[ -z "$core" ] || AEN_OTHER_LISTED="$(_bench_other_core_py listed "$1" --core "$core")" || AEN_OTHER_LISTED=unknown
+	AEN_OTHER_LISTED="${AEN_OTHER_LISTED%$'\r'}"
+}
 
 # _bench_other_core_note -- the file that says that the core may be halted. One for
 # each probe, by its USB port; not in $TMPDIR, which can change.
@@ -1711,26 +1731,38 @@ _bench_other_core_note() {
 	echo "${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/alp-sdk-bench/other-core-${key//[^A-Za-z0-9.-]/_}"
 }
 
-# _bench_other_core_note_write [good] -- `good`: the MRAM is complete.
+# _bench_other_core_note_write [good|reset-sent] -- `good`: the MRAM is complete.
+# `reset-sent`: that too, and the core gives no answer after the reset, as expected. Such
+# a note stops nothing and no script says it (as in tan): it is only a trace, because
+# silence does not prove that the core is off. While an earlier write by another script is
+# open, the note stays about that one.
 _bench_other_core_note_write() {
-	local note
+	local note write="${1:-unknown}"
 	note="$(_bench_other_core_note)"
 	# An erase does not repair the flash that such a note is about.
 	[ "$AEN_OTHER_TAG" != erase-storage ] || ! _bench_other_core_flash_unknown || return 0
-	{ mkdir -p "${note%/*}" && printf '%s\n' "$$" "${0##*/}" "$(_bench_other_core_name)" \
-		"$(date '+%Y-%m-%d %H:%M')" "${1:-unknown}" >"$note"; } 2>/dev/null ||
+	[ -z "$AEN_OTHER_EARLIER" ] || write=unknown
+	{ mkdir -p "${note%/*}" && printf '%s\n' "$$" "${AEN_OTHER_EARLIER:-${0##*/}}" "$(_bench_other_core_name)" \
+		"$(date '+%Y-%m-%d %H:%M')" "$write" >"$note"; } 2>/dev/null ||
 		echo "?? $AEN_OTHER_TAG: cannot write $note, so after a kill -9 no script can say that the $(_bench_other_core_name) may be halted." >&2
 }
 
 # _bench_other_core_runs -- somebody has seen that the core is not halted.
 _bench_other_core_runs() { rm -f "$(_bench_other_core_note)" 2>/dev/null || true; }
 
+# _bench_other_core_noted -- 0: there is a note, and it is not only a trace.
+_bench_other_core_noted() {
+	local note
+	note="$(_bench_other_core_note)"
+	[ -s "$note" ] && [ "$(sed -n 5p "$note" 2>/dev/null)" != reset-sent ]
+}
+
 # bench_other_core_say_note -- at the end of this file, so at the start of every
 # bench script. Silent while the script that wrote the note is still running.
 bench_other_core_say_note() {
 	local note pid="" script="" core="" when="" write=""
 	note="$(_bench_other_core_note)"
-	[ -s "$note" ] || return 0
+	_bench_other_core_noted || return 0
 	{ read -r pid; read -r script; read -r core; read -r when; read -r write; } <"$note" || true
 	! ps -p "${pid:-0}" -o args= 2>/dev/null | grep -qF -- "${script:-?}" || return 0
 	echo "?? bench-env: ${script:-a script} halted the ${core:-other M55} of the board at this probe ($when)," >&2
@@ -1752,7 +1784,7 @@ bench_other_core_say_note() {
 _bench_other_core_flash_unknown() {
 	local note pid="" script="" core="" when="" write=""
 	note="$(_bench_other_core_note)"
-	[ -s "$note" ] || return 1
+	_bench_other_core_noted || return 1
 	{ read -r pid; read -r script; read -r core; read -r when; read -r write; } <"$note" || true
 	[ "$write" != good ] && [ "$script" != erase-storage.sh ]
 }
@@ -1762,7 +1794,7 @@ _bench_other_core_flash_unknown() {
 bench_other_core_refuse_note() {
 	local note
 	note="$(_bench_other_core_note)"
-	[ -s "$note" ] || return 0
+	_bench_other_core_noted || return 0
 	[ "$2" = any ] || _bench_other_core_flash_unknown || return 0
 	echo "!! $1: STOPPED. $3" >&2
 	echo "   A note says that a flash script halted the other M55 of this board:" >&2
@@ -1780,7 +1812,7 @@ bench_other_core_refuse_note() {
 # device. It attaches to the M55-HP if both cores are on, and its end lets a halted
 # core run on. So while the note above exists it attaches to the core that writes.
 bench_read_connect_lines() {
-	[ ! -s "$(_bench_other_core_note)" ] || _bench_wdt_pin_lines "$(_bench_wdt_write_ap)"
+	! _bench_other_core_noted || _bench_wdt_pin_lines "$(_bench_wdt_write_ap)"
 	echo connect
 }
 
@@ -1934,6 +1966,15 @@ _bench_other_core_refuse() {
 	return "$AEN_WDT_EXIT"
 }
 
+# _bench_other_core_earlier -- the script whose write the note from before this run calls
+# not proven good. Not the same script: a good run of it repairs its own failed one.
+_bench_other_core_earlier() {
+	local pid="" script="" core="" when="" write=""
+	_bench_other_core_noted || return 0
+	{ read -r pid; read -r script; read -r core; read -r when; read -r write; } <"$(_bench_other_core_note)" || true
+	[ "$write" = good ] || [ "$script" = "${0##*/}" ] || echo "${script:-another script}"
+}
+
 # _bench_other_core_hold <tag> <dir> -- READ and HOLD. 0: the core has taken the
 # halt, or its port gives no answer. Else the caller must stop before the write.
 _bench_other_core_hold() {
@@ -1942,6 +1983,8 @@ _bench_other_core_hold() {
 	AEN_OTHER_KEPT=0
 	AEN_OTHER_LOOKED=0
 	AEN_SELF_RESET=0
+	AEN_OTHER_RESET_SENT=0
+	AEN_OTHER_EARLIER="$(_bench_other_core_earlier)"
 	if [ -z "$(_bench_other_core_id)" ]; then
 		echo "!! $1: STOPPED BEFORE THE WRITE -- NOTHING was written. $JLINK_DEVICE_FLASH" >&2
 		echo "   does not name an M55 of the Ensemble E8, so this script cannot tell which" >&2
@@ -2001,12 +2044,28 @@ bench_other_core_nothing_written() {
 	AEN_OTHER_STATE=held
 }
 
-# bench_other_core_good [booted] -- the write is proven good. `booted`: the script
-# has just reset the board in a session of its own. Not 0: AEN_OTHER_EXIT, for the
+# _bench_other_core_may_be_silent -- 0: after the good write and its reset, no answer of
+# the core is what is expected: nothing in the new boot list starts it.
+_bench_other_core_may_be_silent() {
+	[ "$AEN_OTHER_LISTED" = no ] && [ "$AEN_OTHER_RESET_SENT" = 1 ] && [ "$AEN_SELF_RESET" = 0 ] &&
+		[ -z "$AEN_OTHER_EARLIER" ]
+}
+
+# bench_other_core_good [booted <transcript>] -- the write is proven good. `booted`: the
+# script has just reset the board in a session of its own. Not 0: AEN_OTHER_EXIT, for the
 # caller to end with. Then it must not open another session with the generic device.
 bench_other_core_good() {
 	local rc=0
-	[ -n "$AEN_OTHER_STATE" ] || return 0
+	if [ "${1:-}" = booted ] && grep -qE 'J-Link>[[:space:]]*r[[:space:]]*$' "$2" &&
+		grep -q "Script processing completed" "$2"; then
+		AEN_OTHER_RESET_SENT=1
+	fi
+	if [ -z "$AEN_OTHER_STATE" ]; then
+		# It gave no answer before the write, so nobody held it. A note of an earlier run of
+		# this script must not go on to say that it may be halted.
+		! _bench_other_core_noted || ! _bench_other_core_may_be_silent || _bench_other_core_note_write reset-sent
+		return 0
+	fi
 	_bench_other_core_note_write good
 	if [ "$AEN_OTHER_STATE" = reset ] || [ "${1:-}" = booted ]; then
 		AEN_OTHER_STATE=booted # until the end: a stop in here runs the last step
@@ -2046,6 +2105,21 @@ _bench_other_core_started() {
 	[ "$AEN_OTHER_SAYS" = proven ] && [ "$AEN_OTHER_RESET" = yes ] && ! _bench_other_core_halted
 }
 
+# _bench_other_core_next_good -- the next step after a good write whose core is not proven
+# to run.
+_bench_other_core_next_good() {
+	if [ -z "$AEN_OTHER_EARLIER" ]; then
+		echo "   NEXT: the MRAM is complete, so power-cycle the board." >&2
+	else
+		echo "   This write is good, but an earlier one by $AEN_OTHER_EARLIER was not proven good." >&2
+		[ "$AEN_OTHER_EARLIER" != erase-storage.sh ] || {
+			echo "   NEXT: cut the power of the module, then run that erase again." >&2
+			return 0
+		}
+		echo "   NEXT: keep the board switched on, do not reset it, and run $AEN_OTHER_EARLIER again." >&2
+	fi
+}
+
 # _bench_other_core_after_reset release|look -- the reset pin should start both
 # cores. Not measured for a core that HOLD halted, so look. `look`: the write is not
 # proven good, so a halted core stays halted. 0: the core has started again.
@@ -2079,7 +2153,7 @@ _bench_other_core_after_reset() {
 			echo "   So it may still hold its old program, and this script does not let that run on" >&2
 			echo "   the changed MRAM." >&2
 		fi
-		echo "   NEXT: the MRAM is complete, so power-cycle the board." >&2
+		_bench_other_core_next_good
 	elif _bench_other_core_started; then
 		_bench_other_core_runs
 		echo ">>> $AEN_OTHER_TAG: the $name is not halted after the reset (DHCSR 0x$AEN_OTHER_DHCSR)" >&2
@@ -2090,19 +2164,28 @@ _bench_other_core_after_reset() {
 		if [ "$1" = look ]; then
 			echo "   It can restart the chip. NEXT: $AEN_WDT_NEXT_WRITTEN." >&2
 		else
-			echo "   NEXT: the MRAM is complete, so power-cycle the board." >&2
+			_bench_other_core_next_good
 		fi
+	elif [ "$AEN_OTHER_SAYS" = no-answer ] && [ "$1" = release ] && _bench_other_core_may_be_silent; then
+		_bench_other_core_note_write reset-sent
+		echo ">>> $AEN_OTHER_TAG: the $name has no program in the new boot list and does not run: its debug port gives no answer." >&2
+		return 0
 	elif [ "$AEN_OTHER_SAYS" = no-answer ]; then
-		echo ">>> $AEN_OTHER_TAG: the $name gives no answer after the reset, as a core that no program uses." >&2
-		if [ "$1" = look ]; then
-			echo "   That does not prove that it is off." >&2
+		if [ "$1" = release ] && [ "$AEN_OTHER_LISTED" = yes ]; then
+			echo "!! $AEN_OTHER_TAG: THE $name GIVES NO ANSWER after the reset, but the new boot list has a program for it." >&2
+			_bench_other_core_next_good
 		else
-			echo "   The flash is good. If the new program uses the $name, power-cycle the board." >&2
-			echo "   reread.sh shows the RAM console of $(_bench_wdt_core_name "$(_bench_wdt_write_ap)")." >&2
+			echo ">>> $AEN_OTHER_TAG: the $name gives no answer after the reset, as a core that no program uses." >&2
+			echo "   That does not prove that it is off." >&2
+			if [ "$1" = release ]; then
+				[ "$AEN_OTHER_LISTED" = no ] ||
+					echo "   This script does not know if the new boot list has a program for it." >&2
+				_bench_other_core_next_good
+			fi
 		fi
 	else
 		echo "?? $AEN_OTHER_TAG: NOT KNOWN what the $name does after the reset: $AEN_OTHER_WHY." >&2
-		[ "$1" = look ] || echo "   NEXT: the MRAM is complete, so power-cycle the board." >&2
+		[ "$1" = look ] || _bench_other_core_next_good
 	fi
 	return 1
 }

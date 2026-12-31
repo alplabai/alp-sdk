@@ -48,8 +48,10 @@
 #
 # THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
 # program could restart the chip, and stops before the write (exit 5) if that is not
-# proven. After a good write it runs again if the reset is proven to have come to it;
-# else the script says so, reads nothing more and ends with exit 15. After a failed or unknown write it stays
+# proven. The boot list that this script writes has no program for the M55-HP, so after
+# the reset its port should give no answer: that is good. If it answers, it must run
+# again and the reset must be proven to have come to it; else the script says so, reads
+# nothing more and ends with exit 15. After a failed or unknown write it stays
 # halted: run the same command again, without a reset. A port that gives no answer is
 # only a warning. See "The other M55 core" in bench-env.sh.
 # This hold was not tried on a board yet (alp-sdk#3331).
@@ -292,6 +294,7 @@ cd "$SET"
 ./app-gen-toc -f "build/config/$NAME-slot0.json" >"${TMPDIR:-/tmp}/gentoc-mramxip.log" 2>&1 \
   || { echo "gen-toc FAILED"; tail -20 "${TMPDIR:-/tmp}/gentoc-mramxip.log"; exit 1; }
 bench_atoc_extent_guard build/app-package-map.txt || exit 1
+bench_other_core_list "build/config/$NAME-slot0.json"
 PKG="$SET/build/AppTocPackage.bin"
 ATOC_ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ATOC_ADDR" ] && { echo "could not parse APP Package Start Address"; exit 1; }

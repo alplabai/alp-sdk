@@ -268,7 +268,8 @@ def test_released_when_the_reset_pin_does_not_free_it(tmp_path: Path, script: st
     ("keeps,lose", 2, "THE M55-HP STAYS HALTED. The write is good, but it is not known if the reset came to it"),
     ("runs", 1, "THE OLD PROGRAM OF THE M55-HP MAY BE RUNNING"),
     ("lose", 2, "THE OLD PROGRAM OF THE M55-HP MAY BE RUNNING"),
-    ("gone", 3, "The flash is good. If the new program uses the M55-HP")])
+    ("mixed", 3, "NOT KNOWN what the M55-HP does after the reset: the looks at the port do not agree"),
+    ("half", 3, "NOT KNOWN what the M55-HP does after the reset")])
 def test_a_good_write_without_a_proven_reset_ends_with_15(
         tmp_path: Path, script: str, args: list[str], build, knob: str, looks: int, said: str) -> None:
     """No RELEASE, no session that would let the core run on, and the next script still says it."""
@@ -276,11 +277,142 @@ def test_a_good_write_without_a_proven_reset_ends_with_15(
     assert rc == 15 and seen == [*HOLD, "RESET", *["READ"] * looks], out
     assert halted == (knob in ("noreset", "keeps,lose")), out
     assert said in out and "reads nothing more from the board (exit 15)" in out, out
-    assert bool(re.search(r"!! [\w-]+: THE ", out)) == (knob != "gone"), "a calm text for a core that no program uses"
     note = _next_script()
     assert "MAY STILL BE HALTED" in note and "a power cycle ends this" in note, note
+    assert "has no program in the new boot list" not in out, out
     assert "device Cortex-M55" not in (tmp_path / "all.log").read_text(encoding="utf-8").split(
         "savebin")[-1], "a read after the read-back"
+
+
+#: By the boot list that the script writes: has it a program for the M55-HP?
+_LISTED = {r3.FJ: "no", r3.MX: "no", r3.FW: "no", r3.HP: "yes", r3.DUAL: "yes", r3.NPU: "unknown", r3.REL: "unknown"}
+_NO_PROGRAM = "the M55-HP has no program in the new boot list and does not run"
+_HE_ONLY = [row for row in wdt.FLOWD if _LISTED.get(row[0]) == "no"]
+_SILENT_ROWS = pytest.mark.parametrize("script,args,build", _HE_ONLY, ids=[row[0] for row in _HE_ONLY])
+
+
+def _note(script: str, write: str) -> Path:
+    """A note as an earlier run of `script` left it."""
+    res = wdt._bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write {write}; f=$(_bench_other_core_note); "
+                    f"sed -i '1s/.*/999999999/;2s/.*/{script}/' $f; echo $f")
+    return Path(res.stdout.strip())
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+def test_no_answer_after_a_good_write(tmp_path: Path, script: str, args: list[str], build) -> None:
+    """Good only if the script knows that its boot list has no program for the core."""
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, PORT="gone")
+    assert seen == [*HOLD, "RESET", *["READ"] * 3], out
+    said = _next_script()
+    if _LISTED[script] == "no":
+        (tmp_path / "ok").mkdir()
+        good, _out, _seen, _halted = _writer(tmp_path / "ok", script, args, build)
+        assert rc == good != 15 and out.count(_NO_PROGRAM) == 1 and said == "", out
+        assert not re.search(r"M55-HP (STAYS|MAY)|power-cycle|\(exit 15\)", out), out
+        return
+    assert rc == 15 and _NO_PROGRAM not in out and "a power cycle ends this" in said, out
+    assert "NEXT: the MRAM is complete, so power-cycle the board" in out, out
+    assert ("THE M55-HP GIVES NO ANSWER after the reset, but the new boot list has a program" in out) == (
+        _LISTED[script] == "yes"), out
+    assert ("does not know if the new boot list has a program" in out) == (_LISTED[script] == "unknown"), out
+
+
+@r3._NEEDS_BASH
+def test_a_flash_ends_with_0_on_a_core_without_a_program(tmp_path: Path) -> None:
+    """The whole way: the core ran before, then the new list has no program for it, twice."""
+    note = _note("flash-jlink.sh", "good")
+    note.unlink()
+    for number, knob in enumerate(("gone", "off")):
+        (tmp_path / str(number)).mkdir()
+        rc, out, _seen, _halted = _writer(tmp_path / str(number), *wdt.FLOWD[0], PORT=knob)
+        assert rc == 0 and "MAY STILL BE HALTED" not in out, out
+        assert note.read_text(encoding="utf-8").splitlines()[1::3] == ["flash-jlink.sh", "reset-sent"]
+
+
+@r3._NEEDS_BASH
+def test_a_note_with_a_sent_reset_stops_nothing() -> None:
+    check = ("JLINK_DEVICE_FLASH=AE822_M55_HE; bench_other_core_say_note; bench_other_core_refuse_note x any no && "
+             "bench_other_core_refuse_note x unknown no && ! _bench_other_core_flash_unknown && bench_read_connect_lines")
+    _note("flash-jlink.sh", "reset-sent")
+    res = wdt._bash(check)
+    assert res.returncode == 0 and res.stderr == "" and res.stdout == "connect\n", res
+    _note("flash-jlink.sh", "good")
+    res = wdt._bash(check)
+    assert res.returncode == 14 and "MAY STILL BE HALTED" in res.stderr, res
+
+
+@r3._NEEDS_BASH
+@_SILENT_ROWS
+@pytest.mark.parametrize("earlier", ["flash-jlink-hp.sh", "erase-storage.sh"])
+def test_no_answer_while_an_earlier_write_is_open(
+        tmp_path: Path, script: str, args: list[str], build, earlier: str) -> None:
+    note = _note(earlier, "unknown")
+    rc, out, _seen, _halted = _writer(tmp_path, script, args, build, PORT="gone")
+    assert rc == 15 and _NO_PROGRAM not in out and f"an earlier one by {earlier} was not proven good" in out, out
+    assert "the MRAM is complete" not in out, out
+    end = out[out.index("an earlier one by"):]
+    assert ("run that erase again" if earlier == "erase-storage.sh" else f"run {earlier} again") in end, out
+    assert note.read_text(encoding="utf-8").splitlines()[1::3] == [earlier, "unknown"]
+
+
+@r3._NEEDS_BASH
+@_SILENT_ROWS
+@pytest.mark.parametrize("knob", ["gone", "off"])
+@pytest.mark.parametrize("earlier,write", [("", "unknown"), ("flash-jlink-hp.sh", "good")])
+def test_no_answer_after_the_repair_of_an_earlier_write(
+        tmp_path: Path, script: str, args: list[str], build, knob: str, earlier: str, write: str) -> None:
+    _note(earlier or Path(script).name, write)
+    rc, out, _seen, _halted = _writer(tmp_path, script, args, build, PORT=knob)
+    assert rc not in (14, 15) and _next_script() == "", out
+
+
+@r3._NEEDS_BASH
+def test_no_answer_is_good_only_after_a_reset_of_the_script(tmp_path: Path) -> None:
+    whole = "J-Link>connect\nJ-Link>RSetType 2\nJ-Link>r\nJ-Link>g\nScript processing completed.\n"
+    cases = {"": 0, "J-Link>r\n": 15, "Script processing completed.\n": 15, "AEN_SELF_RESET=1": 15,
+             "AEN_OTHER_LISTED=yes": 15, "AEN_OTHER_LISTED=unknown": 15, "AEN_OTHER_EARLIER=x.sh": 15}
+    boot = tmp_path / "boot.out"
+    for case, want in cases.items():
+        boot.write_text(whole.replace(case, "") if case.endswith("\n") else whole, encoding="utf-8")
+        res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_STATE=writing; AEN_OTHER_TAG=x; AEN_OTHER_LISTED=no; "
+                        + (case if "=" in case else ":") +
+                        "; _bench_other_core_look_after_reset() { AEN_OTHER_SAYS=no-answer; }; "
+                        f"bench_other_core_good booted {boot}")
+        assert res.returncode == want, (case, res)
+
+
+_HE = {"binary": "a.bin", "cpu_id": "M55_HE", "flags": ["load", "boot"]}
+_LIST = {"DEVICE": {"binary": "app-device-config.json", "version": "0.5.00"}, "HE": _HE}
+
+
+@pytest.mark.parametrize("text,has", [
+    (json.dumps(_LIST), False),
+    (json.dumps({**_LIST, "HP": {**_HE, "cpu_id": "M55_HP"}}), True),
+    (json.dumps({**_LIST, "HP": {**_HE, "cpu_id": "m55_hp", "flags": ["load"]}}), True),  # another core can start it
+    (json.dumps({**_LIST, "HP": {**_HE, "cpu_id": "M55_HP", "disabled": True}}), False),
+    (json.dumps({**_LIST, "HP": {**_HE, "cpu_id": "M55_HP", "disabled": "no"}}), True),
+    (json.dumps({**_LIST, "A32": {**_HE, "cpu_id": "A32_0"}}), False),
+    (json.dumps({**_LIST, "X": {**_HE, "cpu_id": "M55"}}), None),
+    (json.dumps({**_LIST, "X": {"binary": "b.bin"}}), None),
+    (json.dumps({"DEVICE": {}}), None), ("[]", None), ("{}", None), ("{", None), ('{"X": 1}', None)])
+def test_what_a_boot_list_has_for_the_core(tmp_path: Path, capsys, text: str, has: bool | None) -> None:
+    assert oc.listed("m55_hp", text) is has
+    file = tmp_path / "list.json"
+    file.write_text(text, encoding="utf-8")
+    assert oc.main(["listed", "--core", "m55_hp", str(file)]) == 0
+    assert oc.main(["listed", "--core", "m55_hp", str(tmp_path / "none.json")]) == 0
+    assert capsys.readouterr().out.split() == [{True: "yes", False: "no", None: "unknown"}[has], "unknown"]
+
+
+def test_every_boot_list_is_read_right_after_it_is_made() -> None:
+    """From the same file; the note of the core and the verdict need nothing else."""
+    for script in (row[0] for row in wdt.FLOWD):
+        code = r3.EXAMPLES.get(script, wdt.BENCH / script).read_text(encoding="utf-8")
+        made = re.findall(r"^[^#\n]*\./app-gen-toc -f (\S+)", code, re.M)
+        read = re.findall(r"^bench_other_core_list (\S+)$", code, re.M)
+        assert [name.strip('"') for name in made] == [name.strip('"') for name in read], script
+        assert bool(read) == (_LISTED.get(script, "unknown") != "unknown"), script
 
 
 @r3._NEEDS_BASH
@@ -494,7 +626,9 @@ def test_every_writer_ends_the_hold() -> None:
     for script, _args, _build in wdt.FLOWD:
         code = wdt._code(r3.EXAMPLES.get(script, wdt.BENCH / script))
         assert code.count("bench_other_core_good || exit $?\n") == 1, script
-        assert ("bench_other_core_good booted || exit $? " in code) == (script in AFTER_WRITE), script
+        booted = re.findall(r'^bench_other_core_good booted "(\S+)" \|\| exit \$\?$', code, re.M)
+        assert len(booted) == (script in AFTER_WRITE), script
+        assert all(code.count(f'> "{name}" 2>&1') == 1 for name in booted), "the output of the reset session"
         assert code.count("bench_other_core_nothing_written") >= 2, script
         assert not re.search(r"^\s*trap ", code, re.M), f"{script}: bench_other_core_on_exit sets the traps"
         traps = re.findall(r"^bench_other_core_on_exit (\S+)", code, re.M)
