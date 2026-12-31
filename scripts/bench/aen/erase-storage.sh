@@ -446,7 +446,7 @@ if [ "$DRY_RUN" = 1 ]; then
 else
 	# The advice after an erase is to cut the power. After an incomplete flash that would
 	# start half-written data.
-	bench_other_core_refuse_note erase-storage unknown "Nothing was erased." || exit $?
+	bench_other_core_refuse_note erase-storage flash "Nothing was erased." || exit $?
 fi
 FLOWD_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/flowd-erase-storage-XXXXXX")" || exit 5
 bench_flowd_prepare_write erase-storage "$FLOWD_SCRATCH" "$ZEROS:$BASE" || exit 5

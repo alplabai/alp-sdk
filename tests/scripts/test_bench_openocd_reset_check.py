@@ -571,15 +571,23 @@ def test_debug_off_tcl_fails_if_either_core_is_still_in_debug(tmp_path: Path, ta
     assert out[-2:] == ["SHUTDOWN error", "RC 1"]
 
 
-def _write_note(good: str = "") -> None:
-    """The note of a flash script that halted the other M55."""
+def _write_note(write: str = "unknown", core: str = "held") -> None:
+    """The note of a flash script."""
     subprocess.run(
         ["bash", "-c", "unset LG_PLACE LG_COORDINATOR LG_SWD_PATH; source ./bench-env.sh >/dev/null 2>&1; "
-         f"_bench_other_core_note_write {good}"], cwd=BENCH, check=True, timeout=60)
+         f"AEN_OTHER_OWN={write} _bench_other_core_note_write {core}"], cwd=BENCH, check=True, timeout=60)
 
 
 @_NEEDS_BASH
-@pytest.mark.parametrize("good", ["", "good"])
+def test_debug_off_runs_while_the_other_core_is_not_halted(tmp_path: Path) -> None:
+    """Also if a flash is still open."""
+    _write_note("unknown", "runs")
+    res = _run_script(tmp_path, "pass", "--debug-off", _debug_off_lines())
+    assert (tmp_path / "argv.log").exists() and "Nothing was loaded" not in res.stderr, res.stderr
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("good", ["unknown", "good"])
 def test_debug_off_is_refused_while_the_other_core_may_be_halted(tmp_path: Path, good: str) -> None:
     """alp-sdk#3331: it would let that core run on an MRAM that may be incomplete."""
     _write_note(good)

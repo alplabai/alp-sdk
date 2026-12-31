@@ -192,7 +192,7 @@ bench_require_openocd "$CFG" || exit $?
 # --debug-off lets both M55 cores run, also one that a flash script left halted because
 # the MRAM may be incomplete (alp-sdk#3331).
 if [ "$DEBUG_OFF" -eq 1 ]; then
-	bench_other_core_refuse_note "openocd-ram-run --debug-off" any "Nothing was loaded." || exit $?
+	bench_other_core_refuse_note "openocd-ram-run --debug-off" held "Nothing was loaded." || exit $?
 fi
 BIN="$BD/zephyr/zephyr.bin"
 if [ ! -f "$BIN" ]; then

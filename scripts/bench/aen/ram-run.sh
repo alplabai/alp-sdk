@@ -388,7 +388,7 @@ WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 1
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$WORKDIR")" || exit 1
 WDT_AFTER_LINES="$(bench_wdt_after_lines "$WORKDIR")" || exit 1
 # This load resets the board and starts a program: not while the other M55 may be
-# halted after a flash (alp-sdk#3331).
+# halted after a flash, and not on an MRAM that may be half written (alp-sdk#3331).
 bench_other_core_refuse_note ram-run any "Nothing was loaded." || exit $?
 {
   bench_read_connect_lines

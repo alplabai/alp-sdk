@@ -53,10 +53,12 @@ from pathlib import Path
 #   A held core runs again after the reset pin (`r`), 10 of 10, and after the pin reset
 #   of `tan reset`, 5 of 5.
 #   Bit 25 (S_RESET_ST) is set in the first read of DHCSR after the reset, 15 of 15
-#   (0x03150000), and gone in the next one. A session with `connect` to the M55-HE in
-#   between does not clear it, 6 of 6. The first look came 0.17 to 0.51 s after the end
-#   of the reset session.
-#   The port of the M55-HE answers 3.0 s after the boot text. Nobody looked earlier.
+#   (0x03150000), and gone in the next one. In 9 of them that read was the next session,
+#   less than 1 s after the end of the reset session. In the other 6 a session with
+#   `connect` to the M55-HE came first and did not clear the bit; the read came 6.5 to 7 s
+#   after the reset session.
+#   The port of the M55-HE answers 3 s or more after the boot text, 15 of 15. Nobody
+#   looked earlier.
 #
 # NOT measured. It is from the Arm documents or from similar sessions, and a board test
 # must confirm or change it:

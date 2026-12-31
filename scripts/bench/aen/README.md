@@ -228,8 +228,8 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
   after the reset. Then the flash is good (exit 0) and the script says so in one line. It
   reads this from the JSON that it gave to `app-gen-toc`, and wants the same silence in
   three looks. It stays exit 15 if the list has a program for that core, if the script does
-  not know the list (`flash-probe.sh`, `flash-release.sh`), or while an earlier write by
-  another script is not proven good.
+  not know the list (`flash-probe.sh`, `flash-release.sh`), or while a write by another
+  script is open (see below).
 - `erase-storage.sh` leaves it halted until you cut the power.
 - **If the read-back does not connect,** the script says "could not read back" and also
   ends with exit 15: what the MRAM holds is not known. Do not reset the board and do not
@@ -246,17 +246,19 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
   chip. `kill <pid of the script>` does not cut J-Link. Nor does `flash-all-flowd.sh`: at a
   Ctrl-C, a `kill` or its limit of 300 s it lets J-Link end first. If J-Link hangs, it
   waits without a limit.
-- **After `kill -9`** nothing is said, so before the halt the script writes a note into
-  `~/.local/state/alp-sdk-bench/`. The next bench script at this probe says it, until a
-  script sees the core start again. While it exists, `ram-run.sh` loads nothing (exit 14), and
-  sessions that only read attach to the core that writes. `erase-storage.sh` refuses
-  (exit 14) if the note is about a flash that was not proven good, and
-  `openocd-ram-run.sh --debug-off` refuses with any note (exit 14). After a good flash
-  whose boot list has no program for that core the file stays, marked `reset-sent`. Then it
-  stops nothing and no script speaks of it.
-- **The note is only about a halted core.** A flash that ended with an error, but whose
-  other core started again, leaves no note. `erase-storage.sh` does not see such a flash:
-  if your last flash failed, repeat it before you erase.
+- **A note for the next script:** before it writes, each script puts its name into a file in
+  `~/.local/state/alp-sdk-bench/`, so also `kill -9` leaves it there. The file says which
+  writes are *open* (not proven good), and if the other core may be halted. The next bench
+  script at this probe says it and what to do. The table is in `bench-env.sh`.
+  - Only a good write by the **same** script closes its write. While a write by another
+    script is open, a good write ends with exit 15 and names it.
+  - While a flash is open, `erase-storage.sh` and `ram-run.sh` refuse (exit 14).
+  - While the other core may be halted, `ram-run.sh` and `openocd-ram-run.sh --debug-off`
+    refuse (exit 14), and sessions that only read attach to the core that writes.
+  - After a good flash whose boot list has no program for that core the file stays, marked
+    `reset-sent`. Then it stops nothing and no script speaks of it.
+  - A repair with another tool (SETOOLS, `tan flash`, `west flash`) does not change the file.
+    The script names it, so that you can delete it.
 - `flash-probe.sh` and `flash-release.sh` of `examples/aen/aen-trace-runner/` do the same.
 - A program on the M55-HP stands still during the write, so its control loops stop too.
 - **Not covered:** Linux on the A32 can restart the chip as well. Shut it down first.

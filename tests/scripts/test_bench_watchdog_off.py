@@ -618,15 +618,15 @@ def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> Non
 
 
 @ram._needs_e2e
-@pytest.mark.parametrize("good", ["", "good"])
-def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, good: str) -> None:
-    """alp-sdk#3331. Its load resets the board."""
-    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write {good}")
+@pytest.mark.parametrize("write,core", [("unknown", "held"), ("good", "held"), ("unknown", "runs")])
+def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, write: str, core: str) -> None:
+    """alp-sdk#3331. Its load resets the board, so also not while a flash may be incomplete."""
+    _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}")
     rc, out, lines = _ram(tmp_path)
     assert rc == 14 and lines == [] and "Nothing was loaded" in out, out
     refused = out[out.index("Nothing was loaded"):]
-    assert ("power-cycle the board" in refused) == bool(good), refused
-    assert ("do not reset it" in refused) != bool(good), refused
+    assert ("a power cycle ends this" in refused) == (write == "good"), refused
+    assert ("do not reset it" in refused) == (write != "good"), refused
 
 
 @ram._needs_e2e

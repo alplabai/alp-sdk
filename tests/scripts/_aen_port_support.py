@@ -22,6 +22,7 @@ State and log are in $TMPDIR: port.json, port.log. Knobs, in $PORT, several with
   lose       the first READ after the reset loses DHCSR, and clears its bit 25
   gone       no answer after the reset
   mixed      no answer after the reset, but the second look is silent in another way
+  wakes      no answer until the reset
   half       after the reset the port identifies itself, but no memory read works
   slow-write, slow-release, slow-first (any session with `connect`)       that session takes 2 s and shows its start with
              the file `slow` in $TMPDIR. A signal can end it, as it ends J-Link"""
@@ -81,7 +82,7 @@ class Port:
 
     def silent(self) -> bool:
         gone = bool({"gone", "mixed"} & self.knobs) and self.pulled > 0
-        return "off" in self.knobs or gone or "flaky" in self.knobs and self.reads == 1
+        return "off" in self.knobs or gone or "wakes" in self.knobs and self.pulled == 0 or "flaky" in self.knobs and self.reads == 1
 
     def access(self, line: str) -> str:
         """One command, answered as J-Link does."""

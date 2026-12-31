@@ -193,7 +193,8 @@ bench_jlink_run() {
 bench_tool_prefix() { echo /nonexistent/x; }
 bench_require_setools() { return 0; }
 # The waits for a board; a stand-in needs none. A loop with a time limit still ends.
-sleep() { SECONDS=$((SECONDS + 1)); }
+# 300 is the time limit of flash-all-flowd.sh, not a wait.
+sleep() { [ "$1" != 300 ] || command sleep 300; SECONDS=$((SECONDS + 1)); }
 ''')
 
 FJ = "flash-jlink.sh"

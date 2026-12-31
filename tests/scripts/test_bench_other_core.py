@@ -291,11 +291,18 @@ _HE_ONLY = [row for row in wdt.FLOWD if _LISTED.get(row[0]) == "no"]
 _SILENT_ROWS = pytest.mark.parametrize("script,args,build", _HE_ONLY, ids=[row[0] for row in _HE_ONLY])
 
 
-def _note(script: str, write: str) -> Path:
+def _note(script: str, write: str, core: str = "held", older: str = "") -> Path:
     """A note as an earlier run of `script` left it."""
-    res = wdt._bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write {write}; f=$(_bench_other_core_note); "
+    res = wdt._bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE AEN_OTHER_OWN={write} AEN_OTHER_EARLIER='{older}'; "
+                    f"_bench_other_core_note_write {core}; f=$(_bench_other_core_note); "
                     f"sed -i '1s/.*/999999999/;2s/.*/{script}/' $f; echo $f")
     return Path(res.stdout.strip())
+
+
+def _said(note: Path) -> list[str]:
+    """Who wrote it, its write, the core, the other open writes."""
+    lines = note.read_text(encoding="utf-8").splitlines()
+    return [lines[1], *lines[4:]]
 
 
 @r3._NEEDS_BASH
@@ -326,45 +333,169 @@ def test_a_flash_ends_with_0_on_a_core_without_a_program(tmp_path: Path) -> None
     for number, knob in enumerate(("gone", "off")):
         (tmp_path / str(number)).mkdir()
         rc, out, _seen, _halted = _writer(tmp_path / str(number), *wdt.FLOWD[0], PORT=knob)
-        assert rc == 0 and "MAY STILL BE HALTED" not in out, out
-        assert note.read_text(encoding="utf-8").splitlines()[1::3] == ["flash-jlink.sh", "reset-sent"]
+        assert rc == 0 and "MAY STILL BE HALTED" not in out and _next_script() == "", out
+        # The second time nobody held it.
+        assert _said(note) == ["flash-jlink.sh", "good", "reset-sent", ""] if knob == "gone" else not note.exists()
 
 
 @r3._NEEDS_BASH
-def test_a_note_with_a_sent_reset_stops_nothing() -> None:
-    check = ("JLINK_DEVICE_FLASH=AE822_M55_HE; bench_other_core_say_note; bench_other_core_refuse_note x any no && "
-             "bench_other_core_refuse_note x unknown no && ! _bench_other_core_flash_unknown && bench_read_connect_lines")
-    _note("flash-jlink.sh", "reset-sent")
-    res = wdt._bash(check)
-    assert res.returncode == 0 and res.stderr == "" and res.stdout == "connect\n", res
-    _note("flash-jlink.sh", "good")
-    res = wdt._bash(check)
-    assert res.returncode == 14 and "MAY STILL BE HALTED" in res.stderr, res
+def test_a_batch_goes_on_when_a_program_has_nothing_for_the_other_core(tmp_path: Path) -> None:
+    """flash-all-flowd.sh with the real flash-jlink.sh: held for the first program, silent for the second."""
+    for name in ("one", "two"):
+        r3._fake_build_dir(tmp_path, name)
+    rc, out, seen, _halted = _writer(
+        tmp_path, "flash-all-flowd.sh", ["--atoc-unqueryable", "one", "two"], lambda tp: [], PORT="gone")
+    assert rc == 0 and seen == [*HOLD, "RESET", *["READ"] * 6, "WRITE halted=False", "RESET"], out
+    assert "exit 15" not in out and "BATCH STOPPED" not in out and _next_script() == "", out
+
+
+# --- the note ----------------------------------------------------------------
+
+_RUN_FLASH, _RUN_ERASE = "run that flash again", "run that erase again"
 
 
 @r3._NEEDS_BASH
-@_SILENT_ROWS
-@pytest.mark.parametrize("earlier", ["flash-jlink-hp.sh", "erase-storage.sh"])
-def test_no_answer_while_an_earlier_write_is_open(
-        tmp_path: Path, script: str, args: list[str], build, earlier: str) -> None:
+@pytest.mark.parametrize("note,said,unsaid,held,flash", [
+    # The table at `_bench_other_core_note` in bench-env.sh.
+    (("flash-jlink.sh", "unknown", "held"), ["MAY STILL BE HALTED", _RUN_FLASH, "do not reset it"], ["ut the power"], 14, 14),
+    (("flash-jlink.sh", "unknown", "runs"), ["The M55-HP is not halted", _RUN_FLASH], ["HALTED", "ut the power"], 0, 14),
+    (("flash-jlink.sh", "unknown", "silent"), ["it gave no answer", _RUN_FLASH], ["HALTED", "ut the power"], 0, 14),
+    (("flash-jlink.sh", "good", "runs", "flash-jlink-hp.sh"), ["The flash by flash-jlink-hp.sh may be"], ["HALTED"], 0, 14),
+    (("flash-jlink.sh", "good", "reset-sent", "flash-jlink-hp.sh"), ["The flash by flash-jlink-hp.sh may"], ["HALTED"], 0, 14),
+    (("flash-jlink.sh", "unknown", "held", "flash-jlink-hp.sh"), ["by flash-jlink.sh flash-jlink-hp.sh may"], [], 14, 14),
+    (("flash-jlink.sh", "unknown", "held", "erase-storage.sh"), ["by flash-jlink.sh may", _RUN_FLASH], ["ut the power"], 14, 14),
+    (("erase-storage.sh", "unknown", "held"), ["MAY STILL BE HALTED", "cut the power", _RUN_ERASE], [_RUN_FLASH], 14, 0),
+    (("flash-jlink.sh", "good", "runs", "erase-storage.sh"), ["not halted", "cut the power", _RUN_ERASE], ["HALTED"], 0, 0),
+    (("flash-jlink.sh", "good", "held"), ["MAY STILL BE HALTED", "a power cycle ends this"], ["incomplete"], 14, 0),
+    (("flash-jlink.sh", "nothing", "held"), ["MAY STILL BE HALTED", "wrote nothing, so a power cycle"], ["incomplete"], 14, 0),
+    (("flash-jlink.sh", "good", "reset-sent"), [], [], 0, 0)])
+def test_what_a_note_says_and_stops(note: tuple, said: list[str], unsaid: list[str], held: int, flash: int) -> None:
+    _note(*note)
+    out = _next_script()
+    assert all(text in out for text in said) and bool(out) == bool(said), out
+    assert not any(text in out for text in unsaid), out
+    # openocd-ram-run.sh --debug-off, erase-storage.sh, ram-run.sh
+    for kind, code in (("held", held), ("flash", flash), ("any", held or flash)):
+        res = wdt._bash(f"bench_other_core_refuse_note x {kind} no")
+        assert res.returncode == code and bool(res.stderr) == bool(code), res
+        assert not any(text in res.stderr for text in unsaid), res
+    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; bench_read_connect_lines")
+    assert ("Addr=0x00300000" in res.stdout) == ("MAY STILL BE HALTED" in out), res
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+@pytest.mark.parametrize("knob", ["", "keeps", "gone", "off"])
+@pytest.mark.parametrize("earlier", ["other.sh", "erase-storage.sh"])
+def test_a_good_write_while_another_one_is_open(
+        tmp_path: Path, script: str, args: list[str], build, knob: str, earlier: str) -> None:
+    """Exit 15 however the M55-HP ends, and only the other script can close its write."""
     note = _note(earlier, "unknown")
-    rc, out, _seen, _halted = _writer(tmp_path, script, args, build, PORT="gone")
-    assert rc == 15 and _NO_PROGRAM not in out and f"an earlier one by {earlier} was not proven good" in out, out
-    assert "the MRAM is complete" not in out, out
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, PORT=knob)
+    assert rc == 15 and f"an earlier one by {earlier} was not proven good" in out, out
     end = out[out.index("an earlier one by"):]
     assert ("run that erase again" if earlier == "erase-storage.sh" else f"run {earlier} again") in end, out
-    assert note.read_text(encoding="utf-8").splitlines()[1::3] == [earlier, "unknown"]
+    assert "the MRAM is complete" not in out and "A power cycle starts it" not in out, out
+    # Two scripts reset in a session of their own: they stop before it, and the core stays halted.
+    said, held = _next_script(), script in AFTER_WRITE or knob == "gone" and _LISTED[script] != "no"
+    assert ("RESET" in seen) == (script in IN_WRITE)
+    assert _said(note)[1] == "good" and _said(note)[3] == earlier, note.read_text(encoding="utf-8")
+    assert ("HALTED" in said) == held and ("The M55-HP is not halted" in said) == (not held and knob in ("", "keeps")), said
+    assert (_RUN_ERASE if earlier == "erase-storage.sh" else "The flash by other.sh may be incomplete") in said, said
 
 
 @r3._NEEDS_BASH
-@_SILENT_ROWS
-@pytest.mark.parametrize("knob", ["gone", "off"])
-@pytest.mark.parametrize("earlier,write", [("", "unknown"), ("flash-jlink-hp.sh", "good")])
-def test_no_answer_after_the_repair_of_an_earlier_write(
+@pytest.mark.parametrize("how", ["fails", "is killed"])
+@pytest.mark.parametrize("knob", ["", "off"])
+def test_a_failed_flash_wins_over_the_note_of_an_erase(tmp_path: Path, how: str, knob: str) -> None:
+    note = _note("erase-storage.sh", "unknown")
+    if how == "fails":
+        rc, _out, _seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], FAIL_LOAD="1", PORT=knob)
+        assert rc == 3
+    else:
+        _stopped(tmp_path, wdt.FLOWD[0], f"slow-write,{knob}", _group("SIGKILL"))
+    said = _next_script()
+    assert "The flash by flash-jlink.sh may be incomplete" in said and "ut the power" not in said, said
+    assert ("MAY STILL BE HALTED" in said), "a silent core may still be the one that the erase halted"
+    assert _said(note)[0::3] == ["flash-jlink.sh", "erase-storage.sh"]
+    (tmp_path / "erase").mkdir()
+    rc, out, seen, _halted = _writer(tmp_path / "erase", *wdt.FLOWD[-1])
+    assert rc == 14 and seen == [] and "Nothing was erased" in out, out
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("knob", ["", "gone", "off"])
+def test_two_failed_flashes_close_only_by_themselves(tmp_path: Path, knob: str) -> None:
+    rows = wdt.FLOWD[0], wdt.FLOWD[2]  # flash-jlink.sh, flash-jlink-mramxip.sh
+    steps = [(0, "1", ""), (1, "1", ""), (0, "", rows[1][0]), (0, "1", ""), (1, "", rows[0][0]), (0, "", "")]
+    note = _note("x.sh", "unknown")
+    note.unlink()
+    for number, (row, fail, left) in enumerate(steps):
+        (tmp_path / str(number)).mkdir()
+        rc, out, _seen, _halted = _writer(tmp_path / str(number), *rows[row], PORT=knob, FAIL_LOAD=fail)
+        said = _next_script()
+        if fail:
+            assert rc == 3 and "may be incomplete" in said and all(rows[one][0] in said for one in range(2 if number else 1)), said
+        else:
+            assert (rc == 15) == bool(left) and (f"run {left} again" in out) == bool(left), out
+            assert f"The flash by {left} may be incomplete" in said if left else said == "", said
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+def test_a_silent_core_is_looked_at_if_the_list_has_a_program_for_it(
+        tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, seen, _halted = _writer(tmp_path, script, args, build, PORT="off")
+    looks = 3 if _LISTED[script] == "yes" else 0
+    assert seen == [*["READ"] * 3, "WRITE halted=False", "RESET", *["READ"] * looks], out
+    assert (rc == 15) == bool(looks) == ("THE M55-HP GIVES NO ANSWER after the reset" in out), out
+    assert _next_script() == "", "nobody held it, and the flash is good"
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+def test_a_core_that_was_silent_and_starts_is_good(tmp_path: Path, script: str, args: list[str], build) -> None:
+    rc, out, _seen, _halted = _writer(tmp_path, script, args, build, PORT="wakes")
+    assert rc not in (14, 15) and _next_script() == "", out
+    assert ("the M55-HP is not halted after the reset" in out) == (_LISTED[script] == "yes"), out
+
+
+@r3._NEEDS_BASH
+@_WITH_RESET
+@pytest.mark.parametrize("knob", ["gone", "off", ""])
+@pytest.mark.parametrize("earlier,write", [("", "unknown"), ("other.sh", "good")])
+def test_a_good_write_closes_its_own_note(
         tmp_path: Path, script: str, args: list[str], build, knob: str, earlier: str, write: str) -> None:
     _note(earlier or Path(script).name, write)
     rc, out, _seen, _halted = _writer(tmp_path, script, args, build, PORT=knob)
-    assert rc not in (14, 15) and _next_script() == "", out
+    said = _next_script()
+    if knob == "gone" and _LISTED[script] != "no":
+        assert rc == 15 and "a power cycle ends this" in said and "incomplete" not in said, said
+    else:
+        assert said == "" and (rc == 15) == (knob == "off" and _LISTED[script] == "yes"), (rc, said)
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("knob", ["", "off"])
+@pytest.mark.parametrize("before,left", [
+    ((), []), (("flash-jlink.sh", "unknown"), ["unknown", ""]), (("other.sh", "unknown"), ["nothing", "other.sh"])])
+def test_a_run_that_wrote_nothing_leaves_the_open_writes(tmp_path: Path, knob: str, before: tuple, left: list[str]) -> None:
+    note = _note(*(before or ("x", "unknown")))
+    if not before:
+        note.unlink()
+    rc, out, _seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], PORT=knob, WDT="ctrl")
+    assert rc == 14 and "NOTHING was written" in out, out
+    assert (_said(note)[1::2] if note.exists() else []) == left
+    if left and not knob:
+        assert "The M55-HP is not halted" in _next_script()
+
+
+@r3._NEEDS_BASH
+def test_a_failed_flash_is_noted_also_if_the_core_runs(tmp_path: Path) -> None:
+    rc, out, _seen, _halted = _writer(tmp_path, *wdt.FLOWD[0], BAD_READ="1")
+    said = _next_script()
+    assert rc == 3 and "the M55-HP is not halted after the reset" in out, out
+    assert "The M55-HP is not halted" in said and _RUN_FLASH in said and "HALTED" not in said, said
 
 
 @r3._NEEDS_BASH
@@ -453,16 +584,17 @@ def test_a_failed_loadbin_keeps_its_advice_when_the_read_back_does_not_connect(
 @r3._NEEDS_BASH
 def test_an_erase_leaves_the_note_of_an_incomplete_flash(tmp_path: Path) -> None:
     row = wdt.FLOWD[-1]
-    write = "JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write"
-    wdt._bash(write)
-    said = _next_script()
-    rc, out, seen, _halted = _writer(tmp_path, *row)
-    assert rc == 14 and seen == [] and "Nothing was erased" in out and "run that flash again" in out, out
-    res = wdt._bash("AEN_OTHER_TAG=erase-storage; _bench_other_core_note_write good; cat $(_bench_other_core_note)")
-    assert "unknown" in res.stdout and _next_script() == said
+    for number, note in enumerate((("flash-jlink.sh", "unknown", "held"), ("flash-jlink.sh", "unknown", "runs"),
+                                   ("erase-storage.sh", "unknown", "held", "flash-jlink-hp.sh"))):
+        file = _note(*note)
+        before = file.read_text(encoding="utf-8")
+        (tmp_path / f"no{number}").mkdir()
+        rc, out, seen, _halted = _writer(tmp_path / f"no{number}", *row)
+        assert rc == 14 and seen == [] and "Nothing was erased" in out and "run that flash again" in out, out
+        assert file.read_text(encoding="utf-8") == before
     # A good flash does not stop it, and its own note neither.
-    for number, note in enumerate((f"{write} good", f"{write}; sed -i 2s/.*/erase-storage.sh/ $(_bench_other_core_note)")):
-        wdt._bash(note)
+    for number, note in enumerate((("flash-jlink.sh", "good"), ("erase-storage.sh", "unknown"))):
+        _note(*note)
         (tmp_path / str(number)).mkdir()
         rc, out, seen, _halted = _writer(tmp_path / str(number), *row)
         assert rc == 0 and seen == HOLD, out
@@ -496,8 +628,8 @@ def test_the_bit_of_a_reset_over_all_looks() -> None:
 
 @r3._NEEDS_BASH
 def test_a_read_while_the_note_exists_names_the_core() -> None:
-    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; bench_read_connect_lines; echo -; _bench_other_core_note_write; "
-                    "bench_read_connect_lines")
+    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN=unknown; _bench_other_core_note_write runs; "
+                    "bench_read_connect_lines; echo -; _bench_other_core_note_write held; bench_read_connect_lines")
     before, after = res.stdout.split("-\n", 1)
     assert before == "connect\n" and "Addr=0x00300000" in after and after.endswith("connect\n"), res.stdout
     for path in (r3.EXAMPLES[r3.NPU], r3.EXAMPLES[r3.REL], wdt.BENCH / "reread.sh", wdt.BENCH / "flash-all-flowd.sh",
@@ -777,7 +909,7 @@ def test_the_next_script_says_it_after_a_kill_9(tmp_path: Path) -> None:
 
 @r3._NEEDS_BASH
 def test_the_note_is_silent_while_its_script_runs() -> None:
-    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; _bench_other_core_note_write; bench_other_core_say_note; "
+    res = wdt._bash("JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN=unknown; _bench_other_core_note_write held; bench_other_core_say_note; "
                     "sed -i 1s/.*/999999999/ $(_bench_other_core_note); echo then >&2; bench_other_core_say_note")
     before, after = res.stderr.split("then\n")
     assert before == "" and "MAY STILL BE HALTED" in after, res.stderr
