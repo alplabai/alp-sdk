@@ -115,6 +115,12 @@ EOF
 # J-Link, then does its last step and says if the other M55 may be halted. Its output
 # goes to a file, so that a closed output of this script does not stop it either.
 LIMIT="${FLOWD_BATCH_LIMIT:-300}"
+case "$LIMIT" in
+"" | *[!0-9]* | 0*)
+  echo "!! FLOWD_BATCH_LIMIT=$LIMIT is not a whole number of seconds above 0. Nothing was written." >&2
+  exit 1
+  ;;
+esac
 CHILD=""
 TIMER=""
 FLOG="$(mktemp "${TMPDIR:-/tmp}/flowd-batch-app.XXXXXX")"
@@ -122,7 +128,9 @@ KEEP_LOG=0
 
 _stop_timer() {
   [ -n "$TIMER" ] || return 0
-  kill -TERM -- "-$TIMER" 2>/dev/null || true
+  # KILL: bash can lose a TERM that comes right after the start of a subshell, and the
+  # `wait` below would then never end. The timer has nothing to clean up.
+  kill -KILL -- "-$TIMER" 2>/dev/null || true
   wait "$TIMER" 2>/dev/null || true
   TIMER=""
 }
@@ -134,11 +142,15 @@ _flash_one() {
   bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" </dev/null >"$FLOG" 2>&1 &
   CHILD=$!
   (
-    sleep "$LIMIT" || :
-    # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
-    # One look without the right answer must not switch the limit off, so it looks again
-    # every second; `_stop_timer` ends this when flash-jlink.sh has ended.
-    while kill -0 "$$" 2>/dev/null; do
+    end=$((SECONDS + LIMIT)) looks=0
+    while kill -0 "$$" 2>/dev/null && kill -0 "$CHILD" 2>/dev/null; do
+      if [ "$SECONDS" -lt "$end" ]; then
+        sleep "$((end - SECONDS))" || :
+        continue
+      fi
+      # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
+      # One look without the right answer must not switch the limit off: on a busy machine
+      # the child can still be a copy of this script, so look again every second.
       if [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] &&
         ps -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh; then
         : >"$FLOG.limit"
@@ -147,6 +159,9 @@ _flash_one() {
         kill -TERM "$CHILD"
         exit 0
       fi
+      looks=$((looks + 1))
+      [ "$looks" -ne 10 ] ||
+        echo "!! $a: $LIMIT s are over, but \`ps\` does not show flash-jlink.sh, so it is not stopped." >&2
       sleep 1 || :
     done
   ) </dev/null &
@@ -156,7 +171,8 @@ _flash_one() {
   wait "$CHILD" 2>/dev/null || frc=$?
   CHILD=""
   _stop_timer
-  [ ! -e "$FLOG.limit" ] || frc=124
+  # Not after a good end: it can come between the last look and the TERM.
+  [ "$frc" -eq 0 ] || [ ! -e "$FLOG.limit" ] || frc=124
   rm -f "$FLOG.limit"
 }
 

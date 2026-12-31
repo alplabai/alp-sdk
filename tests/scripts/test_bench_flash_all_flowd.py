@@ -430,6 +430,15 @@ def test_one_missing_answer_does_not_switch_the_time_limit_off(tmp_path, questio
 
 
 @_NEEDS_BASH
+@pytest.mark.parametrize("limit", ["abc", "5 m", "0", "-1", "1.5"])
+def test_a_wrong_time_limit_is_refused_before_the_first_write(tmp_path, monkeypatch, limit):
+    monkeypatch.setenv("FLOWD_BATCH_LIMIT", limit)
+    proc, calls = _run_batch(tmp_path, ["app-one"], ["app-one"], [0])
+    assert proc.returncode == 1 and not calls, proc.stdout
+    assert f"FLOWD_BATCH_LIMIT={limit} is not a whole number" in proc.stdout + (proc.stderr or "")
+
+
+@_NEEDS_BASH
 @pytest.mark.parametrize("code,kept", [(0, 0), (9, 1)])
 def test_the_output_file_goes_after_a_good_batch(tmp_path, monkeypatch, code, kept):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
