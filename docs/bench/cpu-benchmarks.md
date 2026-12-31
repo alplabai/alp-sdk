@@ -311,11 +311,13 @@ booted before, and the M55-HP.
 [`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
 is the fixed app for compiler and optimisation comparisons. It times
 `memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
-CRC-16, multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
-runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
-placement state (`BENCH-HW`) with every capture. Its README has the full
-matrix and the correctness checks; the short form, from inside the west
-workspace:
+CRC-16, multiply-add, `k_sem` and `memcpy` copy candidates (the linked `memcpy`, the
+SDK's word loop, an `LDM`/`STM` loop and, with the FPU on, a Helium loop; results
+with the loop and branch info cache off and on are in its README) with the DWT
+cycle counter, minimum and median of 20 runs, and prints build settings
+(`BENCH-CFG`) and run-time cache, FPU and placement state (`BENCH-HW`) with every
+capture. Its README has the full matrix and the correctness checks; the short
+form, from inside the west workspace:
 
 ```sh
 A=<alp-sdk>/examples/aen/aen-core-microbench
@@ -417,7 +419,11 @@ compiler and was not measured. No default changes with these figures.
 - **Cache state is only partly recorded.** Table 3 ran with caches on;
   table 1 does not record it. On an AEN RAM-run the D-cache state can be
   inherited from an earlier boot stage (see the `ccr_dc` note in the
-  `aen-core-microbench` README).
+  `aen-core-microbench` README). No table here records the loop and branch
+  info cache (`CCR.LOB`). An earlier AEN RAM-run capture read `CCR` =
+  `0x000b0611`, which has it on (see the app's `prj.conf`). New captures of
+  `aen-core-microbench`, loaded with `tan flash --ram` from `v0.9.0-rc5`, have
+  it off outside the `_lob` lines; `ccr_lob=` reports what the image found.
 - **A dated snapshot.** These numbers will not be updated in place; the
   #3205 suite will publish new tables per release.
 
