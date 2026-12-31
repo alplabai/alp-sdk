@@ -175,19 +175,109 @@ tune changes only the package architecture.
 
 ## Results
 
-**Not measured yet.**  Times from an emulator are not results.
+| Item | Value |
+|---|---|
+| Module | E1M-V2M103 (RZ/V2N N44 and DEEPX DX-M1) |
+| Kernel | `6.1.141-cip43-yocto-standard`, aarch64 |
+| Core and clock | core 1, 1700000 kHz at start and end of every run, governor `performance` |
+| Compiler | `aarch64-linux-gnu-gcc` (Debian 14.2.0-19) 14.2.0, static binaries |
+| CMSIS-DSP | commit `45d23287f` |
+| Runs | one run of the program set, three starts of each program (33 starts, all `RESULT PASS`) |
+| Other load | the module's demo stopped, other system services left running |
 
-Table 1: CMSIS-DSP, ns per run, data warm in the cache.
+Each cell is the best sample of the three starts, in ns per run, with the data
+warm in the cache.  The largest spread between the three starts of one program
+was 3.3 %.  "a55" means `-mcpu=cortex-a55`.
 
-| workload | no vectors `-O2` | compiler `-O2` | Neon paths `-O2` | no vectors `-O3` a55 | compiler `-O3` a55 | Neon paths `-O3` a55 |
-|---|---|---|---|---|---|---|
-| all | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet |
+Table 1: CMSIS-DSP (a ratio above 1: the second build is faster).
 
-Table 2: SDK portable C, ns per run, data warm in the cache.
+| workload (ns per run) | no vectors -O2 | compiler -O2 | Neon paths -O2 | no vectors -O3 a55 | compiler -O3 a55 | Neon paths -O3 a55 | compiler -O2 / Neon paths -O2 | compiler -O3 a55 / Neon paths -O3 a55 | no vectors -O3 a55 / Neon paths -O3 a55 |
+|---|---|---|---|---|---|---|---|---|---|
+| `fft1024_mag_f32` | 30073 | 30130 | 10032 | 29844 | 24708 | 10126 | 3.00 | 2.44 | 2.95 |
+| `fir64_f32` | 33255 | 33255 | 39799 | 32951 | 32914 | 38477 | 0.84 | 0.86 | 0.86 |
+| `biquad4_f32` | 45824 | 45822 | 46443 | 45208 | 45210 | 46446 | 0.99 | 0.97 | 0.97 |
+| `stats_f32` | 18228 | 18837 | 14124 | 17917 | 18526 | 13515 | 1.33 | 1.37 | 1.33 |
+| `dot_f32` | 2759 | 3215 | 1087 | 2606 | 3215 | 1088 | 2.96 | 2.95 | 2.39 |
+| `dot_q15` | 1845 | 1694 | 1694 | 1996 | 1010 | 1010 | 1.00 | 1.00 | 1.98 |
+| `scale_q15` | 5658 | 5655 | 5655 | 5657 | 1320 | 1317 | 1.00 | 1.00 | 4.29 |
+| `cmplx_mag_f32` | 7712 | 7712 | 2182 | 7634 | 2304 | 2182 | 3.54 | 1.06 | 3.50 |
+| `mat32_f32` | 92412 | 92395 | 11488 | 87472 | 87468 | 11227 | 8.04 | 7.79 | 7.79 |
+| `mat32_q31` | 68063 | 68062 | 20608 | 63035 | 63058 | 20351 | 3.30 | 3.10 | 3.10 |
+| `mat32_q15` | 103943 | 103944 | 59728 | 103302 | 78338 | 59340 | 1.74 | 1.32 | 1.74 |
+| `mat32_q7` | 105795 | 105793 | 18081 | 104428 | 68060 | 18148 | 5.85 | 3.75 | 5.75 |
 
-| workload | `-O2` | `-O2` a55 | `-O3` | `-O3` a55 | `-O3` a55, no vectors |
-|---|---|---|---|---|---|
-| all | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet |
+Table 2: the SDK's portable C (a ratio above 1: the second build is faster).
 
-`-O2 -mcpu=cortex-a55` is the closest of these to a Yocto build of the SDK,
-whose compiler is not Debian's.
+| workload (ns per run) | -O2 | -O2 a55 | -O3 | -O3 a55 | -O3 a55, no vectors | -O2 a55 / -O3 a55 | -O2 / -O2 a55 | -O3 a55, no vectors / -O3 a55 |
+|---|---|---|---|---|---|---|---|---|
+| `fft1024_mag_f32` | 115029 | 114010 | 108565 | 107890 | 114781 | 1.06 | 1.01 | 1.06 |
+| `fir64_f32` | 301762 | 263358 | 325392 | 314262 | 263967 | 0.84 | 1.15 | 0.84 |
+| `biquad4_f32` | 83085 | 83066 | 80518 | 80352 | 82833 | 1.03 | 1.00 | 1.03 |
+| `stats_f32` | 6749 | 6751 | 6749 | 6751 | 6750 | 1.00 | 1.00 | 1.00 |
+| `scale_q15` | 1539 | 1536 | 1539 | 1536 | 8594 | 1.00 | 1.00 | 5.60 |
+| `decim3_q15` | 119934 | 106373 | 42902 | 43473 | 102372 | 2.45 | 1.13 | 2.35 |
+| `pid_1000steps` | 53579 | 53578 | 53579 | 53578 | 53580 | 1.00 | 1.00 | 1.00 |
+| `ahrs_1000steps` | 132386 | 132385 | 132385 | 132388 | 132385 | 1.00 | 1.00 | 1.00 |
+| `crc16_4k` | 9152 | 9150 | 9151 | 9150 | 9150 | 1.00 | 1.00 | 1.00 |
+
+### What the data show
+
+- **Neon paths, against what GCC does by itself:** the largest gains are
+  `mat32_f32` (8.04 at `-O2`, 7.79 at `-O3` a55) and `mat32_q7` (5.85 and
+  3.75).  `cmplx_mag_f32` gains 3.54 at `-O2` but only 1.06 at `-O3` a55,
+  where GCC vectorises it too.  `mat32_q31`, `fft1024_mag_f32` and `dot_f32`
+  gain 2.4 to 3.3, `mat32_q15` and `stats_f32` 1.3 to 1.7.
+- **The Neon path loses** on `fir64_f32` (0.84 at `-O2`, 0.86 at `-O3` a55)
+  and slightly on `biquad4_f32` (0.99 and 0.97).
+- **GCC's own vectorisation is not always a gain:** `dot_f32` is slower with it
+  than without (3215 against 2759 ns at `-O2`, 2606 at `-O3` a55).
+- **The SDK's FIR is slower at `-O3` a55 than at `-O2` a55** (314262 against
+  263358 ns, 0.84).  With the vectorisers off, `-O3` a55 takes 263967 ns.
+- **The SDK's decimator and gain step gain from vectorisation:** at `-O3` a55,
+  `decim3_q15` is 2.35 times and `scale_q15` 5.60 times as fast as with the
+  vectorisers off.  The decimator needs `-O3` for it (106373 ns at `-O2` a55,
+  43473 at `-O3` a55).  GCC vectorises the gain step already at `-O2`.
+- `stats_f32`, `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` differ by less
+  than 1 % between `-O2` a55 and `-O3` a55.
+
+### The SDK's portable C beside CMSIS-DSP
+
+Only five workloads exist on both sides.  Each pair takes the same input and
+passes the same result check; the SDK column also pays for the public API call
+and, for the filters and the FFT, its copies.  Both at `-O3` a55, ns per run:
+
+| Workload | SDK | CMSIS-DSP, compiler | CMSIS-DSP, Neon paths | Same work? |
+|---|---|---|---|---|
+| `fft1024_mag_f32` | 107890 | 24708 | 10126 | same result, another algorithm: the SDK runs a radix-2 complex FFT, CMSIS-DSP a real FFT |
+| `fir64_f32` | 314262 | 32914 | 38477 | yes; the SDK's loop also shifts its delay line for every sample |
+| `biquad4_f32` | 80352 | 45210 | 46446 | yes: four direct form 1 sections |
+| `stats_f32` | 6751 | 18526 | 13515 | same five values; the SDK reads the data once (and derives the variance), the CMSIS-DSP side calls five kernels |
+| `scale_q15` | 1536 | 1320 | 1317 | yes |
+
+`fir64_f32` is faster for the SDK at `-O2` a55 (263358 ns).  `decim3_q15`,
+`pid_1000steps`, `ahrs_1000steps` and `crc16_4k` have no CMSIS-DSP line, and
+the dot and matrix workloads have no SDK line.
+
+### Why the two FIR results
+
+Read from the disassembly of the measured binaries.  It was not confirmed with
+performance counters.
+
+- **CMSIS-DSP, Neon against plain C:** the plain C build keeps eight
+  independent sums, one per output, each advanced by a fused `fmadd`.  The Neon
+  path keeps two vector sums, and each step is a separate `fmul` and `fadd`,
+  with `ext` instructions to shift the input window.  Its additions therefore
+  wait on each other more.
+- **SDK, `-O3` against `-O2`:** at `-O2` the tap loop is a chain of `fmadd`.
+  At `-O3` GCC forms four products at once with a vector `fmul`, but the sum
+  must keep its order, so it extracts them and adds them one at a time with
+  `fadd`: the fused operation is lost and lane moves are added.
+
+The cause of the slightly slower Neon biquad was not examined.
+
+### What this would support
+
+The numbers would support trying the CMSIS-DSP Neon paths kernel by kernel
+rather than for the whole library, and looking at the SDK's FIR loop before any
+change of its optimisation level.  They change no default: a Yocto build of the
+SDK uses another compiler, and it was not measured.
