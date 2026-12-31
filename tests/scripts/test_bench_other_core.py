@@ -903,6 +903,7 @@ def test_every_writer_ends_the_hold() -> None:
         assert len(traps) == (script == r3.ES) and all("bench_other_core_end" in code[code.index(f"{name}() {{"):] for name in traps), script
 
 
+@r3._NEEDS_BASH
 def test_the_release_without_a_reset_leaves_it_halted(tmp_path: Path) -> None:
     script, args, build = next(row for row in wdt.FLOWD if row[0] == r3.REL)
     rc, out, seen, halted = _writer(tmp_path, script, args, lambda tp: [*build(tp), "--no-reset"])
