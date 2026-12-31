@@ -1328,6 +1328,11 @@ static void print_header(void)
 	const uintptr_t code   = (uintptr_t)&print_header;
 	const uint32_t  cp1011 = (SCB->CPACR >> 20) & 0xFu;
 	const bool      fpu_on = (cp1011 & 0x3u) != 0u && (cp1011 & 0xCu) != 0u;
+#if defined(SCB_CCR_LOB_Msk)
+	const bool lob_on = (SCB->CCR & SCB_CCR_LOB_Msk) != 0u;
+#else
+	const bool lob_on = false; /* a core without low-overhead loops, such as the Cortex-M33 */
+#endif
 
 	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
 	       "ccr_ic=%d ccr_lob=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x "
@@ -1339,7 +1344,7 @@ static void print_header(void)
 	       (unsigned int)(uintptr_t)src_buf,
 	       (SCB->CCR & SCB_CCR_DC_Msk) ? 1 : 0,
 	       (SCB->CCR & SCB_CCR_IC_Msk) ? 1 : 0,
-	       (SCB->CCR & SCB_CCR_LOB_Msk) ? 1 : 0,
+	       lob_on ? 1 : 0,
 	       (unsigned int)cp1011,
 	       fpu_on ? 1 : 0,
 	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,

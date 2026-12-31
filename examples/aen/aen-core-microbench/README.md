@@ -156,9 +156,12 @@ What the compilers made of the loops, read from the disassembly (Zephyr SDK 1.0.
 none of `alp_fast_memcpy_core`, `copy_ldm` and `copy_mve` calls `memcpy` or anything
 else. GCC writes `copy_mve` as `vctp.8` / `vpst` / `vldrbt.u8` / `vstrbt.8`, in a `le`
 loop at `-O2` and in an ordinary branch loop at `-Os`; Clang writes a `dlstp.8` / `letp`
-loop. Read it again after a toolchain change: `llvm-objdump -d --mcpu=cortex-m55 --disassemble-symbols=copy_mve
-zephyr.elf` (GNU `objdump` of the linked image prints these Helium encodings as
-coprocessor instructions).
+loop. Read it again after a toolchain change. GNU `objdump` of the linked image prints
+these Helium encodings as coprocessor instructions, so use LLVM's:
+
+```sh
+llvm-objdump -d --mcpu=cortex-m55 --disassemble-symbols=copy_mve zephyr.elf
+```
 
 ## Output
 
