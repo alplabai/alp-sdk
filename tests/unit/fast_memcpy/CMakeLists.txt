@@ -25,4 +25,5 @@ target_include_directories(app PRIVATE ${_microbench})
 # alp_fast_memcpy_core.c) -- this target only, never a real Ensemble
 # image, so a mutated alignment prologue aborts here instead of
 # silently passing on a host that tolerates unaligned word accesses.
-target_compile_definitions(app PRIVATE ALP_FAST_MEMCPY_CORE_ASSERT_ALIGN)
+target_compile_definitions(app PRIVATE ALP_FAST_MEMCPY_CORE_ASSERT_ALIGN
+                                       COPY_KERNELS_ASSERT_ALIGN)

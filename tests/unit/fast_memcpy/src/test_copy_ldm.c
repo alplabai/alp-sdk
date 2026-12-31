@@ -8,8 +8,12 @@
  * WHAT IS AND IS NOT COVERED: the host build replaces the Arm LDM/STM blocks
  * with plain C word moves (copy_kernels.c), so this checks the C around them
  * -- the alignment prologue, the choice between the two block loops and the
- * word and byte tails.  The assembly itself, and the Helium copy_mve(), only
- * run on a Cortex-M55; the example checks both there before it times them.
+ * word and byte tails.  The host copies unaligned words without complaint, so
+ * the bytes alone cannot show a wrong prologue or branch: the build defines
+ * COPY_KERNELS_ASSERT_ALIGN, and the word moves abort on an address the Arm
+ * instructions could not take.  The assembly itself, and the Helium
+ * copy_mve(), only run on a Cortex-M55; the example checks both there before
+ * it times them.
  */
 #include <stdint.h>
 #include <string.h>

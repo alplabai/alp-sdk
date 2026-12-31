@@ -28,6 +28,21 @@ struct __attribute__((packed)) any_word {
 
 #define LOAD_WORD(p) (((const struct any_word *)(p))->v)
 
+/* Test-only, as ALP_FAST_MEMCPY_CORE_ASSERT_ALIGN is for the SDK's word loop:
+ * the host accepts unaligned words, so a wrong prologue or branch still copies
+ * the right bytes there.  tests/unit/fast_memcpy defines it. */
+#if defined(COPY_KERNELS_ASSERT_ALIGN)
+#include <stdlib.h>
+#define ASSERT_WORD_ALIGNED(p) \
+	do { \
+		if (((uintptr_t)(p) & 3u) != 0u) { \
+			abort(); \
+		} \
+	} while (0)
+#else
+#define ASSERT_WORD_ALIGNED(p) ((void)0)
+#endif
+
 void *copy_ldm(void *restrict dst, const void *restrict src, size_t n)
 {
 	uint8_t       *d = dst;
@@ -48,6 +63,8 @@ void *copy_ldm(void *restrict dst, const void *restrict src, size_t n)
 			                 :
 			                 : "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "memory");
 #else
+			ASSERT_WORD_ALIGNED(d);
+			ASSERT_WORD_ALIGNED(s);
 			for (int i = 0; i < 8; i++) {
 				((uint32_t *)d)[i] = ((const uint32_t *)s)[i];
 			}
@@ -74,6 +91,7 @@ void *copy_ldm(void *restrict dst, const void *restrict src, size_t n)
 			                 :
 			                 : "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "memory");
 #else
+			ASSERT_WORD_ALIGNED(d);
 			for (int i = 0; i < 8; i++) {
 				((uint32_t *)d)[i] = LOAD_WORD(s + 4 * i);
 			}
@@ -85,6 +103,7 @@ void *copy_ldm(void *restrict dst, const void *restrict src, size_t n)
 	}
 
 	while (n >= 4u) {
+		ASSERT_WORD_ALIGNED(d);
 		*(uint32_t *)d = LOAD_WORD(s);
 		d += 4;
 		s += 4;

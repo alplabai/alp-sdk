@@ -715,7 +715,7 @@ static bool copy_correct(const uint8_t *dst, const uint8_t *src, size_t len)
 /* The timed sizes are all multiples of 8, so they never reach a candidate's
  * byte and word tails.  This does, untimed: lengths 0..COPY_SELFTEST_LEN at
  * source and destination offsets 0..3. */
-static bool copy_selftest(copy_impl impl)
+static bool copy_selftest(const char *prefix, copy_impl impl)
 {
 	copy_fn = impl;
 
@@ -726,6 +726,13 @@ static bool copy_selftest(copy_impl impl)
 
 			memset(dst_buf, GUARD_BYTE, COPY_DST_BASE + COPY_SELFTEST_LEN + 32u);
 			if (copy_fn(dst, src, len) != dst || !copy_correct(dst, src, len)) {
+				/* The first failing case.  Not a BENCH line, so the
+				 * parsers of the matrix skip it. */
+				printk("COPY-SELFTEST FAIL %s len=%u src_off=%u dst_off=%u\n",
+				       prefix,
+				       (unsigned int)len,
+				       (unsigned int)(off & 3u),
+				       (unsigned int)(off >> 2));
 				return false;
 			}
 		}
@@ -765,12 +772,21 @@ static void run_copy_case(const char *prefix,
 	report(name, (uint32_t)len, "call", 1u, &st, sum, ok);
 }
 
+/* A "copy" that copies nothing: what bench_copy() and the call through
+ * copy_fn cost by themselves. */
+static __noinline void *copy_nothing(void *dst, const void *src, size_t n)
+{
+	ARG_UNUSED(src);
+	ARG_UNUSED(n);
+	return dst;
+}
+
 /*
- * The memcpy() candidates of #3227, side by side per size and alignment.  The
- * C library's 64-byte aligned case is the memcpy_64_aligned line above, so it
- * is not timed twice.  `off1`: source and destination both 1 byte past a
- * 32-byte boundary (same phase).  `srcoff1`: only the source (different
- * phase).
+ * The memcpy() candidates of #3227, one candidate after the other, so that a
+ * fault in one loses no line of those before it (copy_mve is last).  The C
+ * library's 64-byte aligned case is the memcpy_64_aligned line above, so it is
+ * not timed twice.  `off1`: source and destination both 1 byte past a 32-byte
+ * boundary (same phase).  `srcoff1`: only the source (different phase).
  */
 static void run_copy_suite(void)
 {
@@ -796,21 +812,28 @@ static void run_copy_suite(void)
 		size_t      src_off, dst_off;
 	} aligns[] = { { "aligned", 0u, 0u }, { "off1", 1u, 1u }, { "srcoff1", 1u, 0u } };
 
-	bool variant_ok[ARRAY_SIZE(variants)];
+	struct stats st;
+
+	/* The baseline of every memcpy_* and copy_* line. */
+	copy_fn = copy_nothing;
+	cur_dst = dst_buf + COPY_DST_BASE;
+	cur_src = src_buf;
+	cur_len = 0u;
+	measure(bench_copy, 1u, &st);
+	report("copy_overhead", 0u, "call", 1u, &st, 0u, true);
 
 	for (size_t v = 0; v < ARRAY_SIZE(variants); v++) {
-		variant_ok[v] = copy_selftest(variants[v].fn);
-	}
+		/* Directly before the candidate's first line. */
+		const bool impl_ok = copy_selftest(variants[v].prefix, variants[v].fn);
 
-	for (size_t s = 0; s < ARRAY_SIZE(sizes); s++) {
-		for (size_t a = 0; a < ARRAY_SIZE(aligns); a++) {
-			for (size_t v = 0; v < ARRAY_SIZE(variants); v++) {
+		for (size_t s = 0; s < ARRAY_SIZE(sizes); s++) {
+			for (size_t a = 0; a < ARRAY_SIZE(aligns); a++) {
 				if (variants[v].fn == memcpy && sizes[s].len == 64u && aligns[a].src_off == 0u) {
 					continue;
 				}
 				run_copy_case(variants[v].prefix,
 				              variants[v].fn,
-				              variant_ok[v],
+				              impl_ok,
 				              sizes[s].name,
 				              sizes[s].len,
 				              aligns[a].name,
@@ -869,7 +892,7 @@ static void run_mem_suite(void)
 		{ "64k", BIG_LEN },
 	};
 
-	const bool libc_ok = copy_selftest(memcpy);
+	const bool libc_ok = copy_selftest("memcpy", memcpy);
 
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
 		run_copy_case("memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "aligned", 0u, 0u);
@@ -1276,6 +1299,9 @@ static void print_header(void)
 	 *     CONFIG_DCACHE=n: a boot stage or an earlier image left the cache
 	 *     on, and a DCACHE=n Zephyr does not turn it off.  The app reports
 	 *     the register as it finds it and never changes the cache state.
+	 *   SCB->CCR bit 19 (LOB): the loop and branch info cache of Armv8.1-M,
+	 *     which the low-overhead loops (DLS/LE, DLSTP/LETP) use.  Inherited
+	 *     like the caches, and only reported.
 	 *   SCB->CPACR (0xE000ED88, the CPACR of the security state this code
 	 *     runs in -- not CPACR_NS, not NSACR): CP10 is bits 20-21 and CP11
 	 *     bits 22-23, two bits each, 0b00 = no access, 0b01 = privileged
@@ -1304,7 +1330,7 @@ static void print_header(void)
 	const bool      fpu_on = (cp1011 & 0x3u) != 0u && (cp1011 & 0xCu) != 0u;
 
 	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
-	       "ccr_ic=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x "
+	       "ccr_ic=%d ccr_lob=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x "
 	       "src_sum=0x%08x\n",
 	       (unsigned int)sys_clock_hw_cycles_per_sec(),
 	       kratio_known ? "1" : "unknown",
@@ -1313,6 +1339,7 @@ static void print_header(void)
 	       (unsigned int)(uintptr_t)src_buf,
 	       (SCB->CCR & SCB_CCR_DC_Msk) ? 1 : 0,
 	       (SCB->CCR & SCB_CCR_IC_Msk) ? 1 : 0,
+	       (SCB->CCR & SCB_CCR_LOB_Msk) ? 1 : 0,
 	       (unsigned int)cp1011,
 	       fpu_on ? 1 : 0,
 	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,
@@ -1339,8 +1366,9 @@ int main(void)
 	print_header();
 
 	/* What a timed call costs with an empty body: subtract it mentally from
-	 * the 64-byte cases, where it is a visible fraction of the total.  The
-	 * same run fixes the offset between the two counters (k_offset) that
+	 * the short cases, where it is a visible fraction of the total (the
+	 * memcpy_* and copy_* lines have their own baseline, copy_overhead).
+	 * The same run fixes the offset between the two counters (k_offset) that
 	 * every later line's kmin check allows for; this line itself therefore
 	 * agrees by construction. */
 	struct stats st;

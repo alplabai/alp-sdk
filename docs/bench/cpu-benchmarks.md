@@ -306,7 +306,9 @@ booted before, and the M55-HP.
 [`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
 is the fixed app for compiler and optimisation comparisons. It times
 `memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
-CRC-16, multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
+CRC-16, multiply-add, `k_sem` and `memcpy` copy candidates (the linked `memcpy`, the
+SDK's word loop, an `LDM`/`STM` loop and, with the FPU on, a Helium loop; no results
+published yet) with the DWT cycle counter, minimum and median of 20
 runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
 placement state (`BENCH-HW`) with every capture. Its README has the full
 matrix and the correctness checks; the short form, from inside the west
