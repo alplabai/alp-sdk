@@ -16,6 +16,9 @@ with ``app-gen-toc``, then burns it over the SE-UART with
 boots). See ``docs/aen-bench-bringup.md`` (§ Flow A) and
 ``docs/aen-provisioning.md``.
 
+It halts no core. Do not restart the board while it writes (alp-sdk#3331,
+see ``docs/debugging-aen.md``).
+
 The ATOC entry shape is auto-detected from the app binary's OWN reset
 vector (bytes 4-8 of zephyr.bin) -- no flag needed:
 

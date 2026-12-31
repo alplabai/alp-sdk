@@ -105,6 +105,34 @@ port by idling (§4), a J-Link reflash is blocked until you either catch
 the boot window (§4) or fall back to the SE-UART SETOOLS path, which is
 gated by the same idle window but recovers the same way.
 
+**A program on a core that keeps running can cut the write.** Every core
+can restart the whole chip: `sys_reboot()` does so by default on the
+E1M-AEN8xx, a missed watchdog deadline does with
+`CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`, and Linux on the A32 does with
+`reboot`. If that happens in the middle of a write, the program or the
+boot table in the MRAM can be left half written
+([#3331](https://github.com/alplabai/alp-sdk/issues/3331)). A restart by
+the other core during a write was not measured; this is from the source.
+
+| Way to write the MRAM | What it stops first |
+|---|---|
+| the J-Link writers in `scripts/bench/aen/` | both M55 cores, or they do not write; only a warning if the debug port of the other M55 gives no answer. The hold of the other M55 was tested in only one real write with a script, `flash-jlink.sh` on an E1M-AEN803 (alp-sdk#3331) |
+| `tan flash` | from tan v0.9.0 on, on an Ensemble E8: both M55 cores, and the watchdog of the one that it writes with, or it does not write; only a warning if no core answers at the debug port of the other M55 ([tan-cli#1825](https://github.com/alplabai/tan-cli/issues/1825)). An older tan, or another chip: only the M55 that it writes with, and its watchdog. `tan flash --ram` writes no MRAM and does not hold the other M55 |
+| `west flash`, and SETOOLS (`app-write-mram`) over the SE-UART | no core. If the programs still run while the Secure Enclave writes is not measured |
+| a J-Link Commander session typed by hand (`connect`, `loadbin`) | only the M55 that the device name selects, not its watchdog. `loadbin` without `, noreset` also resets the board after the write |
+| `west flash -r jlink` | only the M55 that it attaches to; not its watchdog |
+| J-Flash, or the load command of a debugger (GDB, Ozone, an IDE) | only the M55 that the tool attaches to; not its watchdog |
+
+None of them stops Linux. With a way that does not stop a core:
+
+1. **Shut Linux down** and wait until it has halted.
+2. **Make sure that the program on the other M55 does not restart the
+   chip:** it must not call `sys_reboot()`, and must keep feeding its
+   watchdog. If you cannot be sure, write with a script from
+   `scripts/bench/aen/` instead.
+3. **If the write failed or was cut, do not reset the module and do not
+   switch it off.** Write again first, and read the data back.
+
 See [`aen-provisioning.md`](aen-provisioning.md) and
 [`aen-bench-bringup.md`](aen-bench-bringup.md) for the full flashing
 recipes and bench detail.

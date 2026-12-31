@@ -52,7 +52,7 @@ cat > "$WORKDIR/preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
 "${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$WORKDIR/preflight.jlink" \
@@ -66,7 +66,7 @@ bench_jlink_assert_aen_dpidr "$WORKDIR/preflight.out" "re-read preflight" || exi
 # every matching 'ADDR = HH HH ...' line in file order, which is address order.
 MEM8_LINES="$(bench_mem8_chunks "$BUF" "$SIZE")" || exit $?
 {
-	echo connect
+	bench_read_connect_lines
 	echo halt
 	printf '%s\n' "$MEM8_LINES"
 	echo qc
