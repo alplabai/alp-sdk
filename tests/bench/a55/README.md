@@ -3,9 +3,10 @@
 A userspace benchmark for the Cortex-A55 of the RZ/V2N modules, for two rows
 of [#3205](https://github.com/alplabai/alp-sdk/issues/3205):
 
-- **row 12:** CMSIS-DSP on one core, scalar against Neon;
-- **row 11:** the SDK's portable C at `-O2`, `-O3` and with
-  `-mcpu=cortex-a55`.
+- **row 12:** CMSIS-DSP on one core: no vectors, what GCC vectorises by
+  itself, and the hand-written Neon paths;
+- **row 11:** the SDK's portable C at `-O2`, `-O3`, with `-mcpu=cortex-a55`
+  and with GCC's vectorisers off.
 
 It measures only.  It changes no default, no public header and no Yocto
 recipe, and it is not part of the `alp_bench` program one directory up: it
@@ -14,8 +15,8 @@ script.
 
 ## Build
 
-`build.sh` needs `aarch64-linux-gnu-gcc`, a native `gcc`, `cmake`, and a
-CMSIS-DSP checkout (read only).  On a host without the cross compiler, use a
+`build.sh` needs `aarch64-linux-gnu-gcc` with its `objdump`, a native `gcc`,
+`cmake`, and a CMSIS-DSP checkout (read only).  On a host without the cross compiler, use a
 Debian container:
 
 ```bash
@@ -36,7 +37,7 @@ the speed.
 On the module, as any user:
 
 ```bash
-./a55-dsp-neon-O2 1      # the argument is the core to pin to (default 1)
+./a55-dsp-neon-O2 1     # the argument is the core to pin to (default 1)
 ```
 
 Run every binary three times, keep each output as `<binary>.<run>.txt` in one
@@ -46,11 +47,16 @@ directory, and give that directory to the judge on the host:
 python3 tests/bench/a55/judge.py captures/
 ```
 
-It fails on a missing run, a `RESULT FAIL` or an `ok=0` line, and prints the
-two tables below.  Nothing else on the module should be using the CPU: stop
+It prints the two tables below.  It fails on a missing, renamed or incomplete
+capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
+share one compiler, kernel, core, cpufreq governor and core frequency.  Nothing else on the module should be using the CPU: stop
 demos and inference services first, and start them again afterwards.
 
 ## What is measured
+
+**The times are for data already warm in the cache:** every workload works on a
+few KiB that stay in the caches from one run to the next, after a warm-up.  A
+first pass over data still in DRAM costs more, and none of these lines shows it.
 
 Each output line is `BENCH name=... iters=... min_ns=... med_ns=... err=... ok=...`:
 the best and the median of 31 samples of `iters` runs each, after one warm-up
@@ -72,8 +78,8 @@ which catches a miscompiled build but not a wrong algorithm.
 | 1 LSB | `mat32_q15`, `mat32_q7` |
 | 32 LSB | `mat32_q31` |
 
-The Neon `arm_mat_mult_q31` does not give the scalar kernel's bits: it differs
-from the exact result by up to 20 LSB on this data (scalar: 0).
+The Neon `arm_mat_mult_q31` does not give the plain C kernel's bits: it differs
+from the exact result by up to 20 LSB on this data (plain C: 0).
 
 | Workload | Size |
 |---|---|
@@ -94,11 +100,33 @@ The `a55-sdk-*` programs do not link CMSIS-DSP, so their `fft1024_mag_f32`,
 portable fallback of the same function, on the same data.  The SDK API has no
 dot product or matrix multiply.
 
-## Which CMSIS-DSP kernels have a Neon path
+## Three forms of the CMSIS-DSP program
 
-Read in the source at commit `45d23287f` (`ARM_MATH_NEON` blocks) and checked
-in the built objects.  "Scalar" here means built without `ARM_MATH_NEON`; GCC
-may still auto-vectorise that C code.
+"Built without `ARM_MATH_NEON`" is not the same as scalar: GCC vectorises some
+of the plain C by itself.  So there are three forms:
+
+| Form | `ARM_MATH_NEON` | GCC's vectorisers |
+|---|---|---|
+| `novec` ("no vectors") | no | off (`-fno-tree-vectorize -fno-tree-slp-vectorize`) |
+| `compiler` | no | as the `-O` level sets them |
+| `neon` ("Neon paths") | yes | as the `-O` level sets them |
+
+`build.sh` reads every binary with `objdump` and counts, per timed function, the
+instructions that compute on a vector arrangement (`vector-report.txt`).  It
+fails if a "no vectors" build has one.
+
+Kernels that GCC 14.2.0 vectorises by itself (`compiler` form):
+
+| Kernel | `-O2` | `-O3` a55 |
+|---|---|---|
+| `arm_dot_prod_f32`, `arm_dot_prod_q15`, `arm_rms_f32` | yes | yes |
+| `arm_cfft_f32` (inside `arm_rfft_fast_f32`), `arm_cmplx_mag_f32`, `arm_scale_q15` | no | yes |
+| `arm_mat_mult_q31`, `_q15`, `_q7` | no | yes |
+| `arm_fir_f32` (a single instruction: in effect scalar) | no | yes |
+| `arm_biquad_cascade_df1_f32`, `arm_mat_mult_f32`, `arm_mean_f32`, `arm_min_f32`, `arm_max_f32`, `arm_absmax_f32` | no | no |
+
+Kernels with a hand-written Neon path, read in the CMSIS-DSP source at commit
+`45d23287f` (`ARM_MATH_NEON` blocks):
 
 | Measured | Neon path |
 |---|---|
@@ -110,8 +138,23 @@ may still auto-vectorise that C code.
 | `arm_absmax_f32`, `arm_dot_prod_q15`, `arm_scale_q15`, `arm_fir_decimate_q15` | no |
 | `arm_biquad_cascade_df2T_f32` (not measured) | no: its Neon block is disabled with `#if 0` |
 
-So `dot_q15` and `scale_q15` are controls (same C in both builds), and
-`stats_f32` is a mix.
+A kernel without a Neon path still differs between `novec` and `compiler` when
+GCC vectorises it.
+
+## The SDK's portable C
+
+The `a55-sdk-*` forms are `-O2`, `-O2 -mcpu=cortex-a55`, `-O3`,
+`-O3 -mcpu=cortex-a55` and the last one with the vectorisers off.  Functions in
+which GCC computes on vectors by itself:
+
+| Function (workload) | from |
+|---|---|
+| `alp_audio_scale_s16()` (`scale_q15`) | `-O2` |
+| `alp_dsp_decimator_process()` (`decim3_q15`) | `-O3` |
+| the software DSP backend's apply functions and FFT core (`fir64_f32`, `biquad4_f32`, `fft1024_mag_f32`; this can be only their copy and magnitude loops) | `-O3` |
+
+The `stats_f32`, `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` code stays
+scalar in every form.
 
 Two things to know before turning Neon on for the SDK itself:
 
@@ -127,24 +170,24 @@ The N44 modules (E1M-V2N101..103, E1M-V2M101..103) build with
 `-mcpu=cortex-a55+crypto`.  `build.sh` compiles with both and compares the
 assembly (`crypto-compare.txt`).  With Debian's GCC 14.2.0 it is identical for
 every SDK source of this benchmark at `-O2` and `-O3`, and for the CMSIS-DSP
-sources at `-O3`, scalar and Neon.  There is nothing to time: for this code the
+sources at `-O3`, without and with `ARM_MATH_NEON`.  There is nothing to time: for this code the
 tune changes only the package architecture.
 
 ## Results
 
 **Not measured yet.**  Times from an emulator are not results.
 
-Table 1: CMSIS-DSP, ns per run.
+Table 1: CMSIS-DSP, ns per run, data warm in the cache.
 
-| workload | scalar `-O2` | Neon `-O2` | scalar `-O3` a55 | Neon `-O3` a55 |
-|---|---|---|---|---|
-| all | not measured yet | not measured yet | not measured yet | not measured yet |
+| workload | no vectors `-O2` | compiler `-O2` | Neon paths `-O2` | no vectors `-O3` a55 | compiler `-O3` a55 | Neon paths `-O3` a55 |
+|---|---|---|---|---|---|---|
+| all | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet |
 
-Table 2: SDK portable C, ns per run.
+Table 2: SDK portable C, ns per run, data warm in the cache.
 
-| workload | `-O2` | `-O2` a55 | `-O3` | `-O3` a55 |
-|---|---|---|---|---|
-| all | not measured yet | not measured yet | not measured yet | not measured yet |
+| workload | `-O2` | `-O2` a55 | `-O3` | `-O3` a55 | `-O3` a55, no vectors |
+|---|---|---|---|---|---|
+| all | not measured yet | not measured yet | not measured yet | not measured yet | not measured yet |
 
 `-O2 -mcpu=cortex-a55` is the closest of these to a Yocto build of the SDK,
 whose compiler is not Debian's.

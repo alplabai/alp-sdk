@@ -5,8 +5,8 @@
 # aarch64 binaries that run on a Linux target with no extra files.
 #
 # Usage:   CMSIS_DSP=/path/to/CMSIS-DSP ./build.sh OUT_DIR
-# Needs:   aarch64-linux-gnu-gcc, a native gcc, cmake, objdump; qemu-aarch64
-#          optional (runs every binary once as a CORRECTNESS check -- times
+# Needs:   aarch64-linux-gnu-gcc and its objdump, a native gcc, cmake;
+#          qemu-aarch64 optional (runs every binary once as a CORRECTNESS check -- times
 #          measured under an emulator mean nothing).
 # See README.md for the container command.
 set -euo pipefail
@@ -54,19 +54,24 @@ table() { # a55_refs[] out of the arrays in the given files; first name wins
 table "$out/ref/dsp_ref.inc" >"$out/ref/dsp_refs.c"
 table "$out/ref/dsp_ref.inc" "$out/ref/sdk_ref.inc" >"$out/ref/sdk_refs.c"
 
-# ---- row 12: CMSIS-DSP, scalar and Neon ------------------------------------
+# ---- row 12: CMSIS-DSP in three forms --------------------------------------
 # The library is built by its own CMake (HOST=ON: no CMSIS-Core needed; NEON
-# is its option that defines ARM_MATH_NEON).  -O2 is the usual distribution
-# default, -O3 -mcpu=cortex-a55 the tuned case.
+# is its option that defines ARM_MATH_NEON).
+#   novec     no ARM_MATH_NEON, GCC's two vectorisers off: really scalar
+#   compiler  no ARM_MATH_NEON: GCC vectorises what it can on its own
+#   neon      ARM_MATH_NEON: the kernels' hand-written Neon paths
+# -O2 is the usual distribution default, -O3 -mcpu=cortex-a55 the tuned case.
+novec="-fno-tree-vectorize -fno-tree-slp-vectorize"
 for opt in O2 O3a55; do
 	case $opt in
-	O2) flags="-O2" ;;
-	O3a55) flags="-O3 -mcpu=cortex-a55" ;;
+	O2) level="-O2" ;;
+	O3a55) level="-O3 -mcpu=cortex-a55" ;;
 	esac
-	for simd in scalar neon; do
-		b="$out/cmsis-$simd-$opt"
-		neon=OFF def=()
-		[ "$simd" = neon ] && neon=ON def=(-DARM_MATH_NEON -I"$dsp/ComputeLibrary/Include"
+	for form in novec compiler neon; do
+		b="$out/cmsis-$form-$opt"
+		flags=$level neon=OFF def=()
+		[ "$form" = novec ] && flags="$level $novec"
+		[ "$form" = neon ] && neon=ON def=(-DARM_MATH_NEON -I"$dsp/ComputeLibrary/Include"
 			-flax-vector-conversions)
 		cmake -S "$dsp/Source" -B "$b" -DCMAKE_SYSTEM_NAME=Linux \
 			-DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER="${CROSS}gcc" \
@@ -78,8 +83,8 @@ for opt in O2 O3a55; do
 		lib=$(find "$b" -name libCMSISDSP.a)
 		# shellcheck disable=SC2086 # $flags is a list of options
 		"${CROSS}gcc" $flags "${warn[@]}" -static -D__GNUC_PYTHON__ "${def[@]}" \
-			-DA55_BUILD="\"$simd-$opt\"" -I"$dsp/Include" -I"$here" \
-			"$here/a55_dsp.c" "$out/ref/dsp_refs.c" "$lib" -o "$out/bin/a55-dsp-$simd-$opt" -lm
+			-DA55_BUILD="\"$form-$opt\"" -I"$dsp/Include" -I"$here" \
+			"$here/a55_dsp.c" "$out/ref/dsp_refs.c" "$lib" -o "$out/bin/a55-dsp-$form-$opt" -lm
 	done
 done
 
@@ -89,12 +94,34 @@ declare -A sdk_flags=(
 	[O2a55]="-O2 -mcpu=cortex-a55"
 	[O3]="-O3"
 	[O3a55]="-O3 -mcpu=cortex-a55"
+	[O3a55novec]="-O3 -mcpu=cortex-a55 $novec"
 )
-for name in O2 O2a55 O3 O3a55; do
+for name in O2 O2a55 O3 O3a55 O3a55novec; do
 	# shellcheck disable=SC2086
 	sdk_build "${CROSS}gcc" "$out/bin/a55-sdk-$name" ${sdk_flags[$name]} \
 		"${warn[@]}" -DA55_BUILD="\"$name\"" "$out/ref/sdk_refs.c"
 done
+
+# ---- who really uses vector arithmetic, read from the binaries -------------
+# Counts, per function, the instructions that work on a vector arrangement
+# (v0.4s and the like).  Loads, stores and constant moves do not count: they
+# move data, they do not compute.  Only the code that is timed is listed: the
+# CMSIS-DSP kernels, the SDK functions and the workloads' run_ wrappers.
+vectors() { # binary -> "function count"
+	"${CROSS}objdump" -d --no-show-raw-insn "$1" | awk '
+		/^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3)
+		                      if (f ~ /^(arm_|alp_|sw_|fft_|fir_|iir_|run_)/) n[f] += 0; else f = ""; next }
+		f != "" && $2 !~ /^(ld|st|movi|mvni)/ && /v[0-9]+\.(8b|16b|4h|8h|2s|4s|1d|2d)([^0-9a-z]|$)/ { n[f]++ }
+		END { for (f in n) print f, n[f] }' | sort
+}
+: >"$out/vector-report.txt"
+for bin in "$out"/bin/a55-*; do
+	vectors "$bin" | sed "s|^|$(basename "$bin") |" >>"$out/vector-report.txt"
+done
+if grep -E '^a55-[a-z]+-[A-Za-z0-9]*-?[A-Za-z0-9]*novec' "$out/vector-report.txt" | awk '$3 != 0' | grep .; then
+	echo "ERROR: vector arithmetic in a build that must have none" >&2
+	exit 1
+fi
 
 # ---- crypto against nocrypto: compare the code, do not time it -------------
 # The two Yocto tunes differ only in "+crypto" on -mcpu.  The assembly is
@@ -121,7 +148,7 @@ for opt in O2 O3; do
 done
 # The same question for every CMSIS-DSP source (not the f16 ones, which the
 # builds above leave out), scalar and Neon.
-for simd in scalar neon; do
+for simd in compiler neon; do
 	def=(-D__GNUC_PYTHON__ -DDISABLEFLOAT16)
 	[ "$simd" = neon ] && def+=(-DARM_MATH_NEON -I"$dsp/ComputeLibrary/Include"
 		-I"$dsp/Ne10" -flax-vector-conversions)

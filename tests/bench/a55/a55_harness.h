@@ -174,6 +174,10 @@ a55_main(int argc, char **argv, const char *suite, const a55_work_t *work, size_
 	       __VERSION__,
 	       SAMPLES);
 	printf("BENCH-HW kernel=%s machine=%s\n", u.release, u.machine);
+	/* Keep the core busy for a moment first: a governor that lowers the clock
+	 * of an idle core would otherwise print the idle speed as the start. */
+	for (const uint64_t until = a55_now_ns() + 200000000ull; a55_now_ns() < until;) {
+	}
 	a55_print_cpufreq("start", cpu);
 
 	int fails = 0;
