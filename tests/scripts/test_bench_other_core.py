@@ -816,6 +816,7 @@ def test_a_reset_by_j_link_without_a_write_gives_the_core_back(
     assert _next_script() == ""
 
 
+@r3._NEEDS_BASH
 @pytest.mark.parametrize("words", oc._RESETS)
 @pytest.mark.parametrize("at,code", [(0, 14), (7, 14), (9, 14), (11, 0)])
 @pytest.mark.parametrize("asked", [True, False])
