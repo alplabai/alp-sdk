@@ -155,6 +155,8 @@ def _sandbox_tmpdir(tmp_path_factory, monkeypatch):
     `env=` did not arrive) still falls back to its own /tmp.
     """
     monkeypatch.setenv("TMPDIR", str(tmp_path_factory.mktemp("tmpdir")))
+    # The note of the bench scripts about a halted core (alp-sdk#3331).
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("state")))
 
 
 @pytest.fixture(autouse=True)

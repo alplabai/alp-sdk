@@ -39,6 +39,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 BENCH = REPO / "scripts" / "bench" / "aen"
 SECTOR = 0x4000
+PORT_STUB = Path(__file__).with_name("_aen_port_support.py")
 
 
 def _bash_can_run_a_script() -> bool:
@@ -177,7 +178,7 @@ def _prepared_script_dir(tmp_path: Path, stub: Path, mutation: tuple[str, str, s
         p.write_text(text.replace(old, new, 1), encoding="utf-8")
     envf = dst / "bench-env.sh"
     override = (
-        "\nbench_jlink_run() {\n  python3 " + repr(str(stub)) + ' "$@"\n}\n'
+        f"\nbench_jlink_run() {{\n  python3 '{PORT_STUB}' " + repr(str(stub)) + ' "$@"\n}\n'
         # No real Zephyr SDK in this test environment -- match
         # dryrun_trap.py's own stub-only precedent: BUF_SYM/OBJ resolution
         # is irrelevant to what this file actually tests (the padding/proof/

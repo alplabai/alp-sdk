@@ -57,7 +57,7 @@ cat > "$WORK"/firmware-update-log-preflight.jlink <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
 "${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$WORK"/firmware-update-log-preflight.jlink \
@@ -69,7 +69,7 @@ cat > "$WORK"/firmware-update-log-dual-read.jlink <<EOF
 device $JLINK_DEVICE_READ
 si SWD
 speed $JLINK_SPEED
-connect
+$(bench_read_connect_lines)
 mem32 0x02000060, 0x10
 Sleep 400
 mem32 0x0200006C, 0x4
@@ -167,7 +167,7 @@ if [ "$EXPECT_FIREWALL_PROBE" -eq 1 ]; then
 device $JLINK_DEVICE_READ
 si SWD
 speed $JLINK_SPEED
-connect
+$(bench_read_connect_lines)
 mem32 $mram_addr, 0x4
 exit
 EOF

@@ -106,8 +106,12 @@ for ln in lines:
         else:
             pin = ln.split("Addr=")[1]
             say("OK (returned: 0)")
+    elif p[0] == "connect" and os.environ.get("NO_PROOF") and "flowd-proof" in cmd:
+        say("Could not connect to the target device.")
     elif p[0] == "connect":
         say("Found SW-DP with ID 0x4C013477")
+        if os.environ.get("SELF_RESET") and not os.environ.get("SELF_RESET_LATE") and any(x.startswith("loadbin") for x in lines):
+            say(os.environ["SELF_RESET"])  # J-Link resets the board on its own
         if "_M55_" in device:
             say("AP map detection skipped. User specified AP map and usage.\nAP[4]: Core found")
         elif pin:
@@ -145,28 +149,37 @@ for ln in lines:
         say("Writing %08X -> %08X" % (v, a))
     elif p[0] == "mem32":
         a = int(p[1], 0)
-        if a == 0xE000EDF0:
+        if a == 0x02401184:
+            say("02401184 = 02500000")  # flash-release.sh: the A32 runs from SRAM1
+        elif a == 0xE000EDF0:
             say("E000EDF0 = " + ("00130003 " if halted else "00110003 " if no_halt else "00110001 "))
         else:
             say("%08X = " % a + " ".join("%08X" % reg.get(a + 4 * i, 0) for i in range(int(p[2], 0))))
     elif p[0] == "verifybin":
         a = int(p[2], 0)
+        say("Opening binary file for reading... [%s]" % p[1])
         bad = open(p[1], "rb").read() != reg[a].to_bytes(4, "little")
         say("Verify failed @ address 0x%08X.\nERROR: Verify failed." % a if bad else "Verify successful.")
     elif p[0] == "savebin":
         a, n = int(p[2], 0), int(p[3], 0)
-        open(p[1], "wb").write(b"".join(sector(a + i) for i in range(0, n, SEC))[:n])
+        say("Opening binary file for writing... [%s]" % p[1])
+        read = b"".join(sector(a + i) for i in range(0, n, SEC))[:n]
+        if os.environ.get("BAD_READ") and "flowd-proof" in cmd:
+            read = b"BAD" + read[3:]
+        open(p[1], "wb").write(read)
         say("Reading %d bytes from addr 0x%08X into file...O.K." % (n, a))
     elif p[0] == "loadbin":
         a, data = int(p[2], 0), open(p[1], "rb").read()
         loads += 1
+        if os.environ.get("SELF_RESET_LATE"):
+            say(os.environ["SELF_RESET"])
         if os.environ.get("FAIL_LOAD") == str(loads):
             say("Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X\n"
                 "Failed to perform RAMCode-sided Prepare()" % a if loads == 2 else
                 "Downloading file [x]...\n****** Error: Programming failed @ address 0x%08X" % a)
             bad = True
         else:
-            say("Downloading file [x]...\nO.K.")
+            say("Downloading file [%s]...\nO.K." % p[1])
         if "noreset" not in p:
             reg = dict(RUNNING)
         elif wdt == "reset":
@@ -204,6 +217,8 @@ FLOWD = [
     (r3.MX, ["--atoc-unqueryable"], lambda tp: [str(r3._fake_build_dir(tp, "app", slot0=True))]),
     (r3.DUAL, ["--replace-atoc"], lambda tp: [str(r3._fake_build_dir(tp, "hp")), str(r3._fake_build_dir(tp, "he"))]),
     (r3.FW, ["--replace-atoc"], lambda tp: [str(r3._fake_build_dir(tp, "he", firewall_probe=True))]),
+    (r3.NPU, ["write"], r3._npu_write),
+    (r3.REL, ["write"], r3._release_write),
     (r3.ES, [], lambda tp: []),
 ]
 _ALL_FLOWD = pytest.mark.parametrize("script,args,build", FLOWD, ids=[row[0] for row in FLOWD])
@@ -443,7 +458,6 @@ def test_erase_read_back_attaches_to_the_core_that_wrote(tmp_path: Path) -> None
 @pytest.mark.parametrize("env,core", [
     ({"BOTH": "1", "NO_PIN": "1"}, "the M55-HP"),
     ({"LOST": "^AP|User specified|AP.*Core found"}, "a core that the J-Link output does not identify"),
-    ({"JLINK_DEVICE_FLASH": "SOME_M55"}, "the M55-HE"),
 ])
 def test_erase_names_another_core_and_is_not_proven(tmp_path: Path, env: dict[str, str], core: str) -> None:
     rc, out, _window = _erase(tmp_path, **env)
@@ -551,6 +565,66 @@ def test_check(tmp_path: Path, transcript: str, code: int, said: str) -> None:
     assert (res.returncode, said in res.stderr) == (code, True), res.stderr
 
 
+@r3._NEEDS_BASH
+@_ALL_FLOWD
+def test_an_error_word_in_a_folder_name_is_no_error(tmp_path: Path, script: str, args: list[str], build) -> None:
+    folder = tmp_path / "failsafe-board" / "cannot-error" / "tmp"
+    folder.mkdir(parents=True)
+    rc, out, _lines = _flowd(tmp_path, script, args, build, TMPDIR=str(folder))
+    # Two scripts read a beacon after the good flash, and this stand-in has none.
+    beacon = script in (r3.DUAL, r3.FW)
+    assert (rc, "magic mismatch" in out) == ((1, True) if beacon else (0, False)), out
+    assert "J-Link ended early" not in out, out
+    assert f"[{folder}/" in _transcripts(folder), "the test is only good if J-Link printed the folder"
+
+
+@r3._NEEDS_BASH
+def test_a_real_error_in_such_a_folder_still_counts(tmp_path: Path) -> None:
+    folder = tmp_path / "failsafe-board" / "tmp"
+    folder.mkdir(parents=True)
+    rc, out, _lines = _flowd(tmp_path, *FLOWD[0], WDT="ctrl", TMPDIR=str(folder))
+    assert rc == 14 and "NOTHING was written" in out and "ERROR: Verify failed." in out, out
+
+
+_T = "/t/Failsafe-Board"
+
+
+@r3._NEEDS_BASH
+@pytest.mark.parametrize("said,code", [
+    (f"Opening binary file for reading... [{_T}/watchdog-ctrl.bin]", 0),
+    (f"Opening binary file for reading... [{_T.upper()}/WATCHDOG-CTRL.BIN]", 0),
+    (f"Script file read: {_T}/s", 0),
+    (f"Reading from {_T}/watchdog-ctrl.bin, then {_T}/watchdog-ctrl.bin", 0),
+    ("Opening binary file for reading... [/images/no-error/app-fail.bin]", 0),  # an image of the user
+    ("/images/no-error/app-fail.bin: opening /images/no-error/app-fail.bin", 0),
+    # A real error in a line with the path, before, behind and between two.
+    (f"ERROR: File [{_T}/watchdog-ctrl.bin]", 14),
+    (f"Failed to open file [{_T}/watchdog-ctrl.bin]", 14),
+    (f"[{_T}/watchdog-ctrl.bin] could not be read", 14),
+    (f"{_T}/watchdog-ctrl.bin: cannot read {_T}/watchdog-ctrl.bin", 14),
+    # Not the path of this run, and names that only begin or end like it.
+    ("/other/fail.bin", 14), (f"{_T}-2/x", 14), (f"/x{_T}/x", 14),
+    # The user can call a file or a folder like the word itself.
+    ("Error", 14), ("fail", 14), ("Using fallback: reset pin.", 14),
+])
+def test_check_takes_only_the_known_paths_out(tmp_path: Path, said: str, code: int) -> None:
+    script = [*OFF, f"verifybin {_T}/watchdog-ctrl.bin 0x40100008", f"verifybin {_T}/watchdog-load.bin 0x40100000",
+              "mem32 0xE000EDF0, 0x1", "loadbin error 0x80010000, noreset",
+              "loadbin /images/no-error/app-fail.bin 0x80020000, noreset", "exit"]
+    scratch = "pin." if "pin." in said else "fail"
+    (tmp_path / "s").write_text("\n".join(script) + "\n", encoding="utf-8")
+    (tmp_path / "o").write_text(
+        f"J-Link>{script[-6]}\n{said}\nVerify successful.\nJ-Link>{script[-5]}\nVerify successful.\n"
+        f"J-Link>{script[-4]}\nE000EDF0 = 00130003\nJ-Link>{script[-3]}\nO.K.\nJ-Link>exit\n", encoding="utf-8")
+    res = _bash(f'TMPDIR={_T}; FLOWD_SCRATCH="{scratch}"; bench_wdt_check t "{tmp_path}/s" "{tmp_path}/o"')
+    assert res.returncode == code, res.stderr
+    assert code == 0 or "NOT PROVEN" in res.stderr, res.stderr
+
+
+def _transcripts(folder: Path) -> str:
+    return "".join(f.read_text(encoding="utf-8", errors="replace") for f in folder.rglob("*.out"))
+
+
 def _bash(command: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", "-c", "unset LG_PLACE LG_COORDINATOR LG_SWD_PATH; source ./bench-env.sh >/dev/null 2>&1; " + command],
@@ -600,8 +674,25 @@ def test_ram_run_exits_14(tmp_path: Path, env: dict[str, str], said: str) -> Non
     rc, out, lines = _ram(tmp_path, **env)
     assert rc == 14 and said in out, out
     if "WDT" in env:
+        assert "if an earlier flash of this board failed or was stopped, keep it switched on" in out, out
         assert "go" not in lines
         assert any(ln.startswith("loadbin ") for ln in lines) == (env["WDT"] == "restart")
+
+
+@ram._needs_e2e
+@pytest.mark.parametrize("write,core", [("unknown", "held"), ("good", "held"), ("unknown", "runs")])
+def test_ram_run_loads_nothing_while_the_other_core_may_be_halted(tmp_path: Path, write: str, core: str) -> None:
+    """alp-sdk#3331. Its load resets the board, so also not while a flash may be incomplete."""
+    res = _bash(f"JLINK_DEVICE_FLASH=AE822_M55_HE; AEN_OTHER_OWN={write} _bench_other_core_note_write {core}; "
+                "_bench_other_core_note")
+    note = Path(res.stdout.strip())
+    note.write_text(note.read_text(encoding="utf-8").replace("\nbash\n", "\nflash-jlink.sh\n", 1), encoding="utf-8")
+    rc, out, lines = _ram(tmp_path)
+    assert rc == 14 and lines == [] and "Nothing was loaded" in out, out
+    refused = out[out.index("Nothing was loaded"):]
+    assert "damaged" not in refused, refused
+    assert ("a power cycle ends this" in refused) == (write == "good"), refused
+    assert ("do not reset it" in refused) == (write != "good"), refused
 
 
 @ram._needs_e2e
@@ -697,9 +788,51 @@ def _code(path: Path) -> str:
     return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
 
 
+#: Files that name a command that writes a target, and why they need no hold of the
+#: other M55 (alp-sdk#3331). A new file must use the helpers, or stand here.
+NO_HOLD = {
+    "examples/aen/aen-trace-runner/a32/stub/mkpayload.py": "loads RAM for the A32",
+    "scripts/aen_atoc.py": "comments only",
+    "scripts/alp_orchestrate/loader.py": "comments only",
+    "scripts/bench/aen/bench-env.sh": "the helpers",
+    "scripts/bench/aen/build.sh": "comments only",
+    "scripts/bench/aen/flash-run.sh": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+    "scripts/bench/aen/flash-run-dualcore.sh": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+    "scripts/bench/aen/flowd_sector_pad.py": "comments only",
+    "scripts/bench/aen/openocd-ram-run.sh": "writes RAM, no MRAM",
+    "scripts/bench/aen/ram-run.sh": "writes RAM, no MRAM",
+    "scripts/check_atoc_reservation.py": "comments and a message",
+    "scripts/flash_backends/swd_probe.py": "not for the AEN: the GD32 and the flash of other boards",
+    "scripts/flash_backends/zephyr_west_flash.py": "comments only",
+    "scripts/gen_zephyr_board.py": "comments only",
+    "scripts/provision/bench.py": "the GD32 of the V2N",
+    "scripts/provision/console_target.py": "the GD32 of the V2N",
+    "scripts/provision/steps.py": "the GD32 of the V2N",
+    "scripts/provision/store_swd_probe.py": "the GD32 of the V2N",
+    "scripts/west_commands/runners/alif_flash.py": "over the SE-UART: halts no core, docs/debugging-aen.md says so",
+}
+_WRITES = re.compile(r"\b(loadbin|loadfile|load_image|write_image|flash_file)\b|app-write-mram", re.I)
+
+
+def test_no_file_writes_a_target_without_the_hold_or_a_reason() -> None:
+    res = subprocess.run(["git", "ls-files", "*.sh", "*.py", "*.jlink"], cwd=r3.REPO, capture_output=True, text=True,
+                         encoding="utf-8")
+    if res.returncode:
+        pytest.skip("not a git checkout")
+    found = {name for name in res.stdout.splitlines()
+             if not re.match(r"(.*/)?tests/", name) and (r3.REPO / name).is_file()
+             and _WRITES.search((r3.REPO / name).read_text(encoding="utf-8", errors="replace"))}
+    writers = {str(r3.EXAMPLES.get(row[0], BENCH / row[0]).relative_to(r3.REPO).as_posix()) for row in FLOWD}
+    assert found == writers | set(NO_HOLD)
+
+
 def test_every_script_that_loads_uses_the_helper() -> None:
     jlink, openocd = set(), set()
-    for path in BENCH.glob("*.sh"):
+    # Every script that sources bench-env.sh, so that a new writer elsewhere cannot hide.
+    sources = [path for top in ("scripts", "examples", "tools") for path in (r3.REPO / top).rglob("*.sh")
+               if "bench-env.sh" in path.read_text(encoding="utf-8", errors="replace")]
+    assert {*r3.EXAMPLES.values(), BENCH / r3.FJ} <= set(sources)
+    for path in sources:
         if path.name == "bench-env.sh":
             continue
         code = _code(path)

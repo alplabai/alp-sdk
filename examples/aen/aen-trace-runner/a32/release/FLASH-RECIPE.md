@@ -432,9 +432,14 @@ first) -> the pre-write race-check `savebin`s -> every sector-merged blob's `loa
 -> `RSetType 2; r; g` (the ONE reset in the whole sequence, booting the new image, only after
 every write). Every blob that is byte-identical to the live read-back at its address is skipped
 automatically (one fewer sector touched for no reason, and one fewer sector this session's own
-halt/noreset risk touches) -- this applies to ALL FOUR items, not just `bl32`. The script itself
-greps the transcript for the halt proof (a `^PC = ........, CycleCnt = ` line before the first
-`Downloading file`) and refuses (exit 5, nothing written) if the core never actually halted.
+halt/noreset risk touches) -- this applies to ALL FOUR items, not just `bl32`.
+
+Before the write the script halts BOTH M55 cores and switches off the watchdog of the old program
+(alp-sdk#3331, #3293). If one of these is not proven it ends with exit 14 and says if something was
+written. Exit 15 means that the write session was good, but that nothing could be read back, or that
+it is not proven that the M55-HP started again; the message says which. After a failed or unknown write the M55-HP stays halted: do not reset the board, run the
+same command again. Holding the M55-HP was tested in
+only one real write with a script, `flash-jlink.sh`, not this one (alp-sdk#3331).
 
 ### 5. Proof-of-write
 

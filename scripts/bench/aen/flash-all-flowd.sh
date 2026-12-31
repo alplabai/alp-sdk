@@ -7,7 +7,9 @@
 #
 # Flash each AEN bench app over FLOW D (J-Link direct MRAM), boot it, and
 # capture its RESULT line. Strictly serial (one board / one probe).
-# Resilient: a failed app is logged and the batch continues.
+# Resilient: an app that fails before its write, or whose console cannot be read, is
+# logged and the batch continues. It ends when a write failed or its result is not
+# known (alp-sdk#3331): the next app would be written to the same board.
 #
 # App list: the names given on argv, else the committed apps.txt (one
 # build-dir name per line, '#' comments ignored). Each name is a
@@ -84,7 +86,7 @@ read_console() {
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
   "${JLINK_ARGS[@]}" -nogui 1 -CommanderScript /tmp/rdc-preflight.jlink \
@@ -95,7 +97,7 @@ EOF
 device $JLINK_DEVICE_READ
 si SWD
 speed $JLINK_SPEED
-connect
+$(bench_read_connect_lines)
 mem8 $BUF, $SIZE
 exit
 EOF
@@ -107,23 +109,113 @@ EOF
   awk '/^[0-9A-Fa-f]+ = / { for (i=3;i<=NF;i++){ if ($i !~ /^[0-9A-Fa-f][0-9A-Fa-f]$/) continue; b=strtonum("0x"$i); if(b==0){nul++; if(nul>6)exit; next} nul=0; if(b==10||b==13){printf "\n";continue} if(b>=32&&b<127)printf "%c",b } }' /tmp/rdc.out
 }
 
-SUM=/tmp/flowd-batch-summary.txt; : > "$SUM"
+# flash-jlink.sh runs in a process group of its own, so a Ctrl-C reaches neither it nor
+# J-Link: J-Link must not be cut in the middle of a write (alp-sdk#3331). When this
+# script is stopped, or at the time limit, only flash-jlink.sh gets a TERM. It waits for
+# J-Link, then does its last step and says if the other M55 may be halted. Its output
+# goes to a file, so that a closed output of this script does not stop it either.
+LIMIT="${FLOWD_BATCH_LIMIT:-300}"
+case "$LIMIT" in
+"" | *[!0-9]* | 0*)
+  echo "!! FLOWD_BATCH_LIMIT=$LIMIT is not a whole number of seconds above 0. Nothing was written." >&2
+  exit 1
+  ;;
+esac
+CHILD=""
+TIMER=""
+FLOG="$(mktemp "${TMPDIR:-/tmp}/flowd-batch-app.XXXXXX")"
+KEEP_LOG=0
+
+_stop_timer() {
+  [ -n "$TIMER" ] || return 0
+  # KILL: bash can lose a TERM that comes right after the start of a subshell, and the
+  # `wait` below would then never end. The timer has nothing to clean up.
+  kill -KILL -- "-$TIMER" 2>/dev/null || true
+  wait "$TIMER" 2>/dev/null || true
+  TIMER=""
+}
+
+# Sets frc; 124 at the time limit.
+_flash_one() {
+  rm -f "$FLOG.limit"
+  set -m # a process group for each background job
+  bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" </dev/null >"$FLOG" 2>&1 &
+  CHILD=$!
+  (
+    over=$((SECONDS + LIMIT)) asked=0
+    while kill -0 "$$" 2>/dev/null && kill -0 "$CHILD" 2>/dev/null; do
+      if [ "$SECONDS" -lt "$over" ]; then
+        sleep "$((over - SECONDS))" || :
+        continue
+      fi
+      # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
+      # One look without the right answer must not switch the limit off: on a busy machine
+      # the child can still be a copy of this script, so look again every second. `-ww`:
+      # with COLUMNS set, `ps` cuts a long path before the name of the script.
+      if [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] &&
+        ps -ww -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh; then
+        : >"$FLOG.limit"
+        echo "!! $a: $LIMIT s are over. flash-jlink.sh ends when J-Link has ended; J-Link itself is not" >&2
+        echo "   stopped, because it may be writing. Do not unplug the probe, do not reset the board." >&2
+        kill -TERM "$CHILD"
+        exit 0
+      fi
+      asked=$((asked + 1))
+      [ "$asked" -ne 10 ] ||
+        echo "!! $a: $LIMIT s are over, but \`ps\` does not show flash-jlink.sh, so it is not stopped." >&2
+      sleep 1 || :
+    done
+  ) </dev/null &
+  TIMER=$!
+  set +m
+  frc=0
+  wait "$CHILD" 2>/dev/null || frc=$?
+  CHILD=""
+  _stop_timer
+  # Not after a good end: it can come between the last look and the TERM.
+  [ "$frc" -eq 0 ] || [ ! -e "$FLOG.limit" ] || frc=124
+  rm -f "$FLOG.limit"
+}
+
+# The output of this script may be closed: then every `echo` fails, and that must not end
+# it before flash-jlink.sh has ended.
+_batch_stopped() {
+  trap '' INT TERM HUP PIPE
+  set +e
+  if [ -n "$CHILD" ]; then
+    kill -TERM "$CHILD" 2>/dev/null
+    echo "!! BATCH STOPPED while it flashed $a. Waiting for J-Link, which may be writing, and for the" >&2
+    echo "   last step of flash-jlink.sh. Do not unplug the probe, do not reset the board." >&2
+    wait "$CHILD" 2>/dev/null
+    _stop_timer
+    tail -20 "$FLOG" >&2
+    echo "   What was written is not known. Full output: $FLOG" >&2
+  fi
+  trap - "$1"
+  kill -"$1" "$$"
+  exit 1 # not reached; bash 3.2 (macOS) takes the signal only before a next command
+}
+for s in INT TERM HUP PIPE; do
+  # shellcheck disable=SC2064 # the name of this signal, now
+  trap "_batch_stopped $s" "$s"
+done
+
+SUM="${TMPDIR:-/tmp}/flowd-batch-summary.txt"; : > "$SUM"
 for a in "${APPS[@]}"; do
   BD="$BENCH_ROOT/build/$a"
   echo "##################################################"
   echo "########## $a"
   echo "##################################################"
   if [ ! -f "$BD/zephyr/zephyr.bin" ]; then echo "SKIP: no zephyr.bin"; echo "$a : SKIP (no build)" >>"$SUM"; continue; fi
-  # Flow D flash. `frc=0; ... || frc=$?` (NOT a bare `flog=$(...)`) so this
-  # command substitution's exit status can never trip `set -e` (line 18):
-  # flash-jlink.sh hard-exits 3 on a failed read-back proof (#2233, replacing
-  # the old #1488 verifybin gate), and under errexit a bare assignment would
-  # abort this whole strictly-serial batch at the FIRST bad proof -- muting
-  # the very diagnostic that was just captured into $flog (the echo below
-  # would never run) and never reaching the "BATCH SUMMARY" cat at the
-  # bottom. Reset frc every iteration.
-  frc=0
-  flog=$(timeout 120 bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" 2>&1) || frc=$?
+  # Flow D flash. Its exit status goes into `frc`, never into `set -e`: a bare call
+  # would abort this whole strictly-serial batch at the first bad flash, before the
+  # diagnostic below and the BATCH SUMMARY.
+  #
+  # 300 s, not 120: holding the other core (alp-sdk#3331) adds four J-Link sessions,
+  # and up to four more if its port does not answer clearly.
+  _flash_one
+  [ "$frc" -eq 0 ] || KEEP_LOG=1
+  flog=$(cat "$FLOG")
   echo "$flog" | grep -iE "package:|Connecting to J-Link|Verify|FAILED|Could not connect|Programming flash|PASS 0x|FAIL 0x|RACE DETECTED|DRY RUN" | head -6
   # The grep|head -6 above is a summary, and on a failure it is the WRONG six
   # lines: flash-jlink.sh displays up to 30 transcript lines of its own before
@@ -140,26 +232,31 @@ for a in "${APPS[@]}"; do
   case "$frc" in
   0) ;; # fall through to the post-flash console read below
   3)
-    echo ">> $a : FLASH-UNVERIFIED"; echo "$a : FLASH-UNVERIFIED" >>"$SUM"; continue
+    echo ">> $a : FLASH-UNVERIFIED"; echo "$a : FLASH-UNVERIFIED" >>"$SUM"
+    echo "!! ABORTING BATCH: keep the board switched on, do not reset it, and flash $a again."
+    break
     ;;
   2)
-    echo ">> $a : FLASH-FAILED (probe/target connect)"; echo "$a : FLASH-FAILED" >>"$SUM"; continue
+    # Also when nothing was written: the next app would not connect either.
+    echo ">> $a : FLASH-FAILED (probe/target connect)"; echo "$a : FLASH-FAILED" >>"$SUM"
+    echo "!! ABORTING BATCH: the tail above says if something was written. Do what it says first."
+    break
     ;;
-  4)
+  4) # before the write
     echo ">> $a : FLASH-ABORTED (wrong probe / DPIDR mismatch)"; echo "$a : FLASH-ABORTED (wrong probe)" >>"$SUM"; continue
     ;;
-  7)
+  7) # after a good write
     echo ">> $a : FLASH-OK-READBACK-FAILED (flash+verify succeeded, post-boot console read did not)"
     echo "$a : FLASH-OK-READBACK-FAILED" >>"$SUM"; continue
     ;;
-  9)
-    echo ">> $a : FLASH-ABORTED (sector-pad prepare step failed -- alp-sdk#2233 plan/pre-read/build; nothing written)"
+  9) # before the write
+    echo ">> $a : FLASH-ABORTED (ATOC package or sector-pad prepare step failed -- alp-sdk#2233; nothing written)"
     echo "$a : FLASH-ABORTED (sector-pad prepare failed)" >>"$SUM"; continue
     ;;
   14)
     # The next app goes to the same board, and its write would meet the same
     # core or a half-written MRAM (alp-sdk#3293). Break, like exit 8 and 10.
-    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (halt or watchdog of the old program not proven, or a reset during the write -- alp-sdk#3293; see the tail above)"
+    echo ">> $a : FLASH-WATCHDOG-NOT-OFF (halt or watchdog of the old program, or the halt of the other core, not proven, or a reset during the write -- alp-sdk#3293, #3331; see the tail above)"
     echo "$a : FLASH-WATCHDOG-NOT-OFF (see the log)" >>"$SUM"
     echo "!! ABORTING BATCH: no further write to this board. Do what the message above says first."
     break
@@ -181,7 +278,9 @@ for a in "${APPS[@]}"; do
     echo ">> $a : FLASH-RACE-DETECTED (aborted, but the board HAS already been written, maybe not"
     echo "   completely; the tail above says if it was booted -- restore from the paths"
     echo "   flash-jlink.sh printed before trusting it)"
-    echo "$a : FLASH-RACE-DETECTED (restore before trusting)" >>"$SUM"; continue
+    echo "$a : FLASH-RACE-DETECTED (restore before trusting)" >>"$SUM"
+    echo "!! ABORTING BATCH: no further write to this board."
+    break
     ;;
   8)
     # bench_flowd_atoc_guard's refusal: no SE_UART and no --atoc-unqueryable
@@ -204,8 +303,33 @@ for a in "${APPS[@]}"; do
     echo "   with --atoc-unqueryable to acknowledge this slot has no SE-UART."
     break
     ;;
+  124)
+    # flash-jlink.sh was ended at the time limit (alp-sdk#3331).
+    echo ">> $a : FLASH-TIMEOUT (what was written is not known; see the tail above)"
+    echo "$a : FLASH-TIMEOUT (see the log)" >>"$SUM"
+    echo "!! ABORTING BATCH: keep the board switched on, do not reset it, and flash $a again."
+    break
+    ;;
+  15)
+    echo ">> $a : FLASH-STATE-UNKNOWN (the write session was good, but the read-back did not connect, or the"
+    echo "   other M55 is not proven to have started again; see the tail above)"
+    echo "$a : FLASH-STATE-UNKNOWN (see the log)" >>"$SUM"
+    echo "!! ABORTING BATCH: do what the message above says first."
+    break
+    ;;
+  12[89] | 1[3-9][0-9] | 2[0-9][0-9])
+    # flash-jlink.sh was ended by a signal, maybe in the middle of the write.
+    echo ">> $a : FLASH-STOPPED (exit $frc; what was written is not known; see the tail above)"
+    echo "$a : FLASH-STOPPED (see the log)" >>"$SUM"
+    echo "!! ABORTING BATCH: keep the board switched on, do not reset it, and flash $a again."
+    break
+    ;;
   *)
-    echo ">> $a : FLASH-ERROR (exit $frc) -- see log above"; echo "$a : FLASH-ERROR (exit $frc)" >>"$SUM"; continue
+    # Only codes that are known to come from before the write may go on: 4 and 9.
+    echo ">> $a : FLASH-ERROR (exit $frc) -- see log above"; echo "$a : FLASH-ERROR (exit $frc)" >>"$SUM"
+    echo "!! ABORTING BATCH: it is not known if $a was written. Keep the board switched on and do not"
+    echo "   reset it until you know."
+    break
     ;;
   esac
   # let slow apps finish (ethernet DHCP ~17s, NPU inference, PDM capture)
@@ -236,3 +360,4 @@ echo "##################################################"
 echo "########## BATCH SUMMARY"
 echo "##################################################"
 cat "$SUM"
+[ "$KEEP_LOG" -eq 1 ] || rm -f "$FLOG"
