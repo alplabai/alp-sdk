@@ -195,7 +195,8 @@ into the topic-specific docs.
 - [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md) — published CPU
   cycle counts on the E1M-AEN803 M55-HE: Clang vs GCC, `-O2` vs `-Os`,
   picolibc `memset` with the FPU on and off, and what they mean for
-  `build.compiler` (#3200, #3205).
+  `build.compiler` (#3200, #3205); CMSIS-DSP and the SDK's DSP code on the
+  RZ/V2N Cortex-A55 under Linux (#3205).
 
 ## Models / edge-AI
 
