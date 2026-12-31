@@ -244,7 +244,8 @@ Table 2: the SDK's portable C (a ratio above 1: the second build is faster).
 
 Only five workloads exist on both sides.  Each pair takes the same input and
 passes the same result check; the SDK column also pays for the public API call
-and, for the filters and the FFT, its copies.  Both at `-O3` a55, ns per run:
+and, for the filters and the FFT, its copies.  `scale_q15` is the exception: it is
+the inline gain step of the audio backend, with no API call.  Both at `-O3` a55, ns per run:
 
 | Workload | SDK | CMSIS-DSP, compiler | CMSIS-DSP, Neon paths | Same work? |
 |---|---|---|---|---|
@@ -254,7 +255,8 @@ and, for the filters and the FFT, its copies.  Both at `-O3` a55, ns per run:
 | `stats_f32` | 6751 | 18526 | 13515 | same five values; the SDK reads the data once (and derives the variance), the CMSIS-DSP side calls five kernels |
 | `scale_q15` | 1536 | 1320 | 1317 | yes |
 
-`fir64_f32` is faster for the SDK at `-O2` a55 (263358 ns).  `decim3_q15`,
+At `-O2` a55 the SDK's `fir64_f32` takes 263358 ns, still about 8 times the
+CMSIS-DSP time.  `decim3_q15`,
 `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` have no CMSIS-DSP line, and
 the dot and matrix workloads have no SDK line.
 

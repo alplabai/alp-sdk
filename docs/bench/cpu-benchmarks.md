@@ -1,9 +1,11 @@
-# CPU benchmarks: compiler, optimisation level and C library on the AEN M55
+# CPU benchmarks: compiler, optimisation level and C library
 
 This page publishes the CPU measurements behind three alp-sdk build
 decisions: Clang/LLVM as the planned default Cortex-M compiler (#3200), `-O2`
 as the default optimisation level for SDK images (#3205), and the measured
-approach to hand-optimised kernels (#3227). Every figure was measured
+approach to hand-optimised kernels (#3227). The tables are for the AEN
+Cortex-M55; one section near the end covers the RZ/V2N Cortex-A55 under Linux
+(#3205). Every figure was measured
 on Alp Lab hardware and copied from the issue or change that recorded it.
 
 **These figures are a dated snapshot, December 2026.** They hold for the
@@ -31,6 +33,9 @@ that will replace this page with per-release tables is #3205.
   changed by more than 2 % with GCC and 1 of 54 with Clang (table 5).
 - The Alif CRC engine is slower than the C table for CRC-16 at every size
   measured, with GCC and with Clang. Use the C table (table 6).
+- On the RZ/V2N Cortex-A55, the CMSIS-DSP Neon paths made a 32x32 `f32` matrix
+  product 7.8 times as fast as GCC's own code at `-O3`, and a 64-tap `f32` FIR
+  slower (0.86).
 
 ## Hardware
 

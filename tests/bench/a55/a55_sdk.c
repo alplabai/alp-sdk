@@ -7,8 +7,9 @@
  * setting; CMSIS-DSP is NOT linked, so <alp/dsp.h> runs its portable
  * fallback, the same code libalp_sdk runs on Linux.
  *
- * Everything goes through the public <alp/...> headers, so the timings
- * include the dispatcher and the int16/float copies an application pays for.
+ * Everything but the gain step goes through the public <alp/...> headers, so
+ * those timings include the dispatcher and the int16/float copies an
+ * application pays for.  The gain step is the audio backend's inline helper.
  */
 
 #include "a55_harness.h" /* first: it defines _GNU_SOURCE */
