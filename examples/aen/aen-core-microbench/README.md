@@ -10,7 +10,7 @@ Published results from it and from the #3200 compiler trial are in
 
 | Core | Board target | Code | Console |
 |---|---|---|---|
-| M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 16 KiB, read over SWD |
+| M55-HE | `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` | HE ITCM (Flow C RAM-run) | RAM console `ram_console_buf`, 24 KiB, read over SWD |
 | M55-HP | `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` | HP ITCM (SES-booted `M55_HP` ATOC) | UART5 (E1M edge "UART0"), 115200 8N1 |
 
 No `board.yaml`: build each core on its own with `tan build --board <target>`. The per-core files
@@ -79,7 +79,7 @@ tan build --sdk-root <alp-sdk> --project "$A" \
   -D EXTRA_CONF_FILE=crc-hw.conf -D EXTRA_DTC_OVERLAY_FILE=crc-hw.overlay
 ```
 
-It adds five `crc16_hw_*` lines (`results=100` with GCC, `crc_hw=1` in `BENCH-CFG`). It is off by
+It adds five `crc16_hw_*` lines (`results=137` with GCC, `crc_hw=1` in `BENCH-CFG`). It is off by
 default because the driver is part of the SDK library: the row sets `CONFIG_ALP_SDK=y`,
 which changes the image and its defaults, so its other lines are not comparable with a
 baseline capture. The engine is in power
@@ -97,8 +97,9 @@ MRAM, which means an XIP build.
 
 ### The copy candidates (#3227)
 
-Which `memcpy()` is fastest on the Cortex-M55 is **not measured yet**. These lines
-exist to measure it. They change nothing in the SDK.
+These lines measure which `memcpy()` is fastest on the Cortex-M55. They change nothing
+in the SDK. The first results are under "First results" below; the loop and branch info
+cache is measured off there, and with it on is **not measured yet**.
 
 | `name=` prefix | Copy | Built at | Present in |
 |---|---|---|---|
@@ -119,28 +120,48 @@ Sizes are 8, 64, 256 and 4096 bytes (`8`, `64`, `256`, `4k`). The alignment suff
 | `srcoff1` | 1 / 0 (different phase) |
 
 So `copy_ldm_256_srcoff1` is the `LDM` loop copying 256 bytes from an unaligned source.
-The `memcpy` 64-byte aligned case is the `memcpy_64_aligned` line above, not timed a
-second time. The lines come one candidate after the other, `copy_mve` last.
+
+#### Two passes: the loop and branch info cache off and on
+
+Low-overhead loops (`LE`, `LETP`) use the loop and branch info cache of the M55, enabled
+by `SCB->CCR` bit 19 (`LOB`). How an image is started decides how that bit is found: a
+RAM load with `tan flash --ram` writes `CCR = 0x201` before the start, so the bit is
+off, while a program that the boot chain starts on the same core can have it on (the
+idle program of the reference bench reads `CCR` = `0x000B0201`). So every line of this
+section, `copy_overhead` included, is timed twice:
+
+| Names | `CCR.LOB` |
+|---|---|
+| as above, such as `copy_ldm_64_aligned` | off |
+| the same ending in `_lob`, such as `copy_ldm_64_aligned_lob` | on |
+
+The app sets and clears the bit itself and puts the old value back after the copy lines.
+All other lines run in the state the image started in, which `ccr_lob=` in `BENCH-HW`
+reports. That includes `memcpy_64_aligned`: it stands for the 64-byte aligned `memcpy`
+case of the first pass, which is not timed a second time, so check that `ccr_lob=0`
+before using it that way. The second pass has `memcpy_64_aligned_lob`. Lines come one
+candidate after the other (first pass, then `_lob`), `copy_mve` last.
+
+Changing the bit takes privileged mode, the write, then `DSB` and `ISB` (Arm, *Cortex-M55
+Devices Generic User Guide*, 101273 r1p1, "Enabling the branch cache"). The `ISB` also
+empties the cache, as every context synchronization event does (Arm, *Armv8-M
+Architecture Reference Manual*, DDI0553 B.z, B3.28 and B3.35). Interrupts stay enabled.
+One inside a low-overhead loop does no harm: exception entry and return empty the cache
+too, and an `LE` or `LETP` with nothing cached executes and fills it again (B3.28). It
+costs that run some cycles, which the minimum discards.
 
 Like the other `memcpy_*` lines, each timed run is one call through the harness.
-**Subtract `copy_overhead`, not `overhead`,** from a `memcpy_*` or `copy_*` line:
-it times the same path with a function that copies nothing. Code placement inside the
-image is not controlled, so take small differences with care.
+**Subtract `copy_overhead` (or `copy_overhead_lob`), not `overhead`,** from a
+`memcpy_*` or `copy_*` line: it times the same path with a function that copies nothing.
+Code placement inside the image is not controlled, so take small differences with care.
 
-Low-overhead loops (`LE`, `LETP`) use the loop and branch info cache of the M55, and
-which candidate is such a loop depends on the compiler and level (see the end of this
-section). So the cache can favour one candidate over another. Whether it is on is
-`ccr_lob=` in `BENCH-HW` (`SCB->CCR` bit 19). The app does not set it, and neither does
-the Zephyr start-up in this image (`SystemInit()` of `hal_alif` would, but it is not
-linked in): a RAM-run inherits what the boot stage or an earlier image left. Record it
-with every capture and compare only captures with the same value.
-
-Directly before its first line, each candidate is run, untimed, at every length from 0
+Directly before its first line of each pass, each candidate is run, untimed, at every length from 0
 to 96 bytes and source and destination offsets 0 to 3; then each timed line is checked.
 Both checks compare byte by byte and require the guard bytes in front of and behind the
 destination to survive. A failure sets `ok=0` on the line, or on every line of that
 candidate, and the first failing case is printed as
-`COPY-SELFTEST FAIL <prefix> len=<n> src_off=<n> dst_off=<n>`. `copy_ldm()`'s C parts
+`COPY-SELFTEST FAIL <prefix> lob=<0|1> len=<n> src_off=<n> dst_off=<n>`. A line is also
+`ok=0` when `CCR.LOB` did not read back as set. `copy_ldm()`'s C parts
 also run on the host (`tests/unit/fast_memcpy`); the assembly and Helium do not.
 
 For the Helium lines, add the FPU:
@@ -156,12 +177,42 @@ What the compilers made of the loops, read from the disassembly (Zephyr SDK 1.0.
 none of `alp_fast_memcpy_core`, `copy_ldm` and `copy_mve` calls `memcpy` or anything
 else. GCC writes `copy_mve` as `vctp.8` / `vpst` / `vldrbt.u8` / `vstrbt.8`, in a `le`
 loop at `-O2` and in an ordinary branch loop at `-Os`; Clang writes a `dlstp.8` / `letp`
-loop. Read it again after a toolchain change. GNU `objdump` of the linked image prints
-these Helium encodings as coprocessor instructions, so use LLVM's:
+loop. Which candidates hold low-overhead loops at all, and so can depend on `CCR.LOB`:
+
+| Build | `memcpy`, `copy_word` | `copy_ldm` | `copy_mve` |
+|---|---|---|---|
+| GCC `-Os` | none | none | none |
+| GCC `-O2` | none | `LE` | `LE` |
+| Clang `-Os` and `-O2` | none (no `copy_word` in Clang images) | `LE` | `LETP` |
+
+The `memcpy` figures are picolibc's. Read it again after a toolchain change. GNU
+`objdump` of the linked image prints these Helium encodings as coprocessor
+instructions, so use LLVM's:
 
 ```sh
 llvm-objdump -d --mcpu=cortex-m55 --disassemble-symbols=copy_mve zephyr.elf
 ```
+
+#### First results
+
+Measured on one E1M-AEN803, M55-HE, with `CONFIG_FPU=y`, GCC 14.3.0 only, code in ITCM
+and both buffers in DTCM, D-cache off (`ccr_dc=0`), `CCR.LOB` off (`ccr_lob=0`). DWT
+cycles of one call, both buffers word-aligned, minimum of 20 runs, the same in three
+captures of each image. The figures include `copy_overhead` (29 cycles at `-Os`, 30 at
+`-O2`).
+
+| Copy | `-Os`, LOB off | `-O2`, LOB off | `-Os`, LOB on | `-O2`, LOB on |
+|---|---|---|---|---|
+| `memcpy`, 64 B | 356 | 79 | not measured yet | not measured yet |
+| `memcpy`, 4096 B | 20516 | 2347 | not measured yet | not measured yet |
+| `copy_ldm`, 64 B | 90 | 80 | not measured yet | not measured yet |
+| `copy_ldm`, 4096 B | 1602 | 1718 | not measured yet | not measured yet |
+
+At `-Os` the linked `memcpy` is picolibc's byte loop: 4096 aligned bytes take 20516
+cycles, against 2347 for the `memcpy` of the `-O2` image and 1602 / 1718 for `copy_ldm`
+(`-Os` / `-O2`); 64 aligned bytes take 356 against 79. These figures do not cover the
+Clang build, the D-cache, buffers or code outside the TCMs, or the cache of this section
+switched on, and they are not a reason yet to change the SDK's `memcpy`.
 
 ## Output
 
@@ -172,16 +223,16 @@ BENCH name=overhead n=0 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x00000000 
 BENCH name=memcpy_1k_aligned n=1024 unit=call min=<cyc> med=<cyc> kmin=<cyc> sum=0x<hex> ok=1 kok=1
 ...
 BENCH name=ksem_pingpong n=1000 unit=roundtrip min=<cyc> med=<cyc> kmin=<cyc> sum=0x00005208 ok=1 kok=1
-BENCH-DONE results=95 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
-RESULT PASS: aen-core-microbench 95 results timing_warnings=0
+BENCH-DONE results=132 fails=0 timing_warnings=0 dwt_stalls=0 dwt_rearm=0
+RESULT PASS: aen-core-microbench 132 results timing_warnings=0
 ```
 
 `results` depends on the image:
 
 | Image | GCC | Clang |
 |---|---|---|
-| baseline | 95 | 83 |
-| `CONFIG_FPU=y` | 107 | 95 |
+| baseline | 132 | 108 |
+| `CONFIG_FPU=y` | 156 | 132 |
 
 The CRC engine row adds 5 to each.
 
@@ -193,7 +244,10 @@ lines (`results=54` at most) and read it as `0`; captures without `copy_word` an
 `copy_mve` have no copy-candidate lines (`results=64` at most), and their `memcpy_*`
 lines copied to the start of the destination buffer, not 32 bytes into it (same
 alignment). Those captures also have no `copy_overhead` line and no `ccr_lob` field.
-No existing field or line changed meaning, so the version stays `2`.
+Captures without `_lob` lines (`results=112` at most) timed the copy lines in the one
+state `ccr_lob=` names. No existing field or line changed meaning in an image started
+with `ccr_lob=0`, so the version stays `2`; started with `ccr_lob=1`, the plain
+`memcpy_*` and `copy_*` lines of the copy section are now measured with the bit off.
 
 - **`BENCH-CFG`** is what the image was built with (Kconfig and compiler macros):
   compiler and version, optimisation level (`speed` = `-O2`, `size` = `-Os`,
@@ -299,12 +353,12 @@ baseline image, without the CRC engine row (ITCM / DTCM, in bytes):
 
 | Build | M55-HE | M55-HP |
 |---|---|---|
-| GCC `-Os` | 29008 / 181616 | 29248 / 165224 |
-| GCC `-O2` | 32868 / 181616 | 33092 / 165224 |
-| Clang `-O2` | 47520 / 181624 | 47808 / 165232 |
+| GCC `-Os` | 29236 / 189808 | 29484 / 165224 |
+| GCC `-O2` | 33132 / 189808 | 33348 / 165224 |
+| Clang `-O2` | 47624 / 189816 | 47912 / 165232 |
 
 The HE has 256 KiB of ITCM and 256 KiB of DTCM, the HP DTCM is 1 MiB. Most of the DTCM use
-is the two 64 KiB copy buffers and, on the HE, the 16 KiB RAM console.
+is the two 64 KiB copy buffers and, on the HE, the 24 KiB RAM console.
 
 ## Run on the bench
 

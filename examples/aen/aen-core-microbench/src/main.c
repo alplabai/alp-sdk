@@ -13,7 +13,8 @@
  *     memcpy / memset   64 B, 1 KiB, 64 KiB; aligned and misaligned
  *     copy candidates   8, 64, 256 B, 4 KiB at three alignments: memcpy(), the
  *                       SDK's word loop (GCC), an LDM/STM loop and, with the
- *                       FPU on, a Helium loop (#3227)
+ *                       FPU on, a Helium loop (#3227); all of them with the
+ *                       loop and branch info cache (CCR.LOB) off, then on
  *     short memset      12 sizes, 1 to 256 B, at offsets 0, 1 and 3
  *     CRC-32            64 KiB, table-driven and bitwise (same answer)
  *     CRC-16            8 B to 4 KiB, the SDK's alp_crc16_ccitt_false(); the
@@ -295,6 +296,58 @@ static bool dwt_running(void)
 	const bool trcena = (CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0u;
 #endif
 	return trcena && (DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) != 0u;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Loop and branch info cache (SCB->CCR.LOB)                                */
+/* ------------------------------------------------------------------------ */
+
+/*
+ * Armv8.1-M caches the branch of a low-overhead loop (LE, LETP) when CCR.LOB
+ * (bit 19) is set.  Who started the image decides how the bit is found here,
+ * so the copy lines are timed with it off and again with it on.  A core
+ * without the bit, such as the Cortex-M33, has one pass.
+ *
+ * WHAT A CHANGE NEEDS: privileged mode, the write, then DSB and ISB (Arm,
+ * "Cortex-M55 Devices Generic User Guide", 101273 r1p1, "Enabling the branch
+ * cache").  The ISB, being a context synchronization event, also empties the
+ * cache (Arm, "Armv8-M Architecture Reference Manual", DDI0553 B.z, B3.28 and
+ * B3.35), so switching it off leaves nothing behind.
+ *
+ * INTERRUPTS stay enabled, and one that lands inside a low-overhead loop does
+ * no harm: exception entry and return are context synchronization events too,
+ * which empty the cache, and an LE or LETP with nothing cached executes as an
+ * instruction and fills it again (DDI0553 B3.28).  It only costs that run some
+ * cycles, which the minimum discards.
+ */
+#if defined(SCB_CCR_LOB_Msk)
+#define LOB_PASSES 2u
+#else
+#define LOB_PASSES 1u
+#endif
+
+static bool lob_is_on(void)
+{
+#if defined(SCB_CCR_LOB_Msk)
+	return (SCB->CCR & SCB_CCR_LOB_Msk) != 0u;
+#else
+	return false;
+#endif
+}
+
+/* Returns whether the bit now reads as asked. */
+static bool lob_set(bool on)
+{
+#if defined(SCB_CCR_LOB_Msk)
+	if (on) {
+		SCB->CCR |= SCB_CCR_LOB_Msk;
+	} else {
+		SCB->CCR &= ~SCB_CCR_LOB_Msk;
+	}
+	__DSB();
+	__ISB();
+#endif
+	return lob_is_on() == on;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -728,8 +781,9 @@ static bool copy_selftest(const char *prefix, copy_impl impl)
 			if (copy_fn(dst, src, len) != dst || !copy_correct(dst, src, len)) {
 				/* The first failing case.  Not a BENCH line, so the
 				 * parsers of the matrix skip it. */
-				printk("COPY-SELFTEST FAIL %s len=%u src_off=%u dst_off=%u\n",
+				printk("COPY-SELFTEST FAIL %s lob=%d len=%u src_off=%u dst_off=%u\n",
 				       prefix,
+				       lob_is_on() ? 1 : 0,
 				       (unsigned int)len,
 				       (unsigned int)(off & 3u),
 				       (unsigned int)(off >> 2));
@@ -747,7 +801,8 @@ static void run_copy_case(const char *prefix,
                           size_t      len,
                           const char *align_name,
                           size_t      src_off,
-                          size_t      dst_off)
+                          size_t      dst_off,
+                          const char *suffix)
 {
 	char         name[40];
 	struct stats st;
@@ -758,7 +813,7 @@ static void run_copy_case(const char *prefix,
 	cur_len = len;
 
 	memset(dst_buf, GUARD_BYTE, sizeof(dst_buf));
-	snprintk(name, sizeof(name), "%s_%s_%s", prefix, size_name, align_name);
+	snprintk(name, sizeof(name), "%s_%s_%s%s", prefix, size_name, align_name, suffix);
 
 	measure(bench_copy, 1u, &st);
 
@@ -783,10 +838,13 @@ static __noinline void *copy_nothing(void *dst, const void *src, size_t n)
 
 /*
  * The memcpy() candidates of #3227, one candidate after the other, so that a
- * fault in one loses no line of those before it (copy_mve is last).  The C
- * library's 64-byte aligned case is the memcpy_64_aligned line above, so it is
- * not timed twice.  `off1`: source and destination both 1 byte past a 32-byte
- * boundary (same phase).  `srcoff1`: only the source (different phase).
+ * fault in one loses no line of those before it (copy_mve is last).  Each is
+ * timed with CCR.LOB off, under the plain names, then with it on, under the
+ * same names ending in `_lob`; the bit is put back at the end.  With it off,
+ * the C library's 64-byte aligned case is the memcpy_64_aligned line above,
+ * which ran in the state the image started in, so it is not timed twice.
+ * `off1`: source and destination both 1 byte past a 32-byte boundary (same
+ * phase).  `srcoff1`: only the source (different phase).
  */
 static void run_copy_suite(void)
 {
@@ -812,36 +870,53 @@ static void run_copy_suite(void)
 		size_t      src_off, dst_off;
 	} aligns[] = { { "aligned", 0u, 0u }, { "off1", 1u, 1u }, { "srcoff1", 1u, 0u } };
 
-	struct stats st;
+	static const char *const suffixes[] = { "", "_lob" }; /* by pass: LOB off, on */
 
-	/* The baseline of every memcpy_* and copy_* line. */
-	copy_fn = copy_nothing;
-	cur_dst = dst_buf + COPY_DST_BASE;
-	cur_src = src_buf;
-	cur_len = 0u;
-	measure(bench_copy, 1u, &st);
-	report("copy_overhead", 0u, "call", 1u, &st, 0u, true);
+	const bool lob_before = lob_is_on();
+
+	/* The baseline of the memcpy_* and copy_* lines of each pass. */
+	for (size_t p = 0; p < LOB_PASSES; p++) {
+		const bool   set_ok = lob_set(p != 0u);
+		char         name[40];
+		struct stats st;
+
+		copy_fn = copy_nothing;
+		cur_dst = dst_buf + COPY_DST_BASE;
+		cur_src = src_buf;
+		cur_len = 0u;
+		snprintk(name, sizeof(name), "copy_overhead%s", suffixes[p]);
+		measure(bench_copy, 1u, &st);
+		report(name, 0u, "call", 1u, &st, 0u, set_ok);
+	}
 
 	for (size_t v = 0; v < ARRAY_SIZE(variants); v++) {
-		/* Directly before the candidate's first line. */
-		const bool impl_ok = copy_selftest(variants[v].prefix, variants[v].fn);
+		for (size_t p = 0; p < LOB_PASSES; p++) {
+			/* Directly before the first line of this candidate and pass.
+			 * A bit that did not take makes the lines ok=0. */
+			const bool set_ok  = lob_set(p != 0u);
+			const bool impl_ok = copy_selftest(variants[v].prefix, variants[v].fn) && set_ok;
 
-		for (size_t s = 0; s < ARRAY_SIZE(sizes); s++) {
-			for (size_t a = 0; a < ARRAY_SIZE(aligns); a++) {
-				if (variants[v].fn == memcpy && sizes[s].len == 64u && aligns[a].src_off == 0u) {
-					continue;
+			for (size_t s = 0; s < ARRAY_SIZE(sizes); s++) {
+				for (size_t a = 0; a < ARRAY_SIZE(aligns); a++) {
+					if (p == 0u && variants[v].fn == memcpy && sizes[s].len == 64u &&
+					    aligns[a].src_off == 0u) {
+						continue;
+					}
+					run_copy_case(variants[v].prefix,
+					              variants[v].fn,
+					              impl_ok,
+					              sizes[s].name,
+					              sizes[s].len,
+					              aligns[a].name,
+					              aligns[a].src_off,
+					              aligns[a].dst_off,
+					              suffixes[p]);
 				}
-				run_copy_case(variants[v].prefix,
-				              variants[v].fn,
-				              impl_ok,
-				              sizes[s].name,
-				              sizes[s].len,
-				              aligns[a].name,
-				              aligns[a].src_off,
-				              aligns[a].dst_off);
 			}
 		}
 	}
+
+	(void)lob_set(lob_before);
 }
 
 /* One short fill, `off` bytes past a 32-byte boundary.  Same checks, in the
@@ -895,9 +970,17 @@ static void run_mem_suite(void)
 	const bool libc_ok = copy_selftest("memcpy", memcpy);
 
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
-		run_copy_case("memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "aligned", 0u, 0u);
 		run_copy_case(
-		    "memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "misaligned", MIS_SRC, MIS_DST);
+		    "memcpy", memcpy, libc_ok, sizes[i].name, sizes[i].len, "aligned", 0u, 0u, "");
+		run_copy_case("memcpy",
+		              memcpy,
+		              libc_ok,
+		              sizes[i].name,
+		              sizes[i].len,
+		              "misaligned",
+		              MIS_SRC,
+		              MIS_DST,
+		              "");
 	}
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
 		run_memset_case(sizes[i].name, sizes[i].len, false);
@@ -1300,8 +1383,9 @@ static void print_header(void)
 	 *     on, and a DCACHE=n Zephyr does not turn it off.  The app reports
 	 *     the register as it finds it and never changes the cache state.
 	 *   SCB->CCR bit 19 (LOB): the loop and branch info cache of Armv8.1-M,
-	 *     which the low-overhead loops (DLS/LE, DLSTP/LETP) use.  Inherited
-	 *     like the caches, and only reported.
+	 *     which the low-overhead loops (DLS/LE, DLSTP/LETP) use.  This is the
+	 *     state the image started in, under which every line outside the copy
+	 *     suite runs; the copy suite sets its own (see lob_set()).
 	 *   SCB->CPACR (0xE000ED88, the CPACR of the security state this code
 	 *     runs in -- not CPACR_NS, not NSACR): CP10 is bits 20-21 and CP11
 	 *     bits 22-23, two bits each, 0b00 = no access, 0b01 = privileged
@@ -1328,11 +1412,6 @@ static void print_header(void)
 	const uintptr_t code   = (uintptr_t)&print_header;
 	const uint32_t  cp1011 = (SCB->CPACR >> 20) & 0xFu;
 	const bool      fpu_on = (cp1011 & 0x3u) != 0u && (cp1011 & 0xCu) != 0u;
-#if defined(SCB_CCR_LOB_Msk)
-	const bool lob_on = (SCB->CCR & SCB_CCR_LOB_Msk) != 0u;
-#else
-	const bool lob_on = false; /* a core without low-overhead loops, such as the Cortex-M33 */
-#endif
 
 	printk("BENCH-HW ktimer_hz=%u kratio=%s code=%s code_addr=0x%08x buf_addr=0x%08x ccr_dc=%d "
 	       "ccr_ic=%d ccr_lob=%d cpacr_cp10_11=0x%x cpacr_fpu=%d dwt_cyccnt=%d mpu_ctrl=0x%08x "
@@ -1344,7 +1423,7 @@ static void print_header(void)
 	       (unsigned int)(uintptr_t)src_buf,
 	       (SCB->CCR & SCB_CCR_DC_Msk) ? 1 : 0,
 	       (SCB->CCR & SCB_CCR_IC_Msk) ? 1 : 0,
-	       lob_on ? 1 : 0,
+	       lob_is_on() ? 1 : 0,
 	       (unsigned int)cp1011,
 	       fpu_on ? 1 : 0,
 	       (DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) ? 0 : 1,
