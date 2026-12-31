@@ -376,7 +376,7 @@ UART and SPI transfers on real pins.
 
 ## Cortex-A55 under Linux: DSP kernels (#3205)
 
-**Setup.** [`tests/bench/a55`](../../tests/bench/a55/README.md) on an
+**Setup.** [`tests/bench/a55`](../../tests/bench/a55/) on an
 E1M-V2M103, Linux `6.1.141`, one core at 1700000 kHz (governor `performance`),
 Debian GCC 14.2.0, static binaries, CMSIS-DSP commit `45d23287f`, December 2026.
 Each figure is the best of three starts of one run of the program set, in ns
@@ -397,7 +397,7 @@ per call, with the data warm in the cache.
   `-O3`.
 - The FFT columns give the same result by different algorithms.
 
-The [README](../../tests/bench/a55/README.md) has every workload, both `-O2`
+The [README](../../tests/bench/a55/) has every workload, both `-O2`
 and `-O3`, and what was and was not examined. A Yocto build uses another
 compiler and was not measured. No default changes with these figures.
 

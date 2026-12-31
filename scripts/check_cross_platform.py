@@ -293,6 +293,10 @@ INTENTIONALLY_BASH_HELPERS: frozenset[str] = frozenset({
     # a "Cross-platform scope:" header note.
     "tests/yocto/build_rpc_uio_bench_aarch64.sh",
     "tests/yocto/run_sanitized_rpc_tests.sh",
+    # RZ/V2N A55 userspace benchmark: cross-compiles with the
+    # aarch64-linux-gnu GCC, in a Linux container on macOS/Windows.
+    # Carries a "Cross-platform scope:" header note.
+    "tests/bench/a55/build.sh",
     # CI-only apt-get retry wrapper -- every call site is an
     # ubuntu-latest `run:` step (apt-get itself is Debian/Ubuntu-only,
     # so there is no macOS/Windows equivalent to document beyond that).

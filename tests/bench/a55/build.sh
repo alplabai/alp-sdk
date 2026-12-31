@@ -4,6 +4,9 @@
 # Cross build of the Cortex-A55 benchmark (#3205 rows 11 and 12): static
 # aarch64 binaries that run on a Linux target with no extra files.
 #
+# Cross-platform scope: Linux-side helper.  It needs the aarch64-linux-gnu GCC;
+# on macOS and Windows run it in the Linux container that README.md describes.
+#
 # Usage:   CMSIS_DSP=/path/to/CMSIS-DSP ./build.sh OUT_DIR
 # Needs:   aarch64-linux-gnu-gcc and its objdump, a native gcc, cmake;
 #          qemu-aarch64 optional (runs every binary once as a CORRECTNESS check -- times

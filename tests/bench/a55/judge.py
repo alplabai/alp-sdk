@@ -79,7 +79,7 @@ def judge(capture_dir: Path) -> tuple[dict, list[str], list[str]]:
                 if not path.is_file():
                     fails.append(f"{path.name}: missing")
                     continue
-                text = path.read_text(errors="replace")
+                text = path.read_text(encoding="utf-8", errors="replace")
                 if text.rstrip("\n").split("\n")[-1] != "RESULT PASS":
                     fails.append(f"{path.name}: does not end in RESULT PASS")
                 cfg = CFG.findall(text)
