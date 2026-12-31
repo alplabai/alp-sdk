@@ -351,7 +351,8 @@ def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name
         encoding="utf-8")
     env = _sanitized_env()
     env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
-               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="60" if name else "1")
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="60" if name else "1",
+               COLUMNS="40")  # `ps` cuts its lines there
     proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one", "app-two"], cwd=workdir, env=env, text=True,
                             encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             start_new_session=True)

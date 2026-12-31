@@ -142,25 +142,26 @@ _flash_one() {
   bash "$HERE/flash-jlink.sh" "${ATOC_UNQUERYABLE[@]}" "$BD" "$SIZE" </dev/null >"$FLOG" 2>&1 &
   CHILD=$!
   (
-    end=$((SECONDS + LIMIT)) looks=0
+    over=$((SECONDS + LIMIT)) asked=0
     while kill -0 "$$" 2>/dev/null && kill -0 "$CHILD" 2>/dev/null; do
-      if [ "$SECONDS" -lt "$end" ]; then
-        sleep "$((end - SECONDS))" || :
+      if [ "$SECONDS" -lt "$over" ]; then
+        sleep "$((over - SECONDS))" || :
         continue
       fi
       # Not if this batch has ended (`kill -9`) or the number now belongs to another program.
       # One look without the right answer must not switch the limit off: on a busy machine
-      # the child can still be a copy of this script, so look again every second.
+      # the child can still be a copy of this script, so look again every second. `-ww`:
+      # with COLUMNS set, `ps` cuts a long path before the name of the script.
       if [ "$(ps -p "$CHILD" -o ppid= 2>/dev/null | tr -d ' ')" = "$$" ] &&
-        ps -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh; then
+        ps -ww -p "$CHILD" -o args= 2>/dev/null | grep -qF flash-jlink.sh; then
         : >"$FLOG.limit"
         echo "!! $a: $LIMIT s are over. flash-jlink.sh ends when J-Link has ended; J-Link itself is not" >&2
         echo "   stopped, because it may be writing. Do not unplug the probe, do not reset the board." >&2
         kill -TERM "$CHILD"
         exit 0
       fi
-      looks=$((looks + 1))
-      [ "$looks" -ne 10 ] ||
+      asked=$((asked + 1))
+      [ "$asked" -ne 10 ] ||
         echo "!! $a: $LIMIT s are over, but \`ps\` does not show flash-jlink.sh, so it is not stopped." >&2
       sleep 1 || :
     done

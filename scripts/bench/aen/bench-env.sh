@@ -1932,7 +1932,7 @@ _bench_other_core_wrote_nothing() {
 # bench script. Silent while the script that wrote the note is still running.
 bench_other_core_say_note() {
 	_bench_other_core_note_read || return 0
-	! ps -p "${AEN_NOTE_PID:-0}" -o args= 2>/dev/null | grep -qF -- "$AEN_NOTE_SCRIPT" || return 0
+	! ps -ww -p "${AEN_NOTE_PID:-0}" -o args= 2>/dev/null | grep -qF -- "$AEN_NOTE_SCRIPT" || return 0
 	if [ "$AEN_NOTE_CORE" = held ]; then
 		echo "?? bench-env: $AEN_NOTE_WHO halted the ${AEN_NOTE_NAME:-other M55} of the board at this probe ($AEN_NOTE_WHEN)," >&2
 		echo "   and no script has seen it start again since. It MAY STILL BE HALTED." >&2
