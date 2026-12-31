@@ -246,7 +246,7 @@ Which copy is the fastest depends on the size, the alignment, the image level an
 | Image, LOB | Fastest |
 |---|---|
 | `-Os`, off and on | `copy_mve` at 8 B and at 64 B `off1`; `copy_ldm` in every other row |
-| `-O2`, off | `copy_mve` at 8 B and at 64 B `off1`; the linked `memcpy` at 64 B `aligned` and `srcoff1` and at 256 B `off1` and `srcoff1` (level with `copy_ldm` there); `copy_ldm` at 256 B `aligned` and at 4096 B |
+| `-O2`, off | `copy_mve` at 8 B and at 64 B `off1`; the linked `memcpy` at 64 B `aligned` and `srcoff1` and at 256 B `off1` and, level with `copy_ldm`, at 256 B `srcoff1`; `copy_ldm` at 256 B `aligned` and at 4096 B |
 | `-O2`, on | `copy_mve` at 8 and 64 B; `copy_ldm` at 256 and 4096 B |
 
 Some of these leads are a cycle or two, which code placement alone could turn around.
@@ -266,24 +266,26 @@ Some of these leads are a cycle or two, which code placement alone could turn ar
 and `copy_mve` are `DLS` / `LE` loops, the case the loop cache is made for, and both
 gain. Nothing else holds a low-overhead loop, yet LOB changes some ordinary branch loops
 too: the `-Os` `memcpy` is a plain `LDRB` / `STRB` / `BNE` byte loop and gains about
-40 %. Arm's register description has a control for this, `ACTLR.DISLOBR`, "Disable
-branch prediction using low overhead loops" (*Cortex-M55 Devices Generic User Guide*,
-101273 r1p1, "Auxiliary Control Register"); it read 0, prediction enabled, on this
-board. The text read does not say which branches are predicted, so these stay **open**:
+40 %. A possible reason is branch prediction: Arm describes the bit `ACTLR.DISLOBR` as
+"Disable branch prediction using low overhead loops" (*Cortex-M55 Devices Generic User
+Guide*, 101273 r1p1, "Auxiliary Control Register"). It read 0 (enabled) in these runs;
+the start program in this board's MRAM clears it, so another start path may differ. Arm's
+guide does not say which branches are predicted, so these stay **open**:
 why the ordinary loops of the `-O2` `memcpy`, of `copy_mve` at `-Os` and of `copy_ldm`
 at `-Os` with `srcoff1` do not gain, and why `copy_mve` `off1` at `-Os` gets slower.
 
-**Which state your program runs in.** LOB is off after reset, and `tan flash --ram` from
-`v0.9.0-rc5` writes the reset value `CCR = 0x201`. The app's "on" figures come from the
-app setting the bit itself. For a program that boots from MRAM it is **not shown**:
-Zephyr's startup for this board does not set or clear `CCR.LOB`, so such a program has
-whatever the boot chain hands over, and that was not measured. The one program read on
-the board used here, the start program of the M55-HE, has `CCR` = `0x000B0201`, LOB on,
-but its own startup code sets the bit (as `SystemInit()` of Alif's HAL does, which
-Zephyr does not call). Read `ccr_lob=`, or bit 19 of `SCB->CCR`, on your own system.
-The LOB-on figures apply to a program that has the bit set.
+**Which state your program runs in.** Read `ccr_lob=`, or bit 19 of `SCB->CCR`, on your
+own system. LOB is off after reset, and `tan flash --ram` from `v0.9.0-rc5` writes the
+reset value `CCR = 0x201`. For a program that boots from MRAM the state was not measured.
+The LOB-on figures apply only to a program that has the bit set.
 
-These figures are one board, GCC only, minimums with hot caches. They do not cover the
+Background: Zephyr's startup for this board does not set or clear `CCR.LOB`, so a Zephyr
+program has whatever the boot chain hands over. The start program of the M55-HE on the
+board used here has `CCR` = `0x000B0201`, LOB on, but its own startup code sets the bit,
+as `SystemInit()` of Alif's HAL does. Zephyr does not call that function. The app's "on"
+figures come from the app setting the bit itself.
+
+These figures are one board, GCC only, minimums after a warm-up call. They do not cover the
 Clang build, the D-cache, buffers or code outside the TCMs, or a program booted from
 MRAM, and they are not a reason yet to change the SDK's `memcpy`.
 
