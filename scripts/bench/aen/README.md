@@ -268,12 +268,12 @@ write. The lines and the checks are in `other_core.py`, the steps in `bench-env.
 - **Not covered:** Linux on the A32 can restart the chip as well. Shut it down first.
 - `ram-run.sh` and `openocd-ram-run.sh` do not hold the other core: they write no MRAM.
 
-**Board test partly open:** the hold was tried in one real flash write only (alp-sdk#3331), with
-`flash-jlink.sh` on an E1M-AEN803 with J-Link V10.16. The M55-HP was halted right before the
-write; nobody looked again between the write and the reset. The new boot list had no program
-for the M55-HP, and after the reset its port gave no answer. The other scripts use the same
-steps, but were not run. Also open: a real write whose boot list has a program for the M55-HP,
-a failed write, and exit 15.
+**Board test partly open:** the hold was tested in only one real write with a script
+(alp-sdk#3331), `flash-jlink.sh` on an E1M-AEN803 with J-Link V10.16. The boot list had no
+program for the M55-HP. The other scripts use the same steps, but were not run. `tan flash`
+sends the same J-Link lines to that core: there it stayed halted in 30 of 30 real writes with
+a program for both M55 cores. Not tested: a program that asks for a chip restart during a
+write, a failed write, and exit 15.
 
 Measured without a write, on the M55-HP of an E1M-AEN803 with J-Link V10.16:
 

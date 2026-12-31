@@ -147,7 +147,7 @@
 # its old program could write its data back too. If nothing was written, it runs
 # again. A port that gives no answer is only a warning. See "The other M55 core" in
 # bench-env.sh.
-# Tried in one real flash write only, with flash-jlink.sh, not with this script
+# Tested in only one real write with a script, flash-jlink.sh, not this one
 # (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running. Linux on it can write to the window, and can

@@ -193,6 +193,7 @@ _batch_stopped() {
   fi
   trap - "$1"
   kill -"$1" "$$"
+  exit 1 # not reached; bash 3.2 (macOS) takes the signal only before a next command
 }
 for s in INT TERM HUP PIPE; do
   # shellcheck disable=SC2064 # the name of this signal, now

@@ -36,7 +36,8 @@
 # more and ends with exit 15. After a failed or
 # unknown write it stays halted: run the same command again, without a reset. A port
 # that gives no answer is only a warning. See "The other M55 core" in bench-env.sh.
-# Tried in one real flash write only, on an E1M-AEN803 (alp-sdk#3331).
+# Tested in only one real write with a script, this one, on an E1M-AEN803
+# (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running, and Linux on it can still restart the chip
 # during the write. If the halt of the M55-HE works in the first session and fails

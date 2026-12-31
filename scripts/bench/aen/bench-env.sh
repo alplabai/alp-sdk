@@ -585,6 +585,8 @@ bench_file_size() {
 
 # _bench_limit <seconds> <command...> -- `timeout --foreground -k 5` for a host without
 # it (macOS): TERM after that time, KILL 5 s later. Then it returns 124 or 137.
+# Unlike with `timeout`, the command runs in the background: it gets no stdin, and
+# Ctrl-C does not reach it.
 _bench_limit() {
 	local over=$((SECONDS + $1)) pid sent="" rc=0
 	shift
@@ -1724,8 +1726,8 @@ bench_wdt_check() {
 # write, because it is what a board without a program for that core may look like;
 # the script warns then. Everything else that is not proven stops it.
 #
-# HOLD, RELEASE and the reset are measured on an E1M-AEN803, but all this was tried
-# in one real flash write only, with flash-jlink.sh (alp-sdk#3331); the list is at the
+# HOLD, RELEASE and the reset are measured on an E1M-AEN803, but all this together in
+# only one real write with a script, flash-jlink.sh (alp-sdk#3331); the list is at the
 # top of other_core.py.
 #
 # How it ends, by AEN_OTHER_STATE, in the EXIT trap at the latest:

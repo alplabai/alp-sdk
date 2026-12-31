@@ -116,8 +116,8 @@ the other core during a write was not measured; this is from the source.
 
 | Way to write the MRAM | What it stops first |
 |---|---|
-| the J-Link writers in `scripts/bench/aen/` | both M55 cores, or they do not write; only a warning if the debug port of the other M55 gives no answer. The hold of the other M55 was tried in one real flash write only, with `flash-jlink.sh` on an E1M-AEN803 (alp-sdk#3331) |
-| `tan flash` | the M55 that it writes with, and its watchdog; the other one is [tan-cli#1825](https://github.com/alplabai/tan-cli/issues/1825) |
+| the J-Link writers in `scripts/bench/aen/` | both M55 cores, or they do not write; only a warning if the debug port of the other M55 gives no answer. The hold of the other M55 was tested in only one real write with a script, `flash-jlink.sh` on an E1M-AEN803 (alp-sdk#3331) |
+| `tan flash` | from tan v0.9.0 on, on an Ensemble E8: both M55 cores, and the watchdog of the one that it writes with, or it does not write; only a warning if no core answers at the debug port of the other M55 ([tan-cli#1825](https://github.com/alplabai/tan-cli/issues/1825)). An older tan, or another chip: only the M55 that it writes with, and its watchdog. `tan flash --ram` writes no MRAM and does not hold the other M55 |
 | `west flash`, and SETOOLS (`app-write-mram`) over the SE-UART | no core. If the programs still run while the Secure Enclave writes is not measured |
 | a J-Link Commander session typed by hand (`connect`, `loadbin`) | only the M55 that the device name selects, not its watchdog. `loadbin` without `, noreset` also resets the board after the write |
 | `west flash -r jlink` | only the M55 that it attaches to; not its watchdog |

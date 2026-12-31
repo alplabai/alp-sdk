@@ -70,12 +70,24 @@ from pathlib import Path
 #   One write that J-Link skipped, because the MRAM had the same bytes already. The first
 #   READ after the reset in that session was 0x03150000: bit 25 set, not halted.
 #
+# Measured with `tan flash` (tan-cli#1825) on an E1M-AEN803, with V10.16 and a program for
+# both M55 cores in the boot list. It sends the same J-Link lines to the M55-HP, but it is
+# not these scripts:
+#
+#   30 of 30 real writes: the M55-HP was halted right before the write session, and still
+#   halted when J-Link had written and compared everything.
+#   23 of 23 flashes with a reset: the reset alone let it run again. The first read of its
+#   DHCSR after that had bit 25 set (0x03110000), and no RELEASE was needed.
+#   5 flashes with `--no-reset` and 1 with `--raw` left it halted.
+#
 # NOT measured. It is from the Arm documents or from similar sessions, and a board test
 # must confirm or change it:
 #
 #   J-Link V9.74, the other flash scripts, and other modules.
-#   A real write with a boot list that has a program for the M55-HP: if bit 25 is set in
-#   the first READ after it. A core that answers needs this bit, else exit 15.
+#   A real write by a script with a boot list that has a program for the M55-HP. A core
+#   that answers needs bit 25 in the first READ after the reset, else exit 15.
+#   A program that asks for a restart of the chip during a write.
+#   The hold of the M55-HE, for a write with the M55-HP.
 #   A write that failed, and exit 15.
 SPEED_KHZ = 1000  #: the only speed that was tried; not $JLINK_SPEED.
 #   How long after HOLD a restart that was asked for before can still come. In the
@@ -84,9 +96,8 @@ HOLD_WAIT_MS = 1000
 #   If every port without a program answers as the recorded one. A port that identifies
 #   itself but whose memory reads all FAIL is `not-proven` here and stops the write.
 LOOKS = 3
-#   That the core stays halted while J-Link writes with the other one: nobody read its
-#   DHCSR between the write and the reset. If not, `held` right before the write says too
-#   little.
+#   That the core is still halted after a write by a script: they do not read its DHCSR
+#   between the write and the reset. With `tan flash` it was (above).
 #   The pin lines of the generic device without `exec InhibitConnectRetries = 1`
 #   (bench_write_core_pin_lines).
 #   If the write session should have `exec InhibitConnectRetries = 1` too: without it
@@ -99,8 +110,8 @@ LOOKS = 3
 #   BASE on the M55-HE (0xE00FF003 is from the M55-HP).
 #   What a stopped J-Link does to a core that HOLD halted.
 #
-# The documents that say so use the words "in one real flash write only":
-# `git grep "in one real flash write only"` finds them all.
+# Every other text says it short, with the same words:
+# `git grep "only one real write with a script"` finds them all.
 # --------------------------------------------------------------------
 
 IDR = 0x34770008
