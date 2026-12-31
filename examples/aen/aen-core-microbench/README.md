@@ -98,8 +98,8 @@ MRAM, which means an XIP build.
 ### The copy candidates (#3227)
 
 These lines measure which `memcpy()` is fastest on the Cortex-M55. They change nothing
-in the SDK. The first results are under "First results" below; the loop and branch info
-cache is measured off there, and with it on is **not measured yet**.
+in the SDK. The figures, with the loop and branch info cache off and on, are under
+"Results" below.
 
 | `name=` prefix | Copy | Built at | Present in |
 |---|---|---|---|
@@ -127,9 +127,9 @@ Low-overhead loops (`LE`, `LETP`) use the loop and branch info cache of the M55,
 by `SCB->CCR` bit 19 (`LOB`). How an image is started decides how that bit is found.
 `tan flash --ram` from `v0.9.0-rc5` (tan-cli#1698) resets the caches before the load,
 which writes `CCR = 0x201`, so the bit is off; tan skips the reset when J-Link does not
-report the expected data cache size. A program that the boot chain starts on the same
-core can have it on (the idle program of the reference bench reads `CCR` =
-`0x000B0201`). So every line of this section, `copy_overhead` included, is timed twice:
+report the expected data cache size. A program that was started another way can have it
+on (see "Which state your program runs in" below). So every line of this section,
+`copy_overhead` included, is timed twice:
 
 | Names | `CCR.LOB` |
 |---|---|
@@ -179,7 +179,8 @@ none of `alp_fast_memcpy_core`, `copy_ldm` and `copy_mve` calls `memcpy` or anyt
 else. GCC writes `copy_mve` as `vctp.8` / `vpst` / `vldrbt.u8` / `vstrbt.8`, in a `le`
 loop at `-O2` and in an ordinary branch loop at `-Os`; Clang writes a `dlstp.8` / `letp`
 loop at `-Os` and `-O2`, and an ordinary branch loop at `-Oz`. Which candidates hold
-low-overhead loops at all, and so can depend on `CCR.LOB`:
+low-overhead loops (loops with ordinary branches can depend on `CCR.LOB` too, see
+"What the figures show"):
 
 | Build | `memcpy`, `copy_word` | `copy_ldm` | `copy_mve` |
 |---|---|---|---|
@@ -196,40 +197,95 @@ instructions, so use LLVM's:
 llvm-objdump -d --mcpu=cortex-m55 --disassemble-symbols=copy_mve zephyr.elf
 ```
 
-#### First results
+#### Results
 
-Measured on 2026-12-31 on one E1M-AEN803, M55-HE: images of commit `d1f53932d`, Zephyr
-4.5.0, GCC 14.3.0 only, `CONFIG_FPU=y`, code in ITCM and both buffers in DTCM, I-cache
-on (`ccr_ic=1`), D-cache off (`ccr_dc=0`), `CCR.LOB` off (`ccr_lob=0`). DWT cycles of
-one call, minimum of 20 runs, the same in three captures of each image. The figures
-include `copy_overhead` (29 cycles at `-Os`, 30 at `-O2`). A selection of the lines:
+One E1M-AEN803, M55-HE, 2026-12-31: images of commit `67e45c717`, Zephyr 4.5.0, GCC
+14.3.0, `CONFIG_FPU=y`, code in ITCM and both buffers in DTCM, I-cache on, D-cache off.
+DWT cycles of one call, **minimum** of 20 runs, the same in three RAM runs of each image.
+Each cell is **LOB off / LOB on**. The figures include `copy_overhead` (29 cycles at
+`-Os`, 30 at `-O2`, the same in both states).
 
-| Copy | `-Os`, LOB off | `-O2`, LOB off | `-Os`, LOB on | `-O2`, LOB on |
+`-Os` image:
+
+| Bytes, alignment | `memcpy` | `copy_word` | `copy_ldm` | `copy_mve` |
 |---|---|---|---|---|
-| `memcpy`, 8 B aligned | 76 | 53 | not measured yet | not measured yet |
-| `copy_word`, 8 B aligned | 86 | 87 | not measured yet | not measured yet |
-| `copy_ldm`, 8 B aligned | 85 | 74 | not measured yet | not measured yet |
-| `copy_mve`, 8 B aligned | 58 | 50 | not measured yet | not measured yet |
-| `memcpy`, 64 B aligned | 356 | 79 | not measured yet | not measured yet |
-| `copy_word`, 64 B aligned | 124 | 125 | not measured yet | not measured yet |
-| `copy_ldm`, 64 B aligned | 90 | 80 | not measured yet | not measured yet |
-| `copy_mve`, 64 B aligned | 100 | 86 | not measured yet | not measured yet |
-| `memcpy`, 64 B `off1` | 356 | 109 | not measured yet | not measured yet |
-| `copy_word`, 64 B `off1` | 178 | 179 | not measured yet | not measured yet |
-| `copy_ldm`, 64 B `off1` | 185 | 149 | not measured yet | not measured yet |
-| `copy_mve`, 64 B `off1` | 110 | 97 | not measured yet | not measured yet |
-| `memcpy`, 4096 B aligned | 20516 | 2347 | not measured yet | not measured yet |
-| `copy_word`, 4096 B aligned | 3652 | 3653 | not measured yet | not measured yet |
-| `copy_ldm`, 4096 B aligned | 1602 | 1718 | not measured yet | not measured yet |
-| `copy_mve`, 4096 B aligned | 3628 | 3110 | not measured yet | not measured yet |
+| 8, `aligned` | 76 / 65 | 86 / 84 | 85 / 83 | 58 / 58 |
+| 8, `off1` | 76 / 65 | 118 / 114 | 119 / 115 | 59 / 59 |
+| 8, `srcoff1` | 76 / 65 | 106 / 92 | 84 / 82 | 59 / 59 |
+| 64, `aligned` | 356 / 233 | 124 / 119 | 90 / 88 | 100 / 100 |
+| 64, `off1` | 356 / 233 | 178 / 167 | 185 / 170 | 110 / 113 |
+| 64, `srcoff1` | 356 / 233 | 554 / 428 | 95 / 95 | 104 / 104 |
+| 256, `aligned` | 1316 / 809 | 292 / 263 | 162 / 142 | 268 / 268 |
+| 256, `off1` | 1316 / 809 | 346 / 311 | 257 / 224 | 308 / 323 |
+| 256, `srcoff1` | 1316 / 809 | 2090 / 1580 | 185 / 185 | 284 / 284 |
+| 4096, `aligned` | 20516 / 12329 | 3652 / 3143 | 1602 / 1222 | 3628 / 3628 |
+| 4096, `off1` | 20516 / 12329 | 3706 / 3191 | 1697 / 1304 | 4268 / 4523 |
+| 4096, `srcoff1` | 20516 / 12329 | 32810 / 24620 | 1985 / 1985 | 3884 / 3884 |
 
-No candidate is the fastest everywhere. At `-Os` the linked `memcpy` is picolibc's byte
-loop: 4096 aligned bytes take 20516 cycles, against 2347 for the `memcpy` of the `-O2`
-image. At `-O2` the linked `memcpy` beats `copy_ldm` at 8 B (53 against 74) and at 64 B
-`off1` (109 against 149). `copy_mve` is the fastest of the four at 8 B in both images
-(58 and 50). `copy_word` is built `-Os` in both. These figures do not cover the Clang
-build, the D-cache, buffers or code outside the TCMs, or the cache of this section
-switched on, and they are not a reason yet to change the SDK's `memcpy`.
+`-O2` image (`copy_word` is built `-Os` here too):
+
+| Bytes, alignment | `memcpy` | `copy_word` | `copy_ldm` | `copy_mve` |
+|---|---|---|---|---|
+| 8, `aligned` | 53 / 53 | 87 / 85 | 74 / 74 | 50 / 50 |
+| 8, `off1` | 67 / 67 | 119 / 115 | 101 / 101 | 52 / 52 |
+| 8, `srcoff1` | 60 / 60 | 107 / 93 | 76 / 76 | 51 / 51 |
+| 64, `aligned` | 79 / 79 | 125 / 120 | 80 / 79 | 86 / 77 |
+| 64, `off1` | 109 / 109 | 179 / 168 | 149 / 136 | 97 / 91 |
+| 64, `srcoff1` | 86 / 86 | 555 / 429 | 92 / 91 | 90 / 81 |
+| 256, `aligned` | 187 / 187 | 293 / 264 | 158 / 139 | 230 / 173 |
+| 256, `off1` | 213 / 213 | 347 / 312 | 227 / 198 | 271 / 229 |
+| 256, `srcoff1` | 194 / 194 | 2091 / 1581 | 194 / 175 | 246 / 189 |
+| 4096, `aligned` | 2347 / 2347 | 3653 / 3144 | 1718 / 1339 | 3110 / 2093 |
+| 4096, `off1` | 2373 / 2373 | 3707 / 3192 | 1787 / 1398 | 3751 / 2989 |
+| 4096, `srcoff1` | 2354 / 2354 | 32811 / 24621 | 2234 / 1855 | 3366 / 2349 |
+
+#### What the figures show
+
+Which copy is the fastest depends on the size, the alignment, the image level and LOB:
+
+| Image, LOB | Fastest |
+|---|---|
+| `-Os`, off and on | `copy_mve` at 8 B and at 64 B `off1`; `copy_ldm` in every other row |
+| `-O2`, off | `copy_mve` at 8 B and at 64 B `off1`; the linked `memcpy` at 64 B `aligned` and `srcoff1` and at 256 B `off1` and `srcoff1` (level with `copy_ldm` there); `copy_ldm` at 256 B `aligned` and at 4096 B |
+| `-O2`, on | `copy_mve` at 8 and 64 B; `copy_ldm` at 256 and 4096 B |
+
+Some of these leads are a cycle or two, which code placement alone could turn around.
+
+- **The `-Os` C library `memcpy` is the slow one**, and LOB narrows the gap without
+  closing it: with it on, the call takes 14 % fewer cycles at 8 B and 35 to 40 % fewer
+  from 64 B (4096 B: 20516 to 12329, against 2347 in the `-O2` image).
+- **The `-O2` C library `memcpy` does not change with LOB**, in any row.
+- **`copy_ldm` at 4096 B** takes 22 to 24 % fewer cycles with LOB on, `aligned` and
+  `off1`, in both images. `srcoff1` gains 17 % at `-O2` and nothing at `-Os`.
+- **`copy_mve` gains only in the `-O2` image**, up to 33 % (64 B and more). At `-Os` it
+  is unchanged, except that `off1` gets 3 to 6 % slower from 64 B on.
+- **`copy_word` gains in both images** (it is the same `-Os` code): 14 % at 4096 B
+  `aligned`, 25 % at 4096 B `srcoff1`.
+
+**Why, as far as the disassembly of the two loaded images tells.** At `-O2`, `copy_ldm`
+and `copy_mve` are `DLS` / `LE` loops, the case the loop cache is made for, and both
+gain. Nothing else holds a low-overhead loop, yet LOB changes some ordinary branch loops
+too: the `-Os` `memcpy` is a plain `LDRB` / `STRB` / `BNE` byte loop and gains about
+40 %. Arm's register description has a control for this, `ACTLR.DISLOBR`, "Disable
+branch prediction using low overhead loops" (*Cortex-M55 Devices Generic User Guide*,
+101273 r1p1, "Auxiliary Control Register"); it read 0, prediction enabled, on this
+board. The text read does not say which branches are predicted, so these stay **open**:
+why the ordinary loops of the `-O2` `memcpy`, of `copy_mve` at `-Os` and of `copy_ldm`
+at `-Os` with `srcoff1` do not gain, and why `copy_mve` `off1` at `-Os` gets slower.
+
+**Which state your program runs in.** LOB is off after reset, and `tan flash --ram` from
+`v0.9.0-rc5` writes the reset value `CCR = 0x201`. The app's "on" figures come from the
+app setting the bit itself. For a program that boots from MRAM it is **not shown**:
+Zephyr's startup for this board does not set or clear `CCR.LOB`, so such a program has
+whatever the boot chain hands over, and that was not measured. The one program read on
+the board used here, the start program of the M55-HE, has `CCR` = `0x000B0201`, LOB on,
+but its own startup code sets the bit (as `SystemInit()` of Alif's HAL does, which
+Zephyr does not call). Read `ccr_lob=`, or bit 19 of `SCB->CCR`, on your own system.
+The LOB-on figures apply to a program that has the bit set.
+
+These figures are one board, GCC only, minimums with hot caches. They do not cover the
+Clang build, the D-cache, buffers or code outside the TCMs, or a program booted from
+MRAM, and they are not a reason yet to change the SDK's `memcpy`.
 
 ## Output
 
@@ -287,7 +343,7 @@ with `ccr_lob=0`, so the version stays `2`; started with `ccr_lob=1`, the plain
   is already on. The first silicon capture of an AEN RAM-run read `ccr_dc=1` on such a
   build: a boot stage or an earlier image had left the cache on. `tan flash --ram`
   from `v0.9.0-rc5` resets the caches before the load, which leaves it off
-  (`ccr_dc=0` in the six captures of the first results table); tan skips the reset
+  (`ccr_dc=0` in the captures of the results above); tan skips the reset
   when J-Link does not report the expected data cache size. The app reports what it
   finds and never changes the D-cache or the I-cache; only the copy lines switch
   `CCR.LOB`, and they put the old value back. So compare D-cache rows by `ccr_dc`,
@@ -393,11 +449,10 @@ JLINK_RUN_PLACE=<place> tan flash --sdk-root <alp-sdk> --project "$A" \
   --ram-console --wait 5 --format json > he-run.json
 ```
 
-The first captures, taken before the `_lob` pass existed, ran for about 1.4 s (`-Os`)
-and 1.0 s (`-O2`) at 160 MHz. This image times more lines and runs longer; how much
-longer is not measured yet. The console text is the `ramConsole.text` field of the JSON
-envelope. Check that it ends with a `RESULT PASS` line before using it: a capture cut
-short has fewer `BENCH` lines, and then `--wait` needs a larger value.
+The six runs behind the results above, both passes included, ended within `--wait 5`.
+The console text is the `ramConsole.text` field of the JSON envelope. Check that it ends
+with a `RESULT PASS` line before using it: a capture cut short has fewer `BENCH` lines,
+and then `--wait` needs a larger value.
 
 **M55-HP** — the HP core is held in reset until the Secure Enclave boots an `M55_HP`
 ATOC, and `tan flash --ram` is HE-only, so the HP image is written as an HP ATOC with
