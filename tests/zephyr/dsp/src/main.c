@@ -886,7 +886,7 @@ ZTEST(alp_dsp_biquad, test_invalid_args_rejected)
 
 #define FIR_LONG_N 200u
 
-/* The same value from the portable backend; CMSIS-DSP adds the products
+/* The portable backend must match exactly; CMSIS-DSP adds the products
  * in another order, so its result differs in the last bits. */
 #if defined(CONFIG_CMSIS_DSP)
 #define FIR_TOL(v) (1e-4f * (1.0f + fabsf(v)))

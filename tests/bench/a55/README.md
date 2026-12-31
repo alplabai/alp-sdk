@@ -47,7 +47,7 @@ directory, and give that directory to the judge on the host:
 python3 tests/bench/a55/judge.py captures/
 ```
 
-It prints the two tables below.  It fails on a missing, renamed or incomplete
+It prints the two tables below and a third one for the FIR in short calls.  It fails on a missing, renamed or incomplete
 capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
 share one compiler, kernel, core, cpufreq governor and core frequency.  Nothing else on the module should be using the CPU: stop
 demos and inference services first, and start them again afterwards.
@@ -94,6 +94,8 @@ from the exact result by up to 20 LSB on this data (plain C: 0).
 | `decim3_q15` | `alp_dsp_decimator`, ratio 3, 960 samples |
 | `pid_1000steps`, `ahrs_1000steps` | 1000 calls of `alp_pid_step()` / `alp_ahrs_update_imu()` |
 | `crc16_4k` | `alp_crc16_ccitt_false()` over 4 KiB |
+| `fir64_call1`, `_call4`, `_call8`, `_call16` | FIR, 64 taps, 1024 samples in calls of 1, 4, 8 or 16 (SDK only) |
+| `fir8_call1`, `_call4`, `_call8`, `_call16` | the same with 8 taps (SDK only) |
 
 The `a55-sdk-*` programs do not link CMSIS-DSP, so their `fft1024_mag_f32`,
 `fir64_f32`, `biquad4_f32`, `stats_f32` and `scale_q15` lines are the SDK's
@@ -265,7 +267,7 @@ page are of the loop before its change in #3205, which now moves its history
 once per block and computes eight outputs side by side.  In the new loop GCC
 14.2.0 computes on vectors already at `-O2`.
 
-TODO(#3205): board numbers for the new loop.
+TODO(#3205): board numbers for the new loop (64 taps, 1024 samples per call).
 
 ### Why the two FIR results
 
@@ -290,3 +292,12 @@ The numbers would support trying the CMSIS-DSP Neon paths kernel by kernel
 rather than for the whole library, and looking at the SDK's FIR loop before any
 change of its optimisation level.  They change no default: a Yocto build of the
 SDK uses another compiler, and it was not measured.
+
+## The SDK's FIR in short calls
+
+A stream is often filtered a few samples at a time, where the cost of one call
+matters more than the tap loop.  The `fir64_call*` and `fir8_call*` lines filter
+the same 1024 samples per run in calls of 1, 4, 8 or 16.  They were added after
+the run above, so the tables above do not have them.
+
+TODO(#3205): board numbers for the short calls, old and new loop.

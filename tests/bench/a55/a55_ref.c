@@ -65,6 +65,23 @@ int main(void)
 		out[n] = acc;
 	}
 	a55_print_ref("fir64_f32", out, N_BLOCK);
+	/* The short-call rows filter the same block in pieces: same result. */
+	a55_print_ref("fir64_call1", out, N_BLOCK);
+	a55_print_ref("fir64_call4", out, N_BLOCK);
+	a55_print_ref("fir64_call8", out, N_BLOCK);
+	a55_print_ref("fir64_call16", out, N_BLOCK);
+
+	for (int n = 0; n < N_BLOCK; n++) {
+		double acc = 0;
+		for (int k = 0; k < N_SHORT && k <= n; k++) {
+			acc += (double)taps[k] * x[n - k];
+		}
+		out[n] = acc;
+	}
+	a55_print_ref("fir8_call1", out, N_BLOCK);
+	a55_print_ref("fir8_call4", out, N_BLOCK);
+	a55_print_ref("fir8_call8", out, N_BLOCK);
+	a55_print_ref("fir8_call16", out, N_BLOCK);
 
 	for (int n = 0; n < N_BLOCK; n++) {
 		out[n] = x[n];
