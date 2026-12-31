@@ -266,12 +266,14 @@ with `ccr_lob=0`, so the version stays `2`; started with `ccr_lob=1`, the plain
   `cpacr_cp10_11` is the raw field: Zephyr grants privileged-only access (`0x5`) unless
   `CONFIG_USERSPACE=y` (`0xF`); `0x0` means no FPU access.
 - **`dcache=0` does not mean the D-cache is off.** `dcache=` is the Kconfig request;
-  `ccr_dc=` is the register. On an AEN RAM-run the first silicon capture read
-  `ccr_dc=1` on a `CONFIG_DCACHE=n` build: a boot stage or an earlier image left the
-  cache on, and a `CONFIG_DCACHE=n` Zephyr does not turn it off. The app reports what it
-  finds and never changes the cache state (`ccr_lob=`, the loop and branch info cache,
-  is reported the same way), so compare D-cache rows by `ccr_dc`, and
-  record it for every capture. The matrix section gives the Kconfig option sets that
+  `ccr_dc=` is the register. A `CONFIG_DCACHE=n` Zephyr does not turn a cache off that
+  is already on. The first silicon capture of an AEN RAM-run read `ccr_dc=1` on such a
+  build: a boot stage or an earlier image had left the cache on. A `tan flash --ram`
+  that cleans the caches before the start leaves it off (`ccr_dc=0` in the six
+  captures of the first results table). The app reports what it finds and never
+  changes the D-cache or the I-cache; only the copy lines switch `CCR.LOB`, and they
+  put the old value back. So compare D-cache rows by `ccr_dc`, and record it for every
+  capture. The matrix section gives the Kconfig option sets that
   produce a known cache-on and caches-off state.
 - **`ccr_dc=1` does not prove the buffers are cached.** Whether an SRAM0 access is
   cached depends on the MPU region that covers `buf_addr` and its memory attributes, or
@@ -398,8 +400,7 @@ global window from an HE debug session wedges the HE.
 Each matrix row is one build of this unchanged app with one setting changed on the
 `tan build` command line, then one run and one saved capture. The baseline is
 `prj.conf` as shipped: GCC, `-Os`, no LTO, D-cache not enabled by Zephyr (the actual
-state is `ccr_dc`; on a RAM-run it is usually inherited as on), FPU off (the board
-default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
+state is `ccr_dc`: it depends on what loaded the image), FPU off (the board default), picolibc `memcpy`, buffers in DTCM, code in ITCM.
 
 | Axis | Add to `tan build` |
 |---|---|
@@ -420,7 +421,7 @@ matter. Only those two buffers move; the CRC lookup table and the multiply-add a
 stay in the DTCM in every setting and are never cached, so the multiply-add lines
 cannot show a D-cache effect. Label the rows by `ccr_dc` / `ccr_ic`, never by Kconfig
 (`dcache=1` appears in both rows), and check `mpu_ctrl`. A plain baseline capture
-(`CONFIG_DCACHE=n`) is neither row: its cache state is whatever it inherited.
+(`CONFIG_DCACHE=n`) is neither row: its cache state is what the loader or the boot stage left.
 
 ### SRAM0 rows
 
