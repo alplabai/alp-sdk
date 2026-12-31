@@ -1,0 +1,82 @@
+SEGGER J-Link Commander V10.16
+
+J-Link Commander will now exit on Error
+
+J-Link Command File read successfully.
+Processing script file...
+J-Link>exec DisableAutoUpdateFW
+OK (returned: 0)
+J-Link>si SWD
+Selecting SWD as current target interface.
+J-Link>speed 1000
+Selecting 1000 kHz as target interface speed
+J-Link>SWDSelect
+Select SWD by sending SWD switching sequence.
+J-Link>SWDReadDP 0
+Read DP register 0 = 0x4C013477
+J-Link>ReadDP 1
+Reading DP register 1 = 0xF0000040 (0 read repetitions needed)
+J-Link>WriteDP 0 0x0000001E
+Writing DP register 0 = 0x0000001E (0 write repetitions needed)
+J-Link>WriteDP 2 0x00000000
+Writing DP register 2 = 0x00000000 (0 write repetitions needed)
+J-Link>WriteDP 1 0x50000000
+Writing DP register 1 = 0x50000000 (0 write repetitions needed)
+J-Link>Sleep 50
+Sleep(50 ms)
+J-Link>ReadDP 1
+Reading DP register 1 = 0xF0000040 (0 read repetitions needed)
+J-Link>WriteDP 2 0x00200DF0
+Writing DP register 2 = 0x00200DF0 (0 write repetitions needed)
+J-Link>ReadAP 3
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>ReadAP 2
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>WriteDP 2 0x00200D00
+Writing DP register 2 = 0x00200D00 (0 write repetitions needed)
+J-Link>ReadAP 0
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>WriteAP 0 0x03000002
+Writing AP register 0 = 0x03000002 (0 write repetitions needed)
+J-Link>ReadAP 0
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>WriteAP 1 0xE000ED00
+Writing AP register 1 = 0xE000ED00 (0 write repetitions needed)
+J-Link>ReadAP 1
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>ReadAP 3
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>WriteAP 1 0xE001E014
+Writing AP register 1 = 0xE001E014 (0 write repetitions needed)
+J-Link>ReadAP 3
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>WriteAP 1 0xE000EDF0
+Writing AP register 1 = 0xE000EDF0 (0 write repetitions needed)
+J-Link>ReadAP 1
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>ReadAP 3
+Reading failed.
+J-Link>ReadDP 3
+Reading DP register 3 = 0x00000000 (0 read repetitions needed)
+J-Link>ReadDP 1
+Reading DP register 1 = 0xF0000040 (0 read repetitions needed)
+J-Link>exit
+
+Script processing completed.
+

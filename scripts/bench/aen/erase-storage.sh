@@ -147,7 +147,8 @@
 # its old program could write its data back too. If nothing was written, it runs
 # again. A port that gives no answer is only a warning. See "The other M55 core" in
 # bench-env.sh.
-# This hold was not tried after a real flash write yet (alp-sdk#3331).
+# Tried in one real flash write only, with flash-jlink.sh, not with this script
+# (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running. Linux on it can write to the window, and can
 # still restart the chip during the write. If the halt of the M55-HE works in the

@@ -36,7 +36,8 @@
 # While a write by another script is not proven good, this script stops after its own good
 # write and before its reset (exit 15). So it does not start the new program: do what it
 # says, then run it again.
-# This hold was not tried after a real flash write yet (alp-sdk#3331).
+# Tried in one real flash write only, with flash-jlink.sh, not with this script
+# (alp-sdk#3331).
 #
 # NOT covered: the A32 keeps running, and Linux on it can still restart the chip
 # during the write. If the halt of the M55-HE works in the first session and fails

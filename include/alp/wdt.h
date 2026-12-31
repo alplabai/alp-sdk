@@ -103,8 +103,8 @@ extern "C" {
  *      by the restart: the watchdog counts while J-Link writes the MRAM
  *      (measured).  The bench scripts (alp-sdk#3293) and `tan flash`
  *      (tan-cli#1754) switch off the watchdog of the core that they halt before
- *      they write.  The bench scripts also hold the other M55 core, which was
- *      not tried after a real flash write yet (alp-sdk#3331); `tan flash` does
+ *      they write.  The bench scripts also hold the other M55 core, which was tried
+ *      in one real flash write only (alp-sdk#3331); `tan flash` does
  *      not yet (tan-cli#1825).  Linux on the A32 can still restart the chip.
  *    - Writing 0 to the watchdog's control register (0x40100008) while the core
  *      is halted stops the watchdog.  It is then off until the next successful

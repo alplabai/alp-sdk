@@ -1688,9 +1688,9 @@ bench_wdt_check() {
 # write, because it is what a board without a program for that core may look like;
 # the script warns then. Everything else that is not proven stops it.
 #
-# HOLD, RELEASE and the reset are measured on an E1M-AEN803, but all this was
-# not tried after a real flash write yet (alp-sdk#3331); the list is at the top of
-# other_core.py.
+# HOLD, RELEASE and the reset are measured on an E1M-AEN803, but all this was tried
+# in one real flash write only, with flash-jlink.sh (alp-sdk#3331); the list is at the
+# top of other_core.py.
 #
 # How it ends, by AEN_OTHER_STATE, in the EXIT trap at the latest:
 #   held     nothing was written: RELEASE. Not if the core was halted before this

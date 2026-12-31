@@ -152,6 +152,35 @@ def test_another_rom_table_is_not_this_core(monkeypatch: pytest.MonkeyPatch) -> 
     assert (found.state, found.reason) == ("not-proven", "BASE is 0xE00FE003")
 
 
+def _recorded() -> str:
+    return (Path(__file__).parent / "fixtures" / "jlink" / "other-core-silent-v1016.txt").read_text(encoding="utf-8")
+
+
+def test_the_recorded_silence_of_a_core_without_a_program() -> None:
+    """The one real answer of this kind: `ReadAP` fails, but `ReadDP 3` gives 0x00000000."""
+    text = _recorded()
+    look = oc.judge_read(HP, text, 0)
+    assert (look.state, look.was_reset) == ("silent-once", None)
+    assert [oc.judge_look(HP, [(0, text)] * n).state for n in (1, 2, 3)] == ["again", "again", "no-answer"]
+    # It is silence, but never a held or a halted core.
+    assert oc.judge_held(HP, text, 0).state == "not-proven"
+
+
+@pytest.mark.parametrize("at", range(oc.LOOKS))
+@pytest.mark.parametrize("change", [
+    lambda text: _run(_port("off"), "read"),
+    lambda text: text.replace("Reading failed.", "Reading AP register 3 = 0x34770008 (0 read repetitions needed)", 1),
+    lambda text: text.replace("Read DP register 0 = 0x4C013477", "Read DP register 0 = 0x4C013478"),
+    lambda text: text.replace("Reading failed.\n", "", 1),
+    lambda text: text.replace("Script processing completed.", ""),
+], ids=["other silence", "one answer", "other chip", "lost line", "no end"])
+def test_one_look_that_differs_from_the_recorded_silence(change, at: int) -> None:
+    looks = [(0, _recorded())] * oc.LOOKS
+    looks[at] = (0, change(_recorded()))
+    assert looks[at] != looks[at - 1]
+    assert oc.judge_look(HP, looks).state in ("not-proven", "again")
+
+
 def test_looks_that_do_not_agree_prove_nothing() -> None:
     off, fail = (0, _run(_port("off"), "read")), (0, _run(_port("fail"), "read"))
     assert oc.judge_look(HP, [off, off, fail]).state == "not-proven"

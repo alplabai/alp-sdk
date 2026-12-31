@@ -60,37 +60,47 @@ from pathlib import Path
 #   The port of the M55-HE answers 3 s or more after the boot text, 15 of 15. Nobody
 #   looked earlier.
 #
+# Measured in two runs of flash-jlink.sh on the same board, also with V10.16:
+#
+#   One real write (16384 bytes, a boot list without a program for the M55-HP). The M55-HP
+#   was halted in the READ right before it. After the reset its port gave no answer: every
+#   `ReadAP` said "Reading failed." and `ReadDP 3` gave 0x00000000, the same in LOOKS looks
+#   and in one more, 42 s after the write session. That is the recorded answer in
+#   tests/scripts/fixtures/jlink. The read-back attached to the M55-HE then connected.
+#   One write that J-Link skipped, because the MRAM had the same bytes already. The first
+#   READ after the reset in that session was 0x03150000: bit 25 set, not halted.
+#
 # NOT measured. It is from the Arm documents or from similar sessions, and a board test
 # must confirm or change it:
 #
-#   All of this around a real flash write, and with J-Link V9.74.
+#   J-Link V9.74, the other flash scripts, and other modules.
+#   A real write with a boot list that has a program for the M55-HP: if bit 25 is set in
+#   the first READ after it. A core that answers needs this bit, else exit 15.
+#   A write that failed, and exit 15.
 SPEED_KHZ = 1000  #: the only speed that was tried; not $JLINK_SPEED.
 #   How long after HOLD a restart that was asked for before can still come. In the
 #   watchdog test of tan-cli#1754 it came up to 686 ms later.
 HOLD_WAIT_MS = 1000
-#   What a port answers when its core is off, and how many READs must agree on it.
-#   A port that identifies itself but whose memory reads all FAIL is `not-proven`
-#   here and stops the write. If a switched-off core answers like that, a board
-#   that runs only the M55-HE could not be written: then this rule must change.
+#   If every port without a program answers as the recorded one. A port that identifies
+#   itself but whose memory reads all FAIL is `not-proven` here and stops the write.
 LOOKS = 3
-#   That the core stays halted while J-Link writes with the other one. If not, `held`
-#   right before the write says too little.
+#   That the core stays halted while J-Link writes with the other one: nobody read its
+#   DHCSR between the write and the reset. If not, `held` right before the write says too
+#   little.
 #   The pin lines of the generic device without `exec InhibitConnectRetries = 1`
 #   (bench_write_core_pin_lines).
 #   If the write session should have `exec InhibitConnectRetries = 1` too: without it
 #   J-Link can reset the board at `connect`, and the other core runs again. Until then
 #   bench_wdt_check only finds it afterwards.
-#   If the read-back after the reset, attached to the core that writes, connects as
+#   If the read-back after the reset, attached to the core that writes, always connects as
 #   well as the generic device did.
-#   If bit 25 is also still set for the first look after a write session with its own
-#   reset. A core that answers needs this bit, else the script ends with exit 15.
 #   If the port of the M55-HE answers 3 s after the reset with an image for the M55-HP
 #   only.
 #   BASE on the M55-HE (0xE00FF003 is from the M55-HP).
 #   What a stopped J-Link does to a core that HOLD halted.
 #
-# The documents that say so use the words "not tried after a real flash write yet
-# (alp-sdk#3331)": `git grep -i "tried after a real flash write yet"` finds them all.
+# The documents that say so use the words "in one real flash write only":
+# `git grep "in one real flash write only"` finds them all.
 # --------------------------------------------------------------------
 
 IDR = 0x34770008
