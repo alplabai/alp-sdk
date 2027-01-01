@@ -62,7 +62,15 @@ static void before(void *f)
 	g_last_user    = NULL;
 }
 
-ZTEST_SUITE(alp_button_led_race, NULL, NULL, before, NULL, NULL);
+/* g_watch points at a test's local variable, and the wrapper above stays active
+ * for every later suite: drop the pointer even when the test failed half-way. */
+static void after(void *f)
+{
+	ARG_UNUSED(f);
+	g_watch = NULL;
+}
+
+ZTEST_SUITE(alp_button_led_race, NULL, NULL, before, after, NULL);
 
 static void init_bl(alp_button_led_t *bl)
 {
