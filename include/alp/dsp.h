@@ -25,7 +25,7 @@
  *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`, `arm_cmplx_mag_f32`,
  *     `arm_q31_to_float`).  Zephyr sets it with `CONFIG_CMSIS_DSP`.  A Linux
  *     build is opt-in: CMake options `ALP_HAS_CMSIS_DSP` and
- *     `ALP_CMSIS_DSP_DIR` (a CMSIS-DSP source tree).
+ *     `ALP_CMSIS_DSP_DIR` (a CMSIS-DSP source tree), shared library only.
  *   - **Portable C fallback** otherwise (naive convolution + radix-2
  *     Cooley-Tukey).  Documented as O(N*M) / O(N^2) — fine for unit
  *     tests and small (~< 256-point) chains; not suitable for the hot

@@ -165,8 +165,9 @@ which GCC computes on vectors by itself:
 The `stats_f32`, `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` code stays
 scalar in every form.
 
-The SDK can be built against CMSIS-DSP on Linux: `-DALP_HAS_CMSIS_DSP=ON
--DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>`, off by default.  On 64-bit Arm it
+The SDK can be built against CMSIS-DSP on Linux: `-DALP_SDK_BUILD_SHARED=ON
+-DALP_HAS_CMSIS_DSP=ON -DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>`, off by
+default.  On 64-bit Arm it
 uses the Neon paths for the transform and the magnitudes, not for the FIR and
 the biquad (`ALP_CMSIS_DSP_NEON`), and keeps the SDK's own statistics pass.
 

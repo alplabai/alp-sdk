@@ -6,6 +6,17 @@
 # (ALP_OS=yocto).  Nothing is downloaded or vendored, and the library is
 # used unchanged (ADR 0017).
 #
+# Licences of what goes into libalp_sdk.so, all three installed with it:
+#   CMSIS-DSP                                        Apache-2.0    LICENSE
+#   Ne10, Neon builds (Ne10/)                        BSD-3-Clause  Ne10/LICENSE
+#   Compute Library parts, Neon builds               MIT           ComputeLibrary/LICENSE.txt
+#     (ComputeLibrary/: NEMath.h, arm_cl_tables.c)
+#
+# Shared libalp_sdk only.  A static archive would export the ordinary arm_*
+# names; beside an application's own CMSIS-DSP built the other way round
+# for Neon, the linker takes one of the two without an error, and
+# arm_rfft_fast_f32 and its instance differ between them.
+#
 # The library's own CMake does the build.  HOST=ON is its switch for a
 # target without CMSIS-Core headers, which is what Linux user space is.
 #
@@ -16,6 +27,13 @@
 # that macro.
 
 function(alp_sdk_add_cmsis_dsp target)
+    if(NOT ALP_SDK_BUILD_SHARED)
+        message(FATAL_ERROR
+            "alp-sdk: ALP_HAS_CMSIS_DSP=ON with ALP_OS=yocto needs "
+            "-DALP_SDK_BUILD_SHARED=ON, because a static libalp_sdk.a would put "
+            "CMSIS-DSP's arm_* names beside an application's own copy, whose "
+            "Neon ABI can differ and corrupt memory without a link error.")
+    endif()
     set(_hint "Set -DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree> (the directory "
         "that holds Include/ and Source/, in a west workspace "
         "modules/lib/cmsis-dsp), or turn ALP_HAS_CMSIS_DSP off.")
@@ -70,8 +88,29 @@ function(alp_sdk_add_cmsis_dsp target)
     target_include_directories(${target} SYSTEM PRIVATE "${_root}/Source/../Include")
     # libalp_sdk.so keeps the kernels to itself: an application that brings
     # its own CMSIS-DSP must not get ours in its place, nor we its.
-    if(ALP_SDK_BUILD_SHARED AND UNIX AND NOT APPLE)
+    if(UNIX AND NOT APPLE)
         target_link_options(${target} PRIVATE "LINKER:--exclude-libs,libalp_cmsisdsp.a")
     endif()
+    # The licence texts travel with the library that contains the code.
+    set(_licences "LICENSE=LICENSE.CMSIS-DSP")
+    if(_neon)
+        list(APPEND _licences "Ne10/LICENSE=LICENSE.Ne10"
+            "ComputeLibrary/LICENSE.txt=LICENSE.ComputeLibrary")
+    endif()
+    include(GNUInstallDirs)
+    foreach(_entry IN LISTS _licences)
+        string(REPLACE "=" ";" _entry "${_entry}")
+        list(GET _entry 0 _file)
+        list(GET _entry 1 _name)
+        if(EXISTS "${_root}/${_file}")
+            install(FILES "${_root}/${_file}"
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/alp-sdk"
+                RENAME "${_name}")
+        else()
+            message(WARNING "alp-sdk: ${_root}/${_file} is missing: the install "
+                "will lack the licence text of code in libalp_sdk.so.")
+        endif()
+    endforeach()
+
     message(STATUS "alp-sdk: CMSIS-DSP from ${_root} (Neon: ${_neon})")
 endfunction()

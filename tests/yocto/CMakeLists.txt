@@ -1833,3 +1833,12 @@ target_compile_features(alp_test_dsp_results PRIVATE c_std_99)
 
 add_test(NAME alp_test_dsp_results
          COMMAND alp_test_dsp_results)
+
+# With CMSIS-DSP inside libalp_sdk.so, none of its arm_* symbols may be
+# exported (cmake/alp-sdk-cmsis-dsp.cmake).
+if(ALP_HAS_CMSIS_DSP AND UNIX AND NOT APPLE)
+    add_test(NAME alp_test_cmsis_dsp_not_exported
+             COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+                     -DLIB=$<TARGET_FILE:alp_sdk>
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check-no-arm-exports.cmake)
+endif()
