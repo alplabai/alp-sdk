@@ -35,8 +35,12 @@ SUITES = {
     "a55-sdk-": ("alp-sdk", SDK, [
         "fft1024_mag_f32", "fir64_f32", "biquad4_f32", "stats_f32", "scale_q15", "decim3_q15",
         "pid_1000steps", "ahrs_1000steps", "crc16_4k",
+        "fir64_call1", "fir64_call4", "fir64_call8", "fir64_call16",
+        "fir8_call1", "fir8_call4", "fir8_call8", "fir8_call16",
     ]),
 }
+# Printed in a table of their own: the FIR in short calls.
+CALLS = re.compile(r"^fir\d+_call\d+$")
 TITLES = {
     "novec-O2": "no vectors -O2",
     "compiler-O2": "compiler -O2",
@@ -130,8 +134,9 @@ def judge(capture_dir: Path) -> tuple[dict, list[str], list[str]]:
     return best, fails, notes
 
 
-def table(best: dict, prefix: str, pairs: list[tuple[str, str]]) -> str:
+def table(best: dict, prefix: str, pairs: list[tuple[str, str]], calls: bool = False) -> str:
     _suite, builds, workloads = SUITES[prefix]
+    workloads = [w for w in workloads if bool(CALLS.match(w)) == calls]
     head = ["workload (ns per run)", *(TITLES[b] for b in builds)]
     head += [f"{TITLES[a]} / {TITLES[b]}" for a, b in pairs]
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
@@ -156,6 +161,8 @@ def main(argv: list[str]) -> int:
     ]))
     print("\nTable 2: alp-sdk portable C (ratio above 1: the second build is faster)\n")
     print(table(best, "a55-sdk-", [("O2a55", "O3a55"), ("O2", "O2a55"), ("O3a55novec", "O3a55")]))
+    print("\nTable 3: alp-sdk FIR in short calls, 1024 samples per run\n")
+    print(table(best, "a55-sdk-", [("O2a55", "O3a55")], calls=True))
     for line in notes:
         print(f"NOTE {line}")
     for line in fails:

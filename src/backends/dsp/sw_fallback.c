@@ -82,7 +82,8 @@
  * persistent state buffer of (n_taps + block - 1) floats and carries the
  * delay line across calls; we process the input in blocks of this size so
  * the state buffer stays bounded (vs. sizing for the whole 1024-sample
- * chunk).  Small enough to bound RAM, large enough to amortise the call. */
+ * chunk).  Small enough to bound RAM, large enough to amortise the call.
+ * The portable-C FIR uses the same block size. */
 #define FIR_CMSIS_BLOCK 32u
 
 /* FIR state floats beyond n_taps - 1 (see ALP_DSP_CMSIS_MVEF). */
@@ -105,7 +106,8 @@ typedef struct {
 			/* Taps stored f32 regardless of caller-supplied format, and
 			 * time-reversed on the CMSIS path (see copy_fir_taps). */
 			float taps[ALP_DSP_MAX_FIR_TAPS];
-			/* Portable path: delay line state[k] = x[n-1-k].  CMSIS path:
+			/* Portable path: the input history, oldest first, then the
+			 * block being filtered (see fir_apply).  CMSIS path:
 			 * arm_fir_f32's state ring, n_taps + FIR_CMSIS_BLOCK - 1 floats
 			 * (plus one more block of scratch on Helium).  One buffer covers
 			 * both (the larger CMSIS requirement). */
@@ -295,28 +297,74 @@ static void fir_apply(dsp_stage_t *stage, const float *in, size_t in_n, float *o
 		off += blk;
 	}
 #else
-	const uint16_t M = stage->u.fir.n_taps;
-	/* stage->u.fir.state[j] = x[n-1-j], the last (M-1) ORIGINAL input
-	 * samples, updated in place -- it's already sized
-	 * FIR_STATE_LEN and zeroed at open, so no
-	 * local scratch copy is needed.  Every real call site runs this
-	 * in-place (out == in): reading in[n-k] for k >= 1 once out[n-k]
-	 * has already been written on an earlier iteration reads the
-	 * filter's OWN OUTPUT, not the caller's input -- issue #1629. */
-	const size_t hist_n = (M > 1u) ? (size_t)(M - 1u) : 0u;
-	for (size_t n = 0u; n < in_n; n++) {
-		const float x_n = in[n]; /* capture before out[n] can alias it */
-		float       acc = stage->u.fir.taps[0] * x_n;
-		for (uint16_t k = 1u; k < M; k++) {
-			acc += stage->u.fir.taps[k] * stage->u.fir.state[k - 1u];
+	/* state[] holds the input history in time order: first the last
+	 * n_taps - 1 samples of the earlier calls, then the block being
+	 * filtered.  So the history moves once per block of at most
+	 * FIR_CMSIS_BLOCK samples (not once per sample), and the block fits:
+	 * n_taps - 1 + FIR_CMSIS_BLOCK < FIR_STATE_LEN.
+	 *
+	 * The block is copied in before the first output is written, so
+	 * out == in works: every sample read below is the caller's input, never
+	 * the filter's own output (issue #1629).
+	 *
+	 * Eight outputs are computed side by side.  Their sums do not wait for
+	 * each other, so a pipelined FPU stays busy.  Each sum adds its
+	 * products in the order taps[0], taps[1], ... like a one-output loop.
+	 * Eight separate variables, not four: with four, GCC 14 at -O3 on a
+	 * Cortex-A55 vectorises along the taps instead and loses the fused
+	 * multiply-add. */
+	const size_t hist_n = (size_t)stage->u.fir.n_taps - 1u; /* n_taps >= 1 */
+	const float *taps   = stage->u.fir.taps;
+	float       *state  = stage->u.fir.state;
+	size_t       off    = 0u;
+	while (off < in_n) {
+		const size_t blk = ((in_n - off) < FIR_CMSIS_BLOCK) ? (in_n - off) : FIR_CMSIS_BLOCK;
+		memcpy(&state[hist_n], &in[off], blk * sizeof(float));
+
+		size_t n = 0u;
+		for (; n + 8u <= blk; n += 8u) {
+			const float *x    = &state[hist_n + n]; /* newest sample of out[off + n] */
+			float        acc0 = taps[0] * x[0];
+			float        acc1 = taps[0] * x[1];
+			float        acc2 = taps[0] * x[2];
+			float        acc3 = taps[0] * x[3];
+			float        acc4 = taps[0] * x[4];
+			float        acc5 = taps[0] * x[5];
+			float        acc6 = taps[0] * x[6];
+			float        acc7 = taps[0] * x[7];
+			for (size_t k = 1u; k <= hist_n; k++) {
+				const float  c   = taps[k];
+				const float *old = x - k;
+				acc0 += c * old[0];
+				acc1 += c * old[1];
+				acc2 += c * old[2];
+				acc3 += c * old[3];
+				acc4 += c * old[4];
+				acc5 += c * old[5];
+				acc6 += c * old[6];
+				acc7 += c * old[7];
+			}
+			out[off + n]      = acc0;
+			out[off + n + 1u] = acc1;
+			out[off + n + 2u] = acc2;
+			out[off + n + 3u] = acc3;
+			out[off + n + 4u] = acc4;
+			out[off + n + 5u] = acc5;
+			out[off + n + 6u] = acc6;
+			out[off + n + 7u] = acc7;
 		}
-		out[n] = acc;
-		for (size_t k = hist_n; k >= 2u; k--) {
-			stage->u.fir.state[k - 1u] = stage->u.fir.state[k - 2u];
+		for (; n < blk; n++) { /* the last 1 to 7 outputs of the block */
+			const float *x   = &state[hist_n + n];
+			float        acc = taps[0] * x[0];
+			for (size_t k = 1u; k <= hist_n; k++) {
+				acc += taps[k] * *(x - k);
+			}
+			out[off + n] = acc;
 		}
-		if (hist_n > 0u) {
-			stage->u.fir.state[0] = x_n;
-		}
+
+		/* The newest n_taps - 1 samples are the next block's history. */
+		memmove(state, &state[blk], hist_n * sizeof(float));
+		off += blk;
 	}
 #endif
 }

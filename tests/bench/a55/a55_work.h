@@ -18,6 +18,7 @@
 #define N_BLOCK 1024 /* FIR, biquad, dot, scale, stats; also the FFT length */
 #define N_BINS  (N_BLOCK / 2 + 1)
 #define N_TAPS  64 /* the largest FIR <alp/dsp.h> accepts */
+#define N_SHORT 8  /* a short FIR: the first N_SHORT of the same taps */
 #define N_SECT  4
 #define N_MAT   32
 #define N_DECIM 960 /* 20 ms of 48 kHz mono, decimated by 3 */

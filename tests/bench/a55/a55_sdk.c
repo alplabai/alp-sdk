@@ -84,16 +84,65 @@ static size_t res_bins(double *out)
 	return got;
 }
 
-static void setup_fir(void)
+static void open_fir(uint16_t n_taps)
 {
 	static float taps[N_TAPS];
 	a55_fir_taps(taps);
 	const alp_dsp_stage_t stage = {
 		.kind  = ALP_DSP_STAGE_FIR,
-		.u.fir = { .coeff_format = ALP_DSP_COEFF_FORMAT_F32, .n_taps = N_TAPS, .taps = taps },
+		.u.fir = { .coeff_format = ALP_DSP_COEFF_FORMAT_F32, .n_taps = n_taps, .taps = taps },
 	};
 	setup_f32();
 	open_chain(&stage);
+}
+
+static void setup_fir(void)
+{
+	open_fir(N_TAPS);
+}
+
+static void setup_fir_short(void)
+{
+	open_fir(N_SHORT);
+}
+
+/* The same N_BLOCK samples as run_filter(), `len` of them per call. */
+static void run_calls(size_t len)
+{
+	for (size_t off = 0; off < N_BLOCK; off += len) {
+		must(alp_dsp_chain_apply_samples_f32(chain, fx + off, len, fout + off, len, &got) ==
+		         ALP_OK &&
+		     got == len);
+	}
+}
+
+static void run_call1(void)
+{
+	run_calls(1);
+}
+
+static void run_call4(void)
+{
+	run_calls(4);
+}
+
+static void run_call8(void)
+{
+	run_calls(8);
+}
+
+static void run_call16(void)
+{
+	run_calls(16);
+}
+
+/* `got` is the last call's count here, so take the whole block. */
+static size_t res_calls(double *out)
+{
+	for (size_t i = 0; i < N_BLOCK; i++) {
+		out[i] = fout[i];
+	}
+	return N_BLOCK;
 }
 
 static void setup_biquad(void)
@@ -251,6 +300,15 @@ static const a55_work_t work[] = {
 	{ "pid_1000steps", 50, 1e-4, 1, setup_none, run_pid, res_pid },
 	{ "ahrs_1000steps", 20, 1e-4, 1, setup_none, run_ahrs, res_ahrs },
 	{ "crc16_4k", 200, 0, 0, setup_crc, run_crc, res_crc },
+	/* FIR in short calls.  build.sh and judge.py know these names. */
+	{ "fir64_call1", 10, 1e-4, 1, setup_fir, run_call1, res_calls },
+	{ "fir64_call4", 10, 1e-4, 1, setup_fir, run_call4, res_calls },
+	{ "fir64_call8", 10, 1e-4, 1, setup_fir, run_call8, res_calls },
+	{ "fir64_call16", 10, 1e-4, 1, setup_fir, run_call16, res_calls },
+	{ "fir8_call1", 20, 1e-4, 1, setup_fir_short, run_call1, res_calls },
+	{ "fir8_call4", 20, 1e-4, 1, setup_fir_short, run_call4, res_calls },
+	{ "fir8_call8", 20, 1e-4, 1, setup_fir_short, run_call8, res_calls },
+	{ "fir8_call16", 20, 1e-4, 1, setup_fir_short, run_call16, res_calls },
 };
 
 int main(int argc, char **argv)
