@@ -47,7 +47,8 @@ directory, and give that directory to the judge on the host:
 python3 tests/bench/a55/judge.py captures/
 ```
 
-It prints the two tables below and a third one for the FIR in short calls.  It
+It prints the two tables below, a third one for the FIR in short calls and a
+fourth for the SDK built with CMSIS-DSP.  It
 fails on a missing, renamed or incomplete capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
 share one compiler, kernel, core, cpufreq governor and core frequency.  Nothing else on the module should be using the CPU: stop
 demos and inference services first, and start them again afterwards.
@@ -96,6 +97,12 @@ from the exact result by up to 20 LSB on this data (plain C: 0).
 | `crc16_4k` | `alp_crc16_ccitt_false()` over 4 KiB |
 | `fir64_call1`, `_call4`, `_call8`, `_call16` | FIR, 64 taps, 1024 samples in calls of 1, 4, 8 or 16 (SDK only) |
 | `fir8_call1`, `_call4`, `_call8`, `_call16` | the same with 8 taps (SDK only) |
+
+The `a55-sdkdsp-*` programs are the SDK built with CMSIS-DSP, as
+`ALP_HAS_CMSIS_DSP=ON` builds it: `plain` with the library without Neon, `neon`
+with its Neon paths except the FIR and the biquad, both at `-O2` and `-O3 -mcpu=cortex-a55`.  Their lines
+have the names of the `a55-sdk-*` lines; `judge.py` prints them as a fourth
+table.  They are newer than the results below, which have no such table.
 
 The `a55-sdk-*` programs do not link CMSIS-DSP, so their `fft1024_mag_f32`,
 `fir64_f32`, `biquad4_f32`, `stats_f32` and `scale_q15` lines are the SDK's
@@ -158,12 +165,10 @@ which GCC computes on vectors by itself:
 The `stats_f32`, `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` code stays
 scalar in every form.
 
-Two things to know before turning Neon on for the SDK itself:
-
-- `src/backends/dsp/sw_fallback.c` does not compile with `ARM_MATH_NEON`: the
-  Neon `arm_rfft_fast_f32()` takes an extra temporary buffer.
-- Plain CMake's `ALP_HAS_CMSIS_DSP` only defines the macro.  It neither builds
-  nor links CMSIS-DSP.
+The SDK can be built against CMSIS-DSP on Linux: `-DALP_HAS_CMSIS_DSP=ON
+-DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>`, off by default.  On 64-bit Arm it
+uses the Neon paths for the transform and the magnitudes, not for the FIR and
+the biquad (`ALP_CMSIS_DSP_NEON`), and keeps the SDK's own statistics pass.
 
 ## Crypto against nocrypto tune
 

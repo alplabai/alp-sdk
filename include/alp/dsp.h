@@ -23,7 +23,9 @@
  * Backends:
  *   - **CMSIS-DSP** when `ALP_HAS_CMSIS_DSP=1` (preferred — `arm_fir_*`,
  *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`, `arm_cmplx_mag_f32`,
- *     `arm_q31_to_float`).
+ *     `arm_q31_to_float`).  Zephyr sets it with `CONFIG_CMSIS_DSP`.  A Linux
+ *     build is opt-in: CMake options `ALP_HAS_CMSIS_DSP` and
+ *     `ALP_CMSIS_DSP_DIR` (a CMSIS-DSP source tree).
  *   - **Portable C fallback** otherwise (naive convolution + radix-2
  *     Cooley-Tukey).  Documented as O(N*M) / O(N^2) — fine for unit
  *     tests and small (~< 256-point) chains; not suitable for the hot
@@ -436,7 +438,9 @@ typedef struct {
  * `arm_mean_f32` / `arm_rms_f32` / `arm_min_f32` / `arm_max_f32` /
  * `arm_absmax_f32` on Cortex-M (when the cmsis-dsp module is linked) and
  * a single portable-C pass otherwise, so application code never calls
- * `arm_*` directly and the same source builds on every target.
+ * `arm_*` directly and the same source builds on every target.  64-bit Arm
+ * Linux uses the single pass even with CMSIS-DSP linked: it is faster
+ * there than the five kernels.
  *
  * @param[in]  x    Sample buffer; must be non-NULL and hold @p n floats.
  * @param[in]  n    Sample count; must be > 0.

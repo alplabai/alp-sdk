@@ -35,7 +35,10 @@ def test_self_recipes_take_the_pin_and_the_branch_from_one_place():
     for p in _self_recipes():
         text = p.read_text(encoding="utf-8")
         assert "require recipes-core/alp-sdk/alp-sdk-version.inc" in text, p
-        assert not re.search(r"^SRCREV", text, re.M), f"{p}: SRCREV belongs in alp-sdk-version.inc"
+        # SRCREV_cmsisdsp pins a second, third-party source (PACKAGECONFIG
+        # cmsis-dsp); every other SRCREV in these recipes would move the SDK's.
+        assert not re.search(r"^SRCREV(?!_cmsisdsp\b)", text, re.M), (
+            f"{p}: SRCREV belongs in alp-sdk-version.inc")
         uri = re.search(r'^SRC_URI = "git://github.com/alplabai/alp-sdk\.git[^"]*"', text, re.M)
         assert uri and ";branch=main" in uri.group(0), p
 

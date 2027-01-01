@@ -30,11 +30,12 @@ sdk_src=(src/dsp_dispatch.c src/backends/dsp/sw_fallback.c src/dsp_decimator.c
 sdk_inc=(-I"$sdk/include" -I"$sdk/src" -I"$sdk/src/common" -I"$sdk/src/backends/audio")
 warn=(-std=gnu11 -Wall -Wextra -Werror)
 
+sdk_libs=()   # what the link needs after the SDK sources
 sdk_build() { # compiler, output, flags...
 	local cc=$1 bin=$2
 	shift 2
 	(cd "$sdk" && "$cc" "$@" -static "${sdk_inc[@]}" -I"$here" \
-		"$here/a55_sdk.c" "${sdk_src[@]}" -o "$bin" -lm -lpthread)
+		"$here/a55_sdk.c" "${sdk_src[@]}" "${sdk_libs[@]}" -o "$bin" -lm -lpthread)
 }
 
 # ---- references, computed on the build host --------------------------------
@@ -104,6 +105,38 @@ for name in O2 O2a55 O3 O3a55 O3a55novec; do
 	sdk_build "${CROSS}gcc" "$out/bin/a55-sdk-$name" ${sdk_flags[$name]} \
 		"${warn[@]}" -DA55_BUILD="\"$name\"" "$out/ref/sdk_refs.c"
 done
+
+# ---- the SDK with CMSIS-DSP, as ALP_HAS_CMSIS_DSP=ON builds it -------------
+# The libraries of row 12, without Neon ("plain") and with it ("neon").  As in
+# cmake/alp-sdk-cmsis-dsp.cmake, the Neon form takes the FIR and the biquad
+# built without ARM_MATH_NEON; linked before the library, they replace its own.
+for opt in O2 O3a55; do
+	case $opt in
+	O2) level="-O2" ;;
+	O3a55) level="-O3 -mcpu=cortex-a55" ;;
+	esac
+	for form in plain neon; do
+		def=(-DALP_HAS_CMSIS_DSP=1 -D__GNUC_PYTHON__ -isystem "$dsp/Include")
+		sdk_libs=()
+		lib=compiler
+		if [ "$form" = neon ]; then
+			lib=neon
+			def+=(-DARM_MATH_NEON -isystem "$dsp/ComputeLibrary/Include" -flax-vector-conversions)
+			for k in arm_fir_f32 arm_biquad_cascade_df1_f32; do
+				# shellcheck disable=SC2086 # $level is a list of options
+				"${CROSS}gcc" $level -c -D__GNUC_PYTHON__ -DARM_MATH_LOOPUNROLL -DDISABLEFLOAT16 \
+					-I"$dsp/Include" -I"$dsp/PrivateInclude" \
+					"$dsp/Source/FilteringFunctions/$k.c" -o "$out/ref/$k-$opt.o"
+				sdk_libs+=("$out/ref/$k-$opt.o")
+			done
+		fi
+		sdk_libs+=("$(find "$out/cmsis-$lib-$opt" -name libCMSISDSP.a)")
+		# shellcheck disable=SC2086
+		sdk_build "${CROSS}gcc" "$out/bin/a55-sdkdsp-$form-$opt" $level "${def[@]}" \
+			"${warn[@]}" -DA55_BUILD="\"$form-$opt\"" "$out/ref/sdk_refs.c"
+	done
+done
+sdk_libs=()
 
 # ---- who really uses vector arithmetic, read from the binaries -------------
 # Counts, per function, the instructions that work on a vector arrangement

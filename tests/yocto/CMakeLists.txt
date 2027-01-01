@@ -1819,3 +1819,17 @@ target_compile_features(alp_test_temperature_soc PRIVATE c_std_99)
 
 add_test(NAME alp_test_temperature_soc
          COMMAND alp_test_temperature_soc)
+
+# <alp/dsp.h> results against the textbook definitions.  The same program
+# checks the portable C build and the ALP_HAS_CMSIS_DSP=ON build (#3205).
+add_executable(alp_test_dsp_results
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp_results.c
+)
+target_link_libraries(alp_test_dsp_results PRIVATE alp::sdk m)
+target_include_directories(alp_test_dsp_results PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_features(alp_test_dsp_results PRIVATE c_std_99)
+
+add_test(NAME alp_test_dsp_results
+         COMMAND alp_test_dsp_results)

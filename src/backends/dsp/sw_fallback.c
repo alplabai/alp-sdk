@@ -14,7 +14,9 @@
  * wrapper.  CMSIS-DSP gating: ALP_HAS_CMSIS_DSP -> arm_fir_f32,
  * arm_biquad_cascade_df1_f32, arm_rfft_fast_f32 (length-specific init),
  * arm_cmplx_mag_f32 and arm_q31_to_float; otherwise portable-C
- * convolution, DF1 biquad loop, radix-2 FFT and sqrtf magnitudes.
+ * convolution, DF1 biquad loop, radix-2 FFT and sqrtf magnitudes.  With
+ * ARM_MATH_NEON (Cortex-A) arm_rfft_fast_f32 takes one more argument, a
+ * caller-owned temporary buffer.
  *
  * @par Cost: ROM varies with CMSIS-DSP linkage (8-30 KB).  RAM =
  *      sizeof(struct dsp_be) per backend slot = ~19 KB worst case
@@ -24,6 +26,8 @@
  *      rearranged-coefficient table to every stage slot (about +5.4 KB
  *      across the pool); the FIR's extra 32-float Helium scratch block
  *      fits inside that same stage union, so it adds nothing more.
+ *      Neon builds add the FFT's 2048-float temporary buffer (8 KB) to
+ *      every slot.
  * @par Performance: CMSIS-DSP soft-FP on M-class cores with FPU; on
  *      Cortex-M55 + Helium a future vendor backend will be ~5-10x
  *      faster.  On Cortex-M33 / native_sim this is the best portable
@@ -89,6 +93,10 @@
 /* FIR state floats beyond n_taps - 1 (see ALP_DSP_CMSIS_MVEF). */
 #if ALP_DSP_CMSIS_MVEF
 #define FIR_STATE_EXTRA (2u * FIR_CMSIS_BLOCK)
+#elif ALP_DSP_USE_CMSIS && defined(ARM_MATH_NEON)
+/* The Neon arm_fir_f32 loads 4 floats at a time and reads up to 4 past the
+ * n_taps + block - 1 it writes. */
+#define FIR_STATE_EXTRA (FIR_CMSIS_BLOCK + 4u)
 #else
 #define FIR_STATE_EXTRA FIR_CMSIS_BLOCK
 #endif
@@ -169,7 +177,11 @@ struct dsp_be {
 	/* CMSIS rfft output scratch -- kept here, NOT on the stack (a
 	 * 1024-float / 4 KB stack array would overflow a default thread). */
 	float fft_scratch[ALP_DSP_MAX_FFT_POINTS];
-	bool  in_use;
+#if ALP_DSP_USE_CMSIS && defined(ARM_MATH_NEON)
+	/* The Neon arm_rfft_fast_f32's temporary buffer: 2 * nfft floats. */
+	float fft_tmp[2u * ALP_DSP_MAX_FFT_POINTS];
+#endif
+	bool in_use;
 };
 
 /* Static backend-data pool, one slot per dispatcher handle. */
@@ -903,7 +915,11 @@ static alp_status_t fft_apply_core(struct dsp_be *be, float *out_bins, size_t ou
 		if (rfft_fast_init(&inst, n) != ARM_MATH_SUCCESS) {
 			return ALP_ERR_IO;
 		}
+#if defined(ARM_MATH_NEON)
+		arm_rfft_fast_f32(&inst, be->fft_re, be->fft_scratch, be->fft_tmp, 0u);
+#else
 		arm_rfft_fast_f32(&inst, be->fft_re, be->fft_scratch, 0u);
+#endif
 		if (fft->u.fft.output != ALP_DSP_FFT_OUTPUT_COMPLEX) {
 			/* Magnitudes straight from the packed layout: bins 1..N/2-1
 			 * are interleaved (re, im) pairs from slot 2 on, which is

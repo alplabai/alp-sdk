@@ -52,9 +52,14 @@
  * the cmsis-dsp module is linked (ALP_HAS_CMSIS_DSP=1, wired from
  * CONFIG_CMSIS_DSP in the Zephyr build / the option() in plain CMake);
  * otherwise a single portable-C pass.  Same gate the sw_fallback DSP
- * backend uses, so the whole DSP surface picks one implementation.
+ * backend uses.
+ *
+ * Except on 64-bit Arm Linux: there the five kernels read the data five
+ * times and take two to three times as long as the one pass below
+ * (measured on a Cortex-A55, tests/bench/a55/README.md).
  */
-#if defined(ALP_HAS_CMSIS_DSP) && (ALP_HAS_CMSIS_DSP == 1)
+#if defined(ALP_HAS_CMSIS_DSP) && (ALP_HAS_CMSIS_DSP == 1) && \
+    !(defined(__linux__) && defined(__aarch64__))
 #include <arm_math.h>
 #define ALP_DSP_STATS_USE_CMSIS 1
 #else
@@ -270,7 +275,8 @@ alp_status_t alp_dsp_stats_f32(const float *x, size_t n, alp_dsp_stats_t *out)
 	arm_max_f32(x, block, &out->max, &idx);
 	arm_absmax_f32(x, block, &out->abs_max, &out->abs_max_index);
 #else
-	/* Single portable-C pass (native_sim, or any target without CMSIS-DSP). */
+	/* Single portable-C pass (native_sim, 64-bit Arm Linux, or any target
+	 * without CMSIS-DSP). */
 	float    mean = 0.0f, sumsq = 0.0f, mn = x[0], mx = x[0], amax = 0.0f;
 	uint32_t amax_i = 0u;
 	for (size_t i = 0; i < n; i++) {

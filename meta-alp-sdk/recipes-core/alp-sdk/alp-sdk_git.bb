@@ -241,6 +241,16 @@ PACKAGECONFIG[rpc]      = ",,open-amp libmetal"
 # can never be auto-flipped ON regardless of which slice is building.)
 PACKAGECONFIG[drpai]    = "-DALP_SDK_USE_DRPAI_V2N=ON -DALP_SDK_DRPAI_REQUIRED=ON,-DALP_SDK_USE_DRPAI_V2N=OFF -DALP_SDK_DRPAI_REQUIRED=OFF,kernel-module-drpai mera2-drpai-tvm mmngr-user-module mmngrbuf-user-module,mera2-drpai-tvm alp-drpai-udev"
 
+# cmsis-dsp -> <alp/dsp.h> runs on CMSIS-DSP (Apache-2.0) instead of the
+#         SDK's portable C; Neon on 64-bit Arm.  OFF by default: add it with
+#         PACKAGECONFIG:append:pn-alp-sdk = " cmsis-dsp".  The sources are a
+#         second fetch, made only then, of the revision west.yml's Zephyr
+#         pins.  No BitBake run has covered this yet.
+SRCREV_cmsisdsp = "45d23287f5b41be49612281a5e7c802c6a415388"
+SRC_URI += "${@bb.utils.contains('PACKAGECONFIG', 'cmsis-dsp', 'git://github.com/zephyrproject-rtos/cmsis-dsp;protocol=https;nobranch=1;name=cmsisdsp;destsuffix=cmsis-dsp', '', d)}"
+LIC_FILES_CHKSUM += "${@bb.utils.contains('PACKAGECONFIG', 'cmsis-dsp', 'file://${WORKDIR}/cmsis-dsp/LICENSE;md5=e3fc50a88d0a364313df4b21ef20c29e', '', d)}"
+PACKAGECONFIG[cmsis-dsp] = "-DALP_HAS_CMSIS_DSP=ON -DALP_CMSIS_DSP_DIR=${WORKDIR}/cmsis-dsp,-DALP_HAS_CMSIS_DSP=OFF"
+
 # Warn when the image will carry the DRP-AI driver + runtime (ALP_ENABLE_DRPAI)
 # but this SDK build has no DRP-AI backend because RUHMI is not configured:
 # `.backend = ALP_INFERENCE_BACKEND_DRPAI` would then fail with NOSUPPORT.

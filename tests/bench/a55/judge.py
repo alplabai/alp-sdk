@@ -26,18 +26,22 @@ from pathlib import Path
 RUNS = 3
 DSP = ["novec-O2", "compiler-O2", "neon-O2", "novec-O3a55", "compiler-O3a55", "neon-O3a55"]
 SDK = ["O2", "O2a55", "O3", "O3a55", "O3a55novec"]
+SDKDSP = ["plain-O2", "neon-O2", "plain-O3a55", "neon-O3a55"]
+SDK_WORK = [
+    "fft1024_mag_f32", "fir64_f32", "biquad4_f32", "stats_f32", "scale_q15", "decim3_q15",
+    "pid_1000steps", "ahrs_1000steps", "crc16_4k",
+    "fir64_call1", "fir64_call4", "fir64_call8", "fir64_call16",
+    "fir8_call1", "fir8_call4", "fir8_call8", "fir8_call16",
+]
 # file name prefix -> (suite in BENCH-CFG, build names, workloads in order)
 SUITES = {
     "a55-dsp-": ("cmsis-dsp", DSP, [
         "fft1024_mag_f32", "fir64_f32", "biquad4_f32", "stats_f32", "dot_f32", "dot_q15",
         "scale_q15", "cmplx_mag_f32", "mat32_f32", "mat32_q31", "mat32_q15", "mat32_q7",
     ]),
-    "a55-sdk-": ("alp-sdk", SDK, [
-        "fft1024_mag_f32", "fir64_f32", "biquad4_f32", "stats_f32", "scale_q15", "decim3_q15",
-        "pid_1000steps", "ahrs_1000steps", "crc16_4k",
-        "fir64_call1", "fir64_call4", "fir64_call8", "fir64_call16",
-        "fir8_call1", "fir8_call4", "fir8_call8", "fir8_call16",
-    ]),
+    "a55-sdk-": ("alp-sdk", SDK, SDK_WORK),
+    # The SDK built with CMSIS-DSP (ALP_HAS_CMSIS_DSP=ON).
+    "a55-sdkdsp-": ("alp-sdk", SDKDSP, SDK_WORK),
 }
 # Printed in a table of their own: the FIR in short calls.
 CALLS = re.compile(r"^fir\d+_call\d+$")
@@ -53,6 +57,8 @@ TITLES = {
     "O3": "-O3",
     "O3a55": "-O3 a55",
     "O3a55novec": "-O3 a55, no vectors",
+    "plain-O2": "library without Neon -O2",
+    "plain-O3a55": "library without Neon -O3 a55",
 }
 BENCH = re.compile(r"^BENCH name=(\S+) .*?min_ns=([\d.]+) med_ns=([\d.]+) .*?ok=([01])$", re.M)
 CFG = re.compile(
@@ -163,6 +169,11 @@ def main(argv: list[str]) -> int:
     print(table(best, "a55-sdk-", [("O2a55", "O3a55"), ("O2", "O2a55"), ("O3a55novec", "O3a55")]))
     print("\nTable 3: alp-sdk FIR in short calls, 1024 samples per run\n")
     print(table(best, "a55-sdk-", [("O2a55", "O3a55")], calls=True))
+    print("\nTable 4: alp-sdk with CMSIS-DSP (ratio above 1: the second build is faster)\n")
+    pairs = [("plain-O2", "neon-O2"), ("plain-O3a55", "neon-O3a55")]
+    print(table(best, "a55-sdkdsp-", pairs))
+    print()
+    print(table(best, "a55-sdkdsp-", pairs, calls=True))
     for line in notes:
         print(f"NOTE {line}")
     for line in fails:

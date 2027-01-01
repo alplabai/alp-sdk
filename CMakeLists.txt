@@ -100,7 +100,14 @@ option(ALP_BUILD_TESTS    "Build Alp SDK tests"    OFF)
 option(ALP_BUILD_BENCH    "Build Alp SDK microbenchmarks (tests/bench/)"  OFF)
 option(ALP_BUILD_FUZZ     "Build Alp SDK libFuzzer harnesses (tests/fuzz/, clang-only)"  OFF)
 option(ALP_HAS_LVGL       "Compile <alp/gui.h> against LVGL"  OFF)
-option(ALP_HAS_CMSIS_DSP  "Allow Alp SDK internals (audio etc.) to call CMSIS-DSP.  Application code uses CMSIS-DSP directly; ALP no longer re-exports it." OFF)
+option(ALP_HAS_CMSIS_DSP
+    "Let the SDK's DSP code call CMSIS-DSP.  ALP_OS=yocto builds and links it from ALP_CMSIS_DSP_DIR; ALP_OS=baremetal only defines the macro and the caller links the library.  Application code uses CMSIS-DSP directly; the SDK does not re-export it."
+    OFF)
+set(ALP_CMSIS_DSP_DIR "" CACHE PATH
+    "CMSIS-DSP source tree (holds Include/ and Source/), needed by ALP_OS=yocto with ALP_HAS_CMSIS_DSP=ON")
+option(ALP_CMSIS_DSP_NEON
+    "64-bit Arm, ALP_OS=yocto with ALP_HAS_CMSIS_DSP=ON: build CMSIS-DSP with its Neon kernels (FIR and biquad stay without)"
+    ON)
 
 # Mirrors the Zephyr Kconfig CONFIG_ALP_STATUS_DESCRIPTIONS (zephyr/Kconfig,
 # default y) for plain-CMake (baremetal/yocto) consumers: alp_status_name()
@@ -503,6 +510,11 @@ if(NOT ALP_SDK_BUILD_SHARED AND NOT ALP_BUILD_CHIPS_ONLY AND NOT DEFINED ZEPHYR_
         AND ALP_OS STREQUAL "yocto"
         AND EXISTS ${CMAKE_CURRENT_BINARY_DIR}/pkgconfig/alp-sdk.pc)
     install(TARGETS alp_sdk ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    # A static archive does not contain what it links: ship CMSIS-DSP beside
+    # it (alp-sdk.pc names it).
+    if(TARGET CMSISDSP)
+        install(TARGETS CMSISDSP ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    endif()
     install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/alp
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         PATTERN "chips" EXCLUDE)

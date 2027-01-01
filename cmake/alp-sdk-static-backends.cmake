@@ -123,6 +123,9 @@ endfunction()
 # versioned libfoo.so.N.  Read as text: the property carries $<LINK_ONLY:...>.
 function(_alp_pc_libs deps out_var)
     set(_out "-lm")
+    if(deps MATCHES "CMSISDSP") # before -lm, which it needs
+        list(PREPEND _out "-lalp_cmsisdsp")
+    endif()
     if(deps MATCHES "Threads::Threads")
         list(APPEND _out "-lpthread")
     endif()
