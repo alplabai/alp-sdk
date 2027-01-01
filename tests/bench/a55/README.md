@@ -47,8 +47,8 @@ directory, and give that directory to the judge on the host:
 python3 tests/bench/a55/judge.py captures/
 ```
 
-It prints the two tables below and a third one for the FIR in short calls.  It fails on a missing, renamed or incomplete
-capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
+It prints the two tables below and a third one for the FIR in short calls.  It
+fails on a missing, renamed or incomplete capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
 share one compiler, kernel, core, cpufreq governor and core frequency.  Nothing else on the module should be using the CPU: stop
 demos and inference services first, and start them again afterwards.
 
@@ -267,7 +267,17 @@ page are of the loop before its change in #3205, which now moves its history
 once per block and computes eight outputs side by side.  In the new loop GCC
 14.2.0 computes on vectors already at `-O2`.
 
-TODO(#3205): board numbers for the new loop (64 taps, 1024 samples per call).
+Old and new loop were then measured in one run: the same module, kernel, core,
+clock and compiler as above, both with the same benchmark source, old and new in
+turn, three starts of each program (24 starts, all `RESULT PASS`, largest spread
+1.1 %).  64 taps, 1024 samples per call:
+
+| workload (ns per run) | -O2 old | -O2 new | old / new | -O2 a55 old | -O2 a55 new | old / new | -O3 old | -O3 new | old / new | -O3 a55 old | -O3 a55 new | old / new |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `fir64_f32` | 301754 | 76625 | 3.94 | 263358 | 76688 | 3.43 | 325392 | 73442 | 4.43 | 314262 | 73508 | 4.28 |
+
+At `-O3` a55 that is still 2.2 times the CMSIS-DSP time without Neon paths (32914 ns).
+The eight other SDK workloads of Table 2 moved by less than 1 %.
 
 ### Why the two FIR results
 
@@ -300,4 +310,22 @@ matters more than the tap loop.  The `fir64_call*` and `fir8_call*` lines filter
 the same 1024 samples per run in calls of 1, 4, 8 or 16.  They were added after
 the run above, so the tables above do not have them.
 
-TODO(#3205): board numbers for the short calls, old and new loop.
+Measured in the same run as the old and new loop above:
+
+| workload (ns per run) | -O2 old | -O2 new | old / new | -O2 a55 old | -O2 a55 new | old / new | -O3 old | -O3 new | old / new | -O3 a55 old | -O3 a55 new | old / new |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `fir64_call1` | 410521 | 393054 | 1.04 | 360762 | 380896 | 0.95 | 444662 | 400204 | 1.11 | 423950 | 388550 | 1.09 |
+| `fir64_call4` | 330288 | 249242 | 1.33 | 288392 | 246354 | 1.17 | 358625 | 250917 | 1.43 | 347217 | 248021 | 1.40 |
+| `fir64_call8` | 316579 | 95608 | 3.31 | 275867 | 94158 | 2.93 | 341825 | 94046 | 3.63 | 329338 | 92908 | 3.54 |
+| `fir64_call16` | 310558 | 85233 | 3.64 | 270496 | 84708 | 3.19 | 333208 | 82888 | 4.02 | 321362 | 82317 | 3.90 |
+| `fir8_call1` | 159054 | 172467 | 0.92 | 143823 | 160275 | 0.90 | 177340 | 179250 | 0.99 | 165158 | 167594 | 0.99 |
+| `fir8_call4` | 78927 | 69940 | 1.13 | 71923 | 66894 | 1.08 | 91725 | 71617 | 1.28 | 88831 | 68265 | 1.30 |
+| `fir8_call8` | 64988 | 31473 | 2.06 | 59354 | 30104 | 1.97 | 74852 | 29992 | 2.50 | 70892 | 28850 | 2.46 |
+| `fir8_call16` | 58040 | 23127 | 2.51 | 53090 | 22483 | 2.36 | 66315 | 20819 | 3.19 | 63002 | 20238 | 3.11 |
+
+- **Calls of 8 samples and more** gain most: 2.0 to 4.0 times as fast.
+- **Calls of 4 samples** never reach the loop with eight outputs and gain 1.08 to
+  1.43.
+- **Calls of one sample** can be slower: at `-O2` a55 by 16 ns per call with 8 taps
+  and by 20 ns with 64 taps, at `-O2` by 13 ns with 8 taps.  Filter in blocks where
+  the application allows it.
