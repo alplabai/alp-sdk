@@ -305,8 +305,14 @@ instruction set extensions:
 | Family         | Core(s)                  | DSP-ext | Helium (MVE) | Validated CMSIS-DSP groups (v0.1)               |
 |----------------|--------------------------|---------|--------------|-------------------------------------------------|
 | E1M-AEN        | Cortex-M55 + Ethos-U55   | yes     | yes          | Filtering, Transform, Matrix, Statistics, NN.   |
-| E1M-X V2N      | Cortex-A55 + DRP-AI3     | n/a (A) | n/a (NEON)   | All scalar paths; NEON used where available.    |
+| E1M-X V2N      | Cortex-A55 + DRP-AI3     | n/a (A) | n/a (NEON)   | Linux: opt-in (off by default), see below.      |
 | E1M-X V2N-M1   | Cortex-A55 + DRP-AI3 + M1| n/a (A) | n/a (NEON)   | Same as V2N (M1 is an external NPU).            |
+
+A Linux build of the SDK uses the library only with
+`-DALP_SDK_BUILD_SHARED=ON -DALP_HAS_CMSIS_DSP=ON
+-DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>` (plain CMake; the shared library
+only, and no recipe option yet).  On 64-bit Arm the FFT and the magnitudes then
+use Neon; the FIR, the biquad and the statistics do not.
 
 Helium-accelerated paths are only enabled when the toolchain confirms
 `__ARM_FEATURE_MVE`.

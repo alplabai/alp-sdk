@@ -47,7 +47,8 @@ directory, and give that directory to the judge on the host:
 python3 tests/bench/a55/judge.py captures/
 ```
 
-It prints the two tables below and a third one for the FIR in short calls.  It
+It prints the two tables below, a third one for the FIR in short calls and a
+fourth for the SDK built with CMSIS-DSP.  It
 fails on a missing, renamed or incomplete capture, on an `ok=0` or `RESULT FAIL` line, and when the captures do not all
 share one compiler, kernel, core, cpufreq governor and core frequency.  Nothing else on the module should be using the CPU: stop
 demos and inference services first, and start them again afterwards.
@@ -96,6 +97,12 @@ from the exact result by up to 20 LSB on this data (plain C: 0).
 | `crc16_4k` | `alp_crc16_ccitt_false()` over 4 KiB |
 | `fir64_call1`, `_call4`, `_call8`, `_call16` | FIR, 64 taps, 1024 samples in calls of 1, 4, 8 or 16 (SDK only) |
 | `fir8_call1`, `_call4`, `_call8`, `_call16` | the same with 8 taps (SDK only) |
+
+The `a55-sdkdsp-*` programs are the SDK built with CMSIS-DSP, as
+`ALP_HAS_CMSIS_DSP=ON` builds it: `plain` with the library without Neon, `neon`
+with its Neon paths except the FIR and the biquad, both at `-O2` and `-O3 -mcpu=cortex-a55`.  Their lines
+have the names of the `a55-sdk-*` lines; `judge.py` prints them as a fourth
+table.  Their results are at the end of this page.
 
 The `a55-sdk-*` programs do not link CMSIS-DSP, so their `fft1024_mag_f32`,
 `fir64_f32`, `biquad4_f32`, `stats_f32` and `scale_q15` lines are the SDK's
@@ -158,12 +165,11 @@ which GCC computes on vectors by itself:
 The `stats_f32`, `pid_1000steps`, `ahrs_1000steps` and `crc16_4k` code stays
 scalar in every form.
 
-Two things to know before turning Neon on for the SDK itself:
-
-- `src/backends/dsp/sw_fallback.c` does not compile with `ARM_MATH_NEON`: the
-  Neon `arm_rfft_fast_f32()` takes an extra temporary buffer.
-- Plain CMake's `ALP_HAS_CMSIS_DSP` only defines the macro.  It neither builds
-  nor links CMSIS-DSP.
+The SDK can be built against CMSIS-DSP on Linux: `-DALP_SDK_BUILD_SHARED=ON
+-DALP_HAS_CMSIS_DSP=ON -DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>`, off by
+default.  On 64-bit Arm it
+uses the Neon paths for the transform and the magnitudes, not for the FIR and
+the biquad (`ALP_CMSIS_DSP_NEON`), and keeps the SDK's own statistics pass.
 
 ## Crypto against nocrypto tune
 
@@ -259,7 +265,7 @@ the inline gain step of the audio backend, with no API call.  Both at `-O3` a55,
 
 At `-O2` a55 the SDK's `fir64_f32` takes 263358 ns, still about 8 times the
 CMSIS-DSP time.  `decim3_q15`,
-`pid_1000steps`, `ahrs_1000steps` and `crc16_4k` have no CMSIS-DSP line, and
+`pid_1000steps`, `ahrs_1000steps` and `crc16_4k` have no line in the CMSIS-DSP program, and
 the dot and matrix workloads have no SDK line.
 
 The `fir64_f32` numbers, vector forms and disassembly notes of the SDK on this
@@ -329,3 +335,55 @@ Measured in the same run as the old and new loop above:
 - **Calls of one sample** can be slower: at `-O2` a55 by 16 ns per call with 8 taps
   and by 20 ns with 64 taps, at `-O2` by 13 ns with 8 taps.  Filter in blocks where
   the application allows it.
+
+## The SDK built with CMSIS-DSP
+
+Measured in a later run of its own: the same module, kernel, core, clock,
+compiler and CMSIS-DSP commit as above, three starts of each program (18 starts,
+all `RESULT PASS`, largest spread 2.4 %), the module's demo stopped.  "off" is
+the SDK's portable C, "plain" the SDK with CMSIS-DSP built without Neon, "Neon"
+with CMSIS-DSP's Neon paths except the FIR and the biquad.  A ratio above 1: the
+build with CMSIS-DSP is faster.
+
+| workload (ns per run) | -O2 off | -O2 plain | -O2 Neon | off / Neon | -O3 a55 off | -O3 a55 plain | -O3 a55 Neon | off / Neon |
+|---|---|---|---|---|---|---|---|---|
+| `fft1024_mag_f32` | 115156 | 33990 | 14927 | 7.71 | 107142 | 26925 | 13604 | 7.88 |
+| `fir64_f32` | 76625 | 42479 | 42479 | 1.80 | 73508 | 38754 | 38754 | 1.90 |
+| `biquad4_f32` | 83087 | 50768 | 50768 | 1.64 | 79884 | 47265 | 47267 | 1.69 |
+| `stats_f32` | 6748 | 6751 | 6751 | 1.00 | 6748 | 6748 | 6749 | 1.00 |
+| `scale_q15` | 1540 | 5655 | 5657 | 0.27 | 1538 | 1319 | 1319 | 1.17 |
+| `decim3_q15` | 119940 | 58093 | 58107 | 2.06 | 43482 | 44936 | 44985 | 0.97 |
+| `pid_1000steps` | 53577 | 53579 | 53578 | 1.00 | 53578 | 53578 | 53579 | 1.00 |
+| `ahrs_1000steps` | 132388 | 132386 | 132385 | 1.00 | 132385 | 132385 | 132385 | 1.00 |
+| `crc16_4k` | 9154 | 9152 | 9152 | 1.00 | 9151 | 9152 | 9152 | 1.00 |
+
+- **With Neon**, at `-O2` and `-O3` a55: the 1024-point FFT magnitudes are 7.7 to
+  7.9 times as fast, the 64-tap FIR 1.8 to 1.9 times, the four biquad sections 1.6
+  to 1.7 times.  Without Neon the FFT still gains 3.4 to 4.0 times; the FIR and
+  the biquad are the same code in both.
+- **Statistics** take the same time in all three, as designed: on 64-bit Arm Linux
+  the SDK keeps its own pass.
+- **The decimator** is 2.06 times as fast at `-O2` and 3.5 %
+  slower at `-O3 -mcpu=cortex-a55`.  It uses the library in both.
+- **The gain step** (`scale_q15`) is 3.7 times as slow at `-O2` (5657 against 1540
+  ns), where GCC vectorises the SDK's own loop and not `arm_scale_q15`.  Only the
+  Zephyr audio backend uses it, so a Linux user sees no effect.
+
+The FIR in short calls, ns per 1024 samples:
+
+| workload (ns per run) | -O2 off | -O2 plain | -O2 Neon | off / Neon | -O3 a55 off | -O3 a55 plain | -O3 a55 Neon | off / Neon |
+|---|---|---|---|---|---|---|---|---|
+| `fir64_call1` | 393571 | 405738 | 406254 | 0.97 | 388725 | 481829 | 481892 | 0.81 |
+| `fir64_call4` | 249262 | 256554 | 256704 | 0.97 | 248050 | 309725 | 309721 | 0.80 |
+| `fir64_call8` | 95612 | 64533 | 64608 | 1.48 | 92925 | 59467 | 59467 | 1.56 |
+| `fir64_call16` | 85258 | 51725 | 51796 | 1.65 | 82308 | 47467 | 47462 | 1.73 |
+| `fir8_call1` | 173085 | 156619 | 158450 | 1.09 | 167594 | 165762 | 165765 | 1.01 |
+| `fir8_call4` | 69940 | 66742 | 66894 | 1.05 | 68352 | 71462 | 71600 | 0.95 |
+| `fir8_call8` | 31473 | 28275 | 28350 | 1.11 | 28850 | 25421 | 25421 | 1.13 |
+| `fir8_call16` | 23127 | 20233 | 20308 | 1.14 | 20238 | 17033 | 17035 | 1.19 |
+
+**Short calls of a long FIR are slower with CMSIS-DSP.**  With 64 taps at
+`-O3` a55, 1 sample per call takes 24 % longer (91 ns per call) and 4 samples per
+call 25 % longer (241 ns per call); at `-O2` both take about 3 % longer.  With 8
+taps and 4 samples per call at `-O3` a55 it is 4.8 % longer.  From 8 samples per
+call on, every FIR case is faster.  Use calls of 8 samples or more.
