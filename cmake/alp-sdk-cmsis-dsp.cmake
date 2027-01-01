@@ -107,8 +107,9 @@ function(alp_sdk_add_cmsis_dsp target)
                 DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/alp-sdk"
                 RENAME "${_name}")
         else()
-            message(WARNING "alp-sdk: ${_root}/${_file} is missing: the install "
-                "will lack the licence text of code in libalp_sdk.so.")
+            message(FATAL_ERROR "alp-sdk: ${_root}/${_file} is missing.  It is the "
+                "licence text of code that goes into libalp_sdk.so, and it is "
+                "installed with the library.  Use a complete CMSIS-DSP tree.")
         endif()
     endforeach()
 

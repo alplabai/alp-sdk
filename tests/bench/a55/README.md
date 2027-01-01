@@ -363,7 +363,7 @@ build with CMSIS-DSP is faster.
   the biquad are the same code in both.
 - **Statistics** take the same time in all three, as designed: on 64-bit Arm Linux
   the SDK keeps its own pass.
-- **The decimator** is 2.06 times as fast at `-O2`, the SDK's default, and 3.5 %
+- **The decimator** is 2.06 times as fast at `-O2` and 3.5 %
   slower at `-O3 -mcpu=cortex-a55`.  It uses the library in both.
 - **The gain step** (`scale_q15`) is 3.7 times as slow at `-O2` (5657 against 1540
   ns), where GCC vectorises the SDK's own loop and not `arm_scale_q15`.  Only the
@@ -379,7 +379,7 @@ The FIR in short calls, ns per 1024 samples:
 | `fir64_call16` | 85258 | 51725 | 51796 | 1.65 | 82308 | 47467 | 47462 | 1.73 |
 | `fir8_call1` | 173085 | 156619 | 158450 | 1.09 | 167594 | 165762 | 165765 | 1.01 |
 | `fir8_call4` | 69940 | 66742 | 66894 | 1.05 | 68352 | 71462 | 71600 | 0.95 |
-| `fir8_call8` | 31473 | 28275 | 28350 | 1.11 | 28850 | 25421 | 25421 | 1.14 |
+| `fir8_call8` | 31473 | 28275 | 28350 | 1.11 | 28850 | 25421 | 25421 | 1.13 |
 | `fir8_call16` | 23127 | 20233 | 20308 | 1.14 | 20238 | 17033 | 17035 | 1.19 |
 
 **Short calls of a long FIR are slower with CMSIS-DSP.**  With 64 taps at

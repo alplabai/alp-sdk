@@ -26,7 +26,7 @@
  *     `arm_q31_to_float`).  Zephyr sets it with `CONFIG_CMSIS_DSP`.  A Linux
  *     build is opt-in: CMake options `ALP_HAS_CMSIS_DSP` and
  *     `ALP_CMSIS_DSP_DIR` (a CMSIS-DSP source tree), shared library only.
- *     There, filter in calls of 8 samples or more: on a Cortex-A55 a 64-tap
+ *     On Linux, filter in calls of 8 samples or more: on a Cortex-A55 a 64-tap
  *     FIR in calls of 1 or 4 samples is slower than the portable C.
  *   - **Portable C fallback** otherwise (naive convolution + radix-2
  *     Cooley-Tukey).  Documented as O(N*M) / O(N^2) — fine for unit

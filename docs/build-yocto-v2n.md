@@ -64,8 +64,9 @@ generated `local.conf` sets the same variable with `?=` and wins.
 `<alp/dsp.h>` runs on the SDK's portable C by default.  To run it on CMSIS-DSP
 (Neon on the A55), configure a plain CMake build with `-DALP_OS=yocto
 -DALP_SDK_BUILD_SHARED=ON -DALP_HAS_CMSIS_DSP=ON
--DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree>`.  The `alp-sdk` recipe has no
-option for it yet.
+-DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree> -DCMAKE_BUILD_TYPE=RelWithDebInfo`.
+The last option is there for its `-O2`: plain CMake sets no optimisation level by
+itself.  The `alp-sdk` recipe has no option for CMSIS-DSP yet.
 
 Output (under `build/tmp/deploy/images/e1m-v2n101-a55/`):
 - `alp-image-edge-*.wic[.gz]` — full SD/eMMC image (bootloader excluded;
