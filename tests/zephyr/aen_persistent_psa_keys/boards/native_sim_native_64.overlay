@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Flash simulator with the geometry of the E1M-AEN MRAM: 16-byte writes, 1 KiB
+ * erase blocks, erased bytes read as 0x00.
+ */
+
+/delete-node/ &storage_partition;
+
+&flashcontroller0 {
+	erase-value = <0x00>;
+};
+
+&flash0 {
+	erase-block-size = <1024>;
+	write-block-size = <16>;
+
+	partitions {
+		storage_partition: partition@100000 {
+			compatible = "zephyr,mapped-partition";
+			label = "psa-key-test";
+			reg = <0x00100000 DT_SIZE_K(96)>;
+		};
+	};
+};
