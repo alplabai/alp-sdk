@@ -104,9 +104,10 @@ typedef enum {
 	    4 /**< DEEPX DX-M1 (canonical id; matches the .alpmodel `deepx_dxm1` backend string). */
 } alp_inference_backend_t;
 
-/** Model format.  Each backend supports a subset; AUTO picks based
- *  on whichever loader matches the magic bytes at the head of the
- *  model buffer. */
+/** Model format, set by the caller.  Each backend supports a subset.
+ *  On Yocto AUTO picks the backend from this field; the bytes of the
+ *  model are not inspected for it.  On Zephyr AUTO takes the
+ *  registered backend with the highest priority. */
 typedef enum {
 	ALP_INFERENCE_MODEL_TFLITE     = 0, /**< `.tflite` flatbuffer. */
 	ALP_INFERENCE_MODEL_VELA       = 1, /**< Vela-compiled `.tflite`. */
