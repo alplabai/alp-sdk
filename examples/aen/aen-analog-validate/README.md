@@ -139,7 +139,7 @@ makes `options` optional. The portable `<alp/adc.h>` E8 backend
 `.options = NULL`, so `alp_adc_read_uv()` NULL-faulted **before** the
 conversion ran -- the early / empty-console fault this example hit. That
 is fixed in-tree: `adc_start_read()` now takes the pointer through the
-NULL-safe `adc_alif_sequence_comparator()` (`adc_alif.c:757`, declared in
+NULL-safe `adc_alif_sequence_comparator()` (called in `adc_alif.c`, declared in
 `zephyr/drivers/adc/adc_alif_comparator.h`), which returns `NULL` when no
 options were supplied, and the comparator IRQ handlers guard on
 `data->comparator` too. The raw-API sibling `aen-adc-regcheck` and the E8

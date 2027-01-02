@@ -82,6 +82,38 @@ static void test_read_with_null_data_on_open_port_still_returns_inval(void)
 	pool_release(h);
 }
 
+/* The timed write has no Linux implementation yet (issue #3247).  It must say
+ * so without sending anything, after the same checks as the plain write. */
+static void test_write_timeout_is_not_supported_and_writes_nothing(void)
+{
+	uint8_t buf[1]  = { 0x55 };
+	size_t  written = 7;
+
+	ALP_ASSERT_EQ_INT(alp_uart_write_timeout(NULL, buf, 1, &written, 10u), ALP_ERR_NOT_READY);
+	ALP_ASSERT_EQ_INT(written, 0);
+	ALP_ASSERT_EQ_INT(alp_uart_write_timeout(closed_port(), buf, 1, NULL, 10u), ALP_ERR_NOT_READY);
+
+	int fds[2];
+	ALP_ASSERT_EQ_INT(pipe(fds), 0);
+	struct alp_uart *h = pool_acquire();
+	ALP_ASSERT_TRUE(h != NULL);
+	h->fd = fds[1];
+	alp_lifecycle_set(&h->lifecycle, ALP_HANDLE_LC_OPEN);
+
+	ALP_ASSERT_EQ_INT(alp_uart_write_timeout(h, NULL, 1, NULL, 10u), ALP_ERR_INVAL);
+	ALP_ASSERT_EQ_INT(alp_uart_write_timeout(h, buf, 0, NULL, 10u), ALP_OK);
+	written = 7;
+	ALP_ASSERT_EQ_INT(alp_uart_write_timeout(h, buf, 1, &written, 10u), ALP_ERR_NOSUPPORT);
+	ALP_ASSERT_EQ_INT(written, 0);
+	ALP_ASSERT_EQ_INT(h->active_ops, 0);
+
+	struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+	ALP_ASSERT_EQ_INT(poll(&pfd, 1, 0), 0);
+
+	pool_release(h);
+	(void)close(fds[0]);
+}
+
 /* Close must wait for an op that is already past its lifecycle check
  * instead of closing the fd under it (issue #2980).  The port fd is the
  * read end of a pipe: alp_uart_read() sits in poll() for its 60 s
@@ -154,6 +186,7 @@ int main(void)
 	test_write_with_null_data_on_open_port_still_returns_inval();
 	test_read_with_null_data_on_open_port_still_returns_inval();
 
+	test_write_timeout_is_not_supported_and_writes_nothing();
 	test_close_waits_for_in_flight_op();
 
 	ALP_TEST_SUMMARY();

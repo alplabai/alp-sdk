@@ -1269,10 +1269,13 @@ static int transceive(const struct device *dev,
 	uint32_t reg_data;
 	int ret;
 
-	/* Disabling the controller */
-	clear_bit_ssienr(dev);
-
 	spi_context_lock(&spi->ctx, asynchronous, cb, userdata, config);
+
+	/* Disabling the controller: the registers written below need SSIENR = 0.
+	 * Only with the lock held: this empties the FIFOs, and another thread's
+	 * transfer may still be using them.  On an E1M-AEN803, clearing SSIENR
+	 * first ended in a bus fault in that other thread (#3247). */
+	clear_bit_ssienr(dev);
 
 #ifdef CONFIG_PM_DEVICE
 	if (!pm_device_is_busy(dev)) {

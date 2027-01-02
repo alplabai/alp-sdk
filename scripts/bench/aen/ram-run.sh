@@ -46,6 +46,7 @@
 #     then. NOT covered: the other M55 and the A32 keep running, and so do their
 #     watchdogs. If the halt fails, J-Link V9.74 goes on through the load and `go`
 #     (V10.16 stops); the script reports that afterwards with exit 14.
+#     Exit 14 also if a note says that a flash script halted the other M55 (#3331).
 set -e
 
 # fd 3 -- a private copy of the ORIGINAL stderr, taken before anything else
@@ -341,7 +342,7 @@ cat > "$WORKDIR/preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
 jlink_run -nogui 1 -CommandFile "$WORKDIR/preflight.jlink" \
@@ -386,8 +387,11 @@ bench_jlink_assert_aen_dpidr "$WORKDIR/preflight.out" "RAM-run preflight" || exi
 WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 1
 WDT_GATE_LINES="$(bench_wdt_gate_lines "$WORKDIR")" || exit 1
 WDT_AFTER_LINES="$(bench_wdt_after_lines "$WORKDIR")" || exit 1
+# This load resets the board and starts a program: not while the other M55 may be
+# halted after a flash, and not on an MRAM that may be half written (alp-sdk#3331).
+bench_other_core_refuse_note ram-run any "Nothing was loaded." || exit $?
 {
-  echo connect
+  bench_read_connect_lines
   echo halt
   echo "$WDT_OFF_LINES"
   echo "$WDT_GATE_LINES"
@@ -525,8 +529,9 @@ fi
 # J-Link stopped between `loadbin` and `go`: at a watchdog line (#3293).
 if ! grep -qE '^J-Link>go[[:space:]]*$' "$WORKDIR/load.out"; then
 	echo "!! ram-run: the image was loaded but NOT started: J-Link stopped at a watchdog" >&2
-	echo "   line after the load. NEXT: power-cycle the board, then run this command" >&2
-	echo "   again. Full transcript: $WORKDIR/load.out" >&2
+	echo "   line after the load." >&2
+	echo "   NEXT: $AEN_WDT_NEXT_NOT_WRITTEN." >&2
+	echo "   Full transcript: $WORKDIR/load.out" >&2
 	exit "$AEN_WDT_EXIT"
 fi
 GO_WINDOW="$(_session1_window "J-Link>go" "$WORKDIR/load.out")"
@@ -566,7 +571,7 @@ sleep "$SLEEP_S"
 # matching 'ADDR = HH HH ...' line in file order, which is address order.
 MEM8_LINES="$(bench_mem8_chunks "$BUF" "$SIZE")" || exit $?
 {
-	echo connect
+	bench_read_connect_lines
 	printf '%s\n' "$MEM8_LINES"
 	echo exit
 } > "$WORKDIR/read.jlink"

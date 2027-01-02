@@ -4,7 +4,8 @@ The program in `tests/zephyr/aen_persistent_psa_keys` checks the recipe of
 [persistent-psa-keys.md](../persistent-psa-keys.md) on a real module (alp-sdk#3218): is a PSA key
 still there after a reset?
 
-**State: not run on a board yet.** On a PC with a simulated flash all three steps passed.
+**State: all three steps passed on an E1M-AEN803 on 2027-01-02** (see "Result" below). On a PC with a
+simulated flash they passed too.
 
 | Start | What the program does | Last line |
 |---|---|---|
@@ -138,3 +139,23 @@ This recovery was not tried on a board.
 
 Record in alp-sdk#3218: the SDK commit, the module, whether Linux was on, and the whole output of the
 three starts.
+
+## Result
+
+E1M-AEN803 on an E1M-EVK, 2027-01-02. The program ran from RAM (`tan flash --ram`), with a cold power
+cycle of 10 s after each step. Linux was halted during the steps.
+
+| Step | Last line | Bytes of the MRAM that differ from the copy before the step | After the power cycle |
+|---|---|---|---|
+| 1 | `RESULT step 1 of 3 PASS` | 213 | test range unchanged |
+| 2 | `RESULT step 2 of 3 PASS` | 5 | test range unchanged |
+| 3 | `RESULT step 3 of 3 PASS, partition erased` | 213 | whole MRAM as before step 1 |
+
+- Steps 2 and 3 found the key, verified the MAC of step 1 with it, and refused a wrong MAC (`-149`).
+- After the delete, the key was gone and could not be used (`-136`).
+- The store used 156 bytes with the key in it, and 178 bytes after the delete.
+- Outside of the test range the MRAM never changed. The copies before and after the whole test are
+  equal (5767168 bytes).
+
+Not tested on a board: the path after an interrupted run, the recovery steps above, a loss of power
+during a write, and a write while Linux runs.

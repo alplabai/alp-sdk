@@ -10,6 +10,9 @@
 # binaries on this bench). Runs under WSL2 on Windows (with USB serial
 # passed through). See docs/aen-bench-bringup.md.
 #
+# It halts no core. Do not restart the board while it writes (alp-sdk#3331, see
+# docs/debugging-aen.md).
+#
 # FLOW A, two-entry ATOC for the dual-core DEFERRED-TOC boot recipe
 # (CONFIG_ALP_SDK_MPROC_BOOT_ALIF_SE_DEFERRED_TOC). Generalizes
 # flash-run.sh's single M55-HE entry to a master + peer pair:

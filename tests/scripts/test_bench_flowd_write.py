@@ -422,7 +422,7 @@ def _write_full_script_copy(tmp_path: Path, stub: Path) -> Path:
     envf = dst / "bench-env.sh"
     override = (
         "\nbench_jlink_run() {\n"
-        f'  python3 "{stub}" "$@"\n'
+        f'  python3 "{Path(__file__).with_name("_aen_port_support.py")}" "{stub}" "$@"\n'
         "}\n"
     )
     envf.write_text(envf.read_text(encoding="utf-8") + override, encoding="utf-8")

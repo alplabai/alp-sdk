@@ -28,11 +28,21 @@
 # $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
 # halts it and switches its watchdog off before the write. Exit 14 if one of these
 # is not proven, or if the core was reset during the write.
-# NOT covered: the M55-HP, which this script does not halt, and the A32 keep
-# running, and a watchdog of theirs can still restart the chip during the write.
-# If the halt works in the first session and fails only in the second, J-Link V9.74
-# writes although the old program runs (V10.16 stops); the script reports that
-# afterwards with exit 14.
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
+# program could restart the chip, and stops before the write (exit 14) if that is not
+# proven. After a good write it runs again if the reset is proven to have come to it;
+# else, also if its port gives no answer, the script says so, reads nothing more and
+# ends with exit 15. After a failed or unknown write it stays
+# halted: run the same command again, without a reset. A port that gives no answer is
+# only a warning. See "The other M55 core" in bench-env.sh.
+# Tested in only one real write with a script, flash-jlink.sh, not this one
+# (alp-sdk#3331).
+#
+# NOT covered: the A32 keeps running, and Linux on it can still restart the chip
+# during the write. If the halt of the M55-HE works in the first session and fails
+# only in the second, J-Link V9.74 writes although the old program runs (V10.16
+# stops); the script reports that afterwards with exit 14.
 #
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. See README.md.
@@ -112,6 +122,7 @@ cat > "${TMPDIR:-/tmp}/hp-preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -135,10 +146,11 @@ cd "$SET"
 echo ">>> FLOW-D M55_HP flash $NAME  (SRAM0 beacon=$BEACON)" >&2
 ./app-gen-toc -f "build/config/$NAME.json" >"${TMPDIR:-/tmp}/hp-gentoc.log" 2>&1 || { echo "gen-toc FAILED"; tail "${TMPDIR:-/tmp}/hp-gentoc.log"; exit 1; }
 bench_atoc_extent_guard build/app-package-map.txt || exit 1
+bench_other_core_list "build/config/$NAME.json"
 PKG="$SET/build/AppTocPackage.bin"
 ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ADDR" ] && { echo "could not parse APP Package Start Address"; exit 1; }
-echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ADDR" >&2
+echo "    package: $PKG ($(bench_file_size "$PKG") B) -> MRAM $ADDR" >&2
 
 # SECTOR-PAD (alp-sdk#2233): the built-in loader rewrites the WHOLE 16 KiB
 # sector(s) $PKG touches and never reads their prior contents first -- see
@@ -198,6 +210,7 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
   # alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
   # -- the read-only DPIDR preflight above already opened one.
   echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+  bench_other_core_lines
   bench_wdt_halt_lines
   echo "--- write session, only if the session above proves the halt (#3293) ---"
   cat "$FLOWD_WRITE_JLINK"
@@ -220,6 +233,7 @@ bench_wdt_halt_check flash-jlink-hp "$FLOWD_SCRATCH" || exit $?
 write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" > "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
+  bench_other_core_nothing_written
   echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
   echo "   Refusing before any race check, proof, or boot." >&2
   exit 13
@@ -227,6 +241,7 @@ fi
 grep -iE "could not connect|fail|error|Verify|O\.K\.|Reset" "$FLOWD_WRITE_OUT" | head -20
 if grep -qi "Could not connect to the target device" "$FLOWD_WRITE_OUT"; then
   echo "!! $JLINK_DEVICE_FLASH profile FAILED to connect -- flow D not unlocked on this probe."
+  bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
   exit 2
 fi
 bench_wdt_check flash-jlink-hp "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
@@ -241,8 +256,7 @@ bench_wdt_check flash-jlink-hp "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $
 # persistence proof across a power cycle (see bench_flowd_proof's own header).
 proof_failed=0
 if ! bench_flowd_proof flash-jlink-hp "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-  echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded image for $PKG @ $ADDR."
-  echo "   Do not treat this board as flashed."
+  bench_flowd_proof_failed "the padded image for $PKG @ $ADDR"
   proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -265,8 +279,9 @@ if [ "$race_failed" -eq 1 ]; then
   exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-  exit 3
+  exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
+bench_other_core_good || exit $?
 
 # 3. SES has booted the HP core; read the SRAM0 beacon via the generic device
 #    (the HE/system AP reads global SRAM0 regardless of HP core state), then

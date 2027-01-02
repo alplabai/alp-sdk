@@ -128,6 +128,10 @@ def render(doc: dict, soc: dict, links: dict,
     pins: list[str] = []
     nodes: list[str] = []
     labels: set[str] = set()
+    # Channels of one controller share ONE node (a second `&canfd {}` override
+    # would replace the first one's pinctrl-0): label -> (index in `nodes`,
+    # [(comment, pin group, channel)]).
+    shared: dict[str, tuple[int, list[tuple[str, str, int]]]] = {}
     for inst, e in sorted(doc["assignable"].items()):
         ld = linux_dt.get(e.get("soc_instance"))
         if ld is None:
@@ -182,9 +186,28 @@ def render(doc: dict, soc: dict, links: dict,
                      + ",\n\t\t   ".join(f"<&pinctrl RZV2N_GPIO({g}) GPIO_ACTIVE_LOW>" for g in gp)
                      + ";\n\tnum-cs = <%d>;\n" % len(gp))
         if chan is not None:
-            node += f"\n\tchannel{chan} {{\n\t\tstatus = \"okay\";\n\t}};\n"
             labels.add(f"{label}/channel{chan}")
+            if label not in shared:
+                shared[label] = (len(nodes), [])
+                nodes.append("")
+            shared[label][1].append((f"{head}owned by a55. */\n", grp_label, chan))
+            continue
         nodes.append(node + "};")
+    for label, (at, insts) in shared.items():
+        # `&label { status = "disabled"; }` for the other core's channel would
+        # switch the whole controller off, Linux's channels included.
+        other = [i for i, e in sorted(doc["assignable"].items())
+                 if own[i] != "a55" and not e.get("hw_blocked")
+                 and linux_dt[e["soc_instance"]]["label"] == label]
+        if other:
+            raise GenError(f"assignable.{other[0]}: owned by {own[other[0]]}, but Linux enables other "
+                           f"channels of the same controller (&{label}); one core must own them all")
+        nodes[at] = ("".join(h for h, _, _ in insts)
+                     + f"&{label} {{\n\tpinctrl-0 = "
+                     + ", ".join(f"<&{grp}>" for _, grp, _ in insts)
+                     + ";\n\tpinctrl-names = \"default\";\n\tstatus = \"okay\";\n"
+                     + "".join(f"\n\tchannel{c} {{\n\t\tstatus = \"okay\";\n\t}};\n" for _, _, c in insts)
+                     + "};")
     out = (
         "/*\n"
         " * GENERATED (scripts/gen_linux_ownership_dt.py, or `--emit linux-ownership-dts`\n"

@@ -2934,6 +2934,30 @@
           "models": false,
           "peripherals": false
         },
+        "name": "v2n-display-bars",
+        "osSet": [
+          "yocto"
+        ],
+        "path": "examples/v2n/v2n-display-bars",
+        "som": "E1M-V2N101",
+        "summary": "Put a known frame on the screen through the portable `<alp/display.h>` surface: eight vertical bars, left to right **white, yellow, cyan, green, magenta, red, blue, black**. The program reads the size from the display, so it follows the connected output (for example 720x1280 or 1280x800)."
+      },
+      {
+        "board": "e1m-x-evk",
+        "coreCount": 1,
+        "cores": [
+          {
+            "app": "./src",
+            "id": "a55_cluster",
+            "os": "yocto"
+          }
+        ],
+        "declares": {
+          "chips": false,
+          "ipc": false,
+          "models": false,
+          "peripherals": false
+        },
         "name": "v2n-drpai-inference",
         "osSet": [
           "yocto"
@@ -4091,6 +4115,7 @@
         "alp_uart_rx_ringbuf_detach",
         "alp_uart_rx_ringbuf_pop",
         "alp_uart_write",
+        "alp_uart_write_timeout",
         "alp_uptime_ms",
         "alp_uptime_us"
       ],

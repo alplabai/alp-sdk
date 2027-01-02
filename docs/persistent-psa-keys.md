@@ -14,9 +14,10 @@ this: `security.psa.its_storage`, `ps_storage` and `attestation_root` stay refus
 > from `0x80560000`, without asking. A Linux image for the A32 cores can use the same
 > addresses, and then this write destroys Linux. See "Is the partition free?" below.
 
-**State.** The recipe builds for the M55-HE of E1M-AEN801 and E1M-AEN803. It ran on a PC with
-a simulated flash that has the write size, erase size and erased value of the MRAM. **It has
-not run on a board yet** ([board steps](bench/aen-persistent-psa-keys.md)).
+**State.** The recipe builds for the M55-HE of E1M-AEN801 and E1M-AEN803. **It passed on an
+E1M-AEN803 on 2027-01-02:** the key was found after a cold power cycle and was gone after the
+delete ([board steps and result](bench/aen-persistent-psa-keys.md)). It was not run on an
+E1M-AEN801.
 
 ## Why the keys are not secret
 

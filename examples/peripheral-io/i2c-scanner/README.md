@@ -6,8 +6,8 @@ Per-peripheral example for `<alp/peripheral.h>` I²C.  Walks every
 ## What this shows
 
 - Opening an I²C bus by portable bus ID (`ALP_E1M_I2C0`).
-- Bus scan via zero-length `alp_i2c_write`s — the canonical
-  scanner pattern.
+- Bus scan with 1-byte `alp_i2c_read`s. An empty transfer is not a
+  portable address probe.
 
 ## Build
 

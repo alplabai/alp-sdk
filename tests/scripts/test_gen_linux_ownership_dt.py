@@ -3,6 +3,7 @@
 metadata (resolved ownership, linux_enable, hw_blocked, SoC linux_dt PFC codes,
 CM33-owned clocks)."""
 import copy
+import re
 import shutil
 import subprocess
 import sys
@@ -35,18 +36,20 @@ def test_committed_fragment_is_in_sync():
     assert r.returncode == 0, r.stderr
 
 
-RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3"}  # #3096: carrier parts are 1.8 V I/O
+# #3096: carrier parts are 1.8 V I/O; #2332: CAN-FD, transceivers on the module.
+RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3", "canfd"}
 
 
 def test_default_fragment_enables_only_the_released_buses():
     """The shipped default turns on exactly the buses released by #3096 (SPI0,
-    I3C, SCI-B SPI1/SPI2) and nothing else -- plus the CM33 clock hold."""
+    I3C, SCI-B SPI1/SPI2) and #2332 (CAN-FD) and nothing else -- plus the CM33
+    clock hold."""
     text, labels = lo.render(DOC, SOC, LINKS)
     assert "GENERATED (scripts/gen_linux_ownership_dt.py" in text and "DO NOT EDIT" in text
-    assert text.count('status = "okay"') == len(RELEASED)
-    assert {l for l in labels if "/" not in l} == {"cpg"} | RELEASED  # + disabled canfd channels
+    assert text.count('status = "okay"') == len(RELEASED) + 2  # + channel2, channel3
+    assert {l for l in labels if "/" not in l} == {"cpg"} | RELEASED
     assert {i for i, e in DOC["assignable"].items() if e.get("linux_enable")} == {
-        "e1m_spi0", "e1m_i3c0", "e1m_spi1", "e1m_spi2"}
+        "e1m_spi0", "e1m_i3c0", "e1m_spi1", "e1m_spi2", "e1m_can0", "e1m_can1"}
     assert 'pinctrl-names = "master"' in text and "num-cs = <2>;" in text
     assert "RZV2N_GPIO(5, 7)" in text  # SPI1 CS0 = P57 as a GPIO
     assert "left at the vendor status" in text
@@ -233,32 +236,79 @@ def test_default_kernel_build_includes_the_ownership_fragment():
     assert all(f'"{c}"' in frag for c in SOC["linux_dt"]["SCI7"]["cpg_clocks"])
 
 
-def _with_can_pfc(soc):
-    soc = copy.deepcopy(soc)
-    soc["linux_dt"]["CANFD3"]["pinmux"] = {"CANFD3_CRX3": 9, "CANFD3_CTX3": 9}
-    soc["linux_dt"]["CANFD2"]["pinmux"] = {"CANFD2_CRX2": 9, "CANFD2_CTX2": 9}
-    return soc
+def _can_only(*insts):
+    """DOC with linux_enable on exactly these CAN instances."""
+    doc = copy.deepcopy(DOC)
+    for i in ("e1m_can0", "e1m_can1"):
+        doc["assignable"][i].pop("linux_enable", None)
+    return _enabled(doc, *insts)
+
+
+def test_both_can_channels_share_one_node_with_both_pin_groups():
+    """#2332: the channels are children of one &canfd node.  Two `&canfd`
+    overrides would leave only the last pinctrl-0, i.e. one bus without pads."""
+    text, _ = lo.render(DOC, SOC, LINKS)
+    assert text.count("pinctrl-0 = <&e1m_can") == 1
+    assert "pinctrl-0 = <&e1m_can0_pins>, <&e1m_can1_pins>;" in text
+    for port, pin in ((8, 4), (8, 5), (8, 6), (8, 7)):
+        assert f"RZV2N_PORT_PINMUX({port}, {pin}, 5)" in text
+    for c in (2, 3):
+        assert f'channel{c} {{\n\t\tstatus = "okay";' in text
+        assert f'channel{c} {{\n\t\tstatus = "disabled";' not in text
+    # E1M CAN0 = CANFD3 = can1 (#2352).
+    assert 'alp,e1m-can-netdev = "can1", "can0";' in text
+
+
+@pytest.mark.parametrize("m33_bus", ["e1m_can0", "e1m_can1"])
+def test_can_controller_split_between_cores_is_an_error(m33_bus):
+    """#2332: both buses are channels of one &canfd node, so disabling it for the
+    M33's bus would also disable Linux's bus."""
+    own = {**resolve_ownership(DOC), m33_bus: "m33"}
+    with pytest.raises(lo.GenError, match=rf"{m33_bus}: owned by m33.*&canfd.*one core must own"):
+        lo.render(DOC, SOC, LINKS, own)
+    # Both on the M33: no conflict, Linux leaves the controller alone.
+    text, _ = lo.render(DOC, SOC, LINKS, {**own, "e1m_can0": "m33", "e1m_can1": "m33"})
+    assert '&canfd {\n\tstatus = "disabled";' in text and "e1m_can0_pins" not in text
+
+
+def test_can_standby_is_not_a_hog_on_the_bridge_gpiochip():
+    """#2332: the bridge driver refuses line 20 below protocol 0.13 and defers it
+    while the bridge is silent.  A hog that cannot be requested fails the whole
+    gpiochip (Wi-Fi/BT enable, panel reset), so a separate node holds the line."""
+    som = (KERNEL / "linux-renesas" / "e1m-v2n-som.dtsi").read_text(encoding="utf-8")
+    node = som.split("reg_can_stby: regulator-can-stby {", 1)[1].split("};", 1)[0]
+    assert 'compatible = "regulator-fixed";' in node
+    assert "gpio = <&gd32_gpio 20 GPIO_ACTIVE_LOW>;" in node
+    assert "regulator-always-on;" in node and "enable-active-high" not in node
+    bridge = som.split("gd32_gpio: gpio@70 {", 1)[1].split("rv3028: rtc@52", 1)[0]
+    assert "gpio-hog" not in bridge
+    # line 20 of gpio-line-names is can-stby
+    names = re.findall(r'"([^"]*)"', re.sub(
+        r"/\*.*?\*/", "", bridge.split("gpio-line-names =", 1)[1], flags=re.S).split(";", 1)[0])
+    assert names[20] == "can-stby"
 
 
 def test_can_netdev_map_is_rank_among_enabled_channels():
     """#2352: rank over the `linux_enable` channels only (the only ones set okay)."""
-    both = _enabled(DOC, "e1m_can0", "e1m_can1")
-    soc = _with_can_pfc(SOC)
+    both = _can_only("e1m_can0", "e1m_can1")
+    soc = SOC
     own = resolve_ownership(both)
     # Both enabled: E1M CAN0 = CANFD3 -> can1, E1M CAN1 = CANFD2 -> can0.
     assert lo.can_netdev_map(both, soc, own) == ["can1", "can0"]
     assert 'alp,e1m-can-netdev = "can1", "can0";' in lo.render(both, soc, LINKS)[0]
     # Only CANFD3 enabled: it is the first (only) enabled channel -> can0; CAN1 has none.
-    one = _enabled(DOC, "e1m_can0")
+    one = _can_only("e1m_can0")
     assert lo.can_netdev_map(one, soc, resolve_ownership(one)) == ["can0", ""]
     # Only CANFD2 enabled: CAN0 has none.
-    two = _enabled(DOC, "e1m_can1")
+    two = _can_only("e1m_can1")
     assert lo.can_netdev_map(two, soc, resolve_ownership(two)) == ["", "can0"]
     # linux_enable on a channel whose PFC codes are missing (GAP) leaves it disabled: not ranked.
-    assert lo.can_netdev_map(one, SOC, resolve_ownership(one)) == ["", ""]
-    # Shipped default enables nothing: map present, every entry empty (fail closed).
-    own = resolve_ownership(DOC)
-    assert lo.can_netdev_map(DOC, soc, own) == ["", ""]
+    gap = copy.deepcopy(SOC)
+    del gap["linux_dt"]["CANFD3"]["pinmux"]
+    assert lo.can_netdev_map(one, gap, resolve_ownership(one)) == ["", ""]
+    # Nothing enabled: map present, every entry empty (fail closed).
+    none = _can_only()
+    assert lo.can_netdev_map(none, soc, resolve_ownership(none)) == ["", ""]
     # An M33-owned CAN0 is never a Linux netdev.
     assert lo.can_netdev_map(both, soc, {**own, "e1m_can0": "m33"}) == ["", "can0"]
     # No CAN instances -> no property.
@@ -272,11 +322,10 @@ def test_can_netdev_map_is_rank_among_enabled_channels():
 def test_can_unused_channels_are_forced_disabled_so_rank_is_enabled_order():
     """#2352: every channel Linux does not enable is disabled explicitly, so the
     kernel's probe order equals the rank the map was computed from."""
-    text, labels = lo.render(DOC, SOC, LINKS)  # default: nothing enabled
+    text, labels = lo.render(_can_only(), SOC, LINKS)  # no CAN bus enabled
     for c in range(6):
         assert f'channel{c} {{\n\t\tstatus = "disabled";' in text and f"canfd/channel{c}" in labels
-    one = _enabled(DOC, "e1m_can0")
-    text, labels = lo.render(one, _with_can_pfc(SOC), LINKS)
+    text, labels = lo.render(_can_only("e1m_can0"), SOC, LINKS)
     for c in (0, 1, 2, 4, 5):
         assert f'channel{c} {{\n\t\tstatus = "disabled";' in text
     assert 'channel3 {\n\t\tstatus = "okay";' in text and 'channel3 {\n\t\tstatus = "disabled"' not in text

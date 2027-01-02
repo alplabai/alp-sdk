@@ -29,6 +29,16 @@ alp_status_t alp_uart_write(alp_uart_t *p, const uint8_t *d, size_t l)
 	(void)l;
 	return ALP_ERR_NOSUPPORT;
 }
+alp_status_t
+alp_uart_write_timeout(alp_uart_t *p, const uint8_t *d, size_t l, size_t *written, uint32_t t)
+{
+	(void)p;
+	(void)d;
+	(void)l;
+	(void)t;
+	if (written != NULL) *written = 0;
+	return ALP_ERR_NOSUPPORT;
+}
 alp_status_t alp_uart_read(alp_uart_t *p, uint8_t *d, size_t l, uint32_t t)
 {
 	(void)p;

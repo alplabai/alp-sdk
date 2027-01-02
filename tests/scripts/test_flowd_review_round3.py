@@ -188,10 +188,13 @@ bench_jlink_run() {
     BENCH_JLINK_RUN_DRY_RUN=1 _real_bench_jlink_run "$@" >/dev/null
   _r=$?
   if [ "$_r" -ne 0 ]; then echo "REAL bench_jlink_run REFUSED rc=$_r" >>"$TRAP_LOG"; return "$_r"; fi
-  python3 "$TRAP_STUB" "$@"
+  python3 "$PORT_STUB" "$TRAP_STUB" "$@"
 }
 bench_tool_prefix() { echo /nonexistent/x; }
 bench_require_setools() { return 0; }
+# The waits for a board; a stand-in needs none. A loop with a time limit still ends.
+# 300 is the time limit of flash-all-flowd.sh, not a wait.
+sleep() { [ "$1" != 300 ] || command sleep 300; SECONDS=$((SECONDS + 1)); }
 ''')
 
 FJ = "flash-jlink.sh"
@@ -200,11 +203,19 @@ MX = "flash-jlink-mramxip.sh"
 DUAL = "flash-update-log-dual.sh"
 FW = "flash-update-log-firewall-probe.sh"
 ES = "erase-storage.sh"
+#: The two writers outside BENCH. They source bench-env.sh through $ALP_SDK_BENCH.
+_RUNNER = REPO / "examples" / "aen" / "aen-trace-runner"
+NPU, REL = "flash-probe.sh", "flash-release.sh"
+EXAMPLES = {NPU: _RUNNER / "probe" / "npu" / NPU, REL: _RUNNER / "a32" / "release" / REL}
 
 
 def _setup(tmp_path: Path) -> dict:
     d = tmp_path / "aen"
     shutil.copytree(BENCH, d)
+    for source in EXAMPLES.values():
+        shutil.copy(source, d)
+    (tmp_path / "sdk" / "scripts" / "bench").mkdir(parents=True)
+    (tmp_path / "sdk" / "scripts" / "bench" / "aen").symlink_to(d)
     stub = tmp_path / "stub.py"
     stub.write_text(_STUB, encoding="utf-8")
     stub.chmod(0o755)
@@ -241,9 +252,10 @@ def _setup(tmp_path: Path) -> dict:
         env.pop(v, None)
     env.update(
         TRAP_MRAM=str(mram), TRAP_LOG=str(tmp_path / "sessions.log"), TRAP_STUB=str(stub), TRAP_EXE=str(stub),
+        PORT_STUB=str(Path(__file__).with_name("_aen_port_support.py")),
         TRAP_SYSFS=str(tmp_path / "sys"), TRAP_DEV=str(tmp_path / "dev"), TMPDIR=str(tmp_path),
         SETOOLS_DIR=str(st), ALP_SDK_DIR=str(REPO), BENCH_ROOT=str(tmp_path),
-        ALP_CONFIRM_DESTRUCTIVE_FLASH="yes",
+        ALP_CONFIRM_DESTRUCTIVE_FLASH="yes", ALP_SDK_BENCH=str(tmp_path / "sdk"),
     )
     return {"dir": d, "mram": mram, "st": st, "env": env, "tmp_path": tmp_path}
 
@@ -272,6 +284,29 @@ def _fake_build_dir(tmp_path: Path, name: str, *, slot0: bool = False, firewall_
             "alp_ulog_partition: partition@570000 {\n\treg = < 0x570000 0x4000 >;\n};\n", encoding="utf-8"
         )
     return d
+
+
+def _npu_write(tmp_path: Path) -> list[str]:
+    """The arguments behind `flash-probe.sh write`."""
+    build = tmp_path / "npu" / "build"
+    build.mkdir(parents=True)
+    (build / "AppTocPackage.bin").write_bytes(b"\xAB" * 1280)
+    (build / "app-package-map.txt").write_text(
+        "tr_npu_probe_hp.bin\nAPP Package Start Address: 0x8057FB00\n", encoding="utf-8")
+    payload = tmp_path / "payload.bin"
+    payload.write_bytes(b"\x11" * 64)
+    return [str(tmp_path / "npu"), str(payload), "--atoc-unqueryable"]
+
+
+def _release_write(tmp_path: Path) -> list[str]:
+    """The arguments behind `flash-release.sh write`."""
+    flowd = tmp_path / "release" / "build" / "flowd"
+    flowd.mkdir(parents=True)
+    (flowd / "recipe.txt").write_text("movenet_model\n", encoding="utf-8")
+    (flowd / "atoc-0x8057C000.bin").write_bytes(b"\xAB" * SECTOR)
+    before = tmp_path / "before.bin"
+    before.write_bytes(bytes(0x580000))
+    return [str(tmp_path / "release"), str(before), "--atoc-unqueryable"]
 
 
 def _run(ctx: dict, script: str, args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

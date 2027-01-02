@@ -107,8 +107,8 @@ extern "C" {
 /* CAN buses (ALP_E1M_CAN<N> -> board-side bus role) */
 /* ------------------------------------------------------------------ */
 
-#define XEVK_CAN_BUS0 ALP_E1M_X_CAN0  /**< CAN0 via TCAN1044 transceiver (U51). */
-#define XEVK_CAN_BUS1 ALP_E1M_X_CAN1  /**< CAN1 via TCAN1044 transceiver (U52). */
+#define XEVK_CAN_BUS0 ALP_E1M_X_CAN0  /**< CAN0.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U15, SoC CANFD channel 3). */
+#define XEVK_CAN_BUS1 ALP_E1M_X_CAN1  /**< CAN1.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U16, SoC CANFD channel 2). */
 
 /* ------------------------------------------------------------------ */
 /* Quadrature encoder channels (ALP_E1M_ENC<N> -> board-side encoder) */
