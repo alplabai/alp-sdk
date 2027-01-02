@@ -27,9 +27,9 @@
 # fixes (hal_alif/0018 JPEG library choice, zephyr/0007 video pool section).  The
 # mcuboot/sim-only regression-test patches (mcuboot/0003, 0005), the ipm poll
 # patch (zephyr/0002), the se-service patches (hal_alif/0002, 0015), the ISP
-# wrapper include-path patch (hal_alif/0017), the Kconfig-serialize patch
-# (zephyr/0003) and the llvm S19 patch (zephyr/0008) fail at build/link time
-# when absent, so they need no guard.
+# wrapper include-path patch (hal_alif/0017), the generic ISP parameter set
+# (hal_alif/0021), the Kconfig-serialize patch (zephyr/0003) and the llvm S19
+# patch (zephyr/0008) fail at build/link time when absent, so they need no guard.
 #
 # Scope: an entry only fires when the Kconfig symbol(s) that make the build
 # depend on the patch are enabled, so a build that never touches the camera is
@@ -123,9 +123,9 @@ _alp_pg_check(zephyr/0009 zephyr "${ZEPHYR_BASE}"
   drivers/video/imx219.c VIDEO_PIX_FMT_SRGGB10P
   CONFIG_VIDEO_IMX219)
 
-# ISP IMX335 AE envelope (hal_alif patch 0014 adds this header).
+# ISP IMX335 parameter set (hal_alif patch 0014 adds this file).
 _alp_pg_check(hal_alif/0014 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/imx335_ae_envelope.h IMX335_AE_
+  drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c IMX335_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX335)
 
 # ISP (hal_alif) -- all of these are silent: the library still builds, the image
@@ -140,30 +140,24 @@ _alp_pg_check(hal_alif/0004 alif "${ZEPHYR_ALIF_MODULE_DIR}"
 _alp_pg_check(hal_alif/0005 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c gain_write_err_logged
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0006 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/sensor_attributes.h CONFIG_VIDEO_ISP_VSI_AE_TARGET
-  CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
 _alp_pg_check(hal_alif/0007 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_calib_loaded
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0008 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/isp_param_conf.h "{-881824, -471580, -1441613}"
+_alp_pg_check(hal_alif/0006 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/ov5647_isp_param_conf.c "{-881824, -471580, -1441613}"
   CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
-_alp_pg_check(hal_alif/0016 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/isp_param_conf.h "static ISP_CALIB_DATA_S isp_calib_param"
-  CONFIG_VIDEO_ISP_VSI)
 _alp_pg_check(hal_alif/0010 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_clamp_ctrl_val
   CONFIG_VIDEO_ISP_VSI)
-_alp_pg_check(hal_alif/0011 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/ov5647_ae_envelope.h OV5647_AE_
-  CONFIG_VIDEO_ISP_VSI_CALIB_OV5647)
 _alp_pg_check(hal_alif/0012 alif "${ZEPHYR_ALIF_MODULE_DIR}"
   drivers/isp/isp_wrapper/src/isp_api_wrapper.c "case VIDEO_PIX_FMT_SRGGB10P:"
   CONFIG_VIDEO_ISP_VSI)
 _alp_pg_check(hal_alif/0013 alif "${ZEPHYR_ALIF_MODULE_DIR}"
-  drivers/isp/isp_wrapper/inc/imx296_ae_envelope.h IMX296_AE_
+  drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c IMX296_AE_
   CONFIG_VIDEO_ISP_VSI_CALIB_IMX296)
+_alp_pg_check(hal_alif/0020 alif "${ZEPHYR_ALIF_MODULE_DIR}"
+  drivers/isp/isp_wrapper/src/isp_api_wrapper.c isp_sns_gain_ctrl_from_lib
+  CONFIG_VIDEO_ISP_VSI)
 # Under GCC an unsupported pixel format reaches the ISP library as 255; under
 # Clang the wrapper does not compile (alp-sdk#3200).
 _alp_pg_check(hal_alif/0019 alif "${ZEPHYR_ALIF_MODULE_DIR}"

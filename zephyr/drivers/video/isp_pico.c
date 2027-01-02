@@ -885,7 +885,7 @@ int isp_set_fmt(const struct device *dev,
  * analogue-gain register isn't standardized to any particular "1x" value or
  * scale -- linear or logarithmic -- by Zephyr's video API) is the one piece
  * of this file that stays sensor-specific by construction, same status as
- * hal_alif patch 0005/0013's matching write-back scaling (isp_api_wrapper.c).
+ * hal_alif patch 0005/0020's matching write-back scaling (isp_api_wrapper.c).
  *
  * #2287 Stage B unit 3: this used to be a single hardcoded
  * ISP_AE_GAIN_REG_PER_1X = 16 constant (OV5647_AGC_GAIN reg 0x10 = 1.0x,
@@ -917,7 +917,7 @@ int isp_set_fmt(const struct device *dev,
 
 /*
  * Kconfig-dispatched wrappers around isp_sns_gain_conv.h's pure conversion
- * functions -- non-static: hal_alif patch 0013's isp_api_wrapper.c
+ * functions -- non-static: hal_alif patch 0020's isp_api_wrapper.c
  * (a DIFFERENT translation unit, in the hal_alif module) extern-declares
  * and calls these directly instead of re-deriving the OV5647-linear-only
  * scaling patch 0005 used to hardcode there.
@@ -1362,7 +1362,7 @@ static int isp_apply_ae(const struct device *dev, bool enable)
 	 * against a DIFFERENT, mismatched ceiling (isp_calib_param.ae,
 	 * isp_param_conf.h, loaded by SetCalib() before this function ever
 	 * ran). Those two runs' values decode exactly against the
-	 * calibration's AE block; with hal_alif patch 0011 (OV5647 calib
+	 * calibration's AE block; with hal_alif patch 0006 (OV5647 calib
 	 * envelope) applied, bench run 213 held within the sensor's real
 	 * envelope (int_time_max=98000 again_max=65472, intLine settling at
 	 * 3145/again 0xffc0 in a dark room) with 0 clamp-triggered
