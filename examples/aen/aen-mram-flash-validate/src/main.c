@@ -20,13 +20,14 @@
  *
  * two independent ways:
  *   1. in-firmware:  this app runs the sequence and prints every API return
- *      code + a single 'RESULT PASS:' / 'RESULT FAIL:' line.
+ *      code + a single 'RESULT PASS:' / 'RESULT FAIL:' / 'RESULT REFUSED:' line
+ *      (REFUSED: the scratch block is in use, nothing was written to it).
  *   2. over J-Link:  the human reads mem32 0x80560000 (the storage partition,
  *      see below) after the program step -- the ground truth on silicon,
  *      independent of any printk.  The pattern's first word is 0xA5A5A5A5.
  *
- * Safe scratch target -- NOT slot0/slot1
- * --------------------------------------
+ * Bounded scratch target -- NOT slot0/slot1, but possibly in use
+ * --------------------------------------------------------------
  * The test writes ONLY the `storage` fixed-partition (label "storage", MRAM
  * offset 0x560000 = absolute 0x80560000, 96 KiB, the NVS/settings region),
  * and touches only its first ERASE_UNIT (1 KiB at 0x80560000).
@@ -43,9 +44,22 @@
  *
  * The top 32 KiB (0x80578000..0x80580000) is now a separate `atoc` partition
  * this app has no handle to, and scripts/check_atoc_reservation.py keeps it
- * that way.  `storage` is genuinely safe to write NOW -- because it is
- * bounded, not because it is empty.  The app also re-erases
- * the scratch block on exit so it is left clean.  This app is flashed into MRAM
+ * that way.  So a write to `storage` is BOUNDED.  It is not safe in every case:
+ * a Linux image for the A32 cores can reach into this range (measured on one
+ * E1M-AEN803, #3218), or an application has stored settings or keys there.
+ *
+ * So before the first erase the app reads the scratch block.  If one byte is not
+ * the erase value, it prints RESULT REFUSED and writes nothing.  That also
+ * happens after a run that was cut off, or that ended with RESULT FAIL after the
+ * program step, because its pattern is still there.  Zeros do not prove that the
+ * block is free: an image can have zeros there.
+ *
+ * The refusal protects ONLY the scratch block.  Writing this app to slot0
+ * (0x80010000) already destroys a Linux of the SDK chain: its device tree is at
+ * 0x80010000 and its kernel starts at 0x80020000 (docs/aen-a32-linux.md).  Check
+ * the image list of the module before you flash this app.
+ *
+ * After RESULT PASS the scratch block is erased again.  This app is flashed into MRAM
  * slot0 and SE-booted (bench flow D -- the SES boots the resident slot0 image
  * in preference to a Flow-C ITCM RAM-run), so slot0 briefly holds THIS app
  * instead of person_detect; the canonical person_detect slot0 is RESTORED after
@@ -55,8 +69,8 @@
  *
  * Console is the Alp UART console (see prj.conf): E1M edge UART0 = Alif UART5
  * (P3_4/P3_5, 115200 8N1), USB-routed to the labgrid `console` resource
- * since 2026-07-03, so the RESULT PASS/FAIL line streams live as
- * the SES boots this slot0 image.  Independently, the human reads mem32
+ * since 2026-07-03, so the RESULT PASS/FAIL/REFUSED line streams
+ * live as the SES boots this slot0 image.  Independently, the human reads mem32
  * 0x80560000 over J-Link after the program step -- silicon ground truth for the
  * written pattern (first word 0xA5A5A5A5), independent of any printk.
  * BENCH-VALIDATION app -- not a customer teaching example.
@@ -69,7 +83,7 @@
 #include <zephyr/drivers/flash.h>
 #include <zephyr/storage/flash_map.h>
 
-/* The safe scratch target: the `storage` fixed-partition under the MRAM
+/* The scratch target: the `storage` fixed-partition under the MRAM
  * controller.  PARTITION_* resolve the offset/size from DT so nothing is
  * hard-coded, and PARTITION_DEVICE resolves the flash device the
  * flash_mram_alif driver bound (the "alif,mram-flash-controller" node). */
@@ -137,7 +151,41 @@ int main(void)
 	       (unsigned)fp->write_block_size,
 	       fp->erase_value);
 
-	/* 3. ERASE one unit at the scratch offset. */
+	/* 3. Is the block in use?  Only a block that is fully erased may be written:
+	 *    anything else can be a part of a Linux image, or stored data. */
+	uint32_t used  = 0U;
+	uint32_t first = 0U;
+
+	for (uint32_t off = 0U; off < ERASE_UNIT; off += PATTERN_LEN) {
+		rc = flash_read(flash_dev, SCRATCH_OFF + off, rbuf, PATTERN_LEN);
+		if (rc != 0) {
+			printk("RESULT FAIL: flash_read pre-erase rc=%d; nothing was written\n", rc);
+			park();
+		}
+		for (i = 0; i < PATTERN_LEN; i++) {
+			if (rbuf[i] != fp->erase_value) {
+				if (used == 0U) {
+					first = off + i;
+				}
+				used++;
+			}
+		}
+	}
+	if (used != 0U) {
+		printk("RESULT REFUSED: %u of %u bytes at 0x%08lx are not 0x%02x (first at +%u): "
+		       "a Linux image or stored data may be there; nothing was written. "
+		       "Save the MRAM, find out what uses this block, and erase it only if "
+		       "nothing needs it\n",
+		       (unsigned)used,
+		       ERASE_UNIT,
+		       (unsigned long)(0x80000000UL + SCRATCH_OFF),
+		       fp->erase_value,
+		       (unsigned)first);
+		park();
+	}
+	printk("scratch block is erased: %u bytes == 0x%02x\n", ERASE_UNIT, fp->erase_value);
+
+	/* 4. ERASE one unit at the scratch offset. */
 	rc = flash_erase(flash_dev, SCRATCH_OFF, ERASE_UNIT);
 	printk("flash_erase(0x%06lx, %u) rc=%d\n", (unsigned long)SCRATCH_OFF, ERASE_UNIT, rc);
 	if (rc != 0) {
@@ -145,7 +193,7 @@ int main(void)
 		park();
 	}
 
-	/* 4. readback the erased region and confirm every byte == erase_value. */
+	/* 5. readback the erased region and confirm every byte == erase_value. */
 	memset(rbuf, 0xFF, sizeof(rbuf));
 	rc = flash_read(flash_dev, SCRATCH_OFF, rbuf, PATTERN_LEN);
 	printk("flash_read(post-erase) rc=%d\n", rc);
@@ -164,7 +212,7 @@ int main(void)
 	}
 	printk("erase verify OK: %u bytes == 0x%02x\n", PATTERN_LEN, fp->erase_value);
 
-	/* 5. PROGRAM a deterministic pattern (first word 0xA5A5A5A5 for the J-Link
+	/* 6. PROGRAM a deterministic pattern (first word 0xA5A5A5A5 for the J-Link
 	 *    readback; the rest is a counting ramp so a stuck/shorted byte shows). */
 	for (i = 0; i < PATTERN_LEN; i++) {
 		wbuf[i] = (i < 4) ? 0xA5 : (uint8_t)(i & 0xFF);
@@ -178,7 +226,7 @@ int main(void)
 
 	/* --- J-Link readback window: mem32 0x80560000 should read 0xA5A5A5A5 --- */
 
-	/* 6. readback the programmed region and byte-exact verify. */
+	/* 7. readback the programmed region and byte-exact verify. */
 	memset(rbuf, 0x00, sizeof(rbuf));
 	rc = flash_read(flash_dev, SCRATCH_OFF, rbuf, PATTERN_LEN);
 	printk("flash_read(post-write) rc=%d\n", rc);
@@ -201,7 +249,7 @@ int main(void)
 	}
 	printk("program verify OK: %u bytes byte-exact\n", PATTERN_LEN);
 
-	/* 7. negative path: an erase whose length is not a multiple of the erase
+	/* 8. negative path: an erase whose length is not a multiple of the erase
 	 *    unit must be rejected with -EINVAL BEFORE any silicon write (proves
 	 *    the driver's range/alignment guard, not just the happy path). */
 	rc = flash_erase(flash_dev, SCRATCH_OFF, ERASE_UNIT - 16U);
@@ -211,7 +259,7 @@ int main(void)
 		park();
 	}
 
-	/* 8. leave the scratch block clean (erased) so the storage/NVS region is
+	/* 9. leave the scratch block clean (erased) so the storage/NVS region is
 	 *    not left holding our test pattern. */
 	rc = flash_erase(flash_dev, SCRATCH_OFF, ERASE_UNIT);
 	printk("flash_erase(cleanup) rc=%d\n", rc);

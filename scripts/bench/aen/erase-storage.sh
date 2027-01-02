@@ -81,6 +81,15 @@
 #    corrupts a different, live board. The DPIDR gate is a hard abort, not a
 #    warning.
 #
+# 6. LINUX CAN BE IN THIS WINDOW, AND THIS SCRIPT DOES NOT CHECK FOR IT
+#    (alp-sdk#3218). A Linux image for the A32 cores with a large root file
+#    system can reach into the window: images from before #3275 had a flash
+#    window up to 0x80579fff, and on one E1M-AEN803 the root file system really
+#    filled it. The erase then destroys Linux. Look at the image list of the
+#    module first; docs/persistent-psa-keys.md says how. The window also comes
+#    from the preset only: a program that moved `storage_partition` in its
+#    overlay has its data somewhere else, and this script does not erase it.
+#
 # Address-range note: `loadbin` into MRAM is bench-established at 0x80010000
 # (docs/aen-provisioning.md section 0.5 Option B) and at the ATOC package
 # address near the top of the window (docs/aen-bench-bringup.md, the "Burning:"
@@ -288,6 +297,7 @@ fi
 printf '>>> SKU: %s (%s)\n' "$SKU" "$PRESET" >&2
 printf '>>> customer storage window: %s .. 0x%X (%s KiB, exclusive of atoc at %s .. 0x%X)\n' \
 	"$BASE" "$END" "$KIB" "$ATOC_BASE" "$ATOC_END" >&2
+echo "!! WARNING: this script does not check whether a Linux image reaches into this window; if one does, the erase destroys it (hazard 6 in the header)." >&2
 
 # 2. Build the erased pattern. 0x00 IS the erased value on this MRAM (hazard 2),
 #    so the file is literally $SIZE zero bytes -- and it is the blob the
