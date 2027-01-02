@@ -182,7 +182,14 @@
             "additionalProperties": {
               "type": "boolean"
             },
-            "description": "Parts this revision populates differently from the board's `populated:` block, e.g. `{bmi323: false}`.  The build applies them on top of `populated:` when the resolved carrier hw_rev is this revision; a project `chips:` entry can still turn a part on.  Every key must also be in `populated:` (checked by scripts/validate_metadata.py and by the board loaders)."
+            "description": "Parts this revision populates differently from the board's `populated:` block, e.g. `{bmi323: false}`.  The build applies them on top of `populated:` when the resolved carrier hw_rev is this revision; a project `chips:` entry can still turn a part on.  Every key must also be in `populated:` (checked by scripts/validate_metadata.py and by the board loaders).  Every `i2c_devices:` entry whose `part` is set to false here counts as `assembled: false` on this revision."
+          },
+          "default_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": ["string", "null"]
+            },
+            "description": "Values of the board's `defaults:` block that differ on this revision; null means the revision has none, e.g. `{primary_imu: null}`.  Every key must also be in `defaults:`, and a revision that turns the `defaults.primary_imu` part off must override it (checked by scripts/validate_metadata.py and by the board loaders)."
           }
         }
       }

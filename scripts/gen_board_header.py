@@ -27,7 +27,10 @@ contributes (address / alias / calibration) renamed with a
 `_NOT_ASSEMBLED` suffix (#1980) rather than omitted -- the plain name a
 caller would reach for out of habit does not exist, so accidental use is
 a compile error, while the address and the `doc:` reason stay reachable
-under the renamed macro for deliberate cross-revision probing.
+under the renamed macro for deliberate cross-revision probing.  A carrier
+revision whose `populated_overrides:` turns a part off gets the same rename
+for that part's devices, inside its `#ifdef ALP_<BOARD>_HW_REV_<REV>` block
+(#3155).
 Idempotent: running twice produces byte-identical output.
 
 The remaining content of `include/alp/boards/alp_<board>.h` is prose
@@ -424,6 +427,18 @@ def rev_changes_routes(rev: dict[str, Any] | None) -> bool:
     return bool(rev.get("route_overrides") or rev.get("route_removals"))
 
 
+def apply_rev_i2c_devices(devices: list[dict[str, Any]] | None,
+                          rev: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """`i2c_devices:` as one hardware revision has them: every device of a
+    part that the revision's `populated_overrides:` turns off is
+    `assembled: false`.  Other entries are returned unchanged (#3155)."""
+    off = {part for part, on in ((rev or {}).get("populated_overrides") or {}).items()
+           if on is False}
+    return [{**d, "assembled": False}
+            if d.get("part") in off and _is_assembled(d) else d
+            for d in devices or []]
+
+
 def rev_selector_define(board_name: str, rev_id: str) -> str:
     """`E1M-EVK`, `r3` -> `ALP_E1M_EVK_HW_REV_R3`: the macro the generated
     header's per-revision block keys on.  The build orchestrator derives
@@ -438,13 +453,18 @@ def rev_selector_define(board_name: str, rev_id: str) -> str:
 def board_rev_selector(board: dict[str, Any] | None,
                        rev_id: str | None) -> str | None:
     """The selector macro a build must define for carrier revision `rev_id`
-    of `board` (a resolved board preset), or None when that revision does
-    not change routes -- the default revision and route-identical ones emit
-    nothing, so their builds stay byte-identical (#3163)."""
+    of `board` (a resolved board preset), or None when that revision changes
+    neither routes nor I2C devices -- the default revision and identical
+    ones emit nothing, so their builds stay byte-identical (#3163).  `board`
+    may already be the revision's view (`sdk_compat.board_at_revision`)."""
     board = board or {}
     if not (board.get("name") and rev_id):
         return None
-    if not rev_changes_routes((board.get("hw_revisions") or {}).get(rev_id)):
+    rev = (board.get("hw_revisions") or {}).get(rev_id) or {}
+    parts = {d.get("part") for d in board.get("i2c_devices") or []}
+    off = any(on is False and part in parts
+              for part, on in (rev.get("populated_overrides") or {}).items())
+    if not (rev_changes_routes(rev) or off):
         return None
     return rev_selector_define(board["name"], rev_id)
 
@@ -484,6 +504,41 @@ def _emit_rev_overrides(slug: str, routes: dict[str, Any],
                 out += [f"#undef {macro}",
                         f"#define {macro} {_c_token(entry['e1m'])}"
                         + (f"  /**< {doc} */" if doc else "")]
+        out += ["#endif", ""]
+    return out
+
+
+def _emit_rev_i2c_devices(slug: str, devices: list[dict[str, Any]],
+                          revisions: dict[str, Any]) -> list[str]:
+    """One `#ifdef ALP_<BOARD>_HW_REV_<REV>` block per revision that does not
+    fit some of the devices: `#undef` every macro such a device contributes
+    and define it again with the `_NOT_ASSEMBLED` suffix (#1980, #3155)."""
+    out: list[str] = []
+    for rev_id, rev in sorted(revisions.items()):
+        gone = [old for old, new in zip(devices, apply_rev_i2c_devices(devices, rev))
+                if old != new]
+        if not gone:
+            continue
+        note = f"NOT ASSEMBLED on {rev_id}.  Value of the default revision."
+        out += ["/* ------------------------------------------------------------------ */",
+                f"/* Hardware revision {rev_id}: on-board I2C devices that are not fitted */",
+                "/* ------------------------------------------------------------------ */",
+                "",
+                f"#ifdef {rev_selector_define(slug, rev_id)}"]
+        for entry in gone:
+            names = [(entry["macro"], f"{entry['address']}u")]
+            if entry.get("alias"):
+                names.append((entry["alias"], f"{entry['macro']}{_NOT_ASSEMBLED_SUFFIX}"))
+            cal = entry.get("calibration") or {}
+            if cal:
+                names.append((cal["shunt_macro"], f"{cal['shunt_ohms']}f"))
+                names.append((cal["max_macro"], f"{cal['max_current_a']}f"))
+                if cal.get("adc_range_macro"):
+                    names.append((cal["adc_range_macro"],
+                                  str(_INA228_RANGE_BIT[cal["adc_range"]])))
+            for macro, value in names:
+                out += [f"#undef {macro}",
+                        f"#define {macro}{_NOT_ASSEMBLED_SUFFIX} {value}  /**< {note} */"]
         out += ["#endif", ""]
     return out
 
@@ -547,6 +602,9 @@ def emit_board(name: str, doc: dict[str, Any]) -> str | None:
     lines.extend(_emit_rev_overrides(slug, routes, doc.get("hw_revisions") or {}))
 
     lines.extend(_emit_i2c_devices(doc.get("i2c_devices") or []))
+
+    lines.extend(_emit_rev_i2c_devices(slug, doc.get("i2c_devices") or [],
+                                       doc.get("hw_revisions") or {}))
 
     lines.extend(_emit_overlay_pins(doc.get("overlay_pins") or []))
 

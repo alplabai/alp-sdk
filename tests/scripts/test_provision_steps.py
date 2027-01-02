@@ -488,7 +488,7 @@ def _lock_ready(tmp_path, board, disposition="ship", done=True):
     (ctx.unit_dir / f"{SERIAL}.manifest.bin").write_bytes(bytes(board.array))
     (ctx.unit_dir / f"{SERIAL}.secure-page.staged.bin").write_bytes(bytes(board.page))
     (ctx.unit_dir / f"{SERIAL}.unit.yaml").write_text(
-        f"eeprom_unique_id: 00 11\ndisposition: {disposition}\ntest_functional: pass\n"
+        f"eeprom_unique_id: 00 11\ndisposition: {disposition}\ntest_functional: pass\nxspi_size_bytes: 134217728\n"
         "dxm1_fw_version: v\ndxm1_fw_md5: m\ndxm1_fw_uart_boot_md5: u\n", encoding="utf-8")
     if done:
         ctx.state = {"steps": {s: {"status": "done"} for s in ("secure_page", "cold_boot_test")}}
@@ -1552,3 +1552,16 @@ def test_sd_out_dry_run_touches_nothing(tmp_path, monkeypatch):
     ctx, log = _sd_out(tmp_path, monkeypatch, [], execute=False)
     steps.SdOutEmmcBoot().run(ctx)
     assert log == [] and any("WOULD" in x for x in ctx.plan_log)
+
+
+@pytest.mark.parametrize("size,blocked", [(16 << 20, "too small"), (32 << 20, None), (128 << 20, None),
+                                          ("unread (no valid SFDP table in sysfs)", "size not read")],
+                         ids=["16MiB", "32MiB", "128MiB", "unread"])
+def test_record_ship_check_holds_the_preset_xspi_minimum(tmp_path, size, blocked):
+    """The catalogue does not list the key: record still writes it and judges it."""
+    ctx = _ctx(tmp_path, execute=True)
+    ctx.state["steps"] = {"census": {"status": "done", "evidence": {"xspi_size_bytes": str(size)}}}
+    detail = steps.run_steps(ctx, only=["record"])[-1].detail
+    assert f"xspi_size_bytes: {size}" in (ctx.unit_dir / f"{SERIAL}.unit.yaml").read_text(encoding="utf-8")
+    reason = [r for r in detail.split("; ") if r.startswith("xspi_size_bytes:")]
+    assert (blocked in reason[0]) if blocked else not reason, detail

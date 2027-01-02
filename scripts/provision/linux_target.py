@@ -1212,6 +1212,56 @@ def net_carrier(t, name: str) -> bool:
     return r.rc == 0 and r.stdout.strip() == "1"
 
 
+# First byte of a SPI-NOR JEDEC id -> vendor name, as in the Linux and U-Boot spi-nor id tables.
+# It only names the vendor of the fitted part; it is not a list of approved vendors.
+JEDEC_MANUFACTURERS = {
+    0x01: "Infineon (Spansion)", 0x0B: "XTX", 0x1C: "EON", 0x1F: "Adesto (Atmel)",
+    0x20: "Micron (ST) or XMC",        # both use 0x20
+    0x2C: "Micron", 0x34: "Infineon (Cypress)", 0x5E: "Zbit", 0x8C: "ESMT", 0x9D: "ISSI",
+    0xBF: "SST", 0xC2: "Macronix", 0xC8: "GigaDevice", 0xEF: "Winbond",
+}
+
+
+def jedec_manufacturer(jedec_id: str) -> str:
+    """Vendor name for a `0x<mfr><type><capacity>...` JEDEC id, or `unknown (0x<mfr>)`."""
+    mfr = int(jedec_id[2:4], 16)
+    return JEDEC_MANUFACTURERS.get(mfr, f"unknown ({mfr:#04x})")
+
+
+# `od -v -b` (every byte, in octal) and nothing else: the image's busybox od has no -A, -t or -N.
+# The whole file: the density word sits where the SFDP header points, not at a fixed offset.
+SFDP_READ_CMD = ("f=$(ls /sys/bus/spi/devices/*/spi-nor/sfdp 2>/dev/null | head -n1); "
+                 '[ -n "$f" ] && od -v -b "$f" 2>/dev/null; true')
+
+
+def od_octal_bytes(out: str) -> bytes:
+    """The bytes of an `od -v -b` dump (an octal offset, then up to 16 bytes of 3 octal digits; the
+    last line is the length alone), or b"" when an offset does not match the bytes before it."""
+    data = bytearray()
+    for offset, row in re.findall(r"^([0-7]{7})((?: +[0-3][0-7]{2}){0,16})[ \r]*$", out, re.M):
+        if int(offset, 8) != len(data):
+            return b""                      # a row was lost or garbled: later bytes would shift
+        data += bytes(int(b, 8) for b in row.split())
+    return bytes(data)
+
+
+def sfdp_density_bytes(raw: bytes) -> int | None:
+    """Flash capacity in bytes from the start of an SFDP image (JESD216 basic flash parameter
+    table, DWORD 2), or None when `raw` does not hold a valid one."""
+    if len(raw) < 16 or raw[:4] != b"SFDP" or (raw[8], raw[15]) != (0x00, 0xFF):
+        return None                                 # parameter header 0 is always the basic table
+    dw2 = int.from_bytes(raw[12:15], "little") + 4
+    if len(raw) < dw2 + 4:
+        return None
+    val = int.from_bytes(raw[dw2:dw2 + 4], "little")
+    if val >> 31:                                   # bit 31 set: the rest is log2(bits)
+        val &= 0x7FFFFFFF
+        if not 3 <= val <= 63:                      # Linux refuses > 63 too; also stops a huge shift
+            return None
+        return 1 << (val - 3)
+    return (val + 1) // 8 if val and (val + 1) % 8 == 0 else None
+
+
 def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None = None,
            emmc: str | None = None, dxm1_present: bool = True,
            rtc_addr: int | None = None,
@@ -1281,14 +1331,21 @@ def census(t: LinuxTarget, i2c_bus: dict[str, int], sizes: dict[str, int] | None
         jedec = t.run("cat /sys/bus/spi/devices/*/spi-nor/jedec_id 2>/dev/null | head -n1", check=False).stdout.strip()
         if re.fullmatch(r"[0-9a-f]{6,}", jedec):
             facts["xspi_jedec_id"] = "0x" + jedec
+            facts["xspi_manufacturer"] = jedec_manufacturer(facts["xspi_jedec_id"])
         else:
             notes.append("xspi_jedec_id: no spi-nor/jedec_id in sysfs")
-        # ponytail: sum of NOR partitions = flash size only when the partitions
-        # tile the whole part; read the SFDP density if they ever stop doing so.
-        out = t.run('for m in /sys/class/mtd/mtd*; do [ "$(cat $m/type)" = nor ] && cat $m/size; done; true').stdout
-        total = sum(int(x) for x in out.split())
-        if total:
-            facts["xspi_size_bytes"] = str(total)
+        # The part's own SFDP density is its size. The partitions do not have to cover the whole
+        # part, so their sum is never used. Linux shows the sfdp file only when it parsed the
+        # table, which it does not do for every part, so `unread (...)` is a normal result; the
+        # catalogue's `ship_required` decides whether it blocks a unit.
+        r = t.run(SFDP_READ_CMD, check=False)
+        size = sfdp_density_bytes(od_octal_bytes(r.stdout)) if r.rc == 0 else None
+        if size:
+            facts["xspi_size_bytes"] = str(size)
+        else:
+            why = "no valid SFDP table in sysfs" if r.rc == 0 else f"SFDP read failed, rc={r.rc}"
+            facts["xspi_size_bytes"] = unread(why)
+            notes.append(f"xspi_size_bytes: {why}")
         for key, mtd, off, role in (("xspi_bl2_md5", 0, 0, "bl2"), ("xspi_fip_md5", 1, 0, "fip"),
                                     ("xspi_cm33_md5", 1, CM33_REGION_OFFSET, "cm33")):
             if role in sizes:

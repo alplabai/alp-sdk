@@ -674,7 +674,9 @@ other than 16 is refused when no core visibly builds PSA Crypto; set
 
 `its_storage`, `ps_storage` and an `attestation_root` other than `none`
 have no clean Zephyr v4.5.0 mapping yet, so any value is refused, citing
-#3218. The loader still checks the reference first. A
+#3218. To keep PSA keys across a reset without these fields, see
+[persistent-psa-keys.md](persistent-psa-keys.md); such keys are not secret.
+The loader still checks the reference first. A
 `storage[].flash_device`, `its_storage` or `ps_storage` that names an
 `on_module.ospi_memories:` key marked `assembled: false` in that SKU's
 `metadata/e1m_modules/<SKU>.yaml` (e.g. E1M-AEN801's `ospi0`/`ospi1`)

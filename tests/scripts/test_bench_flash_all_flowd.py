@@ -347,7 +347,8 @@ def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name
     workdir, log = _make_bench(tmp_path, ["app-one", "app-two"], [0])
     (workdir / "flash-jlink.sh").write_text(
         "#!/usr/bin/env bash\ntrap 'echo THE LAST WORDS; echo ended >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
-        "echo started >>\"$FLASH_STUB_LOG\"\nbash -c 'sleep 2; echo J-Link-done >>\"$FLASH_STUB_LOG\"'\nsleep 30\n",
+        # the inner shell stands for J-Link and logs its own start: a signal before it runs finds no J-Link
+        "bash -c 'echo started >>\"$FLASH_STUB_LOG\"; sleep 2; echo J-Link-done >>\"$FLASH_STUB_LOG\"'\nsleep 30\n",
         encoding="utf-8")
     env = _sanitized_env()
     env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),

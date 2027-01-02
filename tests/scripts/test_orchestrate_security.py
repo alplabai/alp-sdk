@@ -365,6 +365,9 @@ def test_security_psa_its_storage_resolves_then_refused_unwired(
     assert "not wired" in msg
     assert "#3218" in msg
     assert "does not resolve" not in msg
+    guide = "docs/persistent-psa-keys.md"
+    assert guide in msg and (REPO / guide).is_file()
+    assert "not secret" in msg
 
 
 @pytest.mark.parametrize("root", ["tfm_internal", "optiga_trust_m"])

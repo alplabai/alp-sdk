@@ -3,8 +3,8 @@
 # Bench slot0 SES-boot MRAM flash erase/program/readback proof for the
 # E1M-AEN801 (Alif Ensemble E8, Cortex-M55-HE): drives the alp-sdk Tier-2
 # flash_mram_alif driver ("alif,mram-flash-controller") through the portable
-# Zephyr flash_* API against the safe `storage` partition (person_detect slot0
-# restored after).  Closes issue #512.
+# Zephyr flash_* API against the first 1 KiB of the `storage` partition, only if
+# that block is erased (person_detect slot0 restored after).  Closes issue #512.
 #
 # Compile-checks the driver + DT node on the real E8 board target; filtered OUT
 # of the native_sim PR gate (platform_allow = the AEN801/AEN803 M55-HE board targets).
@@ -15,8 +15,9 @@ sample:
     Bench slot0 SES-boot MRAM flash (alif,mram-flash-controller)
     erase/program/readback proof for the E1M-AEN801 (Alif Ensemble E8,
     Cortex-M55-HE): exercises the alp-sdk Tier-2 flash_mram_alif driver through
-    the portable Zephyr flash_* class API against the safe `storage`
-    fixed-partition and verifies the written pattern byte-exact.  Flow-D slot0
+    the portable Zephyr flash_* class API against the first 1 KiB of the
+    `storage` fixed-partition and verifies the written pattern byte-exact.  It
+    refuses to write if that block is not erased.  Flow-D slot0
     flash; the canonical person_detect slot0 is restored after the run.
 
 tests:
