@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# NOT BENCH-VERIFIED on E1M-V2N103: the SoM preset populates the same hardware
+# as on the other V2N-family modules.
+#
+# V2N-family HiL smoke for examples/v2n/v2n-soc-temperature: the SoC die
+# temperature from the kernel's cpu-thermal zones, read on the A55 (ssh-run).
+# Read-only: it only reads sysfs.
+#
+# No meta-alp-sdk recipe packages this example: cross-build it and put it at
+# <--artifact-dir>/v2n-soc-temperature (tests/hil/README.md, "Programs no
+# image recipe packages").  The runner copies it to /tmp on the target.
+
+schema_version: 1
+name: v2n-soc-temperature
+description: |
+  V2N-family SoC die temperature: ten samples, run on the A55.
+
+example: examples/v2n/v2n-soc-temperature
+flash_method: ssh-run
+
+serial:
+  duration_s: 30
+  expect_contains:
+    - "[soc-temp] v2n-soc-temperature"
+    - "[soc-temp] sample 0:"
+    - "[soc-temp] sample 9:"
+    - "degC"
+    - "[soc-temp] done"
+  expect_absent:
+    - "no SoC thermal source"
+    - "read failed"
+    - ": 0."    # a constant 0.000 degC
+    - ": -"     # below zero

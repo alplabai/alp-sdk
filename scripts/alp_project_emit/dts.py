@@ -130,7 +130,8 @@ _UNDEF_RE = re.compile(r"^\s*#\s*undef\s+(\w+)\s*$")
 def _board_rev_define(project: dict[str, Any],
                       board_preset: dict[str, Any] | None) -> str | None:
     """`ALP_<BOARD>_HW_REV_<REV>` for board.yaml's carrier `hw_rev:` when
-    that revision changes routes, else None (#3163)."""
+    that revision changes routes or on-board I2C devices, else None
+    (#3163)."""
     from gen_board_header import board_rev_selector
     board = board_preset or {}
     # The emit callers hand over the v1-shaped project (`board.hw_rev`,

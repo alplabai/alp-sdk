@@ -26,6 +26,8 @@
 # version, +0xFF8 ~1 Hz heartbeat, +0xFFC attach epoch; A55 0x4f700ff0...
 #
 # What this proves:
+#   - the CM33 runs the RPC firmware (beacon version 2), not the idle stock
+#     program, whose heartbeat also advances.
 #   - the rproc probes DETACHED and `start` attaches with the CM33 untouched
 #     (state attached, heartbeat still advancing, no virtio device).
 #   - `stop` takes the CM33 down (state offline, heartbeat stops).
@@ -67,6 +69,15 @@ ssh_command: |-
   [ "$(cat $RP/state)" = detached ] || bad "initial state $(cat $RP/state)"
   # Leave remoteproc alone when the beacon cannot be read at all.
   $HB >/dev/null || { echo "HIL_RPROC_DONE beacon not readable, remoteproc not touched"; exit 0; }
+  # The idle CM33 program of a shipped module (firmware/alp-stock-shim) ticks
+  # the same heartbeat, with beacon version 0x100.  Demand the RPC firmware's
+  # magic and version 2 (include/alp/protocol/amp_beacon.h).
+  rpc_beacon() {
+    m=$(rd32 0x4f700ff0) && v=$(rd32 0x4f700ff4) || return 1
+    [ "$m $v" = "0xa10d0683 0x00000002" ] ||
+      { bad "beacon $1: magic/version $m $v, want 0xa10d0683 0x00000002"; return 1; }
+  }
+  rpc_beacon "before attach" || { echo "HIL_RPROC_DONE wrong CM33 image, remoteproc not touched"; exit 0; }
   adv || bad "heartbeat not advancing before attach"
   echo start > $RP/state || bad "attach failed"
   [ "$(cat $RP/state)" = attached ] || bad "state after attach $(cat $RP/state)"
@@ -91,7 +102,7 @@ ssh_command: |-
   [ "$(cat $RP/state)" = running ] || bad "state after reload $(cat $RP/state)"
   sleep 3
   [ "$($HB)" != 0x00000000 ] || bad "no heartbeat after reload"
-  [ "$(rd32 0x4f700ff0)" = 0xa10d0683 ] || bad "beacon magic after reload"
+  rpc_beacon "after reload"
   adv || bad "heartbeat not advancing after reload"
   echo HIL_RPROC_DONE
 
