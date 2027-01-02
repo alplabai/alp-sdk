@@ -628,7 +628,9 @@ lock frame, only a re-read with bit 1 set counts.
   refuses a unit with a smaller part and names the found and the needed size. A unit with no
   value or an `unread (...)` value is refused too, whatever the catalogue says. `record` writes
   `xspi_size_bytes` into the unit record also when the catalogue does not list the key. A unit
-  recorded without the value needs a new census run before it can ship. For a part whose SFDP
+  recorded without the value needs a new census run before it can ship. A record from before
+  this change can hold the sum of the partitions (`33554432`). The part is at least that large,
+  so the record still passes; run the census again to record the real size. For a part whose SFDP
   table Linux does not show, the size stays unread and the unit cannot ship. A private xlsx
   ship check does not have this rule unless it is added there.
 
