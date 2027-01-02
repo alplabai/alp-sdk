@@ -366,7 +366,9 @@ def _enforce_psa_fields_wired(project: "BoardProject") -> None:
                 f"maps a board.yaml region onto the PSA "
                 f"{'ITS' if field == 'its_storage' else 'PS'} backing store "
                 f"(tracked in {_PSA_UNWIRED_ISSUE}).  Remove "
-                f"`security.psa.{field}`.")
+                f"`security.psa.{field}`.  To keep PSA keys across a reset "
+                f"on E1M-AEN, see docs/persistent-psa-keys.md in the SDK "
+                f"(such keys are not secret).")
     att = str(psa.get("attestation_root") or "none").lower()
     if att == "none":
         return

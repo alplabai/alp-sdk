@@ -41,9 +41,8 @@ extern alp_status_t alp_ble_test_read_cb(uint8_t err, const void *data, uint16_t
 /* White-box seams (src/backends/ble/zephyr_drv.c, CONFIG_ZTEST-only) for the
  * GATT read/write context-pool branches issue #1939 found unexecuted: the
  * alp_lifecycle_cas() loss and the ALP_ERR_BUSY refusal are driven for real
- * below; the timeout-abandon branches themselves (zephyr_drv.c :1047,
- * :1109) stay BENCH-OWED -- see that file and docs/test-plan.md for why a
- * live peer cannot drive them under native_sim. */
+ * below. The timeout-abandon branches themselves are driven in late_answer.c,
+ * which plays a slow peer. */
 extern alp_status_t alp_ble_test_write_cb(uint8_t err);
 extern alp_status_t alp_ble_test_read_cb_loses_cas_after_abandon(void);
 extern alp_status_t alp_ble_test_write_cb_loses_cas_after_abandon(void);
@@ -296,9 +295,8 @@ ZTEST(alp_ble_gatt_server, test_client_write_cb_att_error_maps_to_io)
  * the abandon path, the CAS loss, and the ALP_ERR_BUSY refusal. Each test
  * below drives exactly one, through the CONFIG_ZTEST-only seams declared
  * above -- none of them needs a live peer or a BLE controller. The abandon
- * path itself (zephyr_drv.c :1047, :1109) is BENCH-OWED: see docs/test-plan.md;
- * these seams reach only the CAS-loss half a late callback takes against an
- * already-abandoned ctx. */
+ * path itself is tested in late_answer.c; these seams reach only the CAS-loss
+ * half a late callback takes against an already-abandoned ctx. */
 
 ZTEST(alp_ble_gatt_server, test_client_read_cb_loses_cas_after_abandon)
 {
