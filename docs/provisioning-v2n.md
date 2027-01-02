@@ -622,9 +622,18 @@ lock frame, only a re-read with bit 1 set counts.
   The NOR partitions do not have to cover the whole part, so their sum is never used. Linux shows
   the file only when its driver parsed the table, and for some parts it does not. Then
   `xspi_size_bytes` is `unread (<reason>)` and the step detail says so. This does not fail the
-  census step; it blocks the ship check only if the catalogue marks the key `ship_required`.
+  census step, but it blocks the ship check (next item).
+- **Smallest allowed xSPI NOR.** The SoM preset gives `on_module.nor_flash_class.min_size_bytes`
+  (`33554432`, 32 MiB). The ship check (`record`, `status` and the `run --lock` preconditions)
+  refuses a unit with a smaller part and names the found and the needed size. A unit with no
+  value or an `unread (...)` value is refused too, whatever the catalogue says. `record` writes
+  `xspi_size_bytes` into the unit record also when the catalogue does not list the key. A unit
+  recorded without the value needs a new census run before it can ship. For a part whose SFDP
+  table Linux does not show, the size stays unread and the unit cannot ship. A private xlsx
+  ship check does not have this rule unless it is added there.
 
-These keys reach the unit ledger only if the private catalogue lists them as `auto`. An
+These keys reach the unit ledger only if the private catalogue lists them as `auto`
+(`xspi_size_bytes` also when the catalogue does not list it). An
 `unread (...)` value never satisfies a `ship_required` key in the ship check.
 
 Not yet confirmed by a run of this code on a bench: the MII values `0x001c` / `0xc916` (seen

@@ -24,7 +24,8 @@ CM33 boots at `0x08003000`.
 ## What the xSPI boot needs from the flash {#xspi-nor-boot-requirements}
 
 The xSPI NOR can come from more than one vendor
-([`soms/v2n.md`](soms/v2n.md#on-module-xspi-nor)). Before Linux can find the part by its
+([`soms/v2n.md`](soms/v2n.md#on-module-xspi-nor)). The smallest allowed size is 32 MiB, and
+every larger part is allowed. Before Linux can find the part by its
 JEDEC id, the boot ROM and then BL2 must already have read it. This list is taken from
 the public Renesas TF-A source (`github.com/renesas-rz/rzg_trusted-firmware-a`, tag
 `2.10.5/rzv2n_1.2.0`; file names below are from that tree) and from this repo. It was

@@ -134,3 +134,23 @@ def test_ship_check_treats_a_bare_unread_as_missing_too():
     for bad in ("unread", " unread ", "unread (x)"):
         assert lo.ship_check({**ok, "eeprom_unique_id": bad}, CAT) == ["missing eeprom_unique_id"]
     assert lo.ship_check({**ok, "uboot_version": "unreadable-but-a-value"}, CAT) == []
+
+
+SHIP_OK = {"eeprom_unique_id": "06", "uboot_version": "U", "disposition": "ship", "test_functional": "pass"}
+
+
+@pytest.mark.parametrize("size", [32 << 20, 128 << 20])
+def test_ship_check_accepts_the_smallest_xspi_nor_and_larger_ones(size):
+    assert lo.ship_check({**SHIP_OK, "xspi_size_bytes": str(size)}, CAT, min_xspi_bytes=32 << 20) == []
+
+
+def test_ship_check_refuses_a_too_small_xspi_nor():
+    assert lo.ship_check({**SHIP_OK, "xspi_size_bytes": str(16 << 20)}, CAT, min_xspi_bytes=32 << 20) == [
+        "xspi_size_bytes: found 16777216 bytes, too small; the smallest allowed xSPI NOR is 33554432 bytes"]
+
+
+@pytest.mark.parametrize("unit", [{}, {"xspi_size_bytes": "unread (no valid SFDP table in sysfs)"}],
+                         ids=["no-value", "unread"])
+def test_ship_check_never_passes_an_unread_xspi_size(unit):
+    r = lo.ship_check({**SHIP_OK, **unit}, CAT, min_xspi_bytes=32 << 20)
+    assert len(r) == 1 and "size not read" in r[0] and "33554432 bytes" in r[0], r

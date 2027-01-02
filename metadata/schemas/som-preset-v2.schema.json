@@ -158,8 +158,8 @@
         "nor_flash_class": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["data_width", "voltage_v", "jedec_detect_required"],
-          "description": "What every on-module NOR flash part that `nor_flash:` reaches has in common, for a SoM whose flash can come from more than one vendor. It names no part, no vendor and no size. A minimum size is not part of this block: the smallest allowed size is not decided yet (#3238).",
+          "required": ["data_width", "voltage_v", "jedec_detect_required", "min_size_bytes"],
+          "description": "What every on-module NOR flash part that `nor_flash:` reaches has in common, for a SoM whose flash can come from more than one vendor. It names no part and no vendor, and gives a smallest allowed size, not the size of the fitted part.",
           "properties": {
             "data_width": {
               "type": "integer",
@@ -174,6 +174,11 @@
             "jedec_detect_required": {
               "type": "boolean",
               "description": "true: software must find the fitted part at run time by its JEDEC id, and must not assume a part or a size."
+            },
+            "min_size_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Smallest allowed size of the flash in bytes. The provisioning ship check refuses a smaller part, and a unit whose size was not read. Every larger part is allowed."
             }
           }
         },

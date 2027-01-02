@@ -29,7 +29,13 @@ def test_all_twelve_presets_are_checked():
 @pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.stem)
 def test_nor_flash_class_matches_the_device_tree(preset):
     flash, node = yaml.safe_load(preset.read_text(encoding="utf-8"))["on_module"]["nor_flash_class"], _flash_node()
-    assert flash == {"data_width": 4, "voltage_v": 1.8, "jedec_detect_required": True}
+    assert flash == {"data_width": 4, "voltage_v": 1.8, "jedec_detect_required": True,
+                     "min_size_bytes": 32 << 20}
+    sizes = [(int(start, 16), int(size, 16)) for start, size in
+             re.findall(r'label = "\w+";\s*reg = <(0x[0-9a-f]+) (0x[0-9a-f]+)>', node)]
+    # the smallest allowed part must hold every partition of the Linux device tree
+    assert sizes and sum(size for _, size in sizes) <= flash["min_size_bytes"]
+    assert max(start + size for start, size in sizes) <= flash["min_size_bytes"]
     assert set(re.findall(r"spi-[rt]x-bus-width = <(\d+)>", node)) == {str(flash["data_width"])}
     assert re.findall(r'compatible = "([^"]+)"', node)[0] == "jedec,spi-nor"    # no part name
     assert "vcc-supply = <&reg_1p8v>" in node
