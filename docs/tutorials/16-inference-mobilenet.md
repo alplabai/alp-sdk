@@ -58,7 +58,7 @@ Backend selection:
 
 | `backend` | Active on |
 |-----------|-----------|
-| `_AUTO` | Picks per SoM: Ethos-U on AEN, DRP-AI on V2N, DEEPX on V2M, CPU fallback otherwise. |
+| `_AUTO` | Ethos-U on AEN, CPU fallback otherwise.  Under Yocto (V2N / V2M) it picks by `cfg.format`: a DRP-AI model to DRP-AI, a DXNN model to DX-M1, an ONNX model to the CPU. |
 | `_ETHOS_U` | AEN (E3..E8 with Ethos-U55 + E4/E6/E8 with Ethos-U85). |
 | `_DRPAI` | V2N + V2M (DRP-AI3). |
 | `_DEEPX_DXM1` | V2M101 / V2M102 / V2M103 (DEEPX DX-M1 on a PCIe-like link). |

@@ -1,7 +1,7 @@
 # aen-power-stop
 
 Bench proof of the Alif SE STOP backend ([#2784](https://github.com/alplabai/alp-sdk/issues/2784),
-unit U7) on the **E1M-AEN803** (Alif Ensemble E8, M55-HE; an HP build is described below). STOP **passed on silicon** (U8h, 3 of 3 cycles); STANDBY is untested.
+unit U7) on the **E1M-AEN803** (Alif Ensemble E8, M55-HE; an HP build is described below). STOP **passed on silicon** (U8h, 3 of 3 cycles), and so did STANDBY (`s-standby` variant, 3 of 3 cycles on the M55-HE, 2026-10-10).
 Built as an **MRAM image**: STOP wakes through a cold boot (SES -> ATOC -> this
 image), so a RAM-run image would not come back.
 

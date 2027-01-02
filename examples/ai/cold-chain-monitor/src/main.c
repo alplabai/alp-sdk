@@ -116,8 +116,8 @@
  * the correct on-board I2C controller for whatever EVK is targeted via the
  * CONFIG_COMPILER_OPT="-DALP_BOARD_E1M_EVK" build flag. */
 #include "alp/board.h"
-/* AI inference dispatch: AUTO routes to Ethos-U55 on AEN, DEEPX DX-M1 on V2N,
- * and the reference TFLM CPU kernels on native_sim. */
+/* AI inference dispatch: AUTO routes to Ethos-U55 on AEN and to the reference
+ * TFLM CPU kernels on native_sim. */
 #include "alp/inference.h"
 /* Portable I2C open/close/read/write primitives (no vendor names). */
 #include "alp/peripheral.h"
@@ -275,7 +275,8 @@ int main(void)
 
 	/* ── Inference bring-up ──────────────────────────────────────────────
 	 * Open the inference handle.  BACKEND_AUTO selects Ethos-U on AEN,
-	 * DEEPX DX-M1 on V2N, or the TFLM CPU kernels on native_sim.
+	 * or the TFLM CPU kernels on native_sim.  (The DEEPX DX-M1 of an
+	 * E1M-V2M takes DXNN models from Linux, not this TFLite one.)
 	 * The 1-byte stub model causes every invoke() to return an unusable
 	 * output, so anomaly_score() falls back to the deterministic path. */
 	alp_inference_t *inf = alp_inference_open(&(alp_inference_config_t){

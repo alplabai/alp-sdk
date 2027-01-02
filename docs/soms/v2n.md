@@ -235,7 +235,8 @@ The DEEPX DA9292 CH2 sequence is implemented in U-Boot (`board_late_init()`, a s
 `da9292_ch2_sequence()`) in `a55_boot` mode; afterwards CA55/Linux is the sole
 RIIC8 master (see above).  Boot-mode ownership is recorded in
 `metadata/e1m_modules/v2n/power-tree.yaml` (`boot_modes:`); `cm33_boot` is
-blocked there.
+blocked there, and CM33 as the first boot core is not planned
+([#2289](https://github.com/alplabai/alp-sdk/issues/2289), closed).
 Bench tool: [`examples/v2n/v2n-pmic-inspect/`](../../examples/v2n/v2n-pmic-inspect/).
 
 ## Core ownership: fixed vs assignable {#core-ownership}
@@ -631,6 +632,35 @@ public metadata yet.
 
 SPDIF is not routed to any E1M pad (its candidate pins are used by the amp
 fault input, the BT host-wake line and the amp shutdown GPIO).
+
+## SoC blocks the SDK does not support yet
+
+The RZ/V2N has these blocks, but the SDK does not support them today:
+
+- PDM microphone input. The Linux kernel has the module clocks and resets, but
+  no devicetree node.
+- SPDIF.
+- The RSPI units other than the one used for E1M SPI0.
+- Further UARTs. Linux uses the SCIF console and the Bluetooth UART only; E1M
+  UART0 and UART1 are not enabled either (see
+  section "Linux UART ports (SCIF and RSCI)" above).
+- The dedicated external interrupt inputs (IRQ0 to IRQ15). GPIO pin interrupts
+  are a separate path.
+- The GPT, CMTW and GTM timers as timers of the SDK. The SDK's PWM and counter
+  calls use the GD32 bridge.
+- The WDT2 and WDT3 watchdogs.
+
+Camera capture from the CM33 is not supported and not planned
+([#1149](https://github.com/alplabai/alp-sdk/issues/1149)): cameras run from
+Linux, see [v2n-camera-csi.md](../v2n-camera-csi.md).
+
+CAN-FD on the CM33 is not supported either, and not planned
+([#1146](https://github.com/alplabai/alp-sdk/issues/1146)): the Renesas HAL
+has no `r_canfd` source for RZ/V. CAN on these modules is for Linux, with the
+limits named in [CAN-FD](../build-yocto-v2n.md#can-fd); no frame between two
+nodes has been tested yet. The collected chip data is in
+[v2n-canfd-integration-data.md](../v2n-canfd-integration-data.md). A project
+that needs one of these blocks can ask for it in a GitHub issue.
 
 ## Bring-up
 

@@ -91,9 +91,13 @@ A product replaces the EVK carrier dtsi with its own:
   EEPROM, I2C8 (P06/P07) carries the GD32 bridge and the DA9292 at 0x1E, which
   U-Boot programs. Leave both `okay`, with pull-ups, and bind no Linux driver
   to 0x1E.
-- No Linux pinctrl or gpio claim on any port-9 pad, P9.5 included: it shares
-  the PMC9/PM9 bytes with the CM33's P9.6/P9.7, and the non-atomic
-  read-modify-write clobbers the CM33's live SCK7/CS mux.
+- Add no Linux pinctrl or gpio claim of your own on any port-9 pad, P9.5
+  included. The CM33 drives the GD32 link on P96/P97, and port 9 shares the
+  PMC9/PM9 registers, so a non-atomic read-modify-write from one core can undo
+  the other's change. The shipped devicetree itself claims P90-P94 for E1M SPI0
+  (RSPI0, `e1m-v2n-ownership.dtsi`). By default the CM33 takes P96/P97 again
+  before each transfer; a run with CM33 link traffic across a Linux start is not
+  recorded.
 - Stay off the pads the CM33 uses (the GD32 supervisor link on P76/P77/P96/P97;
   see [rzv2n-m33-secure-boot.md](rzv2n-m33-secure-boot.md)). The
   ownership dtsi is generated from the core-ownership metadata; do not edit it
