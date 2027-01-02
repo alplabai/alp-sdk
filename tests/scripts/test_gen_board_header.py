@@ -22,6 +22,8 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -916,3 +918,25 @@ def test_r3_removed_routes_lose_their_board_alias(gen_module):
         "#undef BOARD_PIN_BMI323_INT1\n#undef BOARD_PIN_ENCODER_SW\n#endif\n")
     assert "#define BOARD_PIN_BMI323_INT1 EVK_PIN_BMI323_INT1\n" in head
     assert "#undef EVK_PIN_BMI323_INT1\n" in head
+
+
+def test_evk_r3_address_macros_of_absent_parts_are_renamed(tmp_path):
+    """Preprocess the committed header: r2 keeps the plain names, r3 has only
+    the `_NOT_ASSEMBLED` ones (#3155)."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C preprocessor")
+
+    def macros(*defines):
+        out = subprocess.run(
+            [cc, "-E", "-dM", "-I", str(REPO / "include"), *defines, "-x", "c",
+             str(REPO / "include" / "alp" / "boards" / "alp_e1m_evk_routes.h")],
+            capture_output=True, text=True, check=True).stdout
+        return {line.split()[1] for line in out.splitlines()}
+
+    r2, r3 = macros(), macros("-DALP_E1M_EVK_HW_REV_R3")
+    for name in ("ICM42670", "BMI323", "BMP581", "TCAL9538_MAIN", "TCAL9538"):
+        plain = f"EVK_I2C_ADDR_{name}"
+        assert plain in r2 and plain not in r3
+        assert f"{plain}_NOT_ASSEMBLED" in r3 and f"{plain}_NOT_ASSEMBLED" not in r2
+    assert "EVK_I2C_ADDR_INA236_3V3" in r3

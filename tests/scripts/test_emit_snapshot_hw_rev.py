@@ -385,3 +385,50 @@ def test_composed_route_table_refuses_an_unknown_carrier_revision(tmp_path):
         env={**os.environ, "PYTHONPATH": str(REPO / "scripts")})
     assert rv.returncode != 0
     assert "'r9'" in rv.stderr
+
+
+# ---------------------------------------------------------------------
+# Carrier revision: I2C devices and defaults (#3155)
+# ---------------------------------------------------------------------
+
+
+def test_evk_r3_marks_exactly_the_absent_devices_unfitted():
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.sdk_compat import board_at_revision
+    preset = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))
+    r3 = board_at_revision(preset, "r3")
+    changed = {new["macro"] for old, new in zip(preset["i2c_devices"], r3["i2c_devices"])
+               if old != new}
+    assert changed == {
+        "EVK_I2C_ADDR_ICM42670", "EVK_I2C_ADDR_BMI323",
+        "EVK_I2C_ADDR_BMP581", "EVK_I2C_ADDR_TCAL9538_MAIN",
+    }
+    assert r3["defaults"]["primary_imu"] is None
+    assert r3["defaults"]["display"] == preset["defaults"]["display"]
+    assert board_at_revision(preset, "r2")["defaults"]["primary_imu"] == "bmi323"
+
+
+@pytest.mark.parametrize("entry,message", [
+    ({"populated_overrides": {"bmi323": False}},
+     "primary_imu `bmi323` is not fitted"),
+    ({"default_overrides": {"primary_imuu": None}},
+     "default_overrides/primary_imuu: not in the board's `defaults:` block"),
+])
+def test_bad_default_override_is_refused(entry, message):
+    sys.path.insert(0, str(REPO / "scripts"))
+    from alp_orchestrate.sdk_compat import board_at_revision
+    preset = yaml.safe_load(EVK_PRESET.read_text(encoding="utf-8"))
+    preset["hw_revisions"]["r3"] = {"status": "preview", **entry}
+    with pytest.raises(ValueError, match=message):
+        board_at_revision(preset, "r3")
+
+
+def test_a_device_only_revision_still_gets_its_selector():
+    """Without route changes the header block still needs the define."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    import gen_board_header as gbh
+    board = {"name": "E1M-EVK", "i2c_devices": [{"part": "bmi323"}],
+             "hw_revisions": {"r4": {"populated_overrides": {"bmi323": False}},
+                              "r5": {"populated_overrides": {"bme280": False}}}}
+    assert gbh.board_rev_selector(board, "r4") == "ALP_E1M_EVK_HW_REV_R4"
+    assert gbh.board_rev_selector(board, "r5") is None

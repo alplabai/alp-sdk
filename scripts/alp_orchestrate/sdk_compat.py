@@ -349,54 +349,88 @@ def board_revision(board_preset: Any, hw_rev: Optional[str]) -> dict[str, Any]:
 
 def populated_override_problems(board_preset: Any,
                                 hw_rev: Optional[str] = None) -> list[str]:
-    """What is wrong with the board's `populated_overrides:` blocks, or [].
+    """What is wrong with the board's `populated_overrides:` and
+    `default_overrides:` blocks, or [].
 
     Judges one revision when `hw_rev` is given, else all of them.  A part
     missing from the base `populated:` block is refused, not added: the name
     would otherwise be a typo that silently leaves the absent part enabled.
+    The same goes for a key missing from `defaults:`.  A revision that does
+    not fit `defaults.primary_imu` must override it (#3155).
     """
     revisions = _hw_revisions(board_preset) or {}
     if hw_rev is not None:
         revisions = {hw_rev: _revision(board_preset, hw_rev)}
     problems: list[str] = []
     for rev, entry in revisions.items():
-        over = entry.get("populated_overrides") if isinstance(entry, dict) else None
-        if over is None:
+        entry = entry if isinstance(entry, dict) else {}
+        over = entry.get("populated_overrides")
+        defaults = entry.get("default_overrides")
+        if over is not None and not isinstance(over, dict):
+            problems.append(
+                f"hw_revisions/{rev}/populated_overrides: must map a part to "
+                f"true or false")
             continue
-        where = f"hw_revisions/{rev}/populated_overrides"
-        if not isinstance(over, dict):
-            problems.append(f"{where}: must map a part to true or false")
+        if defaults is not None and not isinstance(defaults, dict):
+            problems.append(
+                f"hw_revisions/{rev}/default_overrides: must map a "
+                f"`defaults:` key to a value or null")
             continue
         base = board_preset.get("populated") or {}
-        for part, on in over.items():
+        for part, on in (over or {}).items():
+            where = f"hw_revisions/{rev}/populated_overrides/{part}"
             if part not in base:
                 problems.append(
-                    f"{where}/{part}: not in the board's `populated:` block "
+                    f"{where}: not in the board's `populated:` block "
                     f"-- known: {sorted(base)}")
             elif not isinstance(on, bool):
-                problems.append(f"{where}/{part}: must be true or false")
+                problems.append(f"{where}: must be true or false")
+        base_defaults = board_preset.get("defaults") or {}
+        for key in defaults or {}:
+            if key not in base_defaults:
+                problems.append(
+                    f"hw_revisions/{rev}/default_overrides/{key}: not in the "
+                    f"board's `defaults:` block -- known: {sorted(base_defaults)}")
+        imu = {**base_defaults, **(defaults or {})}.get("primary_imu")
+        if isinstance(imu, str) and (over or {}).get(imu) is False:
+            problems.append(
+                f"hw_revisions/{rev}: defaults.primary_imu `{imu}` is not "
+                f"fitted on this revision -- set "
+                f"default_overrides.primary_imu (null = no IMU)")
     return problems
 
 
 def board_at_revision(board_preset: dict[str, Any],
                       hw_rev: Optional[str]) -> dict[str, Any]:
-    """`board_preset` with `populated:` as carrier revision `hw_rev` has it.
+    """`board_preset` as carrier revision `hw_rev` has it: `populated:`,
+    the `assembled:` flags of `i2c_devices:` and `defaults:`.
 
     Both board loaders (`loader._resolve_board` and
     `alp_project_loader._resolve_inline_or_preset_board`) call this once, so
-    every reader of `populated` gets the revision's parts (#3155).  Returns
+    every reader of these blocks gets the revision's view (#3155).  Returns
     the same object when the revision overrides nothing, else a copy; the
     input is never changed.  Raises ValueError on a bad override.
     """
-    over = board_revision(board_preset, hw_rev).get("populated_overrides")
-    if over is None:
+    entry = board_revision(board_preset, hw_rev)
+    over = entry.get("populated_overrides")
+    defaults = entry.get("default_overrides")
+    if over is None and defaults is None:
         return board_preset
     problems = populated_override_problems(board_preset, hw_rev)
     if problems:
         raise ValueError(
             f"board {board_preset.get('name')}: " + "; ".join(problems))
-    return {**board_preset,
-            "populated": {**(board_preset.get("populated") or {}), **over}}
+    out = dict(board_preset)
+    if over is not None:
+        out["populated"] = {**(board_preset.get("populated") or {}), **over}
+        if "i2c_devices" in board_preset:
+            # Lazy: gen_board_header is a script; it owns the per-revision rules.
+            from gen_board_header import apply_rev_i2c_devices
+            out["i2c_devices"] = apply_rev_i2c_devices(
+                board_preset["i2c_devices"], entry)
+    if defaults is not None:
+        out["defaults"] = {**(board_preset.get("defaults") or {}), **defaults}
+    return out
 
 
 def check(
