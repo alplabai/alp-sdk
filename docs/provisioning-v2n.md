@@ -695,9 +695,10 @@ public and the private file. Every string that comes from `bench.yaml` or the ex
 into the script is shell-quoted.
 
 Transient state is put back by a trap that also runs when the check is killed: `wlan0` and
-`hci0` go down again if they were down. The eMMC read drops the page cache first, as the write steps' readbacks do. One exception to "writes nothing", off by
-default: with the `rtc_backup` fixture `cold_boot_test` sets the RTC's time from the host clock
-after its first cycle (see `rtc_retention`).
+`hci0` go down again if they were down. The eMMC read drops the page cache first, as the
+write steps' readbacks do. One exception to "writes nothing", off by default: with the
+`rtc_backup` fixture `cold_boot_test` sets the RTC's time from the host clock after its first
+cycle (see `rtc_retention`).
 
 The Bluetooth scan uses `hcitool lescan` on the raw HCI socket, not `bluetoothctl`: it needs no
 `bluetoothd`, so nothing is cached under `/var/lib/bluetooth` on the read-write root (factory

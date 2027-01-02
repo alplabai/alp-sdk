@@ -19,8 +19,8 @@ invocation and judges every check on the host:
 
 Nothing here writes a device register, EEPROM, OTP, flash or the eMMC, binds or unbinds a
 driver, or locks anything. The transient state it changes is restored, also when the check is
-killed: ``wlan0`` / ``hci0`` brought up for a scan are put back down. It drops the page cache before the eMMC read (as the write
-steps' readbacks do).
+killed: ``wlan0`` / ``hci0`` brought up for a scan are put back down. It drops
+the page cache before the eMMC read (as the write steps' readbacks do).
 
 NOT YET RUN ON A BENCH. See docs/provisioning-v2n.md, "Functional test coverage".
 """
