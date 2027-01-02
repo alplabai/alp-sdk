@@ -10,16 +10,6 @@
  */
 
 &pinctrl {
-	e1m_can0_pins: e1m-can0 {
-		pinmux = <RZV2N_PORT_PINMUX(8, 7, 5)>, /* P87 = CANFD3_CRX3 */
-			 <RZV2N_PORT_PINMUX(8, 6, 5)>; /* P86 = CANFD3_CTX3 */
-	};
-
-	e1m_can1_pins: e1m-can1 {
-		pinmux = <RZV2N_PORT_PINMUX(8, 5, 5)>, /* P85 = CANFD2_CRX2 */
-			 <RZV2N_PORT_PINMUX(8, 4, 5)>; /* P84 = CANFD2_CTX2 */
-	};
-
 	e1m_i3c0_pins: e1m-i3c0 {
 		pinmux = <RZV2N_PORT_PINMUX(2, 1, 1)>, /* P21 = I3C_SCL30 */
 			 <RZV2N_PORT_PINMUX(2, 0, 1)>; /* P20 = I3C_SDA30 */
@@ -46,21 +36,11 @@
 	};
 };
 
-/* e1m_can0 (CANFD3, &canfd): owned by a55. */
-/* e1m_can1 (CANFD2, &canfd): owned by a55. */
-&canfd {
-	pinctrl-0 = <&e1m_can0_pins>, <&e1m_can1_pins>;
-	pinctrl-names = "default";
-	status = "okay";
+/* e1m_can0 (CANFD3, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
-	channel3 {
-		status = "okay";
-	};
-
-	channel2 {
-		status = "okay";
-	};
-};
+/* e1m_can1 (CANFD2, &canfd): owned by a55; left at the vendor status (no `linux_enable` in
+ * metadata/e1m_modules/v2n/core-ownership.yaml). */
 
 /* e1m_i2c2 (RIIC2, &i2c2): owned by a55; left at the vendor status (no `linux_enable` in
  * metadata/e1m_modules/v2n/core-ownership.yaml). */
@@ -129,6 +109,14 @@
 		status = "disabled";
 	};
 
+	channel2 {
+		status = "disabled";
+	};
+
+	channel3 {
+		status = "disabled";
+	};
+
 	channel4 {
 		status = "disabled";
 	};
@@ -144,5 +132,5 @@
  * this instead of assuming can<N> (#2352).
  */
 / {
-	alp,e1m-can-netdev = "can1", "can0";
+	alp,e1m-can-netdev = "", "";
 };

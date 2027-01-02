@@ -156,6 +156,7 @@ typedef void (*alp_can_rx_cb_t)(const alp_can_frame_t *frame, void *user);
  * @return Open handle on success, or NULL on:
  *         - invalid @p cfg
  *         - bus_id out of range or alias unset
+ *         - no network interface for the channel (off in the devicetree): ALP_ERR_NOT_READY
  *         - controller rejected the requested timing
  *         - CAN-FD requested but `CONFIG_CAN_FD_MODE=n`
  */

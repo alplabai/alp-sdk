@@ -19,9 +19,8 @@ invocation and judges every check on the host:
 
 Nothing here writes a device register, EEPROM, OTP, flash or the eMMC, binds or unbinds a
 driver, or locks anything. The transient state it changes is restored, also when the check is
-killed: ``wlan0`` / ``hci0`` brought up for a scan are put back down, the optional CAN links
-get their previous state back. It drops the page cache before the eMMC read (as the write
-steps' readbacks do).
+killed: ``wlan0`` / ``hci0`` brought up for a scan are put back down. It drops
+the page cache before the eMMC read (as the write steps' readbacks do).
 
 NOT YET RUN ON A BENCH. See docs/provisioning-v2n.md, "Functional test coverage".
 """
@@ -206,16 +205,6 @@ def _rx(pattern: str, text: str, what: str) -> str:
 _NETS = 'NETS=$(for n in /sys/class/net/end[0-9]* /sys/class/net/eth[0-9]*; do [ -e "$n" ] && echo "${n##*/}"; done)'
 _EMMC = ('E=; for d in /sys/block/mmcblk*; do n=${d##*/}; case $n in *boot*|*rpmb*) continue;; esac; '
          '[ "$(cat $d/device/type 2>/dev/null)" = MMC ] && E=$n; done')
-_CAN_PY = """
-import socket, struct, sys
-tx, rx = (socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) for _ in range(2))
-tx.bind((sys.argv[1],)); rx.bind((sys.argv[2],)); rx.settimeout(2.0)
-want = bytes(range(0xA0, 0xA8))
-tx.send(struct.pack('=IB3x8s', 0x123, 8, want))
-cid, n, data = struct.unpack('=IB3x8s', rx.recv(16))
-print('id=0x%x data=%s' % (cid & 0x1FFFFFFF, data[:n].hex()))
-sys.exit(0 if (cid & 0x1FFFFFFF) == 0x123 and data[:n] == want else 1)
-"""
 _UART_PY = """
 import os, sys, termios, time
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
@@ -272,23 +261,6 @@ a=$(cut -d' ' -f1 /proc/uptime)
 aplay -D hw:$c,0 -f S16_LE -r 48000 -c 2 -d 2 /dev/zero >/dev/null 2>&1; echo "aplay_rc=$?"
 b=$(cut -d' ' -f1 /proc/uptime)
 awk -v a="$a" -v b="$b" 'BEGIN { print "elapsed=" b - a }'"""
-# what the links were: flags (bit 0 = up) and the bitrate, when one was configured
-_CAN_SETUP = """for c in can0 can1; do
-  [ -e /sys/class/net/$c ] || continue
-  eval "f_$c=\\$(cat /sys/class/net/$c/flags)"
-  eval "b_$c=\\$(ip -details link show $c | sed -n 's/.*bitrate \\([0-9][0-9]*\\).*/\\1/p' | head -n1)"
-done"""
-_CAN = """[ -e /sys/class/net/can0 ] && [ -e /sys/class/net/can1 ] || { echo "ALPUNREAD the image has no can0/can1"; exit 0; }
-for c in can0 can1; do ip link set $c down 2>/dev/null; ip link set $c type can bitrate 500000 && ip link set $c up; done 2>&1
-python3 "$D/can.py" can0 can1 2>&1; echo "rc=$?\""""
-# back to what it was: down, the previous bitrate (when there was one), up again only if it was up
-_CAN_RESTORE = """for c in can0 can1; do
-  eval "f=\\${f_$c:-}; b=\\${b_$c:-}"
-  [ -n "$f" ] || continue
-  ip link set $c down 2>/dev/null
-  [ -n "$b" ] && ip link set $c type can bitrate "$b" 2>/dev/null
-  [ $((f & 1)) = 1 ] && ip link set $c up 2>/dev/null
-done; true"""
 
 
 def _preset_devices(preset: dict, bus_name: str) -> list[tuple[str, int, bool]]:
@@ -1256,10 +1228,14 @@ def _carrier_checks(ctx, x: dict, cfg: dict) -> list[Check]:
         if _kv(o).get("rc") != "0":
             raise Fail(f"loopback failed: {' '.join(o.split())[-100:]!r}")
         return "loopback ok"
-    out.append(Check(
-        "can_loopback", "a frame sent on CAN0 arrives on CAN1 (both transceivers, wired together)",
-        _CAN, j_loop, timeout_s=10, est_s=1.0, lane="loop", fixture="can_loopback", files={"can.py": _CAN_PY},
-        tools=("ip", "python3", "sed", "head"), setup=_CAN_SETUP, restore=_CAN_RESTORE))
+
+    def can_on_hold():
+        # #2332: it needs a cable between the CAN ports, and the routing of the CAN signals on the
+        # module and the carrier is not confirmed. Refused whatever the can_loopback fixture says:
+        # nothing is sent to the unit. Do not put the exchange back before the routing is confirmed.
+        raise Skip("on hold: CAN signal routing not confirmed, connect nothing to the CAN ports, #2332")
+    out.append(Check("can_loopback", "a frame sent on CAN0 arrives on CAN1 (on hold, never runs: #2332)",
+                     host=can_on_hold))
     tty = fx.get("uart_loopback")
     out.append(Check(
         "uart_loopback", "bytes sent on the header UART come back (TX wired to RX)",

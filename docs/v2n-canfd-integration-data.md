@@ -1,7 +1,8 @@
 # RZ/V2N CAN-FD (CANFD2 / CANFD3) integration data
 
 Status: reference facts only.  CAN-FD on the CM33 is not supported and not
-planned (#1146, closed).  CAN on these modules is for Linux
+planned (#1146, closed).  CAN on these modules is for Linux, where it is off
+by default and a carrier can enable it
 ([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332).  This page keeps
 the integration facts the **CM33/Zephyr** side would need, as the start for
 a later project.  Source: Renesas RZ/V2N Group

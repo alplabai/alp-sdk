@@ -7,8 +7,7 @@ sample:
     loopback mode, sends a classic and a CAN-FD frame and checks that both
     come back unchanged.
     Builds on both EVKs: E1M EVK uses E1M_CAN0 (TCAN1044A, header J9);
-    E1M-X EVK uses E1M_X_CAN0 (on V2N/V2M modules: TCAN1044 U15 on the
-    module).
+    E1M-X EVK uses E1M_X_CAN0 (transceiver location not confirmed, #2332).
 
 tests:
   alp_sdk.example.can_loopback.e1m_x_evk:

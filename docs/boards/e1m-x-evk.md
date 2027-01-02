@@ -32,7 +32,7 @@ sheets — each is a discoverable feature block on the board:
 | `Display 1.SchDoc`             | First MIPI DSI display path.                                  |
 | `Display 2.SchDoc`             | Second MIPI DSI display path (E1M-X has 2× DSI lane sets).    |
 | `Ethernet - SD.SchDoc`         | 2× RJ45 + microSD socket.                                     |
-| `CAN-BUS.SchDoc`               | CAN transceivers (likely 2× CAN-FD).                          |
+| `CAN-BUS.SchDoc`               | 2× CAN-FD. Transceiver location not confirmed: [connect no CAN bus yet](../build-yocto-v2n.md#can-fd). |
 | `Mikro BUS.SchDoc`             | mikroBUS click-board expansion header(s).                     |
 | `Current Measurement.SchDoc`   | Per-rail INA236 monitors.                                     |
 

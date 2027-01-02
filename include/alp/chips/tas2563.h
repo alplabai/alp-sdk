@@ -11,8 +11,9 @@
  *   sequencing, mode control, output level, tuning-blob replay, I2S/
  *   IV-sense configuration, fault-pin handling.  Not implemented:
  *   PPC3 export parsing (by design, see @ref tas2563_load_tuning) and
- *   a host-computed `I2C_CKSUM` (algorithm undocumented; verification
- *   against a PPC3-supplied value is @ref tas2563_load_tuning_verified).
+ *   a host-computed `I2C_CKSUM` (the caller passes the expected value
+ *   to @ref tas2563_load_tuning_verified, which also says what that
+ *   check does NOT cover).
  *   Matches `driver_status: partial` in
  *   `metadata/chips/tas2563.yaml`.
  *
@@ -27,23 +28,26 @@
  *   `<alp/chips>` driver over `alp_i2c`/`alp_gpio` for now rather than
  *   adopting the upstream one.
  *
- * @par Verification status: [UNTESTED] -- driver compiles, passes NULL-arg
- *   smokes, and passes register-protocol ZTests against a fake that
- *   models this part's paged register map from the datasheet
- *   (tests/zephyr/chips/src/fake_tas2563.c).  That is still a paper
- *   check: the fake was built from the same document the driver was,
- *   so the two agreeing proves consistency, not correctness.  No HiL
- *   silicon bring-up yet, and no speaker has ever been connected.
- *   Treat all numbers + lifecycle sequencing as paper-correct only
- *   until the v1.0 verification sweep lands.
+ * @par Verification status: split, because only part of this driver has
+ *   run on silicon.  Most of it is checked by register-protocol ZTests
+ *   against a fake built from the datasheet
+ *   (tests/zephyr/chips/src/fake_tas2563.c); those prove consistency
+ *   with the document, not correctness.
+ *   - Run on a real TAS2563 (rev 0x10): playback through two amps
+ *     (the sound test of `examples/aen/aen-trace-runner`), and
+ *     @ref tas2563_load_tuning_verified and
+ *     @ref tas2563_read_tuning_mode with a complete PPC3 program block
+ *     on both amps of one E1M-V2M103, over the SDK's Linux I2C
+ *     backend, in software shutdown (#2580).
+ *   - Still [UNTESTED]: sound played with a tuning.
  *
  * @par Datasheet: every register address, bit field, reset value and
  *   mode encoding below is cited to TI **SLASET3D** ("TAS2563 6.1W
  *   Boosted Class-D Audio Amplifier With Integrated DSP and IV
  *   Sense", April 2019, revised January 2024).  Section, table and
  *   page references in this header and in `chips/tas2563/tas2563.c`
- *   are to that revision.  Nothing here has been read back off
- *   silicon or heard through a speaker.
+ *   are to that revision.  A value measured on silicon says so where
+ *   it is given.
  *
  * Digital input I2S + I2C control + algorithm-driven smart-amp
  * features (DRC, DSP, EQ, IV-sense feedback for excursion +
@@ -418,7 +422,7 @@ typedef struct {
 typedef struct {
 	uint8_t book; /**< Value for the `BOOK` register, 0x7F on page 0. */
 	uint8_t page; /**< Value for the `PAGE` register, 0x00. */
-	uint8_t reg;  /**< Target register, 0x01..0x7E (see @ref tas2563_load_tuning). */
+	uint8_t reg;  /**< Target register, 0x01..0x7F (see @ref tas2563_load_tuning). */
 	uint8_t val;  /**< Byte to write. */
 } tas2563_tuning_reg_t;
 
@@ -1072,14 +1076,14 @@ alp_status_t tas2563_resume(const tas2563_t *ctx);
  * selected book and page and only re-selects them when a record
  * changes them, then writes each register with a single-byte write
  * (SLASET3D §7.3.6 Figure 7-6, p.33).  One transaction per register is
- * DELIBERATE CONSERVATISM, not an undocumented behaviour: SLASET3D
- * §7.3.5 "Single-Byte and Multiple-Byte Transfers" (p.32) does state
- * that "the register issued then serves as the starting point, and
- * the amount of data subsequently transmitted... determines to how
- * many registers are written," i.e. sequential addressing does
- * auto-increment.  This driver has no silicon on which to have
- * exercised that path, so it stays on the single-byte write it has
- * verified against the fake, pending that confirmation.
+ * a choice, not a limit of the part: SLASET3D §7.3.5 "Single-Byte and
+ * Multiple-Byte Transfers" (p.32) states that "the register issued
+ * then serves as the starting point, and the amount of data
+ * subsequently transmitted... determines to how many registers are
+ * written."  A bench script wrote a PPC3 block to two real parts with
+ * such bursts, and the checksum matched (#2580).  This driver writes
+ * single bytes, so a burst of an export must be expanded to one record
+ * per register.
  *
  * @par Not included: parsing TI's PPC3 export container.
  *   Converting a PPC3 `.bin`/`.cfg` export into a
@@ -1096,9 +1100,8 @@ alp_status_t tas2563_resume(const tas2563_t *ctx);
  *
  * @par Cost.  Four bytes of storage per register written.  A large
  *   DSP tuning is thousands of registers, so a big blob is expensive
- *   in flash in this form; a packed encoding is the follow-up, and it
- *   depends on first confirming incremental multi-byte writes on real
- *   silicon.
+ *   in flash in this form; a packed encoding with multi-byte
+ *   writes is not implemented.
  *
  * @par Write verification.
  *   See @ref tas2563_load_tuning_verified -- this function alone does
@@ -1107,13 +1110,14 @@ alp_status_t tas2563_resume(const tas2563_t *ctx);
  * @par Why no host-side checksum.
  *   SLASET3D §7.5.61 (p.93) documents `I2C_CKSUM` as 8 bits, RW,
  *   "updated on writes to other registers on all books and pages,"
- *   but not the algorithm.  It was measured on a real TAS2563 (rev
- *   0x10 at 0x4D): CRC-8, polynomial 0x07, init 0x00, over the written
- *   DATA bytes only; register-address bytes, PAGE (0x00) writes, BOOK
- *   (0x7F) writes and reads are not counted.  Data writes on B0/P1, P2
- *   and P4 are counted.  Not compared against a real PPC3 `PChkSum`
- *   blob, so this driver still takes the expected byte from the caller
- *   rather than computing it.
+ *   but not the algorithm.  Real parts (rev 0x10) do not do what that
+ *   sentence says.  Measured: CRC-8, polynomial 0x07, init 0x00, over
+ *   the DATA bytes written to book 0x00 only.  Register-address bytes,
+ *   PAGE (0x00) writes, BOOK (0x7F on page 0) writes, reads, and data
+ *   writes to book 0x8C are not counted.  Books other than 0x00 and 0x8C were
+ *   not measured.  A checksum computed here from the same records
+ *   could not find a record that was already wrong in the caller's
+ *   array, so the expected byte comes from the caller.
  *
  * Book and page are restored to 0 before returning, on both the
  * success and the failure path, because every other function in this
@@ -1132,8 +1136,11 @@ alp_status_t tas2563_resume(const tas2563_t *ctx);
  * @retval ALP_ERR_NOT_READY ctx is NULL or not initialised.
  * @retval ALP_ERR_INVAL     @p records is NULL with a non-zero
  *                           @p count; or a record targets `PAGE`
- *                           (0x00) or `BOOK` (0x7F), which are this
- *                           function's own bookkeeping registers; or
+ *                           (0x00, on any page) or `BOOK` (0x7F on
+ *                           page 0 of any book), which are this
+ *                           function's own bookkeeping registers
+ *                           (0x7F on another page is a data register
+ *                           and is accepted); or
  *                           a record targets one of the driver-owned
  *                           control registers in book 0 / page 0 --
  *                           `SW_RESET` (0x01), `PWR_CTL` (0x02),
@@ -1158,18 +1165,32 @@ alp_status_t tas2563_load_tuning(tas2563_t                  *ctx,
                                  size_t                     *failed_index_out);
 
 /**
- * @brief @ref tas2563_load_tuning plus an `I2C_CKSUM` check against a
- *        PPC3-supplied value.
+ * @brief @ref tas2563_load_tuning plus an `I2C_CKSUM` check of the
+ *        book 0x00 writes against a caller-supplied value.
  *
- * Mirrors Linux `tasdev_load_blk()` (sound/soc/codecs/tas2781-fmwlib.c)
+ * Same sequence as Linux `tasdev_load_blk()` (sound/soc/codecs/tas2781-fmwlib.c)
  * and TI's vendor driver: select B0/P0, write 0 to `I2C_CKSUM`
  * (0x7E, SLASET3D §7.5.61 Table 7-161, p.93), replay the records, read
- * 0x7E back, compare with @p expected_cksum.  The device computes
- * CRC-8 (poly 0x07, init 0x00) over the written data bytes only,
- * excluding PAGE/BOOK writes (bench-measured on a real TAS2563; see
- * @ref tas2563_load_tuning).  The expected byte is not computed here:
- * it is the `PChkSum` PPC3 stores per block (PPC3 output, a .bin block
- * header, or a value captured from a known-good load).
+ * 0x7E back, compare with @p expected_cksum.
+ *
+ * @warning ALP_OK does not prove the whole tuning.  The device counts
+ *   only the data bytes written to book 0x00 (see @ref
+ *   tas2563_load_tuning).  A wrong or lost write to book 0x8C does not
+ *   change 0x7E and is NOT noticed; only a write that the device does
+ *   not acknowledge is reported, as a bus error.  A stream without any
+ *   book 0x00 record always reads back 0x00.  This driver does not
+ *   read other books back, because it has no evidence that their
+ *   registers return the written value.
+ *
+ * @par Which value to pass.
+ *   - For a block of a linux-firmware TAS2563 file: `YChkSum` of the
+ *     block header, NOT `PChkSum`.  In the one block that was loaded
+ *     into real parts, 0x7E was equal to `YChkSum`, and `PChkSum` was
+ *     a different value.  Such a block contains bursts: expand each
+ *     one to one record per register first, in the same order.
+ *   - For your own records: CRC-8, polynomial 0x07, init 0x00, no
+ *     reflection, no final XOR, over the `val` bytes of all records
+ *     with `book == 0`, in array order.  Leave out every other record.
  *
  * @par Retry contract.  A mismatch returns ALP_ERR_IO with
  *   @p failed_index_out == @p count and the readback in
@@ -1182,7 +1203,11 @@ alp_status_t tas2563_load_tuning(tas2563_t                  *ctx,
  *
  * @note Bench result (real TAS2563, rev 0x10): a wrong expected value
  *   gives ALP_ERR_IO with the correct @p failed_index_out; a correct one
- *   gives ALP_OK.  Not yet compared against a real PPC3 `PChkSum` blob.
+ *   gives ALP_OK.  Shown on two parts with one complete PPC3 program
+ *   block of 9913 records (4717 to book 0x00, 5196 to book 0x8C): both
+ *   read back the CRC-8 of the book 0x00 bytes.  One load took 2.84 s
+ *   on a 100 kHz bus.  After @ref tas2563_init 0x7E reads 0x2A, the
+ *   CRC-8 of 0x0E, the one data byte that init writes after its reset.
  *
  * @param[in]  ctx               Initialised context.
  * @param[in]  records           Tuning records (same rules as @ref
@@ -1190,7 +1215,8 @@ alp_status_t tas2563_load_tuning(tas2563_t                  *ctx,
  *                               B0/P0/0x7E is rejected).
  * @param[in]  count             Number of records.  Zero is a no-op
  *                               returning ALP_OK without a check.
- * @param[in]  expected_cksum    PPC3-supplied expected `I2C_CKSUM`.
+ * @param[in]  expected_cksum    Expected `I2C_CKSUM` of the book 0x00
+ *                               writes ("Which value to pass" above).
  * @param[out] failed_index_out  Offending record index on a record
  *                               error; @p count on a checksum mismatch;
  *                               SIZE_MAX on a bus error at the 0x7E
@@ -1198,7 +1224,8 @@ alp_status_t tas2563_load_tuning(tas2563_t                  *ctx,
  * @param[out] cksum_read_out    Receives the value read from 0x7E once
  *                               the readback succeeds.  May be NULL.
  *
- * @retval ALP_OK            Loaded and the checksum matched.
+ * @retval ALP_OK            Every write was acknowledged, and the
+ *                           checksum of the book 0x00 writes matched.
  * @retval ALP_ERR_IO        Checksum mismatch (see above) or bus error.
  * @retval ALP_ERR_NOT_READY ctx is NULL or not initialised.
  * @retval ALP_ERR_INVAL     As @ref tas2563_load_tuning.
@@ -1217,9 +1244,14 @@ alp_status_t tas2563_load_tuning_verified(tas2563_t                  *ctx,
  * @p tuning_out; `0x00` = ROM mode.  The register is NOT in SLASET3D.
  * It comes from a TI E2E answer (thread URL still to be recorded;
  * unverified) and from the first write of every PPC3 program block in
- * linux-firmware (`0x20`).  Switching modes is deliberately not
- * offered: TI's SLAA954 §3.5 requires HW+SW reset and a full program
- * reload to leave tuning mode.  Restores page 0 before returning.
+ * linux-firmware (`0x20`).  Measured on two real parts: `0x00` after a
+ * software reset, `0x20` after a complete PPC3 program block.
+ * That `0x00` means ROM mode rests on the E2E answer alone.
+ * Switching modes is deliberately not offered: TI's SLAA954 §3.5
+ * requires HW+SW reset and a full program reload to leave tuning mode.
+ * @ref tas2563_init always does the software reset.  Leaving tuning
+ * mode by a write to this register was not tested.
+ * Restores page 0 before returning.
  *
  * @param[in]  ctx         Initialised context.
  * @param[out] tuning_out  true = tuning/RAM program, false = ROM mode.

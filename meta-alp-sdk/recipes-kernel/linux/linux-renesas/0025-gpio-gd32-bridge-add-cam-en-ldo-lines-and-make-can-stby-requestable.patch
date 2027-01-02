@@ -19,9 +19,9 @@ A silent bridge defers a kernel consumer's probe (-EPROBE_DEFER, from a
 kernel thread only); a userspace request gets -EAGAIN, never the
 kernel-internal errno 517.
 
-Line 20 (can-stby, GD32 PB13, the TCAN1044 STB shared by the two
-transceivers) was refused by .request(); a phy-can-transceiver node can
-now request it as standby-gpios.
+Line 20 (can-stby, GD32 PB13, the CAN standby line) was refused by
+.request(); a phy-can-transceiver node can now request it as
+standby-gpios.
 
 Upstream-Status: Inappropriate [Alp Lab SoM-specific supervisor MCU protocol]
 
@@ -59,8 +59,8 @@ index 0ee0eb0..cde6d5a 100644
  #define GD32_LINE_IO26		23
 -#define GD32_NGPIO_TOTAL	24
 +/*
-+ * Line 20 (can-stby, GD32 PB13: the TCAN1044 STB pin shared by the two
-+ * on-module CAN-FD transceivers) is requestable now, so a phy-can-transceiver
++ * Line 20 (can-stby, GD32 PB13: the CAN standby line; transceiver location
++ * not confirmed, alp-sdk#2332) is requestable now, so a phy-can-transceiver
 + * node can use it as standby-gpios.
 + */
 +#define GD32_CAN_STBY_LINE	20
