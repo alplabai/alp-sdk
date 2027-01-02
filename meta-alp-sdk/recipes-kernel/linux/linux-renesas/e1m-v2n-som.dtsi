@@ -517,10 +517,11 @@
 	};
 
 	/* CAN standby line: GD32 PB13, bridge line 20, high = standby.
-	 * "Enabled" = line low, from boot on.  The line says nothing about a
-	 * transceiver: the transceiver location is not confirmed, so connect
-	 * no CAN bus yet (#2332).  The channels and pads are in the generated
-	 * ownership fragment (scripts/gen_linux_ownership_dt.py).
+	 * Off by default, like both CAN-FD channels: a carrier enables them
+	 * together, see docs/build-yocto-v2n.md "CAN-FD".  "Enabled" = line
+	 * low, from boot on.  The line says nothing about a transceiver: the
+	 * transceiver location is not confirmed, so connect no CAN bus yet
+	 * (#2332).
 	 *
 	 * Deliberately NOT a gpio-hog in &gd32_gpio: the driver refuses line 20
 	 * (-ENODEV) on a bridge below protocol 0.13 and defers it while the
@@ -528,7 +529,6 @@
 	 * registration of the whole gpiochip -- Wi-Fi/BT REG_ON, panel reset,
 	 * I2C3 and PWM go with it.  Here only this node fails or waits; on an
 	 * old bridge the can<N> netdevs exist but the line is never driven.
-	 * A carrier that must not drive it: &reg_can_stby { status = "disabled"; };
 	 * No enable-active-high = active low for "regulator-fixed". */
 	reg_can_stby: regulator-can-stby {
 		compatible = "regulator-fixed";
@@ -536,6 +536,7 @@
 		gpio = <&gd32_gpio 20 GPIO_ACTIVE_LOW>;
 		regulator-boot-on;
 		regulator-always-on;
+		status = "disabled";
 	};
 };
 

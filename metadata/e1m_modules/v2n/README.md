@@ -107,9 +107,11 @@ requires `linux_evidence`) and the SoC `linux_dt` has every PFC code; the
 default is false, so the shipped image changes no behaviour (an alias-less
 rz-rsci port would register as ttySC0 and steal the console -- bench
 2026-09-26).  Enabled today: `e1m_spi0` (`&rspi0`), `e1m_i3c0` (`&i3c`),
-`e1m_spi1` (`&rsci_spi2`), `e1m_spi2` (`&rsci_spi3`), and `e1m_can0` /
-`e1m_can1` (one `&canfd` node, channels 3 and 2); every other instance
-is a "left at the vendor status" comment.  The fragment
+`e1m_spi1` (`&rsci_spi2`) and `e1m_spi2` (`&rsci_spi3`); every other instance
+is a "left at the vendor status" comment.  `e1m_can0` / `e1m_can1` (one `&canfd`
+node, channels 3 and 2) are off until the transceiver location is confirmed
+(#2332); a carrier enables them with the snippet in
+[`docs/build-yocto-v2n.md`](../../../docs/build-yocto-v2n.md#can-fd).  The fragment
 follows the SoM default.  `--vendor-dtsi
 <r9a09g056.dtsi>` verifies the referenced node labels exist in the kernel
 tree.

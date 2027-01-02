@@ -238,7 +238,59 @@ and nothing knowingly connected to the ports:
 **A working CAN transceiver does not behave like this.** Other modules have not been
 tested this way.
 
-On Linux, the two CAN-FD channels are network interfaces:
+**Both CAN-FD channels are off by default on Linux.** With the channels enabled,
+the four CAN pins are assigned to the CAN controller from boot, before any user starts
+CAN. With a channel off, there is no network interface for it, `alp_can_open()` returns
+`NULL` and `alp_last_error()` is `ALP_ERR_NOT_READY`.
+
+#### Enable the channels on your carrier
+
+Do this only on purpose, and connect nothing to the ports: the note above still
+applies. Add this to your board `.dts`, **after** `#include "e1m-v2n-ownership.dtsi"`:
+
+<!-- can-fd-enable: checked against the generator by tests/scripts/test_gen_linux_ownership_dt.py -->
+```dts
+&pinctrl {
+	e1m_can0_pins: e1m-can0 {
+		pinmux = <RZV2N_PORT_PINMUX(8, 7, 5)>, /* P87 = CANFD3_CRX3 */
+			 <RZV2N_PORT_PINMUX(8, 6, 5)>; /* P86 = CANFD3_CTX3 */
+	};
+
+	e1m_can1_pins: e1m-can1 {
+		pinmux = <RZV2N_PORT_PINMUX(8, 5, 5)>, /* P85 = CANFD2_CRX2 */
+			 <RZV2N_PORT_PINMUX(8, 4, 5)>; /* P84 = CANFD2_CTX2 */
+	};
+};
+
+&canfd {
+	pinctrl-0 = <&e1m_can0_pins>, <&e1m_can1_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	channel3 {
+		status = "okay";
+	};
+
+	channel2 {
+		status = "okay";
+	};
+};
+
+/* Drives the CAN standby line low from boot on. */
+&reg_can_stby {
+	status = "okay";
+};
+
+/* Interface name of E1M_X_CAN0 and E1M_X_CAN1. */
+/ {
+	alp,e1m-can-netdev = "can1", "can0";
+};
+```
+
+To enable one channel only, leave out the pins and the channel node of the other one and
+set the map to `"can0", ""` (only `E1M_X_CAN0`) or `"", "can0"` (only `E1M_X_CAN1`).
+
+The two channels are then network interfaces:
 
 | E1M bus | Linux interface | SoC channel |
 |---|---|---|
@@ -265,9 +317,9 @@ does not come up because its data bitrate is missing.
 
 #### Standby line and the GD32 firmware
 
-The CAN standby line is GD32 `PB13` (bridge line 20, `can-stby`). Linux drives it low
-on **every boot of every V2N/V2M module**, even if no CAN interface is used. A carrier
-that does not want this adds `&reg_can_stby { status = "disabled"; };`.
+The CAN standby line is GD32 `PB13` (bridge line 20, `can-stby`). Linux does not drive
+it by default. With `&reg_can_stby { status = "okay"; };` Linux drives it low on every
+boot.
 
 ```bash
 dmesg | grep -i -e 'GD32 bridge protocol' -e can-stby -e rcar_canfd
@@ -289,7 +341,8 @@ module with such a bridge.
 
 #### What has been tested
 
-On an E1M-V2M103, with this devicetree and the kernel 6.1.141-cip43:
+On an E1M-V2M103, with the kernel 6.1.141-cip43 and a devicetree that enables both
+channels and the standby line (the same nodes and values as in the snippet above):
 
 - After a cold start on 2027-01-02, both interfaces registered (3 of 3).
 - After a warm reboot on 2026-12-29, both channels registered after 2.0 s, with a CAN
@@ -312,6 +365,8 @@ On an E1M-V2M103, with this devicetree and the kernel 6.1.141-cip43:
 - How the CAN signals are routed on the module and the carrier.
 - **No frame has been exchanged with another node.**
 - The devicetree of the V2N modules has not been booted.
+- The default devicetree, with both channels off, and the snippet itself have not been
+  built into a kernel image or booted.
 
 #### Two-node test: on hold
 

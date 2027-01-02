@@ -1,7 +1,7 @@
 # RZ/V2N CAN-FD (CANFD2 / CANFD3) integration data
 
-Status: reference facts for issue #1146.  The A55/Linux side is enabled
-separately ([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332);
+Status: reference facts for issue #1146.  The A55/Linux side is off by
+default, and a carrier can enable it ([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332);
 this page records the integration facts the **CM33/Zephyr** side needs,
 and states exactly what is still missing.  Source: Renesas RZ/V2N Group
 User's Manual: Hardware, R01UH1071EJ0120 Rev.1.20 (sections named below).

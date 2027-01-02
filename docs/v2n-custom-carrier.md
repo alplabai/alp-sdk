@@ -74,7 +74,9 @@ A product replaces the EVK carrier dtsi with its own:
 2. Board dts: include the SoM dtsi, your carrier dtsi, then (V2N-M1 only)
    `e1m-v2m-deepx.dtsi`.
 3. **`#include "e1m-v2n-ownership.dtsi"` last**, so nothing can re-enable a
-   peripheral the CM33 owns.
+   peripheral the CM33 owns. The one exception is the CAN-FD snippet: both channels
+   are off by default, and a carrier enables them after this include. Read the safety
+   note in [CAN-FD](build-yocto-v2n.md#can-fd) first.
 4. Install the dts and dtsi into the kernel tree from a `linux-renesas_%.bbappend`
    (`SRC_URI` plus a `do_configure:prepend` copy to
    `arch/arm64/boot/dts/renesas/`, as the template does).

@@ -239,22 +239,24 @@ CAN-FD has no CM33 driver, and I2C2 (the CAM0 sensor bus) / SPI0 / I3C /
 SCI-B SPI have no CM33 block yet.
 
 **CAN netdev numbering.** On Linux, `rcar_canfd` names netdevs `can0..` in probe
-order of the enabled channels, so the E1M bus ids are swapped: `E1M_X_CAN0`
+order of the enabled channels, so with both channels enabled the E1M bus ids are swapped: `E1M_X_CAN0`
 (CANFD ch 3) is `can1` and `E1M_X_CAN1` (CANFD ch 2) is `can0`. The channel is
 not readable at runtime (`dev_id`/`dev_port` read 0), so the generated ownership
 dtsi publishes the map as the root property (index = E1M bus id; the rank of each
 CAN instance's SoC channel in `metadata/socs/renesas/rzv2n/*.json` `linux_dt`, among
-the channels the metadata enables with `linux_enable`). The shipped default enables both:
-`alp,e1m-can-netdev = "can1", "can0";`. With only CANFD3 enabled it is `"can0", "";`: an
-instance without `linux_enable` gets an empty entry (no netdev, the open fails).
-`alp_can_open()` on Yocto
+the channels the metadata enables with `linux_enable`). An instance
+without `linux_enable` gets an empty entry (no netdev, the open fails with
+`ALP_ERR_NOT_READY`). **The shipped default enables neither:**
+`alp,e1m-can-netdev = "", "";`. With both enabled it is `"can1", "can0";`, with only
+CANFD3 enabled `"can0", "";`. `alp_can_open()` on Yocto
 reads `/proc/device-tree/alp,e1m-can-netdev`, falling back to `can<bus_id>` only when
 the property is absent (a present property with no entry for the bus fails the open).
 The same dtsi disables every CANFD channel that is not enabled so the rank equals the enabled order.
 On an E1M-V2M103, `can0` was SoC channel 2 and `can1` channel 3 (2026-09-30). Which connector
 each one reaches follows from the metadata; no frame has been exchanged between two nodes yet.
 **Do not connect a CAN bus, a CAN adapter or a cable between the two CAN ports yet:** the
-routing of the CAN signals is not confirmed, and bus voltages could damage the module. See
+routing of the CAN signals is not confirmed, and bus voltages could damage the module. How a
+carrier enables the channels:
 [CAN-FD](../build-yocto-v2n.md#can-fd).
 
 A `board.yaml` `ownership:` entry may differ from the SoM default only where

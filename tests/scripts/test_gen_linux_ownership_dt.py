@@ -36,20 +36,19 @@ def test_committed_fragment_is_in_sync():
     assert r.returncode == 0, r.stderr
 
 
-# #3096: carrier parts are 1.8 V I/O; #2332: CAN-FD.
-RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3", "canfd"}
+# #3096: carrier parts are 1.8 V I/O.
+RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3"}
 
 
 def test_default_fragment_enables_only_the_released_buses():
     """The shipped default turns on exactly the buses released by #3096 (SPI0,
-    I3C, SCI-B SPI1/SPI2) and #2332 (CAN-FD) and nothing else -- plus the CM33
-    clock hold."""
+    I3C, SCI-B SPI1/SPI2) and nothing else -- plus the CM33 clock hold."""
     text, labels = lo.render(DOC, SOC, LINKS)
     assert "GENERATED (scripts/gen_linux_ownership_dt.py" in text and "DO NOT EDIT" in text
-    assert text.count('status = "okay"') == len(RELEASED) + 2  # + channel2, channel3
+    assert text.count('status = "okay"') == len(RELEASED)
     assert {l for l in labels if "/" not in l} == {"cpg"} | RELEASED
     assert {i for i, e in DOC["assignable"].items() if e.get("linux_enable")} == {
-        "e1m_spi0", "e1m_i3c0", "e1m_spi1", "e1m_spi2", "e1m_can0", "e1m_can1"}
+        "e1m_spi0", "e1m_i3c0", "e1m_spi1", "e1m_spi2"}
     assert 'pinctrl-names = "master"' in text and "num-cs = <2>;" in text
     assert "RZV2N_GPIO(5, 7)" in text  # SPI1 CS0 = P57 as a GPIO
     assert "left at the vendor status" in text
@@ -244,10 +243,43 @@ def _can_only(*insts):
     return _enabled(doc, *insts)
 
 
+def test_can_is_off_by_default():
+    """#2332: the transceiver location is not confirmed, and with the channels
+    enabled the four pads belong to the CAN controller from boot, before any
+    user starts CAN.  So the shipped default
+    claims no CAN pad, disables every channel, maps no netdev (alp_can_open
+    fails) and does not drive the standby line."""
+    text = (REPO / g.OUT).read_text(encoding="utf-8")
+    assert "e1m_can0_pins" not in text and "e1m_can1_pins" not in text
+    for port_pin in ("8, 4", "8, 5", "8, 6", "8, 7"):
+        assert f"RZV2N_PORT_PINMUX({port_pin}, " not in text
+    canfd = text.split("&canfd {", 1)[1].split("\n};", 1)[0]
+    assert "&canfd {" not in text.split("&canfd {", 1)[1] and "okay" not in canfd
+    assert [f'channel{c} {{\n\t\tstatus = "disabled";' in canfd for c in range(6)] == [True] * 6
+    assert 'alp,e1m-can-netdev = "", "";' in text
+    som = (KERNEL / "linux-renesas" / "e1m-v2n-som.dtsi").read_text(encoding="utf-8")
+    node = som.split("reg_can_stby: regulator-can-stby {", 1)[1].split("};", 1)[0]
+    assert 'status = "disabled";' in node
+
+
+def test_documented_can_snippet_matches_the_generator():
+    """#2332: the snippet a carrier copies from the docs sets the same pins,
+    channels and netdev map as the generator with both channels enabled."""
+    doc = (REPO / "docs" / "build-yocto-v2n.md").read_text(encoding="utf-8")
+    snippet = doc.split("<!-- can-fd-enable:", 1)[1].split("```dts\n", 1)[1].split("```", 1)[0]
+    text, _ = lo.render(_can_only("e1m_can0", "e1m_can1"), SOC, LINKS)
+    pins = text.split("&pinctrl {\n", 1)[1].split("\n\te1m_i3c0_pins", 1)[0].rstrip()
+    assert pins.count("RZV2N_PORT_PINMUX") == 4 and f"&pinctrl {{\n{pins}\n}};" in snippet
+    node = "&canfd {\n\tpinctrl-0" + text.split("&canfd {\n\tpinctrl-0", 1)[1].split("\n};", 1)[0] + "\n};"
+    assert node in snippet
+    assert re.search(r"alp,e1m-can-netdev = .*;", text).group(0) in snippet
+    assert '&reg_can_stby {\n\tstatus = "okay";\n};' in snippet
+
+
 def test_both_can_channels_share_one_node_with_both_pin_groups():
     """#2332: the channels are children of one &canfd node.  Two `&canfd`
     overrides would leave only the last pinctrl-0, i.e. one bus without pads."""
-    text, _ = lo.render(DOC, SOC, LINKS)
+    text, _ = lo.render(_can_only("e1m_can0", "e1m_can1"), SOC, LINKS)
     assert text.count("pinctrl-0 = <&e1m_can") == 1
     assert "pinctrl-0 = <&e1m_can0_pins>, <&e1m_can1_pins>;" in text
     for port, pin in ((8, 4), (8, 5), (8, 6), (8, 7)):
@@ -263,11 +295,12 @@ def test_both_can_channels_share_one_node_with_both_pin_groups():
 def test_can_controller_split_between_cores_is_an_error(m33_bus):
     """#2332: both buses are channels of one &canfd node, so disabling it for the
     M33's bus would also disable Linux's bus."""
-    own = {**resolve_ownership(DOC), m33_bus: "m33"}
+    both = _can_only("e1m_can0", "e1m_can1")
+    own = {**resolve_ownership(both), m33_bus: "m33"}
     with pytest.raises(lo.GenError, match=rf"{m33_bus}: owned by m33.*&canfd.*one core must own"):
-        lo.render(DOC, SOC, LINKS, own)
+        lo.render(both, SOC, LINKS, own)
     # Both on the M33: no conflict, Linux leaves the controller alone.
-    text, _ = lo.render(DOC, SOC, LINKS, {**own, "e1m_can0": "m33", "e1m_can1": "m33"})
+    text, _ = lo.render(both, SOC, LINKS, {**own, "e1m_can0": "m33", "e1m_can1": "m33"})
     assert '&canfd {\n\tstatus = "disabled";' in text and "e1m_can0_pins" not in text
 
 

@@ -32,7 +32,7 @@ ledger is the one to trust.
 
 ## Summary
 
-112 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
+113 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
 (e.g. half a feature done, half pending), so glyph counts can
 exceed the row count.  This total EXCLUDES three kinds of row that
 would otherwise inflate it: the rows under "CI-only / tooling rows (no HIL gate)"
@@ -48,7 +48,7 @@ duplicated from the v0.4 section already counted above).
 | Glyph | Meaning | Count |
 |---|---|---|
 | `⏳` | untested | 31 |
-| `🟡` | partial | 60 |
+| `🟡` | partial | 61 |
 | `✅` | verified | 22 |
 | `❌` | failing | 1 |
 | `n/a` | n/a | 0 |
@@ -469,6 +469,7 @@ and only as far as KMS:
 | Feature | Module / file | Status | What "verified" means | Evidence | Gates |
 |---|---|---|---|---|---|
 | Yocto `<alp/display.h>` real backend (DRM/KMS) | `src/backends/display/yocto_drv.c` | 🟡 partial | `alp_display_open` mode-sets a real DRM CRTC/connector; the `allow_modeset` gate refuses an implicit master-grab | SDK -> KMS half run on E1M-V2M103: `open`/`get_caps`/`blit`/`close` on one unit (720x1280, AR24 scanned out), and on a second unit over LVDS (1280x800) with a scan-out read-back that found 0 of 1024000 pixels wrong ([#23](https://github.com/alplabai/alp-sdk/issues/23) comments of 2026-09-28 and 2026-11-06).  A frame through this API seen on a panel is **not recorded** ([`display-support-matrix.md`](display-support-matrix.md) row 8).  `examples/v2n/v2n-display-bars` is not bench-run | v0.15 |
+| Yocto `<alp/can.h>` on E1M-X V2N/V2M (CAN-FD) | `src/backends/can/yocto_drv.c` + `meta-alp-sdk/recipes-kernel/linux/linux-renesas/e1m-v2n-ownership.dtsi` | 🟡 partial | CAN-FD frame sent + acknowledged against a second node | **Off by default, connect no CAN bus yet:** the transceiver location is not confirmed ([CAN-FD](build-yocto-v2n.md#can-fd), alp-sdk#2332). With both channels enabled on an E1M-V2M103, both interfaces registered after a cold start (3 of 3 on 2027-01-02). A lone node showed ACK errors only with classic frames, which is no proof of a working transceiver, and went BUS-OFF with FD and bit-rate switching (2027-01-02, 500 kbit/s + 2 Mbit/s and 500 kbit/s + 1 Mbit/s, cause open). No frame has been exchanged with a second node. Not booted: the default with both channels off, and any V2N module. `alp_can_open()` with the channels off is tested on the host only (`tests/yocto/can_yocto_netdev_map.c`) | v0.19 |
 | Yocto `<alp/i3c.h>` real backend | `src/backends/i3c/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_i3c_open()` can fail against a real I3C controller instead of always succeeding through `sw_fallback` | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0] | v0.15 |
 | Yocto `<alp/storage.h>` real backend (mmcblk / mtd) | `src/backends/storage/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_storage_get_info`/`read`/`write`/`erase` round-trip against a real `/dev/mmcblkN` or `/dev/mtdN` | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0]; `write`/`erase` additionally gated behind `allow_unsafe_write` (default false) | v0.15 |
 | Yocto `<alp/usb.h>` host backend | `src/backends/usb/yocto_drv.c` | 🟡 code-complete, link-unverified | `alp_usb_host_open` enumerates real root hubs under `/sys/bus/usb/devices` on a Yocto target | No bench evidence in-tree -- `CHANGELOG.md` [v0.15.0]; host enable/disable and the device/gadget role are honest `ALP_ERR_NOSUPPORT`, not faked | v0.15 |
