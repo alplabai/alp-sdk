@@ -623,7 +623,7 @@ The RZ/V2N has these blocks, but the SDK does not support them today:
 - The RSPI units other than the one used for E1M SPI0.
 - Further UARTs. Linux uses the SCIF console and the Bluetooth UART only; E1M
   UART0 and UART1 are not enabled either (see
-  [Linux UART ports](#linux-uart-ports-scif-and-rsci)).
+  section "Linux UART ports (SCIF and RSCI)" above).
 - The dedicated external interrupt inputs (IRQ0 to IRQ15). GPIO pin interrupts
   are a separate path.
 - The GPT, CMTW and GTM timers as timers of the SDK. The SDK's PWM and counter
