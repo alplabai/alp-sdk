@@ -53,6 +53,8 @@ west flash -d /tmp/usb_host
 
 ## What it does
 
+Plug the USB device in before the application starts.
+
 1. Calls `alp_usb_host_open()` which drives `usbh_init()` on the xHCI
    controller context (`alp_usbh`, bound to the `zephyr_uhc0` DT node at
    `0x48200000`).
@@ -63,7 +65,8 @@ west flash -d /tmp/usb_host
 ## Still to do on hardware
 
 - Enumerate a full-speed and a high-speed device.
-- Unplug and plug in again, with a transfer in progress.
+- Unplug and plug in again, with a transfer in progress.  This needs a carrier
+  whose port reports the connection, which the EVK does not.
 
 ## Sibling example
 

@@ -31,14 +31,16 @@ int main(void)
 		return 1;
 	}
 
+	/* The EVK does not report a device that is plugged in later */
+	printf("The USB device has to be plugged in before this point\n");
+
 	if (alp_usb_host_enable(host) != ALP_OK) {
 		printf("alp_usb_host_enable failed\n");
 		alp_usb_host_close(host);
 		return 1;
 	}
 
-	printf("USB host enabled -- attach a mass-storage device\n");
-	printf("(not yet verified on silicon)\n");
+	printf("USB host enabled (not yet verified on silicon)\n");
 
 	/*
 	 * The host stack enumerates in its own threads.  With a mass-storage

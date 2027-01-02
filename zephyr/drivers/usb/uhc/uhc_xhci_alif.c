@@ -70,7 +70,12 @@ LOG_MODULE_REGISTER(uhc_xhci_alif, CONFIG_UHC_DRIVER_LOG_LEVEL);
 #define XHCI_USBSTS_CNR			BIT(11)
 
 /* 20 MHz reference clock of the PHY. The SVD does not name this bit; it is the one that
- * Alif sets for USB in soc_common.c of its Zephyr tree (CLKEN_CLK_20M).
+ * Alif sets for ALIF_USB_CLK in clock_control_alif_ensemble.c of its Zephyr tree. The SVD
+ * calls bit 9 the 20 MHz clock, do not use that one.
+ *
+ * The positions of this bit and of the two below come from sources for the E8. That they
+ * are the same on the E4 (E1M-AEN401) is an assumption, see the comment about
+ * mipi_display_e8.c in zephyr/CMakeLists.txt.
  */
 #define CGU_CLK_ENA			(DT_REG_ADDR_BY_NAME(DT_NODELABEL(clockctrl), cgu) + 0x14)
 #define CGU_CLK_ENA_20M			BIT(22)
@@ -159,7 +164,7 @@ static int uhc_xhci_alif_init(const struct device *dev)
 
 	/* Supply first, then the isolation, as in vbat_init() of the Alif DevKit-E8. Nothing
 	 * else turns the PHY on. A later Secure Enclave run profile without USB_PHY_MASK can
-	 * turn it off again.
+	 * turn it off again; alp_power_profile_set() writes such a profile.
 	 */
 	update_reg(CGU_CLK_ENA, 0, CGU_CLK_ENA_20M);
 	update_reg(VBAT_PWR_CTRL, VBAT_PWR_CTRL_UPHY_PWR_MASK, 0);
@@ -220,7 +225,9 @@ static int uhc_xhci_alif_shutdown(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 
-	/* Leave the PHY out of power-on reset, see uhc_xhci_alif_init() */
+	/* Leave the PHY out of power-on reset, see uhc_xhci_alif_init(). Its supply stays on
+	 * for the same reason, and the 20 MHz clock because others can use it.
+	 */
 	update_reg(CLKCTL_PERIPH_CLK_ENA, CLKCTL_PERIPH_CLK_ENA_USB, 0);
 
 	return 0;

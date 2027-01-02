@@ -671,7 +671,7 @@ static void ep_stop(const struct device *dev, const struct uhc_xhci_dev *xdev,
 		k_msleep(1);
 	}
 
-	if (state == EP_STATE_RUNNING) {
+	if (state == EP_STATE_RUNNING && ep->deq != ep->ring.enqueue) {
 		LOG_ERR("Slot %u endpoint %u does not stop", xdev->slot_id, ep->dci);
 		controller_died(dev);
 	}
