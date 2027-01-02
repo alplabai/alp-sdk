@@ -51,7 +51,7 @@ endif()
 # src/main.c's ISP_INPUT_WIDTH/HEIGHT vs. FRAME_WIDTH/HEIGHT split and
 # src/backends/camera/alif_isp_pico.c's BUILD_ASSERT proving the shield's crop still produces
 # 1280x960. Needs the innomaker_cam_imx335 shield (see testcase.yaml's imx335 scenario) and
-# hal_alif patch 0014 (zephyr/patches/hal_alif/0014-isp-imx335-ae-envelope.patch) for the AE-on
+# hal_alif patch 0014 (zephyr/patches/hal_alif/0014-isp-sensor-params-imx335.patch) for the AE-on
 # scenario; hal_alif patch 0012's SRGGB10P mapping (already shipped for IMX296) is reused as-is
 # -- IMX335 requests the SAME fourcc, no new mapping needed.
 #   -DAEN_ISP_IMX335=ON

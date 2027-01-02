@@ -160,7 +160,7 @@ generated `include/alp/boards/alp_<board>_routes.h`. The same overrides
 drive the `pins:` cross-check, the camera-enable devicetree,
 `--emit zephyr-board`, the `alp validate` camera checks, and
 `--emit composed-route-table`, `carrier-netlist` and `dts-overlay`. The default revision, and any revision without route
-changes, emits nothing extra. A hand-added `-DALP_E1M_EVK_HW_REV_R3`
+or I2C device changes, emits nothing extra. A hand-added `-DALP_E1M_EVK_HW_REV_R3`
 still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
 `..._HW_REV_R3_A`). `ALP_BOARD_HW_REV_DEFINE` is a CMake cache variable,
 so in a reused plain-CMake build directory dropping the `-D` keeps the old
@@ -184,9 +184,25 @@ With `hw_rev: r3` the build then writes `CONFIG_ALP_SDK_CHIP_BMI323=n`,
 and `--emit carrier-netlist` leaves the part out of the carrier BOM. To
 use such a part anyway, for example on an external module, list it in the
 project's `chips:`. A name that is not in the preset's `populated:` block
-stops the build. Only `populated:` changes: `i2c_devices:`,
-`overlay_pins:` and `mux_enums:` are the same for every revision, so the
-generated header still defines the address macros of an absent part.
+stops the build.
+
+A part set to `false` also counts as `assembled: false` for each of its
+`i2c_devices:` entries on that revision. Inside the revision's block, the
+generated header removes the address and calibration macros and defines
+them again with the `_NOT_ASSEMBLED` suffix.
+
+`default_overrides:` replaces values of the preset's `defaults:` block;
+`null` means the revision has none:
+
+```yaml
+    default_overrides:
+      primary_imu: null
+```
+
+A key that is not in `defaults:` stops the build. So does a revision that
+turns the `primary_imu` part off and does not override it.
+
+`overlay_pins:` and `mux_enums:` are the same for every revision.
 `tan build` needs a tan version that knows `populated_overrides`.
 
 ## Modular SoM: optional chip populations

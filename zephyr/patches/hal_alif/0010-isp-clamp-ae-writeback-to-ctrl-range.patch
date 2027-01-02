@@ -1,5 +1,5 @@
 diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
-index f83d229..43dfe2b 100644
+index f83d229..216bc77 100644
 --- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 +++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
 @@ -111,6 +111,59 @@ static struct sensor_config {
@@ -29,9 +29,9 @@ index f83d229..43dfe2b 100644
 + * calibration block into the library FIRST, and the values it loaded
 + * (expTimeRange.max 3000000 us -> 94470 lines) decode exactly against
 + * runs 211/212's writeback, consistent with the library enforcing
-+ * whichever ceiling it loaded from that block. hal_alif patch 0011
-+ * brings isp_param_conf.h's OV5647 calibration arm to match this
-+ * sensor's real envelope; bench run 213 with 0011 applied held within
++ * whichever ceiling it loaded from that block. hal_alif patch 0006
++ * (ov5647_isp_param_conf.c) carries a calibration that matches this
++ * sensor's real envelope; bench run 213 with those values held within
 + * that envelope (int_time_max=98000, again_max=65472) with 0 rejected
 + * writes -- but the exact mechanism by which the calibration block wins
 + * over isp_apply_ae()'s push is not established against the closed

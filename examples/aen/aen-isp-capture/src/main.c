@@ -54,7 +54,7 @@
  * The captured frame is copied into a separate static SRAM0 buffer
  * (frame_copy, below) right after the last dequeue, before the bench hold.
  *
- * CALIBRATION STATUS: hal_alif patch 0008 + CONFIG_VIDEO_ISP_VSI_CALIB_OV5647
+ * CALIBRATION STATUS: hal_alif patch 0006 + CONFIG_VIDEO_ISP_VSI_CALIB_OV5647
  * (default y for this board) ship an OV5647 AWB table fitted to this
  * INNO-MAKER module -- scaled from Raspberry Pi libcamera's ov5647.json
  * reference onto the untouched ARX3A0 table's own internal gain relation,
@@ -78,7 +78,7 @@
  * sensor -> csi -> cam -> isp graph with IMX296's 1280x960 ROI crop (SRGGB10P) in place of
  * OV5647's 640x480 (SBGGR10P) -- see the FRAME_WIDTH/HEIGHT/N_FRAMES/ISP_INPUT_FOURCC #if
  * ladder below. AWB stays manual/off for this variant regardless of AE mode (no IMX296-fitted
- * AWB/CCM calibration exists yet, unlike OV5647's patches 0008/0011, #2287 unit 4).
+ * AWB/CCM calibration exists yet, unlike OV5647's patch 0006, #2287 unit 4).
  *
  *   - AE off (default -- layer overlay-no-ae.conf, CONFIG_ISP_LIB_AE_MODULE=n): ONE frame
  *     captured, this driver's original first-light proof that hal_alif patch 0012
@@ -398,7 +398,7 @@ static void print_ov5647_ae_regs(int f)
 /*
  * #2287 Stage B unit 3, AE-on IMX296 scenario: reads back the SENSOR's own AE registers directly
  * over I2C every printed frame, same purpose as print_ov5647_ae_regs()'s 0x3500-02/0x350a-0b dump
- * above -- proof of what hal_alif patch 0013's writeback (isp_api_wrapper.c's
+ * above -- proof of what hal_alif patch 0020's writeback (isp_api_wrapper.c's
  * isp_sns_gain_ctrl_from_lib()/isp_sns_exposure_ctrl_from_lines() calls, dB-tenths gain scale for
  * this sensor) actually landed in the sensor, not just what isp_pico.c's isp_apply_ae() computed
  * as a target. SHS (0x308D-0x308F, 24-bit LSB-first, imx296.c's IMX296_REG_SHS) is in LINES
@@ -630,7 +630,7 @@ int main(void)
 #if defined(AEN_ISP_CROP_SENSOR)
 	/*
 	 * issue #2287/#2327 Stage B: AWB OFF (manual) for this first IMX296/IMX335-through-ISP pass -- there is
-	 * no IMX296-fitted AWB/CCM calibration (hal_alif patch 0008/0011's tables are OV5647-only,
+	 * no IMX296-fitted AWB/CCM calibration (hal_alif patch 0006's tables are OV5647-only,
 	 * gated on CONFIG_VIDEO_ISP_VSI_CALIB_OV5647), so running the auto loop against the stock
 	 * ARX3A0 calibration would tune against facts that don't describe this sensor, the same
 	 * mismatch #2271's OV5647 AE fix addressed for exposure/gain. The WB module itself stays

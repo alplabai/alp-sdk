@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# NOT BENCH-VERIFIED on E1M-V2N101: the SoM preset populates the same hardware
+# as on the other V2N-family modules.
+#
+# V2N-family HiL smoke for examples/v2n/v2n-pmic-inspect in its default
+# read-only mode: the ACT88760 and DA9292 answer on BRD_I2C (i2c-8) and the
+# power chips match metadata/e1m_modules/v2n/power-tree.yaml (a disagreement
+# prints MISMATCH, a failed read prints READ ERROR; both exit 1 and fail it).  No --write and no
+# action flag, so no rail, setpoint or PMIC GPIO is changed.  Never add one
+# here: tests/scripts/test_hil_run_smoke.py refuses it.
+#
+# No meta-alp-sdk recipe packages this example: cross-build it and put it at
+# <--artifact-dir>/v2n-pmic-inspect (tests/hil/README.md, "Programs no image
+# recipe packages").  The runner copies it to /tmp on the target.
+
+schema_version: 1
+name: v2n-pmic-inspect
+description: |
+  V2N-family on-module power chips, read-only dump against the metadata.
+
+example: examples/v2n/v2n-pmic-inspect
+flash_method: ssh-run
+
+ssh_args:
+  - "--family"
+  - "v2n"
+
+serial:
+  duration_s: 30
+  expect_contains:
+    - "=== V2N PMIC inspect (family v2n) ==="
+    - "act8760 0x25/0x26: present"
+    - "da9292  0x1E:      present"
+    - "DEV_ID 0x"
+    - "VERDICT: matches metadata"
+  expect_absent:
+    - "MISMATCH"
+    - "read error"
+    - " ERR "
+    - "cannot open"

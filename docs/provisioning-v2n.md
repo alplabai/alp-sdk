@@ -615,13 +615,32 @@ lock frame, only a re-read with bit 1 set counts.
   on the PHY regulator output (a fault on one SoM revision) draws about 0.45 A as soon as
   the PHYs leave reset, against 0.17 to 0.29 A normal. Labgrid and manual power have no
   meter: the keys are absent. A failed query records `psu_current_a: unread (<error>)`.
+- **xSPI size and vendor.** The xSPI NOR can come from more than one vendor.
+  `xspi_manufacturer` is the vendor name for the first byte of `xspi_jedec_id`, or
+  `unknown (0x<byte>)`. `xspi_size_bytes` is the capacity from the part's own SFDP table
+  (`/sys/bus/spi/devices/*/spi-nor/sfdp`, read with `od -v -b`, which the image's busybox has).
+  The NOR partitions do not have to cover the whole part, so their sum is never used. Linux shows
+  the file only when its driver parsed the table, and for some parts it does not. Then
+  `xspi_size_bytes` is `unread (<reason>)` and the step detail says so. This does not fail the
+  census step, but it blocks the ship check (next item).
+- **Smallest allowed xSPI NOR.** The SoM preset gives `on_module.nor_flash_class.min_size_bytes`
+  (`33554432`, 32 MiB). The ship check (`record`, `status` and the `run --lock` preconditions)
+  refuses a unit with a smaller part and names the found and the needed size. A unit with no
+  value or an `unread (...)` value is refused too, whatever the catalogue says. `record` writes
+  `xspi_size_bytes` into the unit record also when the catalogue does not list the key. A unit
+  recorded without the value needs a new census run before it can ship. A record from before
+  this change can hold the sum of the partitions (`33554432`). The part is at least that large,
+  so the record still passes; run the census again to record the real size. For a part whose SFDP
+  table Linux does not show, the size stays unread and the unit cannot ship. A private xlsx
+  ship check does not have this rule unless it is added there.
 
-These keys reach the unit ledger only if the private catalogue lists them as `auto`. An
+These keys reach the unit ledger only if the private catalogue lists them as `auto`
+(`xspi_size_bytes` also when the catalogue does not list it). An
 `unread (...)` value never satisfies a `ship_required` key in the ship check.
 
 Not yet confirmed by a run of this code on a bench: the MII values `0x001c` / `0xc916` (seen
-on this SoM revision outside the tool), the 0.40 A threshold, the `MEAS:CURR?` reply format
-and the sysfs `phydev/phy_id` path.
+on this SoM revision outside the tool), the 0.40 A threshold, the `MEAS:CURR?` reply format,
+the sysfs `phydev/phy_id` path and the xSPI size from the sysfs `spi-nor/sfdp` file.
 
 ## Functional test coverage
 

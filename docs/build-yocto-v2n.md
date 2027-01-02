@@ -536,14 +536,17 @@ internal `devkit-feed` workflow uploads the result to the release.
   good/bad/libav/rtsp-server, LGPL-only ffmpeg and the Renesas OMX codec stack; it
   needs `LICENSE_FLAGS_ACCEPTED` lines. See [v2n-multimedia.md](v2n-multimedia.md).
 
-- **GigaDevice xSPI NOR (some SKUs).** Some production E1M V2N-family
-  modules carry a GigaDevice LX-family octal xSPI NOR in the "NOR flash
-  (variant per SKU)" slot — see [`soms/v2n.md`](soms/v2n.md).
-  The production bootloader build enables it via
-  `meta-alp-sdk/recipes-bsp/u-boot/u-boot/gigadevice-xspi.cfg`
-  (`CONFIG_SPI_FLASH_GIGADEVICE`); U-Boot's `sf probe` then detects it
-  and reports the correct capacity (bench-proven). **Known
-  limit:** this U-Boot's Renesas xSPI driver fails reads that cross the
+- **Multi-source xSPI NOR.** The flash in the "NOR flash (variant per
+  SKU)" slot can come from more than one vendor — see
+  [`soms/v2n.md`](soms/v2n.md). The bootloader build enables the
+  GigaDevice, Macronix, Winbond, ISSI and STMicro/Micron parts via
+  `meta-alp-sdk/recipes-bsp/u-boot/u-boot/xspi-multisource.cfg`, and
+  U-Boot's `sf probe` finds the fitted part by its JEDEC id. This is
+  bench-proven for a GigaDevice LX-family part only; the other vendors
+  are not tested on a module. Generic SFDP probing stays off, because it
+  needs `CONFIG_SPI_FLASH_BAR` off and this U-Boot's Renesas xSPI driver
+  sends only 3 address bytes. So a part whose JEDEC id is not in U-Boot's
+  table is not found. **Known limit:** this U-Boot's Renesas xSPI driver fails reads that cross the
   16 MiB boundary (bench-observed `Read: ERROR 1` at `0xFFFF00+0x200`)
   — boot content must stay below 16 MiB. Writes above 16 MiB are
   untested.
