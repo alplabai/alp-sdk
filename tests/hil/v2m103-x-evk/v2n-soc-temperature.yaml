@@ -28,3 +28,5 @@ serial:
   expect_absent:
     - "no SoC thermal source"
     - "read failed"
+    - ": 0."    # a constant 0.000 degC
+    - ": -"     # below zero

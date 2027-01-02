@@ -1065,3 +1065,13 @@ def test_v2n_a55_specs_ship_and_never_write(board: str, family: str) -> None:
     assert pmic.flash_method == run_smoke.SSH_RUN
     # Exactly the family, nothing else: no --write, no action flag.
     assert pmic.ssh_args == ("--family", family)
+    assert {"MISMATCH", "read error", " ERR "} <= set(pmic.serial.expect_absent)
+    assert "DEV_ID 0x" in pmic.serial.expect_contains
+    # The DEEPX bucks are populated on v2n-m1; 0x4D is an assembly option.
+    bucks = [f"tps628640 {a}:   present" for a in ("0x44", "0x48", "0x4F")]
+    assert [b in pmic.serial.expect_contains for b in bucks] == [family == "v2n-m1"] * 3
+    assert not any("0x4D" in s for s in pmic.serial.expect_contains)
+    good = "\n".join(soc.serial.expect_contains)
+    for sample, ok in (("45.125", True), ("0.000", False), ("-0.500", False)):
+        out = f"{good}\n[soc-temp] sample 1: {sample} degC"
+        assert (not run_smoke.assert_serial(soc, out)) is ok, sample

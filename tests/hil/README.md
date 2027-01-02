@@ -266,7 +266,7 @@ done
 ```
 
 The link line above is enough when the configure step found none of the
-optional libraries (OpenSSL, ALSA, libmosquitto, OpenAMP).  When it found
+optional libraries (zcbor, OpenSSL, ALSA, libmosquitto, OpenAMP).  When it found
 some, add them to the link.  The static C library (`libc.a`) must be in the
 sysroot.  The runner copies each program to `/tmp/` on the target.
 

@@ -32,7 +32,8 @@
  *                      (DA9292 identity, ACT88760 GPIO4 MODE byte, a
  *                      power chip missing, or a present rail's live
  *                      voltage reading outside its power-tree.yaml
- *                      window -- presence alone is not "matches metadata").
+ *                      window -- presence alone is not "matches metadata"),
+ *                      or if a read fails on a chip that answered.
  *   --write + ONE of   --set-mv <rail> <mV>     window-guarded setpoint
  *                      --enable  <rail>         enable a rail
  *                      --disable <rail>         disable (critical: refused)
@@ -256,7 +257,22 @@ static struct {
 	size_t      mismatch_count;
 	size_t      mismatch_dropped; /* add_mismatch() calls past the array cap:
 	                               * must be counted, not silently lost. */
+
+	/* Reads that failed on a chip that answered its probe.  Kept apart
+	 * from mismatch[]: a value that could not be read is not a wrong one,
+	 * but it was not verified either. */
+	char   read_error[8][48];
+	size_t read_error_count; /* may exceed the array */
 } g;
+
+static void add_read_error(const char *subject, const char *what)
+{
+	if (g.read_error_count < sizeof(g.read_error) / sizeof(g.read_error[0])) {
+		snprintf(
+		    g.read_error[g.read_error_count], sizeof(g.read_error[0]), "%s: %s", subject, what);
+	}
+	g.read_error_count++;
+}
 
 /* Common cap/drop bookkeeping for both arities below: returns the slot to
  * snprintf() into, or NULL (having counted the drop) once mismatch[] is
@@ -349,7 +365,10 @@ static void collect_act(alp_i2c_t *bus)
 
 		act8760_rail_state_t st;
 
-		if (act8760_rail_get_state(&g.act, (act8760_rail_t)i, &st) != ALP_OK) continue;
+		if (act8760_rail_get_state(&g.act, (act8760_rail_t)i, &st) != ALP_OK) {
+			add_read_error(r->id, "rail state");
+			continue;
+		}
 		r->read_ok       = true;
 		r->enabled       = st.enabled;
 		r->enabled_known = true;
@@ -369,6 +388,14 @@ static void collect_act(alp_i2c_t *bus)
 			/* Buck1/2/7 with BAND_SEL set: VSET0 shows VSET2, so the
 			 * driver refuses to decode it.  Show the raw code instead. */
 			snprintf(r->note, sizeof(r->note), "BAND_SEL set, VSET 0x%02X", st.vset_raw);
+			/* The driver also reports 0 mV when its own BAND_SEL
+			 * (0x2C bit0) read fails: tell the two apart. */
+			uint8_t sel = 0;
+
+			if (act8760_read_reg(&g.act, ACT8760_PAGE_SYSTEM, 0x2Cu, &sel) != ALP_OK ||
+			    (sel & 0x01u) == 0u) {
+				add_read_error(r->id, "voltage (BAND_SEL)");
+			}
 		} else {
 			r->mv = st.voltage_mv;
 		}
@@ -393,6 +420,12 @@ static void collect_act(alp_i2c_t *bus)
 			gr->st.inverted = (mode & 0x80u) != 0u;
 			gr->st.mux      = mode & 0x0Fu;
 		}
+		if (!gr->read_ok) {
+			char id[8];
+
+			snprintf(id, sizeof(id), "GPIO%u", (unsigned)n);
+			add_read_error(id, n == 4u ? "MODE4" : "state");
+		}
 	}
 
 	/* The GD32_NRST OTP defect: some units read MODE4 = 0x88 (inverted,
@@ -408,6 +441,8 @@ static void collect_act(alp_i2c_t *bus)
 		/* Both reads clear what they return. */
 		g.act_sys_ok = act8760_get_status(&g.act, &g.act_sys) == ALP_OK;
 		g.act_tog_ok = act8760_gpio_toggles_peek(&g.act, &g.act_toggles) == ALP_OK;
+		if (!g.act_sys_ok) add_read_error("act8760", "SYS_STATUS");
+		if (!g.act_tog_ok) add_read_error("act8760", "GPIO toggles");
 	}
 }
 
@@ -432,6 +467,7 @@ static void collect_da(alp_i2c_t *bus)
 
 	/* Identity check against the bench-confirmed values in metadata. */
 	g.da_id_ok = da9292_get_identity(&g.da, &g.da_id) == ALP_OK;
+	if (!g.da_id_ok) add_read_error("da9292", "identity");
 	if (g.da_id_ok) {
 		if (g.da_id.dev_id != V2N_POWER_DA9292_DEV_ID) {
 			add_mismatch("%s: DEV_ID 0x%02X, metadata expects 0x%02X",
@@ -455,6 +491,7 @@ static void collect_da(alp_i2c_t *bus)
 
 	/* EVENT_00/01 are write-1-to-clear: a peek reads without clearing. */
 	g.da_ev_ok = da9292_peek_events(&g.da, &g.da_ev) == ALP_OK;
+	if (!g.da_ev_ok) add_read_error("da9292", "events");
 
 	for (unsigned ch = 0; ch < DA9292_CH_COUNT; ch++) {
 		struct rail_row *r = new_rail(K_DA, ch, DA9292_I2C_ADDR_V2N);
@@ -466,7 +503,10 @@ static void collect_da(alp_i2c_t *bus)
 		da9292_channel_state_t st;
 		uint16_t               mv = 0;
 
-		if (da9292_get_channel_state(&g.da, (da9292_channel_t)ch, &st) != ALP_OK) continue;
+		if (da9292_get_channel_state(&g.da, (da9292_channel_t)ch, &st) != ALP_OK) {
+			add_read_error(r->id, "channel state");
+			continue;
+		}
 		r->read_ok       = true;
 		r->enabled       = st.enabled;
 		r->enabled_known = true;
@@ -479,7 +519,11 @@ static void collect_da(alp_i2c_t *bus)
 		         st.ov ? "OV " : "",
 		         st.oc ? "OC " : "");
 		/* get_voltage_mv decodes the ACTIVE VSEL through the live VSTEP. */
-		if (da9292_get_voltage_mv(&g.da, (da9292_channel_t)ch, &mv) == ALP_OK) r->mv = mv;
+		if (da9292_get_voltage_mv(&g.da, (da9292_channel_t)ch, &mv) == ALP_OK) {
+			r->mv = mv;
+		} else {
+			add_read_error(r->id, "voltage");
+		}
 		snprintf(r->note,
 		         sizeof(r->note),
 		         "VSTEP=%d VSEL=%s lo=%u hi=%u mV",
@@ -523,6 +567,7 @@ static void collect_tps(alp_i2c_t *bus)
 				        "tps628640 0x%02X: VOUT1 ACKed but init() still failed "
 				        "(CONTROL read fault) -- reporting absent\n",
 				        d->addr);
+				add_read_error(d->net, "probe");
 			}
 			continue;
 		}
@@ -535,18 +580,24 @@ static void collect_tps(alp_i2c_t *bus)
 		r->id    = d->net;
 		r->net   = d->net;
 		r->limit = &d->limit;
-		if (tps628640_get_voltage_mv(&g.tps[i], &mv) != ALP_OK) continue;
+		if (tps628640_get_voltage_mv(&g.tps[i], &mv) != ALP_OK) {
+			add_read_error(d->net, "voltage");
+			continue;
+		}
 		r->read_ok = true;
 		r->mv      = mv;
 		/* CONTROL reads back on the bench (0x6F); a 0x00 read means it
 		 * did not, so the enable state is then reported as unknown. */
-		if (tps628640_read_reg(&g.tps[i], TPS628640_REG_CONTROL, &ctrl) == ALP_OK && ctrl != 0u) {
+		if (tps628640_read_reg(&g.tps[i], TPS628640_REG_CONTROL, &ctrl) != ALP_OK) {
+			add_read_error(d->net, "CONTROL");
+		} else if (ctrl != 0u) {
 			r->enabled       = (ctrl & TPS628640_CTRL_SOFTWARE_ENABLE) != 0u;
 			r->enabled_known = true;
 		}
 		snprintf(r->note, sizeof(r->note), "CONTROL 0x%02X", ctrl);
 		if (g.cor) {
 			g.tps_status_ok[i] = tps628640_get_status(&g.tps[i], &g.tps_status[i]) == ALP_OK;
+			if (!g.tps_status_ok[i]) add_read_error(d->net, "STATUS");
 			if (g.tps_status_ok[i]) {
 				uint8_t s = g.tps_status[i];
 
@@ -596,6 +647,7 @@ static void collect(alp_i2c_t *bus)
 	g.rail_count       = 0;
 	g.mismatch_count   = 0;
 	g.mismatch_dropped = 0;
+	g.read_error_count = 0;
 	collect_act(bus);
 	collect_da(bus);
 	collect_tps(bus);
@@ -612,7 +664,8 @@ static void print_text(void)
 	       g.fam->name,
 	       g.fam_explicit ? "" : ", default -- pass --family");
 	printf("clear-on-read registers: %s\n",
-	       g.cor ? "READ (--include-clear-on-read)" : "not read (ACT 0x00/0x04/0x2B, TPS 0x05)");
+	       g.cor ? "READ (--include-clear-on-read)"
+	             : "not read (ACT ADD1 0x00/0x04/0x2B, TPS 0x05)");
 
 	printf("\nact8760 0x25/0x26: %s\n", presence_name(g.act_p));
 	printf("da9292  0x1E:      %s", presence_name(g.da_p));
@@ -717,8 +770,17 @@ static void print_text(void)
 		printf("MISMATCH: (%zu more mismatch(es) not shown -- mismatch[] cap reached)\n",
 		       g.mismatch_dropped);
 	}
+	for (size_t i = 0; i < g.read_error_count; i++) {
+		if (i >= sizeof(g.read_error) / sizeof(g.read_error[0])) {
+			printf("READ ERROR: (%zu more not shown)\n", g.read_error_count - i);
+			break;
+		}
+		printf("READ ERROR: %s\n", g.read_error[i]);
+	}
 	printf("VERDICT: %s\n",
-	       g.mismatch_count ? "silicon disagrees with metadata" : "matches metadata");
+	       g.mismatch_count     ? "silicon disagrees with metadata"
+	       : g.read_error_count ? "read errors, not verified"
+	                            : "matches metadata");
 }
 
 /* Minimal JSON: every string we print is a fixed net / id name or a note
@@ -799,7 +861,11 @@ static void print_json(void)
 	printf("],\"mismatches\":[");
 	for (size_t i = 0; i < g.mismatch_count; i++)
 		printf("%s\"%s\"", i ? "," : "", g.mismatch[i]);
-	printf("],\"mismatches_dropped\":%zu}\n", g.mismatch_dropped);
+	printf("],\"mismatches_dropped\":%zu,\"read_errors\":[", g.mismatch_dropped);
+	for (size_t i = 0; i < g.read_error_count && i < sizeof(g.read_error) / sizeof(g.read_error[0]);
+	     i++)
+		printf("%s\"%s\"", i ? "," : "", g.read_error[i]);
+	printf("],\"read_error_count\":%zu}\n", g.read_error_count);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1226,7 +1292,7 @@ int main(int argc, char **argv)
 			print_text();
 		}
 		alp_i2c_close(bus);
-		return g.mismatch_count ? EXIT_MISMATCH : EXIT_OK;
+		return g.mismatch_count || g.read_error_count ? EXIT_MISMATCH : EXIT_OK;
 	}
 
 	/* Writes only on a board that matches its metadata.  Two allowed
@@ -1247,9 +1313,9 @@ int main(int argc, char **argv)
 	}
 	int rc = EXIT_ACTION;
 
-	if (g.mismatch_count > tolerated) {
+	if (g.mismatch_count > tolerated || g.read_error_count) {
 		print_text();
-		fprintf(stderr, "refusing to write: fix the mismatches above first\n");
+		fprintf(stderr, "refusing to write: fix the mismatches / read errors above first\n");
 		rc = EXIT_MISMATCH;
 	} else if (g.act_p != P_PRESENT && act != A_DEEPX) {
 		fprintf(stderr, "refusing to write: ACT88760 not available to user space\n");
@@ -1293,6 +1359,7 @@ int main(int argc, char **argv)
 		}
 		/* Show the after-state. */
 		collect(bus);
+		if (rc == EXIT_OK && g.read_error_count) rc = EXIT_MISMATCH;
 		if (json) {
 			print_json();
 		} else {

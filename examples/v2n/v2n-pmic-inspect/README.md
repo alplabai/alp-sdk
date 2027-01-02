@@ -31,7 +31,7 @@ Exit status:
 | Code | Meaning |
 |------|---------|
 | 0 | Silicon matches the metadata. |
-| 1 | Silicon and metadata disagree: a DA9292 identity byte differs, ACT88760 MODE4 is not `0x08`, a power chip is missing, or a present rail's live voltage reads outside its power-tree.yaml window (presence alone is not "matches metadata"). |
+| 1 | Silicon and metadata disagree: a DA9292 identity byte differs, ACT88760 MODE4 is not `0x08`, a power chip is missing, or a present rail's live voltage reads outside its power-tree.yaml window (presence alone is not "matches metadata"). Also when a read fails on a chip that answered its probe: a `READ ERROR:` line, and no write is allowed. A kernel-owned chip or an absent optional one is not a read error. |
 | 2 | Usage error, or `/dev/i2c-8` could not be opened. |
 | 3 | A write action was refused or failed. |
 
