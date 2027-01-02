@@ -62,7 +62,8 @@ static struct {
 	enum peer_mode mode;
 	int            offset;
 	uint8_t        err;
-	bool           hold; /* stay inside the callback, before it signals */
+	bool           empty; /* the value that the peer sends has no bytes */
+	bool           hold;  /* stay inside the callback, before it signals */
 
 	/* What the host was handed by the last call, and how often. */
 	enum op  op;
@@ -141,10 +142,11 @@ int __wrap_bt_gatt_write(struct bt_conn *c, struct bt_gatt_write_params *params)
 static void host_answers(enum op op, void *params, uint8_t err)
 {
 	if (op == OP_READ) {
-		struct bt_gatt_read_params *p = params;
+		struct bt_gatt_read_params *p       = params;
+		bool                        no_data = (err != 0u) || peer.empty;
 
 		(void)p->func(
-		    FAKE_BT_CONN, err, p, err ? NULL : answer, err ? 0u : (uint16_t)sizeof(answer));
+		    FAKE_BT_CONN, err, p, no_data ? NULL : answer, no_data ? 0u : (uint16_t)sizeof(answer));
 	} else {
 		struct bt_gatt_write_params *p = params;
 
@@ -471,6 +473,19 @@ ZTEST_SUITE(alp_ble_gatt_late_answer, NULL, suite_setup, before_each, NULL, NULL
 		const enum op op = OP_WRITE; \
 		__VA_ARGS__; \
 	}
+
+/* A characteristic may have an empty value.  gatt_read_rsp() reports that as
+ * func(conn, 0, params, NULL, 0). */
+ZTEST(alp_ble_gatt_late_answer, test_read_empty_value)
+{
+	peer.empty = true;
+	zassert_equal(call(OP_READ, PEER_AT_ONCE, 1), ALP_OK, "an empty value is not a timeout");
+	zassert_equal(rd_len, 0);
+	zassert_equal(rd_buf[0], CANARY);
+
+	peer.empty = false;
+	assert_normal_call_works(OP_READ);
+}
 
 /* clang-format off */
 READ_AND_WRITE_TEST(late_answer, check_late_answer(op, 0))

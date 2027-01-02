@@ -382,7 +382,7 @@ static uint8_t ble_read_cb(struct bt_conn             *conn,
 	/* Zephyr's gatt_read_rsp() (subsys/bluetooth/host/gatt.c) delivers a
 	 * peer-rejected read as func(conn, err, params, NULL, 0) -- data is
 	 * NULL here too, so err must be checked before data to avoid mapping
-	 * an I/O error onto the data==NULL "procedure complete" branch. */
+	 * an I/O error onto the data==NULL "empty value" branch. */
 	if (err != 0) {
 		/* err is an ATT protocol error code (BT_ATT_ERR_*), not an
 		 * errno -- the peer rejected the read (bad handle, no
@@ -393,7 +393,11 @@ static uint8_t ble_read_cb(struct bt_conn             *conn,
 		return BT_GATT_ITER_STOP;
 	}
 	if (data == NULL) {
-		/* Read procedure complete (no long-read continuation in v0.3). */
+		/* The value is empty: gatt_read_rsp() reports a response without
+		 * bytes as (err 0, NULL, 0).  This is never the end of a long read,
+		 * because the branch below always answers STOP. */
+		if (ctx->out_len != NULL) *ctx->out_len = 0;
+		ctx->result = ALP_OK;
 		k_sem_give(&ctx->done);
 		return BT_GATT_ITER_STOP;
 	}
@@ -449,12 +453,10 @@ alp_status_t alp_ble_test_read_cb(uint8_t err, const void *data, uint16_t length
  * synthetic stack ctx directly via alp_lifecycle_cas() -- the same call
  * z_gatt_read() makes. That pre-abandon always wins (single-threaded,
  * freshly-LIVE ctx), so ble_read_cb()'s own CAS always loses. The dummy
- * payload below is deliberately non-NULL: if the CAS guard itself ever
+ * payload below is an ordinary answer: if the CAS guard itself ever
  * regressed to a no-op, ble_read_cb() would fall through to the
  * data-bearing branch and set ctx.result = ALP_OK, which is how this
- * seam would notice -- a NULL/zero-length payload would land on the
- * "procedure complete" branch instead and leave ctx.result unchanged,
- * masking exactly that regression. The return value is this file's
+ * seam would notice. The return value is this file's
  * usual "cb never signalled ctx.done" sentinel (ALP_ERR_TIMEOUT, same
  * convention as alp_ble_test_read_cb() above); a winning CAS always
  * calls k_sem_give() before returning. */
