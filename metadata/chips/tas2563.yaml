@@ -131,7 +131,11 @@ families:
   - v2n-m1
 
 verification:
-  hil_silicon:    untested
+  hil_silicon:    partial           # Playback through two amps on the E1M-EVK (reworked audio
+                                    # switch), and the I2C_CKSUM / tuning mode readback
+                                    # (#2580).  STILL partial: no sound was played with a
+                                    # PPC3 tuning, and the driver has not loaded a
+                                    # complete one on silicon.
   smoke_tests:    null_arg_guard
 tracking:
   blocker: "ADR 0017 tier decision pending"

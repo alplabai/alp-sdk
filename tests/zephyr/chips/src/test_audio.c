@@ -1136,8 +1136,8 @@ ZTEST(alp_chips, test_tas2563_load_tuning_restores_paging_after_a_bus_failure)
 
 /* I2C_CKSUM (B0/P0/0x7E) verified load.  The fake models the algorithm
  * measured on a real TAS2563: CRC-8 (poly 0x07, init 0x00) over the
- * data bytes of every non-PAGE/BOOK write.  CRC-8 of 0xAA,0xBB = 0xB2
- * plays the PPC3 PChkSum. */
+ * data bytes written to book 0x00.  CRC-8 of 0xAA,0xBB = 0xB2 plays
+ * the YChkSum of a PPC3 block. */
 static const tas2563_tuning_reg_t tas_ck_records[] = {
 	{ 0u, 0u, 0x10u, 0xAAu },
 	{ 0u, 1u, 0x20u, 0xBBu },
@@ -1206,6 +1206,65 @@ ZTEST(alp_chips, test_tas2563_i2c_cksum_matches_bench_measured_crc8)
 		zassert_equal(got, v[i].want, "vector %u", (unsigned)i);
 		alp_i2c_close(bus);
 	}
+}
+
+/* Real parts do not count data written to book 0x8C.  The two book 0x00
+ * values are those of tas_ck_records, so the checksum is the same 0xB2
+ * with book 0x8C records before, between and after them.  Counting all
+ * five values would give another checksum. */
+ZTEST(alp_chips, test_tas2563_load_tuning_verified_counts_book0_only)
+{
+	tas2563_t  ctx;
+	alp_i2c_t *bus = tas_init(&ctx, 0x0Eu, NULL);
+	uint8_t    got = 0u;
+
+	tas2563_tuning_reg_t records[] = {
+		{ 0x8Cu, 1u, 0x08u, 0x11u }, { 0u, 0u, 0x10u, 0xAAu },    { 0x8Cu, 1u, 0x09u, 0x22u },
+		{ 0u, 1u, 0x20u, 0xBBu },    { 0x8Cu, 2u, 0x08u, 0x33u },
+	};
+	zassert_equal(
+	    tas2563_load_tuning_verified(&ctx, records, ARRAY_SIZE(records), 0xB2u, NULL, &got),
+	    ALP_OK);
+	zassert_equal(got, 0xB2u);
+
+	/* The documented limit: a wrong book 0x8C value passes the check... */
+	records[2].val ^= 0xFFu;
+	zassert_equal(
+	    tas2563_load_tuning_verified(&ctx, records, ARRAY_SIZE(records), 0xB2u, NULL, &got),
+	    ALP_OK);
+
+	/* ...and a wrong book 0x00 value does not. */
+	records[3].val ^= 0x01u;
+	zassert_equal(
+	    tas2563_load_tuning_verified(&ctx, records, ARRAY_SIZE(records), 0xB2u, NULL, &got),
+	    ALP_ERR_IO);
+
+	/* Without a book 0x00 record there is nothing to check: 0x7E stays 0. */
+	zassert_equal(tas2563_load_tuning_verified(&ctx, records, 1u, 0x00u, NULL, &got), ALP_OK);
+	zassert_equal(got, 0x00u);
+
+	alp_i2c_close(bus);
+}
+
+/* A write to another book that the part does not acknowledge is still an
+ * error, although the checksum cannot see it. */
+ZTEST(alp_chips, test_tas2563_load_tuning_verified_reports_nack_outside_book0)
+{
+	tas2563_t  ctx;
+	alp_i2c_t *bus    = tas_init(&ctx, 0x0Eu, NULL);
+	size_t     failed = SIZE_MAX;
+
+	const tas2563_tuning_reg_t records[] = {
+		{ 0u, 1u, 0x20u, 0xBBu },
+		{ 0x8Cu, 1u, 0x08u, 0x11u },
+	};
+	fake_tas2563_fail_write_at(0x8Cu, 1u, 0x08u);
+	zassert_not_equal(tas2563_load_tuning_verified(&ctx, records, 2u, 0x00u, &failed, NULL),
+	                  ALP_OK);
+	zassert_equal(failed, 1u, "the record that failed is reported");
+	zassert_equal(fake_tas2563_cur_book(), 0u, "paging restored to book 0");
+
+	alp_i2c_close(bus);
 }
 
 ZTEST(alp_chips, test_tas2563_load_tuning_rejects_i2c_cksum_record)

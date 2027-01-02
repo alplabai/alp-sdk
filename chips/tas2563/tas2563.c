@@ -956,6 +956,8 @@ alp_status_t tas2563_load_tuning_verified(tas2563_t                  *ctx,
 	s = tas2563_load_tuning(ctx, records, count, failed_index_out);
 	if (s != ALP_OK) return s; /* load_tuning already restored B0/P0. */
 
+	/* Covers the book 0x00 writes only: the part does not count data
+	 * written to book 0x8C (measured, #2580). */
 	uint8_t got = 0;
 	s           = reg_read(ctx, TAS2563_REG_I2C_CKSUM, &got);
 	if (s != ALP_OK) {
