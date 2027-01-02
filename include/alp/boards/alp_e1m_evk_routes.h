@@ -178,6 +178,23 @@ extern "C" {
 #define EVK_INA236_MAX_5V_A         4.0f  /**< Max current for EVK_I2C_ADDR_INA236_5V. */
 
 /* ------------------------------------------------------------------ */
+/* Hardware revision r3: on-board I2C devices that are not fitted */
+/* ------------------------------------------------------------------ */
+
+#ifdef ALP_E1M_EVK_HW_REV_R3
+#undef EVK_I2C_ADDR_ICM42670
+#define EVK_I2C_ADDR_ICM42670_NOT_ASSEMBLED 0x69u  /**< NOT ASSEMBLED on r3.  Value of the default revision. */
+#undef EVK_I2C_ADDR_BMI323
+#define EVK_I2C_ADDR_BMI323_NOT_ASSEMBLED 0x68u  /**< NOT ASSEMBLED on r3.  Value of the default revision. */
+#undef EVK_I2C_ADDR_BMP581
+#define EVK_I2C_ADDR_BMP581_NOT_ASSEMBLED 0x47u  /**< NOT ASSEMBLED on r3.  Value of the default revision. */
+#undef EVK_I2C_ADDR_TCAL9538_MAIN
+#define EVK_I2C_ADDR_TCAL9538_MAIN_NOT_ASSEMBLED 0x73u  /**< NOT ASSEMBLED on r3.  Value of the default revision. */
+#undef EVK_I2C_ADDR_TCAL9538
+#define EVK_I2C_ADDR_TCAL9538_NOT_ASSEMBLED EVK_I2C_ADDR_TCAL9538_MAIN_NOT_ASSEMBLED  /**< NOT ASSEMBLED on r3.  Value of the default revision. */
+#endif
+
+/* ------------------------------------------------------------------ */
 /* Overlay-extended pin-array indices (from `overlay_pins:`) */
 /* ------------------------------------------------------------------ */
 

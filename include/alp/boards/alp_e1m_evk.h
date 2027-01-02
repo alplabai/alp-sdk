@@ -640,7 +640,9 @@ typedef enum {
  * that is the HW conflict, not a driver bug.
  *
  * EVK_I2C_ADDR_ICM42670, EVK_I2C_ADDR_BMI323 and EVK_I2C_ADDR_BMP581 are
- * defined in the generated routes header. */
+ * defined in the generated routes header.  The 2641-R3 board has none of
+ * these three parts and no TCAL9538: built for r3, their address macros
+ * carry the _NOT_ASSEMBLED suffix (#3155). */
 
 /* BMI323 INT1 (data-ready / motion / FIFO interrupt) routes to
  * E1M IO15, NOT through the main TCAL9538 expander (the expander's

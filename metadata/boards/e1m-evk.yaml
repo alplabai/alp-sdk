@@ -528,21 +528,23 @@ hw_revisions:
       icm42670:               false
       bmp581:                 false
       tcal9538:               false
+    # With no IMU on the board there is no primary IMU.
+    default_overrides:
+      primary_imu:            ~
     notes: |
       E1M-EVK-2641-R3 carrier.  Differs from r2 in the RGB LED channel
       map, the absent encoder push switch, and the absent BMI323,
       ICM-42670, BMP581 and TCAL9538 (see route_overrides /
-      route_removals / populated_overrides).  Everything else is assumed
-      equal to r2 until an R3 board is on the bench.
+      route_removals / populated_overrides).  The I2C address macros of
+      the four absent parts are `_NOT_ASSEMBLED` on r3, and there is no
+      primary IMU (default_overrides).  Everything else is assumed equal
+      to r2 until an R3 board is on the bench.
 
-      Known to be wrong or unknown for r3, because these blocks are not
-      per revision:
+      Unknown for r3:
       - The r2 TCAL9538 drives LCD power enable, LCD reset, touch reset
         and camera enable.  Their r3 nets are unknown, so the
         `evk_ioexp_pin_t` enum and EVK_PIN_IO_EXP_INT / _RST must not be
         used on r3.
-      - `i2c_devices:` still lists the addresses of the four absent parts.
-      - `defaults.primary_imu: bmi323` names a part r3 does not have.
       - The TMUX1574 SD mux wiring is not described.
 
 status:

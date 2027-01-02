@@ -47,6 +47,8 @@ preview: no R3 board has been tested. The build then changes these things:
 | Item | r3 |
 |------|----|
 | BMI323, ICM-42670-P, BMP581, TCAL9538 | Not on the board. The build turns their drivers off. If you connect one yourself, list it in `chips:`. |
+| `EVK_I2C_ADDR_ICM42670`, `_BMI323`, `_BMP581`, `_TCAL9538_MAIN`, `_TCAL9538` | Not defined. Each has a `_NOT_ASSEMBLED` name with the r2 address. |
+| `defaults.primary_imu` | None (`null`). The board has no IMU. |
 | `EVK_PIN_BMI323_INT1`, `BOARD_PIN_BMI323_INT1` | Not defined. |
 | `EVK_PIN_ENCODER_SW`, `BOARD_PIN_ENCODER_SW` | Not defined. The board has no encoder push switch. |
 | RGB LED | Red, green and blue are on other PWM pads. |
@@ -63,7 +65,6 @@ are not correct or not known for r3 yet:
   reset and the camera enable. How r3 connects these signals is unknown. Do
   not use `EVK_IOEXP_*`, `EVK_PIN_IO_EXP_INT` or `EVK_PIN_IO_EXP_RST` on
   r3, and do not expect displays or cameras that need them to work.
-- The header still defines the I2C addresses of the four absent parts.
 - The wiring of the SD card mux on r3 is not described.
 
 ## Power and rails
