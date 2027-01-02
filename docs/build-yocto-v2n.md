@@ -231,7 +231,9 @@ and nothing knowingly connected to the ports:
 - A 99 ms low pulse on the CAN transmit pin appeared on the receive pin of the same
   channel for its full length. This was so on both channels, 5 of 5 times each, with the
   standby line low and again with it high.
-- With none of the four pins driven, all four read low.
+- With none of the four pins driven, all four read low. The SoC's own pull-up on either
+  pin of a channel then raised both pins of that channel, and the other channel did not
+  react.
 
 **A working CAN transceiver does not behave like this.** Other modules have not been
 tested this way.
@@ -289,15 +291,16 @@ module with such a bridge.
 
 On an E1M-V2M103, with this devicetree and the kernel 6.1.141-cip43:
 
-- After a cold start, both interfaces registered (3 of 3).
+- After a cold start on 2027-01-02, both interfaces registered (3 of 3).
 - After a warm reboot on 2026-12-29, both channels registered after 2.0 s, with a CAN
   clock of 80 MHz. `E1M_X_CAN0` was `can1` and `E1M_X_CAN1` was `can0`.
 - P84 to P87 were at function 5, and `can-stby` was `out lo`.
 - A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
   with ACK errors only and no BUS-OFF. **This is no proof of a working transceiver:** on
   the measured module the receive pin simply follows the transmit pin.
-- **An FD frame with bit-rate switching (BRS) on a lone node goes BUS-OFF.** An earlier
-  devicetree with the same pins did the same on 2026-09-30. The cause is open.
+- **An FD frame with bit-rate switching (BRS) on a lone node goes BUS-OFF.** Measured on
+  2027-01-02 at 500 kbit/s + 2 Mbit/s and at 500 kbit/s + 1 Mbit/s. An earlier devicetree
+  with the same pins did the same on 2026-09-30. The cause is open.
 - `restart-ms 100` and `tdc-mode manual` were accepted with the interface down. No
   frame has been sent with `tdc-mode manual`.
 - Wi-Fi, Bluetooth, Ethernet and the DX-M1 were detected in the same state as with

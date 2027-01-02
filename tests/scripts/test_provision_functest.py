@@ -62,6 +62,8 @@ ALL_FIXTURES = {"eth1_cable": True, "wifi_ap": {"ssid": "bench-ap", "min_signal_
                 "ble_advertiser": {"address": "AA:BB:CC:DD:EE:FF"}, "dxm1_model": "/usr/share/model.dxnn",
                 "usb_stick": True, "sd_card": True, "rtc_backup": True, "ina228_rework": True,
                 "camera": "imx", "can_loopback": True, "uart_loopback": "/dev/ttySC1"}
+# can_loopback never runs (#2332), whatever its fixture says: a visible skip, never a pass
+CAN_ON_HOLD = "skipped (on hold: CAN signal routing not confirmed, connect nothing to the CAN ports, #2332)"
 PMIC = {"devices": {"act88760": {"bus": "pmic", "addr": 0x25, "registers": [
     {"reg": 0x40, "expect": 0x80, "mask": 0x80}, {"reg": 0x10, "expect": 0x08}]}}}
 DMESG = "\n".join([                                               # real lines; the <level> is assumed
@@ -161,7 +163,6 @@ def _good(ctx) -> dict[str, str]:
         "audio": "bound=2\naplay_rc=0\nelapsed=2.01",
         "display_dsi": "card0-DSI-1 connected",
         "camera": "rzg2l-csi2 16000400.csi2\nimx219 2-0010",
-        "can_loopback": "id=0x123 data=a0a1a2a3a4a5a6a7\nrc=0",
         "uart_loopback": "got=414c50\nrc=0",
     }
 
@@ -240,7 +241,6 @@ BAD = {
     "audio": "bound=1\naplay_rc=0\nelapsed=2.01",
     "display_dsi": "",
     "camera": "rzg2l-csi2 16000400.csi2",
-    "can_loopback": "timed out\nrc=1",
     "uart_loopback": "got=\nrc=1",
 }
 UNREAD_NOT_FAIL = {"i2c_rv3028c7_52", "i2c_act8760_25", "i2c_act8760_26", "i2c_tps628640_44",
@@ -313,7 +313,7 @@ def test_names_of_this_file_match_the_catalogue(tmp_path):
     on_unit = {c.name for c in functest.build(ctx) if c.cmd}
     assert set(_good(ctx)) == on_unit, set(_good(ctx)) ^ on_unit
     assert set(BAD) == on_unit, set(BAD) ^ on_unit
-    assert names - on_unit == {"dmesg_clean", "supply_power_idle"}
+    assert names - on_unit == {"dmesg_clean", "supply_power_idle", "can_loopback"}
 
 
 # --- pass ---------------------------------------------------------------------------------
@@ -323,7 +323,7 @@ def test_a_good_unit_passes_every_check_in_one_remote_invocation(tmp_path):
     res = _run(ctx)
     not_pass = {k: v for k, v in res.evidence.items() if k.startswith("test_") and not v.startswith("pass")}
     assert all(k.startswith("test_ft_") or k == "test_functional" for k in res.evidence if k.startswith("test_"))
-    assert not_pass == {}
+    assert not_pass == {"test_ft_can_loopback": CAN_ON_HOLD}
     assert res.status == "done" and res.evidence["test_functional"] == "pass"
     assert [c for c in unit.commands if c.startswith("sh ")] == [f"sh {functest.REMOTE_SCRIPT}"]
     assert functest.REMOTE_SCRIPT not in unit.files or unit.commands[-1] == f"rm -f {functest.REMOTE_SCRIPT}"
@@ -350,7 +350,7 @@ def test_a_wrong_answer_fails_exactly_that_check(tmp_path, name):
     assert _val(res, name).startswith(want), _val(res, name)
     others = {k: v for k, v in res.evidence.items()
               if k.startswith("test_ft_") and k not in (f"test_ft_{name}", "test_ft_dmesg_clean")
-              and not v.startswith("pass")}
+              and not v.startswith("pass") and v != CAN_ON_HOLD}
     assert others == {}                                            # no collateral: one wrong answer, one check
     if name in x["informational"]:
         assert res.status == "done" and res.evidence["test_functional"] == "pass"
@@ -512,7 +512,19 @@ def test_unread_uses_the_tools_helper():
 FIXTURE_CHECKS = {"eth1_link": "eth1_cable", "wifi_scan": "wifi_ap", "bt_scan": "ble_advertiser",
                   "dxm1_inference": "dxm1_model", "rtc_retention": "rtc_backup", "usb_device": "usb_stick",
                   "sd_card": "sd_card", "carrier_ina228_42": "ina228_rework", "rail_5v": "ina228_rework",
-                  "camera": "camera", "can_loopback": "can_loopback", "uart_loopback": "uart_loopback"}
+                  "camera": "camera", "uart_loopback": "uart_loopback"}
+
+
+@pytest.mark.parametrize("fixture", [{}, {"can_loopback": False}, {"can_loopback": True}])
+def test_can_loopback_is_refused_whatever_the_fixture_says(tmp_path, fixture):
+    """#2332: nothing about CAN reaches the unit, the check is a visible skip and not a pass,
+    and the step keeps the verdict of the other checks, so a good unit can still ship."""
+    ctx, unit = _setup(tmp_path, fixtures=fixture)
+    res = _run(ctx)
+    assert _val(res, "can_loopback") == CAN_ON_HOLD
+    assert "can_loopback" in res.detail.split("skipped: ", 1)[1]
+    assert "can0" not in unit.script and "can_loopback" not in unit.script
+    assert res.status == "done" and res.evidence["test_functional"] == "pass"
 
 
 def test_every_fixture_check_is_skipped_by_default_and_never_runs(tmp_path):
@@ -531,7 +543,7 @@ def test_every_fixture_check_is_skipped_by_default_and_never_runs(tmp_path):
 def test_without_a_carrier_the_carrier_checks_are_one_visible_skip(tmp_path):
     ctx, unit = _setup(tmp_path, carrier=None)
     for n in [n for n in unit.answers if n.startswith(("carrier_", "rail_"))] + ["audio", "display_dsi", "camera",
-                                                                             "can_loopback", "uart_loopback"]:
+                                                                             "uart_loopback"]:
         unit.answers.pop(n)
     res = _run(ctx)
     assert _val(res, "carrier") == "skipped (no fixture: bench.yaml functional_test.carrier)"
@@ -800,10 +812,7 @@ def test_state_changing_checks_restore_in_a_trap_that_also_runs_when_killed(tmp_
     assert by["wifi_scan"].restore.endswith("ip link set wlan0 down")
     assert by["bt_hci"].restore.endswith("hciconfig hci0 down") and by["bt_scan"].restore.endswith("hciconfig hci0 down")
     assert "kill" in by["bt_scan"].restore                              # the running scan itself
-    # CAN: back to the previous state, not just "down"
-    assert 'bitrate "$b"' in by["can_loopback"].restore and "ip link set $c up" in by["can_loopback"].restore
-    assert "f_$c=" in by["can_loopback"].setup and "b_$c=" in by["can_loopback"].setup  # ... which it recorded first
-    for name in ("wifi_scan", "bt_hci", "bt_scan", "can_loopback"):
+    for name in ("wifi_scan", "bt_hci", "bt_scan"):
         frag = functest.fragment(by[name])
         assert "trap restore EXIT" in frag and "exit 143' TERM INT HUP" in frag
         # the state is recorded, the trap armed, and only then anything changes; the commands run
@@ -1132,7 +1141,6 @@ MORE_BAD = [
     ("audio", "card=absent", "fail (no ALSA card e1m-x-evk-tas2563"),
     ("audio", "bound=2\naplay_rc=1\nelapsed=0.01", "fail (aplay rc=1"),
     ("audio", "bound=2\naplay_rc=0\nelapsed=5.5", "fail (5.5 s for a 2 s playback outside 1.8..2.5"),
-    ("can_loopback", "ALPUNREAD the image has no can0/can1", "unread (the image has no can0/can1"),
     ("uart_loopback", "ALPUNREAD no tty /dev/ttySC1", "unread (no tty /dev/ttySC1"),
 ]
 

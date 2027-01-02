@@ -660,7 +660,7 @@ keys are also entered by operators, and the tool never writes one of those) with
 |---|---|
 | `pass` / `pass (<measured>)` | the criterion holds; the measured value rides along |
 | `fail (<reason>)` | the check ran and the unit does not meet the criterion |
-| `skipped (<reason>)` | no fixture (`no fixture: <name>`); never a pass |
+| `skipped (<reason>)` | no fixture (`no fixture: <name>`) or a check that is on hold (`on hold: <reason>`); never a pass |
 | `unread (<reason>)` | the check could not be evaluated: timed out, `missing tool: <name>`, a read error, output in an unexpected shape, or `no expected value: <key>` (nobody defined the criterion) |
 
 Reasons are collapsed to one line (the census rule) and cut at 200 characters. A `fail` or
@@ -746,7 +746,6 @@ functional_test:
                                 # carrier whose metadata/boards/<carrier>.yaml rtc_backup.element is not `none`
     ina228_rework: true         # this carrier has the input-monitor rework
     camera: <regex>             # a camera is fitted; the regex names its sensor driver
-    can_loopback: false         # keep off and wire nothing to the CAN ports (build-yocto-v2n.md, "CAN-FD", #2332)
     uart_loopback: /dev/ttySCn  # header UART, TX wired to RX
 ```
 
@@ -815,7 +814,7 @@ expected value; **data** = a data path was exercised end to end.
 | audio amplifiers | not tested | `audio`: both bound, a 2 s playback of silence in real time (data up to the amplifier input) | `carrier` |
 | display | not tested | `display_dsi`: connector registered (answers) | `carrier` |
 | camera | not tested | `camera`: the sensor's driver probed (ID) | `camera` |
-| CAN | not tested | on hold: `can_loopback` needs a cable between the CAN ports, which [must not be connected yet](build-yocto-v2n.md#can-fd) | - |
+| CAN | not tested | on hold: `can_loopback` is always `skipped (on hold: ...)`, also with its fixture on. It needs a cable between the CAN ports, which [must not be connected yet](build-yocto-v2n.md#can-fd) | - |
 | header UART | the console UART carries the whole flow (data) | `uart_loopback` (data) | `uart_loopback` |
 | push button | not tested | `gpio_keys`: input device registered (answers) | `carrier` |
 
@@ -922,7 +921,7 @@ bounds for a hung command, not the expected time.
 | `audio` | codec driver links, `aplay` 2 s of silence | both amplifiers bound, `aplay` exit 0, 1.8..2.5 s | 10 s | 2.3 s |
 | `display_dsi` | `/sys/class/drm/card*-DSI-*/status` | a DSI connector is registered | 5 s | 0.1 s |
 | `camera` | `/sys/class/video4linux/*/name` | a device matching the fixture's regex | 5 s | 0.1 s |
-| `can_loopback` (on hold, leave the fixture off: #2332) | both links at 500 kbit/s, one frame CAN0 to CAN1 (python3), then both links back to their previous state | the frame arrives intact | 10 s | 1 s |
+| `can_loopback` (on hold: #2332) | nothing is sent to the unit | always `skipped (on hold: ...)`; the `can_loopback` fixture has no effect | - | - |
 | `uart_loopback` | 24 bytes at 115200 on the header UART (python3) | the same bytes come back | 10 s | 0.5 s |
 
 ### First bench run
@@ -933,9 +932,9 @@ Nothing here has run on hardware. For the first run:
    production ledger: the first run exists to compare formats, not to record a unit.
 2. Supply at **15 V** (the idle figures behind `supply_power_idle_w` were taken there).
 3. `bench.yaml`: set `functional_test.carrier`, and leave `ble_advertiser`, `dxm1_model`,
-   `can_loopback` and `uart_loopback` **off** for the first pass (their tools and device nodes
-   are the least certain). Leave `can_loopback` off after that too, and connect nothing to the
-   CAN ports ([CAN-FD](build-yocto-v2n.md#can-fd)). `usb_stick`, `eth1_cable` and `wifi_ap` can be on if the bench has them.
+   and `uart_loopback` **off** for the first pass (their tools and device nodes are the least
+   certain). Connect nothing to the CAN ports ([CAN-FD](build-yocto-v2n.md#can-fd)):
+   `can_loopback` is on hold and never runs. `usb_stick`, `eth1_cable` and `wifi_ap` can be on if the bench has them.
 4. Run `--from cold_boot_test` on a provisioned unit, or `--only functional_test` on a unit
    already booted from its eMMC.
 5. Keep the step log `logs/<serial>/functional_test-<stamp>.log`: every check's value, then
