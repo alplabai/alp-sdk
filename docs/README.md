@@ -184,10 +184,22 @@ into the topic-specific docs.
   for a tier-2 bench-measured model-perf point
   (`metadata/model_perf/<SKU>/<hash>.yaml`); the contract ships in
   #1520, `metadata/model_perf/` stays empty until a real capture runs.
+- [bench/aen-fix-probes.md](bench/aen-fix-probes.md) — board steps for
+  the E1M-AEN probes of three earlier fixes (#1618, #1619, #1637).
+- [bench/aen-persistent-psa-keys.md](bench/aen-persistent-psa-keys.md)
+  — board steps for the persistent PSA key recipe (#3218); passed on an
+  E1M-AEN803.
+- [bench/aen-i2c-spi-safety.md](bench/aen-i2c-spi-safety.md) — board
+  steps for empty I2C transfers and two threads on one SPI bus (#3247).
+- [bench/aen-uart-write-timeout.md](bench/aen-uart-write-timeout.md) —
+  board steps for `alp_uart_write_timeout()` on a stuck line (#3247).
+- [bench/aen-adc-limit.md](bench/aen-adc-limit.md) — board steps for
+  the time limit of the Alif ADC driver (#3247).
 - [bench/cpu-benchmarks.md](bench/cpu-benchmarks.md) — published CPU
   cycle counts on the E1M-AEN803 M55-HE: Clang vs GCC, `-O2` vs `-Os`,
   picolibc `memset` with the FPU on and off, and what they mean for
-  `build.compiler` (#3200, #3205).
+  `build.compiler` (#3200, #3205); CMSIS-DSP and the SDK's DSP code on the
+  RZ/V2N Cortex-A55 under Linux (#3205).
 
 ## Models / edge-AI
 
@@ -246,6 +258,9 @@ into the topic-specific docs.
 
 - [secure-boot.md](secure-boot.md) — MCUboot + OPTIGA flow; the
   MCUboot ECDSA-P256 chain is bench-proven on E1M-AEN801.
+- [persistent-psa-keys.md](persistent-psa-keys.md) — keep PSA keys across a
+  reset on the E1M-AEN M55-HE with Zephyr's own options. The keys are not
+  secret; not run on a board yet.
 - [som-release-signing.md](som-release-signing.md) — verifying SoM-release
   bundle provenance (ECDSA-P256; a separate concern from device secure-boot).
 - [threat-model.md](threat-model.md) — adversary classes, asset

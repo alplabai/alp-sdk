@@ -91,11 +91,11 @@ typedef struct alif_e7_adc_state {
 	bool                      in_use;
 } alif_e7_adc_state_t;
 
-#ifndef CONFIG_ALP_SDK_ADC_HANDLE_POOL
-#define CONFIG_ALP_SDK_ADC_HANDLE_POOL 8
+#ifndef CONFIG_ALP_SDK_MAX_ADC_HANDLES
+#define CONFIG_ALP_SDK_MAX_ADC_HANDLES 8
 #endif
 
-static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
+static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_MAX_ADC_HANDLES];
 
 /* issue #1115 round-2 dev review: this used to be a plain check-then-set
  * scan (`if (!in_use) { memset(...); in_use = true; }`) -- two threads
@@ -105,7 +105,7 @@ static alif_e7_adc_state_t _state_pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
  * dsp/sw_fallback.c's acquire_be_slot()). */
 static alif_e7_adc_state_t *_alloc_state(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_ADC_HANDLE_POOL; ++i) {
+	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_ADC_HANDLES; ++i) {
 		if (alp_slot_try_claim(&_state_pool[i].in_use)) {
 			memset(&_state_pool[i], 0, offsetof(alif_e7_adc_state_t, in_use));
 			_state_pool[i].oversample_ratio = 1u;
@@ -147,12 +147,11 @@ alif_e7_open(const alp_adc_config_t *cfg, alp_adc_backend_state_t *st, alp_capab
 	    (cfg->resolution_bits != 0) ? cfg->resolution_bits : (uint8_t)spec->resolution;
 	/* MUST refuse any ratio > 1: the Alif adc_alif driver rejects every
      * non-zero adc_sequence.oversampling outright, power-of-two or not --
-     * zephyr/drivers/adc/adc_alif.c:779 is `if (sequence->oversampling !=
-     * 0U) { ... return -ENOTSUP; }`, with no power-of-two carve-out.  A
-     * ratio that passed the old power-of-two-only guard here still got
-     * written to adc_sequence.oversampling below and every subsequent
-     * adc_read() still faulted ALP_ERR_IO (issue #1648) -- refuse it here,
-     * at open(), instead. */
+     * adc_start_read() returns -ENOTSUP for it, with no power-of-two
+     * carve-out.  A ratio that passed the old power-of-two-only guard here
+     * still got written to adc_sequence.oversampling below and every
+     * subsequent adc_read() still faulted ALP_ERR_IO (issue #1648) -- refuse
+     * it here, at open(), instead. */
 	if (cfg->oversampling_ratio > 1u) {
 		_free_state(s);
 		return ALP_ERR_NOSUPPORT;
@@ -188,12 +187,9 @@ static alp_status_t alif_e7_read_raw(alp_adc_backend_state_t *st, int32_t *raw_o
 {
 	alif_e7_adc_state_t *s = (alif_e7_adc_state_t *)st->be_data;
 
-	/* Same shared adc_alif driver as the E8 sibling: it UNCONDITIONALLY
-	 * dereferences sequence->options->user_data (adc_alif.c:728) and rejects a
-	 * non-zero adc_sequence.resolution with -ENOTSUP (:755).  So .options MUST be
-	 * non-NULL and .resolution MUST be 0 -- otherwise adc_read() NULL-faults
-	 * (empty console) or returns -ENOTSUP -> ALP_ERR_IO.  Mirror the E8 fix; the
-	 * raw->uV scale uses st->resolution_bits set from the DT channel at open. */
+	/* As in alif_e8.c: .resolution must be 0, the shared adc_alif driver returns
+	 * -ENOTSUP otherwise.  The raw->uV scale uses st->resolution_bits, set from
+	 * the DT channel at open. */
 	uint8_t                           cmp_status = 0;
 	const struct adc_sequence_options opts       = {
 		.interval_us     = 0,
@@ -212,7 +208,7 @@ static alp_status_t alif_e7_read_raw(alp_adc_backend_state_t *st, int32_t *raw_o
 	};
 	int err = adc_read(s->spec->dev, &seq);
 	if (err != 0) {
-		return ALP_ERR_IO;
+		return (err == -ETIMEDOUT) ? ALP_ERR_TIMEOUT : ALP_ERR_IO;
 	}
 	*raw_out = (int32_t)s->sample_buf;
 	return ALP_OK;

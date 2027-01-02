@@ -32,7 +32,8 @@ ALP_BACKEND_ANCHOR(display);
  * peripheral pool declarations the dispatcher does not touch). */
 #include "alp_z_last_error.h"
 
-#ifndef CONFIG_ALP_SDK_MAX_DISPLAY_HANDLES
+/* Zephyr takes this from Kconfig; the plain-CMake builds have none. */
+#if !defined(__ZEPHYR__) && !defined(CONFIG_ALP_SDK_MAX_DISPLAY_HANDLES)
 #define CONFIG_ALP_SDK_MAX_DISPLAY_HANDLES 2
 #endif
 

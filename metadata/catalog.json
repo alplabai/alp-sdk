@@ -1556,7 +1556,7 @@
         ],
         "path": "examples/multicore/microros-ros2-v2n",
         "som": "E1M-V2N101",
-        "summary": "> **Status: M33 slice builds and boots; no ROS 2 round-trip yet.** The A55 > bridge compiles warning-free on a Linux host; the M33 firmware builds to > `zephyr.elf` for the V2M101 and V2N101 CM33 targets on Zephyr 4.4.1 / > zephyr-sdk 1.0.1 (picolibc) with two carried patches to > `micro_ros_zephyr_module` (`m33_sm/patches/`). On an E1M-V2M103 > (2026-10-07) the image booted on the CM33 and `main()` wrote the resource > table (rsctbl v1, 1 RPMSG vdev, vrings at `0x4f800000`), no SError. Not > proven: a ROS 2 topic round-trip with a micro-ROS agent. See > [What is untested](#what-is-untested)."
+        "summary": "> **Status: M33 slice builds and boots; no ROS 2 round-trip yet.** The A55 > bridge compiles warning-free on a Linux host; the M33 firmware builds to > `zephyr.elf` for the V2N101 CM33 target on Zephyr 4.5 / zephyr-sdk 1.0.1 > (picolibc; the V2M101 target last on Zephyr 4.4.1) with carried patches to > `micro_ros_zephyr_module` (`m33_sm/patches/`). On an E1M-V2M103 > (2026-10-07) the image booted on the CM33 and `main()` wrote the resource > table (rsctbl v1, 1 RPMSG vdev, vrings at `0x4f800000`), no SError. Not > proven: a ROS 2 topic round-trip with a micro-ROS agent. See > [What is untested](#what-is-untested)."
       },
       {
         "board": "e1m-evk",
@@ -1791,7 +1791,7 @@
         ],
         "path": "examples/peripheral-io/can-loopback",
         "som": "E1M-AEN801",
-        "summary": "Per-peripheral example for `<alp/can.h>`. Brings up CAN0 in loopback mode, sends a frame, demonstrates the receive-callback contract.",
+        "summary": "Per-peripheral example for `<alp/can.h>`. Brings up CAN0 in loopback mode, sends a classic and a CAN-FD frame, and checks that both come back unchanged.",
         "supported_boards": [
           "e1m-evk",
           "e1m-x-evk"
@@ -2934,6 +2934,30 @@
           "models": false,
           "peripherals": false
         },
+        "name": "v2n-display-bars",
+        "osSet": [
+          "yocto"
+        ],
+        "path": "examples/v2n/v2n-display-bars",
+        "som": "E1M-V2N101",
+        "summary": "Put a known frame on the screen through the portable `<alp/display.h>` surface: eight vertical bars, left to right **white, yellow, cyan, green, magenta, red, blue, black**. The program reads the size from the display, so it follows the connected output (for example 720x1280 or 1280x800)."
+      },
+      {
+        "board": "e1m-x-evk",
+        "coreCount": 1,
+        "cores": [
+          {
+            "app": "./src",
+            "id": "a55_cluster",
+            "os": "yocto"
+          }
+        ],
+        "declares": {
+          "chips": false,
+          "ipc": false,
+          "models": false,
+          "peripherals": false
+        },
         "name": "v2n-drpai-inference",
         "osSet": [
           "yocto"
@@ -3492,7 +3516,7 @@
       "script": "scripts/check_cross_platform.py"
     },
     {
-      "purpose": "Reject a fixed-literal `alp_delay_us(N)` with N >= 1000 under chips/.",
+      "purpose": "Reject an `alp_delay_us()` wait of 1 ms or more under chips/, given as a literal or a named constant.",
       "script": "scripts/check_delay_us_literal.py"
     },
     {
@@ -3552,6 +3576,10 @@
       "script": "scripts/check_emit_snapshots.py"
     },
     {
+      "purpose": "CI gate: every example is built for a real board in CI.",
+      "script": "scripts/check_example_board_coverage.py"
+    },
+    {
       "purpose": "CI gate: same-PCB SKU board overlays in an example must say the same thing.",
       "script": "scripts/check_example_board_overlay_content_parity.py"
     },
@@ -3594,6 +3622,10 @@
     {
       "purpose": "Flag a closed/merged GitHub issue cited as an open blocker in a driver-status prose block (issue #1950).",
       "script": "scripts/check_issue_citations.py"
+    },
+    {
+      "purpose": "Every `CONFIG_ALP_SDK_*` option named in the C sources has a Kconfig definition.",
+      "script": "scripts/check_kconfig_symbols_defined.py"
     },
     {
       "purpose": "Recipe-vs-west pin-parity gate (issue #1281).",
@@ -3924,7 +3956,8 @@
     },
     {
       "functions": [
-        "alp_gui_lvgl_attach"
+        "alp_gui_lvgl_attach",
+        "alp_gui_lvgl_detach"
       ],
       "header": "include/alp/gui.h"
     },
@@ -3991,6 +4024,7 @@
         "alp_mqtt_close",
         "alp_mqtt_connect",
         "alp_mqtt_loop",
+        "alp_mqtt_message_size",
         "alp_mqtt_open",
         "alp_mqtt_publish",
         "alp_mqtt_subscribe",
@@ -4081,6 +4115,7 @@
         "alp_uart_rx_ringbuf_detach",
         "alp_uart_rx_ringbuf_pop",
         "alp_uart_write",
+        "alp_uart_write_timeout",
         "alp_uptime_ms",
         "alp_uptime_us"
       ],

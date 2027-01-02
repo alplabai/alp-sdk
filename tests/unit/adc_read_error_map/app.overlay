@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+	test_adc: test-adc {
+		/* Only for its binding: CONFIG_ADC_EMUL is off. */
+		compatible        = "zephyr,adc-emul";
+		nchannels         = <1>;
+		#io-channel-cells = <1>;
+		#address-cells    = <1>;
+		#size-cells       = <0>;
+		status            = "okay";
+
+		channel@0 {
+			reg                     = <0>;
+			zephyr,gain             = "ADC_GAIN_1";
+			zephyr,reference        = "ADC_REF_INTERNAL";
+			zephyr,vref-mv          = <1800>;
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution       = <12>;
+		};
+	};
+
+	test_input: test-input {
+		compatible  = "alp,adc-input";
+		io-channels = <&test_adc 0>;
+	};
+
+	aliases {
+		alp-adc0 = &test_input;
+	};
+};

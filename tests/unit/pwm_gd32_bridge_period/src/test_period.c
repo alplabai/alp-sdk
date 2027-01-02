@@ -39,7 +39,16 @@
  * its own class-range entry for the selector (src/backend.c) to walk. */
 ALP_BACKEND_DEFINE_CLASS(pwm);
 
-ZTEST_SUITE(pwm_gd32_bridge_period, NULL, NULL, NULL, NULL, NULL);
+extern alp_status_t stub_pwm_set_result;
+
+/* A refusal test that fails half-way must not leave the stub refusing. */
+static void reset_stub_result(void *fixture)
+{
+	(void)fixture;
+	stub_pwm_set_result = ALP_OK;
+}
+
+ZTEST_SUITE(pwm_gd32_bridge_period, NULL, NULL, reset_stub_result, NULL, NULL);
 
 ZTEST(pwm_gd32_bridge_period, test_br_open_writes_dispatcher_period_ns)
 {
@@ -140,6 +149,63 @@ ZTEST(pwm_gd32_bridge_period, test_br_set_period_resets_duty_to_zero)
 	zassert_equal(stub_pwm_set_last_period_ns, 2000000u);
 	zassert_equal(stub_pwm_set_last_duty_ns, 0u, "set_period must send 0 duty, not the old duty");
 	ops->close(&h.state);
+}
+
+/* Longer than both GD32 limits (65.536 ms edge-aligned, 131.070 ms
+ * center-aligned): firmware v0.3.0 and later answers STATUS_OUT_OF_RANGE,
+ * which the host driver returns as ALP_ERR_OUT_OF_RANGE. */
+#define REFUSED_PERIOD_NS 200000000u
+
+/* A refused period must reach the caller as an error and must not replace the
+ * backend's cached period: every later set_duty() puts that cache on the wire. */
+ZTEST(pwm_gd32_bridge_period, test_br_set_period_refusal_keeps_old_period)
+{
+	const alp_backend_t *be  = alp_backend_select("pwm", "renesas:rzv2n:n44");
+	const alp_pwm_ops_t *ops = (const alp_pwm_ops_t *)be->ops;
+
+	const alp_pwm_config_t cfg  = { .channel_id = 6u, .period_ns = 1000000u };
+	struct alp_pwm         h    = { 0 };
+	alp_capabilities_t     caps = { 0 };
+	zassert_equal(ops->open(&cfg, &h.state, &caps), ALP_OK);
+
+	/* Accept one change first, so "last accepted" differs from the open value. */
+	zassert_equal(ops->set_period(&h.state, 2000000u), ALP_OK);
+
+	stub_pwm_set_calls    = 0u; /* br_open() already programmed the channel */
+	stub_pwm_set_result   = ALP_ERR_OUT_OF_RANGE;
+	const alp_status_t rc = ops->set_period(&h.state, REFUSED_PERIOD_NS);
+	stub_pwm_set_result   = ALP_OK;
+	zassert_equal(rc, ALP_ERR_OUT_OF_RANGE, "refusal not returned to the caller: %d", rc);
+	zassert_equal(stub_pwm_set_calls, 1u);
+	zassert_equal(stub_pwm_set_last_period_ns, REFUSED_PERIOD_NS);
+
+	zassert_equal(ops->set_duty(&h.state, 500000u), ALP_OK);
+	zassert_equal(stub_pwm_set_last_period_ns,
+	              2000000u,
+	              "set_duty sent %u ns, not the last accepted period",
+	              stub_pwm_set_last_period_ns);
+	zassert_equal(stub_pwm_set_last_duty_ns, 500000u);
+	ops->close(&h.state);
+}
+
+/* br_open() programs the channel, so it can be refused too.  It must return the
+ * error and give its state slot back: more refusals than there are slots
+ * (CONFIG_ALP_SDK_MAX_PWM_HANDLES, 8 here) must not end in ALP_ERR_NOMEM. */
+ZTEST(pwm_gd32_bridge_period, test_br_open_refused_period_frees_slot)
+{
+	const alp_backend_t *be  = alp_backend_select("pwm", "renesas:rzv2n:n44");
+	const alp_pwm_ops_t *ops = (const alp_pwm_ops_t *)be->ops;
+
+	const alp_pwm_config_t cfg  = { .channel_id = 7u, .period_ns = REFUSED_PERIOD_NS };
+	alp_capabilities_t     caps = { 0 };
+
+	stub_pwm_set_result = ALP_ERR_OUT_OF_RANGE;
+	for (unsigned i = 0u; i < 9u; ++i) {
+		struct alp_pwm     h  = { 0 };
+		const alp_status_t rc = ops->open(&cfg, &h.state, &caps);
+		zassert_equal(rc, ALP_ERR_OUT_OF_RANGE, "refused open %u returned %d", i, rc);
+		zassert_is_null(h.state.be_data);
+	}
 }
 
 /* alp_pwm_open() starts the channel at 0 % duty, so the bridge programs it. */

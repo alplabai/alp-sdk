@@ -1,0 +1,39 @@
+From: Alp Lab AB <contact@alplab.ai>
+Subject: libmicroros: provide <version.h> for the ROS packages on Zephyr 4.5
+
+rcutils (src/time_unix.c) and Micro-XRCE-DDS-Client (src/c/util/time.c)
+include Zephyr's generated <version.h> by its old path.  Zephyr 4.5 turned
+CONFIG_LEGACY_GENERATED_INCLUDE_PATH off by default, so only
+<zephyr/version.h> is on the include path and the build stops:
+
+  rcutils/src/time_unix.c:35:10: fatal error: version.h: No such file or
+  directory
+
+Forward the old name to the new one from the compat directory that 0002 puts
+last on the include path of the ROS packages.  This keeps the deprecated
+Kconfig option off for the application.  Applies after 0002.
+
+Drop it once the pinned module's rcutils and Micro-XRCE-DDS-Client include
+<zephyr/version.h>.
+
+diff --git a/modules/libmicroros/compat/version.h b/modules/libmicroros/compat/version.h
+new file mode 100644
+index 0000000..6b1c5f1
+--- /dev/null
++++ b/modules/libmicroros/compat/version.h
+@@ -0,0 +1,15 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Compatibility header for Zephyr >= 4.5.
++ *
++ * The ROS sources include Zephyr's generated version header as <version.h>.
++ * Zephyr 4.5 no longer adds that path (CONFIG_LEGACY_GENERATED_INCLUDE_PATH
++ * defaults to n); the header itself is <zephyr/version.h>.
++ */
++#ifndef MICROROS_COMPAT_VERSION_H_
++#define MICROROS_COMPAT_VERSION_H_
++
++#include <zephyr/version.h>
++
++#endif /* MICROROS_COMPAT_VERSION_H_ */

@@ -947,6 +947,35 @@ def _check_board_camera_connectors(board_files) -> list:
     return failures
 
 
+def _check_board_populated_overrides(board_files) -> list:
+    """Every part a `hw_revisions.<rN>.populated_overrides:` block names must
+    be in the same preset's `populated:` block.  JSON schema cannot compare
+    the two; the rule lives in `sdk_compat.populated_override_problems`,
+    shared with the board loaders.
+
+    Returns a failure list shaped like `_check_files()`.
+    """
+    from alp_orchestrate.sdk_compat import populated_override_problems  # noqa: E402
+
+    failures: list[tuple[Path, list[str]]] = []
+    for path in board_files:
+        try:
+            rel = path.relative_to(REPO).as_posix()
+        except ValueError:
+            rel = path.as_posix()
+        try:
+            doc = strict_yaml_load(path.read_text(encoding="utf-8"), source=path)
+        except Exception:
+            continue  # parse errors already reported by the schema pass
+        msgs = populated_override_problems(doc)
+        if msgs:
+            print(f"FAIL {rel}")
+            for m in msgs:
+                print(f"  · {m}")
+            failures.append((rel, msgs))
+    return failures
+
+
 def _check_soc_linux_dt(soc_files, *, peripheral_map=None) -> list:
     """Cross-check a SoC's `linux_dt` map (camera DT generators read it):
 
@@ -2118,8 +2147,9 @@ def _check_supervisor_links_cross_refs(supervisor_links_files) -> list:
 def _check_core_ownership(path: Path) -> list:
     """core-ownership.yaml `assignable:` cross-checks the schema cannot
     express: rows exist in metadata/pinmux/v2n.yaml, are not also FIXED
-    rows, default is a candidate, candidates are cores of the V2N SoC."""
-    from alp_orchestrate.ownership import validate_assignable
+    rows, default is a candidate, candidates are cores of the V2N SoC, and
+    the `m33_irqsel` interrupt slots are free and reserved once."""
+    from alp_orchestrate.ownership import validate_assignable, validate_m33_irqsel
     rel = path.relative_to(REPO).as_posix()
     doc = strict_yaml_load(path.read_text(encoding="utf-8"), source=path)
     pm = strict_yaml_load((REPO / "metadata" / "pinmux" / "v2n.yaml").read_text(encoding="utf-8"),
@@ -2131,6 +2161,7 @@ def _check_core_ownership(path: Path) -> list:
     soc = json.loads(resolve_soc_path(str(preset["silicon"]), SOM_PRESETS.parent).read_text(encoding="utf-8"))
     types = {c.get("type") for c in _dict_entries(soc.get("cores"))}
     msgs = validate_assignable(doc, pairs, types, soc.get("linux_dt") or {})
+    msgs += validate_m33_irqsel(doc, soc)
     if msgs:
         print(f"FAIL {rel}")
         for m in msgs:
@@ -3481,6 +3512,7 @@ def main() -> int:
             # silicon as two devices answering one address.
             board_failures += _check_board_i2c_address_collisions(board_files)
             board_failures += _check_board_camera_connectors(board_files)
+            board_failures += _check_board_populated_overrides(board_files)
 
     # Chip manifests (YAML) against chip-v1 schema.
     chip_failures: list = []

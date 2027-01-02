@@ -61,6 +61,12 @@ alp_inference_open(NULL cfg)             1000000 iters       38 ns/iter
 alp_last_error                           1000000 iters        2 ns/iter
 ```
 
+## Cortex-A55 under Linux
+
+[`a55/`](a55/README.md) is a separate, cross-built benchmark for the RZ/V2N
+application cores: CMSIS-DSP scalar against Neon, and the SDK's portable C at
+several optimisation settings (#3205).
+
 ## Adding new bench cases
 
 1. Create `tests/bench/bench_<api>.c` with one `void bench_<api>_main(void)`

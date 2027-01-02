@@ -238,11 +238,11 @@ recipe in process -- one entry per non-`off` core, with the resolved app source
 dir, exact tool command, and environment. The executor materialises the plan and
 writes its `system-manifest.yaml`. The plan is hermetic: under
 `planPathMode: tokened`, checkout-/project-anchored absolute paths
-are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}`
-tokens instead of this run's real paths, and `tan` substitutes them
-at materialise time -- see the "Hermetic paths" paragraph in
-[heterogeneous-builds.md](heterogeneous-builds.md) for the field
-list.  It is independently versioned and
+are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` /
+`${BUILD_ROOT}` / `${PYTHON}` tokens instead of this run's real paths,
+and `tan` substitutes them at materialise time -- see the "Hermetic
+paths" paragraph in [heterogeneous-builds.md](heterogeneous-builds.md)
+for the field list.  It is independently versioned and
 distributed; installing it never pulls in alp-studio or the VS Code
 extension.  See [`alplabai/tan-cli`](https://github.com/alplabai/tan-cli)
 for its own verb reference (flags, `--dry-run`, `--sim-mode`, helper-MCU
@@ -257,6 +257,12 @@ spawns:
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit build-plan
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit system-manifest
 ```
+
+Building a plan emitted this way with `tan build --plan-from FILE` needs tan
+0.9.0-rc4 or later when the plan uses the `${BUILD_ROOT}` token (#3223), as
+every plan with a Zephyr or baremetal build command does. An older tan refuses
+it and builds nothing; see
+[heterogeneous-builds.md](heterogeneous-builds.md) for the error codes.
 
 See [heterogeneous-builds.md](heterogeneous-builds.md) for the
 per-core fan-out the plan describes.

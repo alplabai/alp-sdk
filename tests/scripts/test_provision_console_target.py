@@ -513,6 +513,52 @@ def test_put_survives_one_flipped_bit_and_resends_only_the_bad_chunk(seed, tmp_p
     assert sh.flipped == 1
 
 
+@pytest.mark.parametrize("failure", [
+    BenchError("rc=127: rm: -sh: rm: not found"),           # what #3264 saw
+    BenchError("rc=1: rm: invalid option"),
+    ct.ExpectTimeout("ALPE", "", 60.0),                     # the end marker was garbled
+])
+def test_put_sends_its_cleanup_again_after_any_failure(failure, tmp_path, monkeypatch):
+    _fast(monkeypatch)
+    src = tmp_path / "img.bin"
+    src.write_bytes(b"payload")
+    sh = ShellConsole()
+    t = ct.ConsoleTarget(sh)
+    real_run, cleanups = t.run, []
+
+    def run(cmd, **kw):
+        if cmd.startswith("rm -f "):
+            cleanups.append(cmd)
+            if len(cleanups) == 1:
+                raise failure
+        return real_run(cmd, **kw)
+    monkeypatch.setattr(t, "run", run)
+    t.put(src, "/tmp/x/img.bin")
+    assert len(cleanups) == 2 and sh.files["/tmp/x/img.bin"] == b"payload"
+
+
+def test_put_gives_up_when_its_cleanup_keeps_failing(tmp_path, monkeypatch):
+    _fast(monkeypatch)
+    src = tmp_path / "img.bin"
+    src.write_bytes(b"payload")
+    sh = ShellConsole()
+    monkeypatch.setattr(sh, "_exec", lambda cmd: (sh.ran.append(cmd), ("rm: read-only\n", 1))[1])
+    with pytest.raises(BenchError, match="rc=1: rm -f"):
+        ct.ConsoleTarget(sh).put(src, "/tmp/x/img.bin")
+    assert len(sh.ran) == ct.RUN_ATTEMPTS
+
+
+def test_put_survives_the_flipped_bit_of_3264(tmp_path, monkeypatch):
+    """With a four-digit marker, seed 2 flips a bit inside the `rm -f` command itself."""
+    _fast(monkeypatch)
+    monkeypatch.setattr(ct, "_marker", 1000)
+    src = tmp_path / "img.bin"
+    src.write_bytes(bytes(range(256)) * 12)
+    sh = ShellConsole(flip_in_first=400, seed=2)
+    ct.ConsoleTarget(sh).put(src, "/tmp/x/img.bin")
+    assert sh.files["/tmp/x/img.bin"] == src.read_bytes() and sh.flipped == 1
+
+
 def test_garbled_echo_word_never_runs_the_command_and_is_not_retried(monkeypatch):
     sh = ShellConsole()
     orig, flipped = sh._write_raw, []

@@ -10,10 +10,8 @@
  * as ALP_ERR_INVAL regardless of whether the active backend has a
  * real implementation yet.
  *
- * Handle pool defaults to 1 (CONFIG_ALP_SDK_MAX_GPU2D_HANDLES) --
- * the GPU2D handle is a "system-wide" singleton (one DAVE2D block
- * per SoC).  Customers needing per-core handles can bump the
- * Kconfig.
+ * The pool holds one handle: there is one 2D engine per SoC, and the
+ * backends keep one engine state.
  *
  * The handle struct layout (struct alp_gpu2d) lives in
  * src/backends/gpu2d/gpu2d_ops.h so per-backend .c files can reach
@@ -44,15 +42,13 @@ ALP_BACKEND_ANCHOR(gpu2d);
  * peripheral pool declarations the dispatcher does not touch). */
 #include "alp_z_last_error.h"
 
-#ifndef CONFIG_ALP_SDK_MAX_GPU2D_HANDLES
-#define CONFIG_ALP_SDK_MAX_GPU2D_HANDLES 1
-#endif
+#define ALP_GPU2D_HANDLES 1
 
-static struct alp_gpu2d _pool[CONFIG_ALP_SDK_MAX_GPU2D_HANDLES];
+static struct alp_gpu2d _pool[ALP_GPU2D_HANDLES];
 
 /*
  * Issue #629's own reproduction: two threads racing alp_gpu2d_open()
- * against the (default 1-slot) pool used to both win the same slot
+ * against the (1-slot) pool used to both win the same slot
  * via an unlocked "if (!in_use) { ...; in_use = true; }" -- 2 pthreads
  * x 200000 iterations reliably produced ~10 duplicate successes.
  * alp_slot_try_claim() makes the flag flip a single atomic
@@ -60,7 +56,7 @@ static struct alp_gpu2d _pool[CONFIG_ALP_SDK_MAX_GPU2D_HANDLES];
  */
 static struct alp_gpu2d *_alloc(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_GPU2D_HANDLES; ++i) {
+	for (size_t i = 0; i < ALP_GPU2D_HANDLES; ++i) {
 		/* Atomic claim: only the winner of the flag flip may touch
 		 * the slot's other fields (in_use is the struct's last
 		 * member, so zero everything before it -- including

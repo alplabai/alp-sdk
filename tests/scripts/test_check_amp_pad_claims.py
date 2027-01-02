@@ -154,6 +154,27 @@ def test_cm33_enabled_claim_on_a55_default_pad_fails(tmp_path: Path) -> None:
     assert "b.dts:1" in problems[0] and "P50" in problems[0] and "A55" in problems[0]
 
 
+def test_cm33_claim_on_the_camera_i2c_bus_fails(tmp_path: Path) -> None:
+    """With the shipped metadata, a CM33 board that enables RIIC2 (P34/P35)
+    collides with the CAM0 sensor bus that Linux drives (#1149)."""
+    root = _root(tmp_path, "", [])
+    f = root / "metadata" / "e1m_modules" / "v2n" / "core-ownership.yaml"
+    f.parent.mkdir(parents=True)
+    f.write_text((REPO / f.relative_to(root)).read_text(encoding="utf-8"), encoding="utf-8")
+    d = root / gate.CM33_BOARDS / "e1m_v2n101_m33_sm"
+    d.mkdir(parents=True)
+    (d / "b-pinctrl.dtsi").write_text(
+        "&pinctrl {\n\ti2c2_pins: i2c2 {\n\t\ti2c2-pinmux {\n"
+        "\t\t\tpinmux = <RZV_PINMUX(PORT_03, 4, 1)>, <RZV_PINMUX(PORT_03, 5, 1)>;\n"
+        "\t\t};\n\t};\n};\n", encoding="utf-8")
+    (d / "b.dts").write_text(
+        '&i2c2 {\n\tpinctrl-0 = <&i2c2_pins>;\n\tstatus = "okay";\n};\n', encoding="utf-8")
+    problems = gate.find_problems(root)
+    assert len(problems) == 2
+    assert "P34" in problems[0] and "RIIC2_SDA2" in problems[0]
+    assert "P35" in problems[1] and "RIIC2_SCL2" in problems[1]
+
+
 def test_cm33_disabled_node_is_not_a_claim(tmp_path: Path) -> None:
     root = _root(tmp_path, "", [_pad("UART0_TXD0", "P50")])
     _ownership(root, "a55")

@@ -36,15 +36,15 @@ ALP_BACKEND_ANCHOR(adc);
  * header (which carries unrelated peripheral declarations). */
 #include "alp_z_last_error.h"
 
-#ifndef CONFIG_ALP_SDK_ADC_HANDLE_POOL
-#define CONFIG_ALP_SDK_ADC_HANDLE_POOL 8
+#ifndef CONFIG_ALP_SDK_MAX_ADC_HANDLES
+#define CONFIG_ALP_SDK_MAX_ADC_HANDLES 8
 #endif
 
-static struct alp_adc _pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
+static struct alp_adc _pool[CONFIG_ALP_SDK_MAX_ADC_HANDLES];
 
 static struct alp_adc *_alloc_handle(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_ADC_HANDLE_POOL; ++i) {
+	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_ADC_HANDLES; ++i) {
 		/* Atomic claim: only the winner of the flag flip may touch
 		 * the slot's other fields (in_use is the struct's last
 		 * member, so zero everything before it -- including

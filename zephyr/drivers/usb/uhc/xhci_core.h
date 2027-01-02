@@ -77,9 +77,9 @@ struct xhci_trb {
 #define XHCI_CC_RESOURCE              7u  /* no resources for an endpoint */
 #define XHCI_CC_BANDWIDTH             8u  /* no periodic bandwidth for an endpoint */
 #define XHCI_CC_NO_SLOTS              9u  /* no free device slot */
-#define XHCI_CC_CONTEXT_STATE         19u /* the command does not fit the endpoint state */
 #define XHCI_CC_RING_UNDERRUN         14u /* isochronous OUT ring empty, no TRB */
 #define XHCI_CC_RING_OVERRUN          15u /* isochronous IN ring empty, no TRB */
+#define XHCI_CC_CONTEXT_STATE         19u /* the command does not fit the endpoint state */
 #define XHCI_CC_MISSED_SERVICE        23u /* isochronous interval missed */
 #define XHCI_CC_STOPPED_LEN_INVALID   27u
 #define XHCI_CC_STOPPED_SHORT         28u

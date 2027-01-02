@@ -500,7 +500,11 @@ static void handle_xfer_event(const struct device *dev, const struct xhci_trb *e
 	switch (cc) {
 	case XHCI_CC_RING_UNDERRUN:
 	case XHCI_CC_RING_OVERRUN:
-		/* An isochronous ring ran empty; the next doorbell restarts it */
+		/* An isochronous ring ran empty; the next doorbell restarts it.
+		 * shortcut: transfers that the controller skipped at the end of the ring
+		 * are returned only with a later one. Return them here before a class
+		 * waits for the last transfer of a stream.
+		 */
 	case XHCI_CC_STOPPED:
 	case XHCI_CC_STOPPED_LEN_INVALID:
 	case XHCI_CC_STOPPED_SHORT:
@@ -1622,7 +1626,11 @@ static void ep_recover(const struct device *dev, struct uhc_xhci_dev *xdev, stru
 {
 	struct uhc_xhci_data *priv = uhc_get_private(dev);
 
-	/* The state in the output context can be older than the event, so do not ask it */
+	/* The state in the output context can be older than the event, so do not ask it.
+	 * shortcut: this resets the data toggle too (TSP = 0), also after a transaction
+	 * error, where the device keeps its own. Use TSP = 1 there when a class
+	 * continues after an error without clearing the halt.
+	 */
 	if (cmd_ep(dev, xdev, ep, XHCI_TRB_TYPE_RESET_ENDPOINT) == -EALREADY) {
 		/* The error did not halt the endpoint */
 		ep_stop(dev, xdev, ep);

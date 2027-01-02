@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: usb-host-storage
+  description: |
+    Opens the USB host role through <alp/usb.h> on the E1M-AEN401 M55-HP.
+    The uhc_xhci_alif driver is a skeleton, so this proves the build only.
+
+tests:
+  alp_sdk.example.usb_host_storage.aen:
+    extra_args: EXTRA_CONF_FILE=generated/alp.conf
+    platform_allow:
+      - alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - usb
+    build_only: true

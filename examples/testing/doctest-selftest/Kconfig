@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# doctest-selftest application Kconfig.
+
+# doctest pulls in libstdc++'s streams and picolibc's fopen(), which need the
+# POSIX file calls (open(), read(), fstat(), gettimeofday(), ...) at link time.
+# On a real board Zephyr's POSIX layer provides them.  native_sim links the
+# host's C library, which has them already.
+configdefault POSIX_API
+	default y if !ARCH_POSIX
+
+configdefault POSIX_FILE_SYSTEM
+	default y if !ARCH_POSIX
+
+configdefault XSI_SINGLE_PROCESS
+	default y if !ARCH_POSIX
+
+source "Kconfig.zephyr"

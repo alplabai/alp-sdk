@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # aen-core-microbench -- core micro-benchmarks (memcpy/memset, CRC-32,
-# f32/q15 multiply-add, k_sem ping-pong) for the E1M-AEN803 M55-HE and M55-HP,
+# CRC-16, f32/q15 multiply-add, k_sem ping-pong) for the E1M-AEN803 M55-HE and M55-HP,
 # timed with the DWT cycle counter.  The fixed app for the #3205 configuration
 # matrix; see README.md.
 #
@@ -16,7 +16,34 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(aen_core_microbench LANGUAGES C)
 
-target_sources(app PRIVATE src/main.c src/kernels.c)
+target_sources(app PRIVATE src/main.c src/kernels.c src/copy_kernels.c)
+
+# The memcpy() candidates (#3227) must stay the loops they are written as: no
+# rewrite into a memcpy() call and no auto-vectorisation.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	set(_copy_flags -fno-tree-loop-distribute-patterns -fno-tree-vectorize)
+else()
+	set(_copy_flags -fno-builtin -fno-vectorize -fno-slp-vectorize)
+endif()
+set_source_files_properties(src/copy_kernels.c PROPERTIES COMPILE_OPTIONS "${_copy_flags}")
+
+# The SDK's word loop, under its own name.  It is GCC-only (the file says why),
+# so Clang images have no copy_word_* lines.  -Os whatever the image level: the
+# SDK ships this loop only in -Os images.  With CONFIG_ALP_SDK_FAST_MEMCPY=y
+# the SDK library already holds it.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	target_compile_definitions(app PRIVATE AEN_MICROBENCH_COPY_WORD=1)
+	target_include_directories(app PRIVATE ${ZEPHYR_ALP_SDK_MODULE_DIR}/src/common)
+	if(NOT CONFIG_ALP_SDK_FAST_MEMCPY)
+		set(_word_c ${ZEPHYR_ALP_SDK_MODULE_DIR}/src/common/alp_fast_memcpy_core.c)
+		target_sources(app PRIVATE ${_word_c})
+		set_source_files_properties(${_word_c} PROPERTIES COMPILE_OPTIONS -Os)
+	endif()
+endif()
+
+# <alp/protocol/crc16.h> is header-only.  The SDK module adds include/ only
+# with CONFIG_ALP_SDK=y, which the baseline row does not set, so add it here.
+target_include_directories(app PRIVATE ${ZEPHYR_ALP_SDK_MODULE_DIR}/include)
 
 # --------------------------------------------------------------------------
 # Benchmark knobs -> preprocessor defines.  A `-DFOO=bar` on the cmake command

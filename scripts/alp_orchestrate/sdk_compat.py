@@ -347,6 +347,58 @@ def board_revision(board_preset: Any, hw_rev: Optional[str]) -> dict[str, Any]:
     return _revision(board_preset, hw_rev)
 
 
+def populated_override_problems(board_preset: Any,
+                                hw_rev: Optional[str] = None) -> list[str]:
+    """What is wrong with the board's `populated_overrides:` blocks, or [].
+
+    Judges one revision when `hw_rev` is given, else all of them.  A part
+    missing from the base `populated:` block is refused, not added: the name
+    would otherwise be a typo that silently leaves the absent part enabled.
+    """
+    revisions = _hw_revisions(board_preset) or {}
+    if hw_rev is not None:
+        revisions = {hw_rev: _revision(board_preset, hw_rev)}
+    problems: list[str] = []
+    for rev, entry in revisions.items():
+        over = entry.get("populated_overrides") if isinstance(entry, dict) else None
+        if over is None:
+            continue
+        where = f"hw_revisions/{rev}/populated_overrides"
+        if not isinstance(over, dict):
+            problems.append(f"{where}: must map a part to true or false")
+            continue
+        base = board_preset.get("populated") or {}
+        for part, on in over.items():
+            if part not in base:
+                problems.append(
+                    f"{where}/{part}: not in the board's `populated:` block "
+                    f"-- known: {sorted(base)}")
+            elif not isinstance(on, bool):
+                problems.append(f"{where}/{part}: must be true or false")
+    return problems
+
+
+def board_at_revision(board_preset: dict[str, Any],
+                      hw_rev: Optional[str]) -> dict[str, Any]:
+    """`board_preset` with `populated:` as carrier revision `hw_rev` has it.
+
+    Both board loaders (`loader._resolve_board` and
+    `alp_project_loader._resolve_inline_or_preset_board`) call this once, so
+    every reader of `populated` gets the revision's parts (#3155).  Returns
+    the same object when the revision overrides nothing, else a copy; the
+    input is never changed.  Raises ValueError on a bad override.
+    """
+    over = board_revision(board_preset, hw_rev).get("populated_overrides")
+    if over is None:
+        return board_preset
+    problems = populated_override_problems(board_preset, hw_rev)
+    if problems:
+        raise ValueError(
+            f"board {board_preset.get('name')}: " + "; ".join(problems))
+    return {**board_preset,
+            "populated": {**(board_preset.get("populated") or {}), **over}}
+
+
 def check(
     sdk_version: Optional[str],
     *,

@@ -290,11 +290,13 @@ pad_routes:
   # `linux_dt`.
   - { e1m: E1M_X_I2C2, dispatch: direct, dispatch_pin: RIIC2 }
   - { e1m: E1M_X_CSI0, dispatch: direct, dispatch_pin: CSI0 }
-  # CAM0_EN / CAM0_RST routing is not recorded yet (on V2M, IO18 is a DEEPX
-  # DX-M1 GPIO/strap, not a Linux GPIO).  TBD until the hand-written HW
-  # config lands.
-  - { e1m: E1M_X_GPIO_IO18, dispatch: TBD }
-  - { e1m: E1M_X_GPIO_IO20, dispatch: TBD }
+  # CAM0_EN / CAM0_RST on the X-EVK: boot strap pins of the DX-M1 on V2M, so
+  # neither Linux nor the GD32 can drive them (#3249).  A carrier that drives
+  # or pulls them changes the DX-M1 straps; see docs/v2n-camera-csi.md.
+  - { e1m: E1M_X_GPIO_IO18, dispatch: unrouted,
+      doc: "DX-M1 boot strap BOOT_CFG3 on V2M; no SoC or GD32 pin (#3249)." }
+  - { e1m: E1M_X_GPIO_IO20, dispatch: unrouted,
+      doc: "DX-M1 boot strap BOOT_CFG1 on V2M; no SoC or GD32 pin (#3249)." }
 
 helper_firmware:
   - name:          gd32_bridge

@@ -8,9 +8,10 @@
  * chips/gd32g553/gd32g553.c). Neither production file is linked into this
  * test target (see CMakeLists.txt), so every symbol gd32_bridge.c calls
  * needs a definition here -- acquire/release always succeed with a dummy
- * ctx; the gd32g553_pwm_* bodies are never exercised by this test (only
- * br_open() is under test) but must still resolve at link time because
- * gd32_bridge.c calls them unconditionally from its other ops.
+ * ctx.  gd32g553_pwm_set() and gd32g553_pwm_stop() record their arguments,
+ * and gd32g553_pwm_set() returns stub_pwm_set_result so a test can play a
+ * firmware refusal.  The remaining gd32g553_pwm_* bodies only have to
+ * resolve at link time.
  */
 
 #include "alp/chips/gd32g553.h"
@@ -28,9 +29,10 @@ void alp_z_v2n_supervisor_release(void)
 {
 }
 
-unsigned stub_pwm_set_calls;
-uint32_t stub_pwm_set_last_period_ns;
-uint32_t stub_pwm_set_last_duty_ns;
+unsigned     stub_pwm_set_calls;
+uint32_t     stub_pwm_set_last_period_ns;
+uint32_t     stub_pwm_set_last_duty_ns;
+alp_status_t stub_pwm_set_result = ALP_OK;
 
 alp_status_t
 gd32g553_pwm_set(gd32g553_t *ctx, uint8_t channel, uint32_t period_ns, uint32_t duty_ns)
@@ -40,7 +42,7 @@ gd32g553_pwm_set(gd32g553_t *ctx, uint8_t channel, uint32_t period_ns, uint32_t 
 	stub_pwm_set_calls++;
 	stub_pwm_set_last_period_ns = period_ns;
 	stub_pwm_set_last_duty_ns   = duty_ns;
-	return ALP_OK;
+	return stub_pwm_set_result;
 }
 
 unsigned stub_pwm_stop_calls;

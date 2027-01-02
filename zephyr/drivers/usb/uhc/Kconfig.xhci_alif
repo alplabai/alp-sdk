@@ -21,7 +21,9 @@ config UHC_XHCI_EP_COUNT
 	default 12
 	help
 	  Endpoints of all connected devices together, including one control
-	  endpoint per device. Each takes a transfer ring.
+	  endpoint per device. Each takes a transfer ring. A device that was
+	  unplugged from a hub can keep its endpoints until the host stack
+	  reuses its memory, so leave some spare when hubs are used.
 
 config UHC_XHCI_EP_RING_SIZE
 	int "Entries in a transfer ring"

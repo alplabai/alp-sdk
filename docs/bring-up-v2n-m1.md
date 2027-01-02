@@ -149,7 +149,9 @@ deepx_dxm1_bring_up(&dxm1, DEEPX_DXM1_DEFAULT_BOOT_US);
 
 The sequencer routes the muxes to the DEEPX path, then releases
 `M1_RESET`.  After `boot_us` elapses, the DEEPX silicon's internal
-ROM has executed and PCIe link training can start.
+ROM has executed and PCIe link training can start.  The wait sleeps the
+calling thread, so call `deepx_dxm1_bring_up()` from a thread, never from
+an interrupt handler.
 
 > **`M1_RESET` polarity is ACTIVE-LOW on V2N-M1** -- this is the
 > driver's default, so no `_set_reset_polarity` call is required.

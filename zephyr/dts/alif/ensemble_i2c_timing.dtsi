@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * SCL timing of i2c0..i2c3 on the Ensemble E4 / E6 / E8 (#3274).
+ *
+ * The four blocks run from SYST_PCLK, 100 MHz (upstream ensemble_common.dtsi,
+ * ALIF_I2Cn_SYST_PCLK); the boards set CONFIG_I2C_DW_CLOCK_SPEED to match.
+ * Upstream i2c_dw then counts 400 + 500 cycles for 100 kHz and the block adds
+ * fs-spike-len + 3 = 8, so without an offset the bus runs above the requested
+ * rate.  In clock cycles (10 ns), before the rise time of the lines:
+ *
+ *   requested   offsets 0           offsets 46
+ *   100 kHz      908 = 110 kHz      1000 = 100 kHz
+ *   400 kHz      170 = 588 kHz       262 = 382 kHz
+ *   1 MHz         58 = 1.72 MHz      150 = 667 kHz
+ *
+ * i2c_dw has one offset pair per bus for all speeds.  46 + 46 is the smallest
+ * sum that keeps 100 kHz within its limit; it also meets the minimum SCL low
+ * time at every speed (4.7 / 1.3 / 0.5 us).  1 MHz ends up slower than it could
+ * be.  A board that uses one speed only can set its own offsets.
+ *
+ * Measured on an E8 (E1M-AEN803, i2c2): input clock 99.96 MHz; 97 kHz at
+ * 100 kHz and 341 kHz at 400 kHz, because the rise time and the clock
+ * synchronisation add about 31 cycles instead of 8.  The other buses, the E4
+ * and E6, and 1 MHz are calculated only.  lpi2c1 is not covered: its input
+ * clock is not confirmed.
+ */
+
+&i2c0 {
+	hcnt-offset = <46>;
+	lcnt-offset = <46>;
+};
+
+&i2c1 {
+	hcnt-offset = <46>;
+	lcnt-offset = <46>;
+};
+
+&i2c2 {
+	hcnt-offset = <46>;
+	lcnt-offset = <46>;
+};
+
+&i2c3 {
+	hcnt-offset = <46>;
+	lcnt-offset = <46>;
+};

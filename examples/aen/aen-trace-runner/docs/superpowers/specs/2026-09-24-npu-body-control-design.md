@@ -22,7 +22,7 @@ Core allocation (binding): the **M55-HP** owns the camera, the Ethos-U NPU and g
 ## 1. Model choice, by measurement
 
 Toolchain: Vela 5.2.0 (`ethos-u-vela`, local venv `.venv/`) with Alif's
-`ensemble_vela.ini`, which is not redistributed. The NPUs are:
+`ensemble_vela.ini`, which Alif publishes in `alifsemi/sdk-alif`. The NPUs are:
 - **HP:** `ethos-u55-256`, `RTSS_HP_SRAM_MRAM`, 400 MHz.
 - **HE:** `ethos-u55-128`, `RTSS_HE_SRAM_MRAM`, 160 MHz.
 - **U85:** `ethos-u85-256`, `Ethos_U85_SRAM_MRAM`, 400 MHz.

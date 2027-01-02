@@ -22,8 +22,8 @@ RPi CSI │  (e.g. OV5640    │ →  │  classifier  │ →  │  payload    
 ## Status
 
 Skeleton. It compiles under `native_sim/native/64` and its init flow
-walks through the stages with stubs; the V2N EVK hardware-in-the-loop
-scenario is parked (see `testcase.yaml`).
+walks through the stages with stubs.  CI also builds it for the E1M-V2N101
+CM33; it has not run on that board.
 
 | Stage | Status | What it covers |
 |-------|--------|----------------|
@@ -40,9 +40,9 @@ iot-connected-camera/
 ├── CMakeLists.txt                # Zephyr app
 ├── prj.conf                      # SDK + chips + IoT + camera + GUI toggles
 ├── overlay-aen.conf              # AEN-side Kconfig overlay
-├── testcase.yaml                 # twister: compile + smoke under native_sim
+├── testcase.yaml                 # twister: native_sim smoke run + V2N build
 ├── boards/
-│   ├── alp_e1m_v2n101_m33_sm_r9a09g056n48gbg_cm33.overlay   # V2N EVK pinout (HIL scenario parked)
+│   ├── alp_e1m_v2n101_m33_sm_r9a09g056n48gbg_cm33.overlay   # V2N bus aliases (no GPIO pads wired yet)
 │   ├── native_sim_native_64.conf
 │   └── native_sim_native_64.overlay
 ├── src/

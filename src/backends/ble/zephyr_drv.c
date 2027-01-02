@@ -71,19 +71,6 @@
 #define CONFIG_ALP_SDK_BLE_MAX_CONNS 2
 #endif
 
-/* GATT server attribute-database pool sizing (issue #480).  Services are
- * registered once at boot and never unregistered in v0.3, so a bump
- * allocator over these fixed pools is sufficient -- no free-list needed. */
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES 4
-#endif
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS 16
-#endif
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_VALUE_LEN
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_VALUE_LEN 64
-#endif
-
 /* Client-side GATT procedure pool sizing (issue #1620).  Zephyr has no
  * cancel for an outstanding bt_gatt_read()/bt_gatt_write(), so a procedure
  * the caller has already timed out on keeps its context -- and this slot --
@@ -92,9 +79,7 @@
  * connection in flight, so two slots per connection leaves room for one
  * live procedure plus one still owed by a slow peer before z_gatt_read()/
  * z_gatt_write() have to refuse with ALP_ERR_BUSY. */
-#ifndef CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS
-#define CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS (CONFIG_ALP_SDK_BLE_MAX_CONNS * 2)
-#endif
+#define ALP_BLE_GATT_PROCS (CONFIG_ALP_SDK_BLE_MAX_CONNS * 2)
 
 /* ------------------------------------------------------------------ */
 /* Backend-owned per-handle state                                      */
@@ -208,7 +193,9 @@ struct ble_char_be {
 	uint16_t                             value_len;
 };
 
-/* Worst case: one primary-service-decl attr per service, plus up to 3
+/* Services are never unregistered, so a bump allocator over these fixed
+ * pools is enough (issue #480).
+ * Worst case: one primary-service-decl attr per service, plus up to 3
  * attrs (chrc-decl + value + CCC) per characteristic across all services. */
 static struct bt_gatt_attr
     _gatt_attr_pool[CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES + CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS * 3];
@@ -316,10 +303,10 @@ struct ble_write_ctx {
 	uint8_t payload[BLE_WRITE_PAYLOAD_MAX];
 };
 
-static struct ble_read_ctx  _read_ctx_pool[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static bool                 _read_ctx_in_use[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static struct ble_write_ctx _write_ctx_pool[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static bool                 _write_ctx_in_use[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
+static struct ble_read_ctx  _read_ctx_pool[ALP_BLE_GATT_PROCS];
+static bool                 _read_ctx_in_use[ALP_BLE_GATT_PROCS];
+static struct ble_write_ctx _write_ctx_pool[ALP_BLE_GATT_PROCS];
+static bool                 _write_ctx_in_use[ALP_BLE_GATT_PROCS];
 
 BUILD_ASSERT(BLE_PROC_LIVE == 0u, "the ctx allocators publish a slot as LIVE by zeroing it");
 
@@ -395,7 +382,7 @@ static uint8_t ble_read_cb(struct bt_conn             *conn,
 	/* Zephyr's gatt_read_rsp() (subsys/bluetooth/host/gatt.c) delivers a
 	 * peer-rejected read as func(conn, err, params, NULL, 0) -- data is
 	 * NULL here too, so err must be checked before data to avoid mapping
-	 * an I/O error onto the data==NULL "procedure complete" branch. */
+	 * an I/O error onto the data==NULL "empty value" branch. */
 	if (err != 0) {
 		/* err is an ATT protocol error code (BT_ATT_ERR_*), not an
 		 * errno -- the peer rejected the read (bad handle, no
@@ -406,7 +393,11 @@ static uint8_t ble_read_cb(struct bt_conn             *conn,
 		return BT_GATT_ITER_STOP;
 	}
 	if (data == NULL) {
-		/* Read procedure complete (no long-read continuation in v0.3). */
+		/* The value is empty: gatt_read_rsp() reports a response without
+		 * bytes as (err 0, NULL, 0).  This is never the end of a long read,
+		 * because the branch below always answers STOP. */
+		if (ctx->out_len != NULL) *ctx->out_len = 0;
+		ctx->result = ALP_OK;
 		k_sem_give(&ctx->done);
 		return BT_GATT_ITER_STOP;
 	}
@@ -456,19 +447,16 @@ alp_status_t alp_ble_test_read_cb(uint8_t err, const void *data, uint16_t length
 /* Test-only seam (issue #1939): reproduces ble_read_cb()'s CAS-loss branch
  * -- a late callback arriving after the caller has already abandoned the
  * ctx must lose its own alp_lifecycle_cas() and touch nothing. The abandon
- * itself is z_gatt_read()'s real "Deadline passed" branch (zephyr_drv.c
- * :1047) firing on a genuine timeout; that stays BENCH-OWED (see
- * docs/test-plan.md) because native_sim has no live peer to time out
- * against. This drives the CAS-loss half only, by pre-abandoning a
+ * itself is z_gatt_read()'s real "Deadline passed" branch, which
+ * tests/zephyr/ble_gatt_server/src/late_answer.c runs with a simulated slow
+ * peer. This drives the CAS-loss half only, by pre-abandoning a
  * synthetic stack ctx directly via alp_lifecycle_cas() -- the same call
  * z_gatt_read() makes. That pre-abandon always wins (single-threaded,
  * freshly-LIVE ctx), so ble_read_cb()'s own CAS always loses. The dummy
- * payload below is deliberately non-NULL: if the CAS guard itself ever
+ * payload below is an ordinary answer: if the CAS guard itself ever
  * regressed to a no-op, ble_read_cb() would fall through to the
  * data-bearing branch and set ctx.result = ALP_OK, which is how this
- * seam would notice -- a NULL/zero-length payload would land on the
- * "procedure complete" branch instead and leave ctx.result unchanged,
- * masking exactly that regression. The return value is this file's
+ * seam would notice. The return value is this file's
  * usual "cb never signalled ctx.done" sentinel (ALP_ERR_TIMEOUT, same
  * convention as alp_ble_test_read_cb() above); a winning CAS always
  * calls k_sem_give() before returning. */
@@ -575,8 +563,8 @@ alp_status_t alp_ble_test_write_cb(uint8_t err)
 /* Test-only seam (issue #1939): the write-ctx-pool counterpart of
  * alp_ble_test_read_cb_loses_cas_after_abandon() above -- same CAS-loss
  * race, against ble_write_ctx/ble_write_cb. The real abandon branch is
- * z_gatt_write()'s "Timeout handoff" (zephyr_drv.c :1109), which stays
- * BENCH-OWED for the same reason as the read side. err is not taken: the
+ * z_gatt_write()'s "Timeout handoff", which late_answer.c runs like the
+ * read side. err is not taken: the
  * pre-abandon always wins, so ble_write_cb()'s own CAS always loses and
  * returns before ever reading err. */
 alp_status_t alp_ble_test_write_cb_loses_cas_after_abandon(void)

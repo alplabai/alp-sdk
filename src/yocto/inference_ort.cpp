@@ -325,6 +325,24 @@ constexpr size_t kMaxTensorRank = 4;
  * single tensor past this size is refused outright rather than attempted. */
 constexpr size_t kMaxTensorBytes = static_cast<size_t>(1) << 30; /* 1 GiB */
 
+/** std::unique_ptr deleter for an OrtTypeInfo. */
+struct TypeInfoReleaser {
+	const OrtApi *api;
+	void          operator()(OrtTypeInfo *info) const
+	{
+		api->ReleaseTypeInfo(info);
+	}
+};
+
+/** std::unique_ptr deleter for a string ORT allocated from @c alloc. */
+struct NameFreer {
+	OrtAllocator *alloc;
+	void          operator()(char *name) const
+	{
+		alloc->Free(alloc, name);
+	}
+};
+
 /** Fill @p out with input (@p is_input) or output tensor @p index's static
  *  metadata: name, dtype, shape (dynamic dims pinned to 1) and the byte
  *  size of the fixed buffer this backend allocates for it.
@@ -346,32 +364,33 @@ alp_status_t _gather_tensor_info(const OrtApi  *api,
                                  OrtAllocator  *alloc,
                                  OrtTensorInfo &out)
 {
-	OrtTypeInfo *type_info = nullptr;
-	alp_status_t rc =
-	    _ort_status_to_alp(is_input ? api->SessionGetInputTypeInfo(session, index, &type_info)
-	                                : api->SessionGetOutputTypeInfo(session, index, &type_info));
+	OrtTypeInfo *raw_type_info = nullptr;
+	alp_status_t rc            = _ort_status_to_alp(
+	    is_input ? api->SessionGetInputTypeInfo(session, index, &raw_type_info)
+	             : api->SessionGetOutputTypeInfo(session, index, &raw_type_info));
 	if (rc != ALP_OK) {
 		return rc;
 	}
+	/* Owns the type info on every exit below, including a std::bad_alloc from
+	 * the dims allocation (issue #3234).  tensor_info borrows from it. */
+	const std::unique_ptr<OrtTypeInfo, TypeInfoReleaser> type_info(raw_type_info,
+	                                                               TypeInfoReleaser{ api });
 
 	const OrtTensorTypeAndShapeInfo *tensor_info = nullptr;
-	rc = _ort_status_to_alp(api->CastTypeInfoToTensorInfo(type_info, &tensor_info));
+	rc = _ort_status_to_alp(api->CastTypeInfoToTensorInfo(type_info.get(), &tensor_info));
 	if (rc != ALP_OK) {
-		api->ReleaseTypeInfo(type_info);
 		return rc;
 	}
 
 	ONNXTensorElementDataType dtype = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
 	rc = _ort_status_to_alp(api->GetTensorElementType(tensor_info, &dtype));
 	if (rc != ALP_OK) {
-		api->ReleaseTypeInfo(type_info);
 		return rc;
 	}
 
 	size_t ndim = 0;
 	rc          = _ort_status_to_alp(api->GetDimensionsCount(tensor_info, &ndim));
 	if (rc != ALP_OK) {
-		api->ReleaseTypeInfo(type_info);
 		return rc;
 	}
 	if (ndim > kHostileTensorRankCeiling) {
@@ -380,7 +399,6 @@ alp_status_t _gather_tensor_info(const OrtApi  *api,
 		 * is rejected here -- before it drives an oversized
 		 * std::vector<int64_t> allocation just below -- rather than
 		 * refused as merely "unrepresentable". */
-		api->ReleaseTypeInfo(type_info);
 		return ALP_ERR_INVAL;
 	}
 	if (ndim > kMaxTensorRank) {
@@ -393,7 +411,6 @@ alp_status_t _gather_tensor_info(const OrtApi  *api,
 		 * that has no slot for its rank -- same "API can't represent it"
 		 * sense ALP_ERR_NOSUPPORT already carries for
 		 * ORT_NOT_IMPLEMENTED/ORT_EP_FAIL above. */
-		api->ReleaseTypeInfo(type_info);
 		return ALP_ERR_NOSUPPORT;
 	}
 
@@ -401,11 +418,9 @@ alp_status_t _gather_tensor_info(const OrtApi  *api,
 	if (ndim > 0) {
 		rc = _ort_status_to_alp(api->GetDimensions(tensor_info, dims.data(), ndim));
 		if (rc != ALP_OK) {
-			api->ReleaseTypeInfo(type_info);
 			return rc;
 		}
 	}
-	api->ReleaseTypeInfo(type_info);
 
 	const size_t elem_size = _ort_dtype_size_bytes(dtype);
 	if (elem_size == 0) {
@@ -445,8 +460,9 @@ alp_status_t _gather_tensor_info(const OrtApi  *api,
 	if (rc != ALP_OK) {
 		return rc;
 	}
-	out.name = raw_name;
-	alloc->Free(alloc, raw_name);
+	/* Copying the name can throw; the guard still frees ORT's string. */
+	const std::unique_ptr<char, NameFreer> name(raw_name, NameFreer{ alloc });
+	out.name = name.get();
 
 	out.dtype      = dtype;
 	out.shape      = std::move(dims);

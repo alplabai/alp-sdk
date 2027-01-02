@@ -20,6 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -92,6 +93,89 @@ def test_emit_dts_reservations_shape(tmp_path: Path) -> None:
     node_re = re.compile(
         r"alp_default_rpmsg:\s+alp_default_rpmsg@[0-9a-fA-F]+\s*\{")
     assert node_re.search(out), "missing alp_default_rpmsg node"
+
+    # Four words per `reg`: base high/low, size high/low.
+    assert "reg = <0x0 0x00010000 0x0 0x00080000>;" in out
+
+
+AEN801_A32 = """
+som:
+  sku: E1M-AEN801
+
+cores:
+  a32_cluster:
+    os: yocto
+    app: ./linux
+    image: alp-image-edge
+  m55_hp:
+    os: zephyr
+    app: ./m55_hp
+
+ipc:
+  - kind: rpmsg
+    endpoints: [a32_cluster, m55_hp]
+    carve_out_kb: 64
+    name: alp_default_rpmsg
+"""
+
+
+def _aen801_a32_project(tmp_path: Path, base: int):
+    """An E1M-AEN801 project whose A32 carve-out resolves at `base`.
+
+    The shipped preset has no RAM region that the A32 cluster shares with an
+    M55 core, so its carve-out is blocked.  This adds a made-up 64 KiB one.
+    """
+    project = load_board_yaml(_write_board(tmp_path, AEN801_A32))
+    project.som_preset = {
+        **project.som_preset,
+        "memory_map": [
+            *project.som_preset["memory_map"],
+            {"name": "test_shared_ram", "base": base, "size_kib": 64,
+             "accessible_from": ["a32_cluster", "m55_hp"],
+             "cacheable": False, "write_authority": "customer_runtime"},
+        ],
+    }
+    return project
+
+
+def test_emit_dts_reservations_aarch32_cells(tmp_path: Path) -> None:
+    """The Cortex-A32 runs 32-bit Linux: one cell each, two-word `reg`."""
+    out = emit_dts_reservations(_aen801_a32_project(tmp_path, 0x02100000))
+    assert "#address-cells = <1>;" in out
+    assert "#size-cells = <1>;" in out
+    assert "alp_default_rpmsg: alp_default_rpmsg@2100000 {" in out
+    assert "reg = <0x02100000 0x00010000>;" in out
+    assert "<2>" not in out
+
+
+def test_emit_dts_reservations_aarch32_top_of_address_space(
+    tmp_path: Path,
+) -> None:
+    """A carve-out may end at 4 GiB; one above it is refused, not truncated."""
+    out = emit_dts_reservations(_aen801_a32_project(tmp_path, 0xFFFF0000))
+    assert "reg = <0xffff0000 0x00010000>;" in out
+
+    with pytest.raises(OrchestratorError, match="32-bit address space"):
+        emit_dts_reservations(_aen801_a32_project(tmp_path, 0x1_0000_0000))
+
+
+def test_every_cortex_a_soc_declares_linux_phys_addr_bits() -> None:
+    """Without the field a SoC silently gets two cells, so a new Cortex-A SoC
+    must declare it.  The Cortex-A32 has no 64-bit state."""
+    seen = set()
+    for path in sorted((REPO / "metadata" / "socs").rglob("*.json")):
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        a_cores = {c["type"] for c in spec.get("cores", [])
+                   if c["type"].startswith("cortex-a")}
+        seen |= a_cores
+        bits = spec.get("linux_phys_addr_bits")
+        if not a_cores:
+            assert bits is None, f"{path.name}: no Cortex-A cluster"
+        elif "cortex-a32" in a_cores:
+            assert bits == 32, path.name
+        else:
+            assert bits in (32, 64), path.name
+    assert {"cortex-a32", "cortex-a55"} <= seen
 
 
 # ---------------------------------------------------------------------

@@ -91,16 +91,17 @@ config ALP_SDK_MAX_MQTT_HANDLES
 	default 2
 	help
 	  Number of concurrent MQTT clients the wrapper can keep open.
-	  Each handle reserves CONFIG_ALP_SDK_MQTT_BUF_SIZE * 3 bytes
-	  for its rx / tx / topic scratch.
+	  Each handle reserves CONFIG_ALP_SDK_MQTT_BUF_SIZE * 2 bytes
+	  for its rx / tx scratch, plus 128 bytes for the topic.
 
 config ALP_SDK_MQTT_BUF_SIZE
 	int "Per-client MQTT rx / tx scratch buffer size"
 	default 256
 	help
-	  Allocated three times per alp_mqtt_t (rx, tx, topic).  Sized
-	  for v0.2's JSON-payload reference apps; raise for larger
-	  publish bodies or longer topic strings.
+	  Allocated twice per alp_mqtt_t (rx, tx).  Sized for v0.2's
+	  JSON-payload reference apps; raise for larger messages.  A
+	  received payload larger than this is delivered truncated;
+	  alp_mqtt_message_size() lets the subscriber detect that.
 
 # Audio (PDM input + I2S output) -- v0.2 deliverable.  Slice 4d moved
 # both directions onto the backend registry: the dispatcher
@@ -211,6 +212,22 @@ config ALP_SDK_INFERENCE_BACKEND_TFLM
 	  (no module) degrades TENSORFLOW_LITE_MICRO to n and falls back
 	  to sw_fallback.
 
+config ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE
+	int "Bytes of the built-in TFLM tensor arena (0 = none)"
+	default 131072
+	range 0 16777216
+	depends on ALP_SDK_INFERENCE_BACKEND_TFLM
+	help
+	  Static buffer behind alp_inference_open() with `arena = NULL`.
+	  There is one, shared by all handles, so a second handle without
+	  its own arena gets ALP_ERR_NOMEM.  The linker reserves the whole
+	  buffer in the image's main RAM even if the app never uses it.
+
+	  Set 0 when every handle passes its own `arena`: the buffer is
+	  left out, and `arena = NULL` fails with ALP_ERR_NOMEM.  An
+	  Ethos-U model never uses this buffer (it needs an arena the NPU
+	  can reach).
+
 config ALP_SDK_INFERENCE_AUTO_ORDER
 	string "SoM accelerator order for ALP_INFERENCE_BACKEND_AUTO"
 	default ""
@@ -221,6 +238,23 @@ config ALP_SDK_INFERENCE_AUTO_ORDER
 	  passes it to the .alpmodel loader as -DALP_SDK_INFERENCE_AUTO_ORDER,
 	  the same define the Yocto and baremetal builds use.  Empty: no SoM
 	  order reaches the tiebreak.
+
+config ALP_INFERENCE_MARKER
+	bool "Drive a GPIO high while alp_inference_invoke() runs"
+	default n
+	depends on GPIO && $(dt_alias_enabled,alp-inference-marker)
+	help
+	  Lets an external probe see when an inference runs, for example
+	  to measure the energy per inference with scripts/alp_power.py.
+	  The pin is the `gpios` of the node behind the
+	  `alp-inference-marker` devicetree alias.  It is high while at
+	  least one alp_inference_invoke() runs and low otherwise.  The
+	  pin changes are not part of the measured latency.  If the pin
+	  cannot be configured, a warning is logged at boot and inference
+	  works as usual.
+
+	  See "Inference marker GPIO" in
+	  docs/measuring-inference-energy.md.
 
 config ALP_SDK_INFERENCE_BACKEND_ETHOS_U_AEN
 	bool "Ethos-U on Alif Ensemble (priority 100 on alif:ensemble:e*)"

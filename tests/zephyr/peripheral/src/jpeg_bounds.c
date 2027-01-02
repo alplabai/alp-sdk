@@ -16,8 +16,7 @@
  *
  * Every encode() call is captured into a local before any zassert on
  * it, and alp_jpeg_close() runs unconditionally before the asserts --
- * CONFIG_ALP_SDK_MAX_JPEG_HANDLES has no Kconfig symbol at all (just
- * the src/jpeg_dispatch.c #ifndef fallback of 1), so a handle leaked
+ * CONFIG_ALP_SDK_MAX_JPEG_HANDLES defaults to 1, so a handle leaked
  * on an aborted zassert starves every later test in this suite and
  * they report "h is NULL" instead of their own failure (#1645 review).
  */

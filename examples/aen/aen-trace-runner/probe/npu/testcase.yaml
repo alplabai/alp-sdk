@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: trace-runner-npu-probe
+  description: |
+    Bench probe for aen-trace-runner: the pose model on the M55-HP
+    Ethos-U55. The model is flashed separately (flash-probe.sh), so the
+    build does not need it.
+
+tests:
+  alp_sdk.examples.aen.trace_runner_probe.npu:
+    platform_allow:
+      - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+    tags:
+      - alp-sdk
+      - example
+      - aen
+      - npu
+      - ethos-u
+      - game
+    build_only: true

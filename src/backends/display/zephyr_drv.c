@@ -93,10 +93,6 @@ static const uint16_t _rots[] = {
  *  clear op).  Sized per-chunk, not per-frame: clear() walks the
  *  panel in scratch-sized display_write calls, so the static cost
  *  stays bounded regardless of resolution. */
-#ifndef CONFIG_ALP_SDK_DISPLAY_CLEAR_CHUNK_BYTES
-#define CONFIG_ALP_SDK_DISPLAY_CLEAR_CHUNK_BYTES 256
-#endif
-
 static const uint8_t _zeros[CONFIG_ALP_SDK_DISPLAY_CLEAR_CHUNK_BYTES];
 
 static alp_status_t _errno_to_alp(int err)

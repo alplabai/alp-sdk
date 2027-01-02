@@ -220,8 +220,7 @@ def test_aen_workflow_retriggers_for_policy_and_bounded_examples() -> None:
     data = yaml.safe_load(_AEN_WORKFLOW.read_text(encoding="utf-8"))
     triggers = data.get("on", data.get(True))
     required = {
-        "examples/connectivity/iot-fleet-ota/**",
-        "examples/connectivity/mqtt-telemetry/**",
+        "examples/**",
         "zephyr/CMakeLists.txt",
         "zephyr/Kconfig.alp-libraries",
     }

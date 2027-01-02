@@ -277,6 +277,31 @@ nothing could have ACKed on those pads whatever the biasing, so the run
 measured two floating pins rather than a populated bus. The measurement was
 real; the inference drawn from it was about the wrong revision.
 
+## I2C bus speed
+
+This applies to SoC I2C0 to I2C3 on E1M-AEN401, AEN601, AEN801 and AEN803
+(Ensemble E4, E6 and E8). A board file of your own must set the same three
+values, or the bus runs too fast. The I2C blocks run
+from the 100 MHz peripheral clock. The board files set the driver's clock
+(`CONFIG_I2C_DW_CLOCK_SPEED`) and the `hcnt-offset` / `lcnt-offset` of each bus
+so that SCL is never faster than requested:
+
+| Requested | SCL, calculated | Measured on E1M-AEN803, I2C2 |
+|---|---|---|
+| 100 kHz | 100 kHz | 96 to 97 kHz |
+| 400 kHz | 382 kHz | 338 to 341 kHz |
+| 1 MHz | 667 kHz | not measured |
+
+The rise time of the lines makes the real rate lower. At 100 kHz one
+message can carry about 5 KiB before the driver's 500 ms timeout ends it.
+Split longer transfers or raise `CONFIG_I2C_TRANSFER_TIMEOUT_MS` (#3274).
+
+`CONFIG_I2C_TRANSFER_TIMEOUT_MS` (default 500) counts for each message, not
+for the whole call. `alp_i2c_write_read()` sends two messages, so it can take
+twice as long before it returns `ALP_ERR_TIMEOUT` (#3247). Do not use the
+devicetree property `zephyr,transfer-timeout-ms` here: the I2C driver in
+Zephyr 4.5.0 ignores it.
+
 ## Carrier requirement: an external brownout supervisor on POR_N
 
 **The module carries no reset or brownout supervisor, and omitting one on the

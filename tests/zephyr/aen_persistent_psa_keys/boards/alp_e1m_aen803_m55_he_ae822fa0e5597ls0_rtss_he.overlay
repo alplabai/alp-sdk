@@ -1,0 +1,33 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+};
+
+/*
+ * SAFETY: the board's own storage_partition (0x80560000) may hold a part of a
+ * Linux image, so this program must not have it.  The label moves to a test
+ * partition at 0x80300000, 96 KiB, because two things follow the label:
+ *   - the settings subsystem stores there;
+ *   - the MPU table (zephyr/soc-bridge/alif/mpu_regions_e8.c) makes exactly
+ *     this range of the MRAM writable, and the rest read-only for this core.
+ */
+/delete-node/ &storage_partition;
+
+&mram_storage {
+	partitions {
+		storage_partition: partition@300000 {
+			label = "psa-key-test";
+			reg = <0x300000 DT_SIZE_K(96)>;
+		};
+	};
+};

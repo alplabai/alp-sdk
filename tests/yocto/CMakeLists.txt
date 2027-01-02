@@ -80,6 +80,24 @@ target_compile_features(alp_test_eeprom_24c128_secure_page PRIVATE c_std_99)
 add_test(NAME alp_test_eeprom_24c128_secure_page
          COMMAND alp_test_eeprom_24c128_secure_page)
 
+# deepx_dxm1_bring_up() boot wait (#3252): sleeps for whole milliseconds,
+# spins only below 1 ms.  Shared with tests/baremetal/.  Links
+# alp_sdk_headers only, because the test supplies its own recording fakes
+# for alp_gpio_write() / alp_delay_us() / alp_delay_ms().
+add_executable(alp_test_deepx_dxm1_boot_wait
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/deepx_dxm1_boot_wait.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/deepx_dxm1/deepx_dxm1.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/pi3dbs12212/pi3dbs12212.c
+)
+target_link_libraries(alp_test_deepx_dxm1_boot_wait PRIVATE alp_sdk_headers)
+target_include_directories(alp_test_deepx_dxm1_boot_wait PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_features(alp_test_deepx_dxm1_boot_wait PRIVATE c_std_99)
+
+add_test(NAME alp_test_deepx_dxm1_boot_wait
+         COMMAND alp_test_deepx_dxm1_boot_wait)
+
 # alp_secure_page_mirror_t unit checks (struct size/layout, CRC round-trip,
 # blank-page detection) -- pure header logic, no chip driver source needed.
 add_executable(alp_test_alp_secure_page_mirror
@@ -436,6 +454,28 @@ target_compile_features(alp_test_gpu2d_dispatcher PRIVATE c_std_99)
 
 add_test(NAME alp_test_gpu2d_dispatcher
          COMMAND alp_test_gpu2d_dispatcher)
+
+# v2n-pmic-inspect's verdict and exit code (#1160).  #includes the example's
+# main.c (same technique as the peripheral_*_closed_status tests) and links
+# the real PMIC drivers; the test supplies its own alp_i2c_* fakes, so no
+# alp::sdk.  Linux only: the example includes <linux/gpio.h>.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(alp_test_v2n_pmic_inspect_verdict
+        ${CMAKE_CURRENT_SOURCE_DIR}/v2n_pmic_inspect_verdict.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/act8760/act8760.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/da9292/da9292.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/tps628640/tps628640.c
+    )
+    target_link_libraries(alp_test_v2n_pmic_inspect_verdict PRIVATE alp_sdk_headers)
+    target_include_directories(alp_test_v2n_pmic_inspect_verdict PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../src/common
+    )
+    target_compile_definitions(alp_test_v2n_pmic_inspect_verdict PRIVATE _GNU_SOURCE)
+    # assert() is the check here; keep it in release builds too.
+    target_compile_options(alp_test_v2n_pmic_inspect_verdict PRIVATE -UNDEBUG)
+    add_test(NAME alp_test_v2n_pmic_inspect_verdict
+             COMMAND alp_test_v2n_pmic_inspect_verdict)
+endif()
 
 # issue #1117 round-2 dev review: _blend_px()'s `_u8(x) << 24` shift
 # (src/backends/gpu2d/sw_fallback.c) is signed-integer-overflow UB for
@@ -1423,7 +1463,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         )
         # Compiles its own backend copies: see alp_test_audio_alsa (#2790).
         set_target_properties(alp_test_iot_mqtt PROPERTIES ALP_SDK_NO_FORCED_BACKENDS ON)
-        target_link_libraries(alp_test_iot_mqtt PRIVATE alp::sdk)
+        target_link_libraries(alp_test_iot_mqtt PRIVATE alp::sdk Threads::Threads)
         target_include_directories(alp_test_iot_mqtt PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../../src/common
             ${CMAKE_CURRENT_SOURCE_DIR}
@@ -1801,3 +1841,26 @@ target_compile_features(alp_test_temperature_soc PRIVATE c_std_99)
 
 add_test(NAME alp_test_temperature_soc
          COMMAND alp_test_temperature_soc)
+
+# <alp/dsp.h> results against the textbook definitions.  The same program
+# checks the portable C build and the ALP_HAS_CMSIS_DSP=ON build (#3205).
+add_executable(alp_test_dsp_results
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp_results.c
+)
+target_link_libraries(alp_test_dsp_results PRIVATE alp::sdk m)
+target_include_directories(alp_test_dsp_results PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_features(alp_test_dsp_results PRIVATE c_std_99)
+
+add_test(NAME alp_test_dsp_results
+         COMMAND alp_test_dsp_results)
+
+# With CMSIS-DSP inside libalp_sdk.so, none of its arm_* symbols may be
+# exported (cmake/alp-sdk-cmsis-dsp.cmake).
+if(ALP_HAS_CMSIS_DSP AND UNIX AND NOT APPLE)
+    add_test(NAME alp_test_cmsis_dsp_not_exported
+             COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+                     -DLIB=$<TARGET_FILE:alp_sdk>
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check-no-arm-exports.cmake)
+endif()

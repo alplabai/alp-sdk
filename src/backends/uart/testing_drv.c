@@ -20,6 +20,9 @@
  *            ALP_ERR_NOSUPPORT, not an overflow status, so a test that
  *            writes more than it means to drain must call
  *            alp_testing_uart_tx_drain() before the ring fills.
+ * write_timeout() -- same ring, but a full ring is a transmitter that is
+ *            stuck: the call takes what fits, moves the virtual clock by
+ *            timeout_ms and returns ALP_ERR_TIMEOUT with the count.
  * read()  -- THE LOAD-BEARING PIECE (issue #610 PR2).  Never sleeps or
  *            busy-waits: resolves entirely against the virtual clock
  *            (<alp/testing/clock.h>).  See t_read() below for the
@@ -251,7 +254,6 @@ size_t alp_testing_uart_tx_drain(uint32_t port_id, uint8_t *out, size_t cap)
 static alp_status_t
 t_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilities_t *caps_out)
 {
-	(void)caps_out;
 	alp_testing_uart_slot_t *slot = alp_testing_instance_table_touch(table(), cfg->port_id);
 	if (slot == NULL) return ALP_ERR_NOMEM;
 
@@ -260,7 +262,22 @@ t_open(const alp_uart_config_t *cfg, alp_uart_backend_state_t *st, alp_capabilit
 	st->be_data    = slot;
 	slot->owner    = st;
 	st->rx_ringbuf = NULL;
+	caps_out->flags |= (uint32_t)ALP_INSTANCE_CAP_REPORTED;
+	caps_out->class_flags |= ALP_UART_CAP_WRITE_TIMEOUT;
 	return ALP_OK;
+}
+
+/* Capture what fits into the TX ring; returns the byte count. */
+static size_t tx_capture(alp_testing_uart_slot_t *slot, const uint8_t *data, size_t len)
+{
+	size_t n = 0;
+
+	while (n < len && slot->tx_count < ALP_TESTING_UART_TX_CAP) {
+		size_t idx    = (slot->tx_head + slot->tx_count) % ALP_TESTING_UART_TX_CAP;
+		slot->tx[idx] = data[n++];
+		slot->tx_count++;
+	}
+	return n;
 }
 
 static alp_status_t t_write(alp_uart_backend_state_t *st, const uint8_t *data, size_t len)
@@ -268,13 +285,23 @@ static alp_status_t t_write(alp_uart_backend_state_t *st, const uint8_t *data, s
 	alp_testing_uart_slot_t *slot = live_slot(st);
 	if (slot == NULL) return ALP_ERR_NOT_READY;
 
-	for (size_t i = 0; i < len; ++i) {
-		if (slot->tx_count >= ALP_TESTING_UART_TX_CAP) break; /* documented drop-on-overflow */
-		size_t idx    = (slot->tx_head + slot->tx_count) % ALP_TESTING_UART_TX_CAP;
-		slot->tx[idx] = data[i];
-		slot->tx_count++;
-	}
+	(void)tx_capture(slot, data, len); /* documented drop-on-overflow */
 	return ALP_OK;
+}
+
+static alp_status_t t_write_timeout(alp_uart_backend_state_t *st,
+                                    const uint8_t            *data,
+                                    size_t                    len,
+                                    size_t                   *written,
+                                    uint32_t                  timeout_ms)
+{
+	alp_testing_uart_slot_t *slot = live_slot(st);
+	if (slot == NULL) return ALP_ERR_NOT_READY;
+
+	*written = tx_capture(slot, data, len);
+	if (*written == len) return ALP_OK;
+	(void)alp_testing_clock_advance_ms(timeout_ms);
+	return ALP_ERR_TIMEOUT;
 }
 
 /*
@@ -372,10 +399,11 @@ static void t_close(alp_uart_backend_state_t *st)
 }
 
 static const alp_uart_ops_t _ops = {
-	.open  = t_open,
-	.write = t_write,
-	.read  = t_read,
-	.close = t_close,
+	.open          = t_open,
+	.write         = t_write,
+	.read          = t_read,
+	.close         = t_close,
+	.write_timeout = t_write_timeout,
 };
 
 ALP_BACKEND_REGISTER(uart,

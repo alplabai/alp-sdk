@@ -1,0 +1,75 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+#include <zephyr/dt-bindings/clock/alif-ensemble-clocks-ext.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+
+	aliases {
+		alp-wdt0 = &wdog0;
+		alp-i2s0 = &i2s3;
+	};
+
+	/*
+	 * Two pads of the E1M-EVK that end at its headers: P13_5 (E1M I2S1_SDO,
+	 * Arduino CK_DIO1) and P13_4 (E1M I2S1_SDI, mikroBUS INT).  The program
+	 * uses them as inputs only; the edge comes from the pad's own pull.
+	 */
+	alp_pins: alp-pins {
+		compatible = "alp,pin-array";
+		gpios = <&gpio13 5 GPIO_ACTIVE_HIGH>,
+			<&gpio13 4 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&wdog0 {
+	status = "okay";
+};
+
+/* main.c starts the port, and only if nobody else uses its interrupts:
+ * the driver's init masks all of them. */
+&gpio13 {
+	status = "okay";
+	zephyr,deferred-init;
+};
+
+/*
+ * SAFETY: i2s3 has NO pinctrl-0 here, and must never get one.  On a stock
+ * E1M-EVK 2626-R2 the mux U46 holds P9_3/4/5 low, so routing i2s3 to those pads
+ * makes the SoC drive against it (see examples/aen/aen-i2s-amp-alif).  Without
+ * pinctrl-0 the driver leaves the pads alone and the block runs with no pad.
+ * main.c does not build if the property is there, and does not start i2s3 if an
+ * earlier program has left one of the pads on it.
+ */
+&{/soc} {
+	i2s3: i2s3@49017000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x49017000 0x1000>;
+		interrupts = <144 3>;
+		clocks = <&clockctrl ALIF_I2S3_76M8_CLK>;
+		zephyr,deferred-init;
+		status = "okay";
+	};
+};
+
+/* Not used here.  Their driver's init masks every interrupt of the port. */
+&lpgpio {
+	status = "disabled";
+};
+
+&gpio5 {
+	status = "disabled";
+};
+
+&gpio11 {
+	status = "disabled";
+};

@@ -1,0 +1,30 @@
+# Copyright 2026 Alp Lab AB
+# SPDX-License-Identifier: Apache-2.0
+#
+# App-level options of the can-loopback example.  Set them in prj.conf.
+
+mainmenu "can-loopback"
+
+config CAN_EXAMPLE_NORMAL_MODE
+	bool "Run on a real bus instead of the controller's internal loopback"
+	default n
+	help
+	  Off (default): the controller receives its own frames inside the chip,
+	  and the app compares them and prints RESULT PASS or RESULT FAIL.  No
+	  wiring, no transceiver and no second node are needed.
+
+	  On: the app opens the controller in normal mode, sends one frame per
+	  second, and counts the frames that some node acknowledged and the
+	  frames that other nodes send.  It gives no PASS or FAIL verdict.
+	  This needs a working transceiver, a terminated bus and at least one
+	  other node with the same bit rates (500 kbit/s, and 2 Mbit/s in the
+	  data phase when CONFIG_CAN_FD_MODE=y).
+
+config CAN_EXAMPLE_NORMAL_SECONDS
+	int "How long to listen in normal mode (seconds)"
+	default 10
+	range 1 3600
+	help
+	  Only used when CAN_EXAMPLE_NORMAL_MODE=y.
+
+source "Kconfig.zephyr"

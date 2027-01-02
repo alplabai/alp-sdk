@@ -26,6 +26,18 @@ def test_alif_se_portable_backends_are_e8_only():
         assert _silicon_refs(path) == {"alif:ensemble:e8"}, cls
 
 
+def test_se_result_mapper_has_one_definition():
+    """The Secure Enclave result mapping lives in one shared header (#3248)."""
+    definition = re.compile(r"\balp_status_t\s+se_rc_to_alp\s*\(")
+    found = [
+        path.relative_to(ROOT).as_posix()
+        for top in ("src", "zephyr")
+        for path in sorted((ROOT / top).rglob("*.[ch]"))
+        if definition.search(path.read_text(encoding="utf-8", errors="replace"))
+    ]
+    assert found == ["src/common/alif_se_rc.h"]
+
+
 def test_os_support_matrix_scopes_se_rows_to_aen801_e8():
     matrix = (ROOT / "docs" / "os-support-matrix.md").read_text(encoding="utf-8")
 

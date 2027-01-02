@@ -48,8 +48,20 @@ a speaker-to-mic loopback on silicon (issue #2133 round 4f, E1M-AEN803 serial
 only, never acoustically tested. Full-scale headroom at the provisional
 gain default is unmeasured; see issue #2143.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout.
-The commands target E1M-AEN801; for E1M-AEN803 (where the bench evidence below was taken) use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml).
+The commands target E1M-AEN801; for E1M-AEN803 (where the bench evidence below was taken) use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+# default (48 kHz, in spec):
+tan build --project examples/aen/aen-pdm-mic-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+# prove the out-of-spec guard (expect RESULT FAIL: configure rc=-22):
+tan build --project examples/aen/aen-pdm-mic-alif \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he \
+  -D EXTRA_CFLAGS="-DSAMPLE_RATE_HZ=16000"
+```
+
+Or with `west build`:
 
 ```sh
 # default (48 kHz, in spec):
@@ -88,8 +100,8 @@ no channel over that floor reports `INCONCLUSIVE` instead of `PASS`.
 
 **Signal-level gate: AC RMS, not peak-to-peak (issue #2133).** Peak-to-peak
 is transient-prone: a probe loopback silence window (`PROBE_LOOPBACK` mode
-of `examples/aen/aen-i2s-tas2563-probe` (not on dev; on branch
-`test/u46-i2s-tas2563-on-reworked-mux`), commit `56631094d`, issue #2143,
+of `examples/aen/aen-i2s-tas2563-probe` (not on dev; at tag
+`evidence/i2s-tas2563-probe`), commit `56631094d`, issue #2143,
 E1M-AEN803 serial 2026W36-0002, 2026-09-15 14:49Z) measured peak-to-peak 545 on one
 channel with the room silent -- above the prior 512 floor, from a single
 sample excursion, not sustained signal. AC RMS averages over the whole
@@ -176,7 +188,7 @@ measurement.
 **Round 4f: acoustic capture on mic ch0/ch1 (PDM controller 0) is now
 VERIFIED by a speaker-to-mic loopback** on E1M-AEN803 serial 2026W36-0002, 2026-09-15
 14:49Z -- the `PROBE_LOOPBACK` mode of `examples/aen/aen-i2s-tas2563-probe`
-on branch `test/u46-i2s-tas2563-on-reworked-mux` (commit `56631094d`, issue
+at tag `evidence/i2s-tas2563-probe` (commit `56631094d`, issue
 #2143), **not this example**, which has no controlled stimulus of its own:
 the EVK's TAS2563 speakers (independently verified audible) played known
 tones while the PDM mics captured, gain `0x200` confirmed by readback.

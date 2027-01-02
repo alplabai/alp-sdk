@@ -83,7 +83,8 @@ def _harness(body: str, tmp_path: Path, env_extra=None, mutant=None) -> subproce
         encoding="utf-8",
     )
     env = {k: v for k, v in os.environ.items()
-           if k not in ("ALP_GATE_SERIAL", "ALP_TWISTER_JOBS")}
+           if k not in ("ALP_GATE_SERIAL", "ALP_TWISTER_JOBS", "ALP_GATE_JOBS",
+                        "ALP_GATE_STAGE_JOBS")}
     env["ALP_GATE_MIN_MEM_KB"] = "0"
     env.update(env_extra or {})
     return subprocess.run(["bash", script.as_posix()], capture_output=True, text=True,

@@ -67,6 +67,76 @@ ALP_BACKEND_DEFINE_CLASS(inference);
 
 static struct alp_inference _pool[CONFIG_ALP_SDK_MAX_INFERENCE_HANDLES];
 
+#if defined(CONFIG_ALP_INFERENCE_MARKER)
+/* Probe marker: the GPIO behind the `alp-inference-marker` devicetree alias is
+ * high while at least one alp_inference_invoke() runs.  See "Inference marker
+ * GPIO" in docs/measuring-inference-energy.md. */
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/init.h>
+#include <zephyr/logging/log.h>
+
+LOG_MODULE_REGISTER(alp_inference_marker, CONFIG_LOG_DEFAULT_LEVEL);
+
+#define MARKER_NODE DT_ALIAS(alp_inference_marker)
+BUILD_ASSERT(DT_NODE_HAS_PROP(MARKER_NODE, gpios),
+             "The alp-inference-marker node has no gpios property. Add gpios to that node.");
+BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DT_GPIO_CTLR(MARKER_NODE, gpios)),
+             "The GPIO controller of the alp-inference-marker pin is disabled. "
+             "Set its status to okay.");
+
+static const struct gpio_dt_spec _marker = GPIO_DT_SPEC_GET(MARKER_NODE, gpios);
+
+/* Set once at boot.  While false the marker does nothing, so a pin that cannot
+ * be configured never changes what alp_inference_invoke() returns. */
+static bool _marker_ready;
+
+/* All handles share the one pin, so count the running invokes.  A mutex and
+ * not a spinlock, because the pin may sit on an I2C expander, whose driver
+ * sleeps.  It is held for the pin change only, never for the inference. */
+static K_MUTEX_DEFINE(_marker_lock);
+static unsigned int _marker_running;
+
+static int _marker_init(void)
+{
+	int err = gpio_is_ready_dt(&_marker) ? gpio_pin_configure_dt(&_marker, GPIO_OUTPUT_INACTIVE)
+	                                     : -ENODEV;
+	if (err != 0) {
+		LOG_WRN("The inference marker GPIO could not be configured (%d), so it will not change. "
+		        "Check the gpios property behind the alp-inference-marker alias.",
+		        err);
+	}
+	_marker_ready = (err == 0);
+	return err;
+}
+SYS_INIT(_marker_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+
+static void _marker_drive(int level)
+{
+	int err = gpio_pin_set_dt(&_marker, level);
+	if (err != 0) {
+		LOG_WRN_ONCE("The inference marker GPIO could not be changed (%d), so the energy "
+		             "measurement is not valid. Check the GPIO controller of the marker pin.",
+		             err);
+	}
+}
+
+static void _marker_begin(void)
+{
+	if (!_marker_ready) return;
+	k_mutex_lock(&_marker_lock, K_FOREVER);
+	if (_marker_running++ == 0u) _marker_drive(1);
+	k_mutex_unlock(&_marker_lock);
+}
+
+static void _marker_end(void)
+{
+	if (!_marker_ready) return;
+	k_mutex_lock(&_marker_lock, K_FOREVER);
+	if (--_marker_running == 0u) _marker_drive(0);
+	k_mutex_unlock(&_marker_lock);
+}
+#endif /* CONFIG_ALP_INFERENCE_MARKER */
+
 static struct alp_inference *_alloc(void)
 {
 	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_INFERENCE_HANDLES; ++i) {
@@ -239,6 +309,9 @@ alp_status_t alp_inference_invoke(alp_inference_t *inf)
 	 * floor-then-truncate-to-32-bit an app-level k_cycle_get_32()
 	 * harness would do), so a very fast invoke rounds sub-us to 0
 	 * rather than truncating with a bias. */
+#if defined(CONFIG_ALP_INFERENCE_MARKER)
+	_marker_begin(); /* before t0, so the latency does not include it */
+#endif
 #if defined(CONFIG_TIMER_HAS_64BIT_CYCLE_COUNTER)
 	uint64_t t0 = k_cycle_get_64();
 #else
@@ -251,6 +324,9 @@ alp_status_t alp_inference_invoke(alp_inference_t *inf)
 	uint64_t t1 = k_cycle_get_64();
 #else
 	uint32_t t1 = k_cycle_get_32();
+#endif
+#if defined(CONFIG_ALP_INFERENCE_MARKER)
+	_marker_end(); /* after t1, and for every rc: there is no return in between */
 #endif
 	if (rc == ALP_OK) {
 		uint64_t delta_cycles = (uint64_t)(t1 - t0); /* correct across a single wrap */

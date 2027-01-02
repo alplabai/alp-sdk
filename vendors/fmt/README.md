@@ -14,10 +14,14 @@ against the copy here.
 
 ## What's here
 
-`include/fmt/` is the complete, unmodified upstream `include/fmt/`
-tree (14 headers as of 11.0.2 -- `core.h`/`format.h` plus the
-optional `chrono.h` / `ranges.h` / `os.h` / ... headers an app may
-pull in). `LICENSE` is the upstream MIT license text, unmodified.
+`include/fmt/` is the complete upstream `include/fmt/` tree (14
+headers as of 11.0.2 -- `core.h`/`format.h` plus the optional
+`chrono.h` / `ranges.h` / `os.h` / ... headers an app may pull in)
+with one local change in `format.h`, marked `Alp SDK change`: the
+`wchar_t` locale code and `utf8_to_utf16::str()` are left out where
+libc++ has no wide characters, as in the Zephyr SDK's Clang
+toolchain (alp-sdk#3270). `LICENSE` is the upstream MIT license
+text, unmodified.
 
 ## Compile-time configuration
 
@@ -31,6 +35,8 @@ ETL, fmt has no auto-located config-header hook -- an app must
 `<fmt/...>` header so the defines take effect.
 
 ## Updating
+
+Carry the `Alp SDK change` places over to the new version.
 
 Bump the `revision:` in `west.yml`'s `extras-cpp` group entry, then
 re-copy `include/fmt/` from the matching upstream tag and refresh

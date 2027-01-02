@@ -61,7 +61,7 @@ edgeai-vision-aen/
 ├── CMakeLists.txt                # Zephyr app
 ├── prj.conf                      # SDK + chips + camera + math toggles
 ├── board.yaml                    # som.sku, preset, pins, chips, cores
-├── testcase.yaml                 # twister: compile under native_sim
+├── testcase.yaml                 # twister: native_sim run + AEN801/AEN803 build
 ├── boards/
 │   ├── alp_e1m_aen801_m55_hp_ae822fa0e5597ls0_rtss_hp.overlay
 │   │                                    # EVK pinout + camera/display routing

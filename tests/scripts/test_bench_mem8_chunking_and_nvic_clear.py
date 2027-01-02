@@ -222,6 +222,14 @@ def test_mem8_verify_chunks_passes_when_every_chunk_dumps(tmp_path: Path) -> Non
 
 
 @_NEEDS_BASH
+def test_mem8_verify_chunks_accepts_recorded_v1016_output(tmp_path: Path) -> None:
+    recorded = Path(__file__).parent / "fixtures" / "jlink" / "mem8-v1016.txt"
+    transcript = recorded.read_text(encoding="utf-8")
+    assert _call_verify_chunks(tmp_path, "x", transcript, "mem8 0x20000299, 0x800").returncode == 0
+    assert _call_verify_chunks(tmp_path, "x", transcript, "mem8 0x20010299, 0x800").returncode == 9
+
+
+@_NEEDS_BASH
 def test_mem8_verify_chunks_could_not_read_memory_is_a_hard_error(tmp_path: Path) -> None:
     mem8_lines = "mem8 0x1000, 0x10000"
     transcript = "1000 = 68 69 00 00\nCould not read memory.\n"

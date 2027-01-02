@@ -33,6 +33,19 @@ uint32_t crc32_table(const uint8_t *buf, size_t len);
 /* Bitwise CRC-32: eight shift/XOR steps per byte, no table. */
 uint32_t crc32_bitwise(const uint8_t *buf, size_t len);
 
+/*
+ * CRC-16/CCITT-FALSE (the bridge frame CRC): polynomial 0x1021, initial value
+ * 0xFFFF, no reflection, no final XOR; crc16("123456789") == 0x29B1.  Both
+ * take the running CRC as `seed`, so a frame can be folded in two calls.
+ */
+
+/* The SDK's own alp_crc16_ccitt_false_update() (<alp/protocol/crc16.h>,
+ * slicing-by-4); with seed 0xFFFF it is alp_crc16_ccitt_false(). */
+uint16_t crc16_sdk(uint16_t seed, const uint8_t *buf, size_t len);
+
+/* Bit-by-bit reference for the same CRC: the oracle, never timed. */
+uint16_t crc16_bitwise(uint16_t seed, const uint8_t *buf, size_t len);
+
 /* out[i] = a[i] * b[i] + c[i] in single-precision float, for i in [0, n). */
 void fmac_f32(const float *a, const float *b, const float *c, float *out, size_t n);
 

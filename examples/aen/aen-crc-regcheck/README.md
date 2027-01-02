@@ -85,7 +85,14 @@ is a documented bench-confirm item, **not** a code defect.
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml):
+
+```sh
+tan build --project examples/aen/aen-crc-regcheck \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 export ZEPHYR_BASE=<zephyr-base>
@@ -98,11 +105,12 @@ The board overlay `boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
 the matching board target (Zephyr's per-board overlay convention) -- it
 `okay`s `crc0` and retargets `zephyr,flash = &itcm` for the RAM-run.
 
-For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`; the board overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
+For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` with `--board` (`tan build`) or `-b` (`west build`); the board overlay `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` auto-applies the same way.
 
 ## Bench run (human-operated; not done by the SDK)
 
-1. Build (above) -> `build/aen-crc-regcheck/zephyr/zephyr.bin`.
+1. Build (above) -> `examples/aen/aen-crc-regcheck/build/m55_he-zephyr/build/zephyr/zephyr.bin`
+   (`tan build`) or `build/aen-crc-regcheck/zephyr/zephyr.bin` (`west build`).
 2. J-Link (generic `Cortex-M55`): `loadbin` the image to ITCM, set PC,
    run.
 3. Read the RESULT line from the `ram_console_buf` symbol over SWD

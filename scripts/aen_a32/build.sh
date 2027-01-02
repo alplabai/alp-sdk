@@ -8,8 +8,9 @@
 # Windows equivalent by design (the flash side needs the Linux-only Alif
 # SETOOLS).
 #
-# BL32 needs the alp-sdk-internal checkout: the TF-A patch is carried there
-# (like SETOOLS it is not redistributed). Point ALP_SDK_INTERNAL at it.
+# BL32 needs the alp-sdk-internal checkout: the TF-A board patch is carried
+# there (like SETOOLS it is not redistributed). Point ALP_SDK_INTERNAL at it.
+# The restart patch (#3289) is public, in firmware/aen-a32-linux/tfa/.
 #
 # Builds the four MRAM images of the silicon-proven chain from pinned
 # upstreams plus the patches in firmware/aen-a32-linux/, then writes the
@@ -36,6 +37,12 @@
 #                    ../alp-sdk-internal next to this checkout); needed by `tfa`
 #   TFA_SRC/LINUX_SRC  use an existing clone instead of fetching (it is
 #                    reset to the pinned commit in a private worktree copy)
+#   ALP_A32_LINUX_SRAM  0 (default): Linux uses only the HyperRAM and leaves
+#                    the on-chip SRAM to the M55 cores. 1: Linux also uses
+#                    SRAM0 and SRAM1, as before #3275. Used by `kernel`.
+#   ALP_A32_REBOOT   1 (default): a restart from Linux restarts the whole chip,
+#                    both M55 cores included. 0: Linux cannot restart the chip.
+#                    Used by `tfa` (#3289).
 #   JOBS             make -j (default nproc)
 set -euo pipefail
 
@@ -107,13 +114,20 @@ apply_patches() {
 }
 
 build_tfa() {
-	local dir
+	local dir sz limit reboot="${ALP_A32_REBOOT:-1}"
 	local pdir="${ALP_SDK_INTERNAL:-$REPO/../alp-sdk-internal}/vendors/alif-ensemble/e1m-aen-a32/patches/tfa"
+	case "$reboot" in
+	0 | 1) ;;
+	*) die "ALP_A32_REBOOT is '$reboot'; set it to 1 (Linux may restart the chip) or 0." ;;
+	esac
 	ls "$pdir"/*.patch >/dev/null 2>&1 ||
 		die "TF-A patch not found in $pdir. BL32 needs the alp-sdk-internal checkout (set ALP_SDK_INTERNAL=<path>); see docs/aen-a32-linux.md."
 	dir="$(source_tree tfa "$TFA_REPO" "$TFA_BASE" "${TFA_SRC:-}")"
+	# Public patches first: they are written against the unpatched base.
+	apply_patches "$dir" "$FW/tfa"
 	apply_patches "$dir" "$pdir"
-	# Bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003). Knob notes:
+	# Settings of the bench-proven BL32 (2026-12-15, E1M-AEN803 2026W36-0003).
+	# The restart patch (#3289) is newer; it ran on one E1M-AEN803 (2026-12-28). Knob notes:
 	#  - ARM_LINUX_KERNEL_AS_BL33 + ARM_PRELOADED_DTB_BASE: BL32 jumps into
 	#    the XIP kernel with the DTB pointer in r2; without them no boot.
 	#  - UART5 console on P3_4/P3_5 alt func 2 (the E1M EVK carrier).
@@ -134,22 +148,39 @@ build_tfa() {
 		ALIF_CONSOLE_TX_PORT=PORT_3 ALIF_CONSOLE_TX_PIN=PIN_5 \
 		ALIF_CONSOLE_PIN_FUNC=PINMUX_ALTERNATE_FUNCTION_2 \
 		ALP_HYPERRAM_EN=1 ALP_HYPERRAM_DIAG_ONLY=0 \
+		ALIF_PSCI_SYSTEM_RESET="$reboot" \
 		ISSI_FLASH_EN=0 bl32
+	# BL32 runs in place, so it must end before the device tree.
+	sz="$(stat -c %s "$dir/build/devkit_e7/debug/bl32.bin")"
+	limit=$((MRAM_DTB - MRAM_BL32))
+	[ "$sz" -le "$limit" ] || die "BL32 is $sz bytes, over the $limit-byte slot"
 	mkdir -p "$IMG"
 	cp "$dir/build/devkit_e7/debug/bl32.bin" "$IMG/bl32-hr.bin"
 }
 
 build_kernel() {
-	local dir o
+	local dir o sram="${ALP_A32_LINUX_SRAM:-0}" dts ram_cfg=() ram_check=()
+	case "$sram" in
+	0)
+		dts=e1m-aen-evk-hyperram
+		ram_cfg=("$FW/linux/alp-hyperram-only.cfg")
+		ram_check=(--no-sram0)
+		;;
+	1) dts=e1m-aen-evk ;;
+	*) die "ALP_A32_LINUX_SRAM is '$sram'; set it to 0 (Linux leaves the on-chip SRAM alone) or 1." ;;
+	esac
 	dir="$(source_tree linux "$LINUX_REPO" "$LINUX_BASE" "${LINUX_SRC:-}")"
 	apply_patches "$dir" "$FW/linux"
 	o="$OUT_DIR/linux-build"
 	mkdir -p "$o"
 	local mk=(make -C "$dir" O="$o" ARCH=arm CROSS_COMPILE="$LINUX_CROSS")
 	"${mk[@]}" devkit_e8_unicore_defconfig
+	# The flash window is the root file system slot from pins.env (#3275).
+	python3 "$HERE/mram_map.py" fragment --out "$o/alp-mram-window.cfg"
 	(cd "$o" && "$dir/scripts/kconfig/merge_config.sh" -m -O "$o" .config \
-		"$FW/linux/alp-aen-a32.cfg" >/dev/null)
+		"$FW/linux/alp-aen-a32.cfg" alp-mram-window.cfg "${ram_cfg[@]}" >/dev/null)
 	"${mk[@]}" olddefconfig
+	python3 "$HERE/mram_map.py" check --config "$o/.config"
 	# Reproducibility. linux_banner is compiled with a temporary UTS_VERSION
 	# ("# PREEMPT ", no number, no date), so KBUILD_BUILD_VERSION/_TIMESTAMP
 	# must NOT be set or the banner grows and the whole XIP image shifts.
@@ -164,10 +195,11 @@ build_kernel() {
 	PATH="$SHIM:$PATH" KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-alp}" \
 		KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-alp}" \
 		"${mk[@]}" -j"$JOBS" xipImage dtbs
+	local dtb="$o/arch/arm/boot/dts/alif/ensemble/devkit/$dts.dtb"
+	python3 "$HERE/ram_map.py" check --config "$o/.config" --dtb "$dtb" "${ram_check[@]}"
 	mkdir -p "$IMG"
 	cp "$o/arch/arm/boot/xipImage" "$IMG/xipImage.bin"
-	cp "$o/arch/arm/boot/dts/alif/ensemble/devkit/e1m-aen-evk.dtb" \
-		"$IMG/aen-evk-hr-dtb.bin"
+	cp "$dtb" "$IMG/aen-evk-hr-dtb.bin"
 	# xipImage must stay below the cramfs window.
 	local sz limit
 	sz="$(stat -c %s "$IMG/xipImage.bin")"
@@ -197,6 +229,11 @@ build_rootfs() {
 	install -m 0775 "$FW/rootfs/init" "$root/init"
 	install -m 0664 "$FW/rootfs/etc/inittab" "$root/etc/inittab"
 	install -m 0775 "$FW/rootfs/etc/init.d/rcS" "$root/etc/init.d/rcS"
+	# Remove the link first: writing through it would overwrite busybox.
+	find "$root" -name poweroff -delete
+	install -m 0775 "$FW/rootfs/sbin/poweroff" "$root/sbin/poweroff"
+	# /init hands over to this one; without it the kernel panics at boot.
+	[ -L "$root/sbin/init" ] || die "BusyBox did not install /sbin/init; set CONFIG_INIT=y"
 	find "$root" -type d -exec chmod 0775 {} +
 	# cramfs records uid/gid; fix them to 1000:1000 (the proven image's
 	# values) so the bytes do not depend on who builds. Irrelevant to boot

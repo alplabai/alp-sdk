@@ -1163,3 +1163,35 @@ patches:
       bintools has a flag for it. GCC builds are unchanged. A missing
       patch fails the build, so alp_patch_guard.cmake needs no entry
       (alp-sdk#3200). Upstream to Zephyr then drop.
+  - path: zephyr/0009-imx219-link-rate-and-bayer-order.patch
+    sha256sum: f00d053fa854c30fb8a99c6d5bd9cc9f5cf2a1c987767fe5c0cc14f2d4117948
+    module: zephyr
+    author: Sandeep Sheriker M
+    email: sandeep.sheriker@microchip.com
+    date: 2026-08-31
+    upstreamable: false
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/124495
+    merge-status: true
+    merge-commit: 211938ceaa939eaf8032930be620bbc7362279eb
+    merge-date: 2026-11-11
+    comments: |
+      alp-sdk#3245. Three upstream commits, all merged after v4.5.0, in one
+      patch because it rewrites lines that f4cf2bb39c11 adds (as separate
+      patches a second "west patch apply" stops). The merge-* fields above
+      describe the last one. The other two:
+        - f4cf2bb39c11bbaf5a9724e4eb288a0a73903cf3 (Sandeep Sheriker M,
+          same pull request): "correct the output PLL".
+        - ba898d8c4dd2a4876f9e01ac01c3b9af74c1112f (Alain Volmat, pull
+          request 121380, merged 2026-11-02): "correct the sensor format to
+          RGGB".
+      v4.5.0 drivers/video/imx219.c reports a 456 MHz link frequency but
+      sends 400 Mbit/s per lane (PLL_OP_MPY = 50 -> 114). At 15 fps its
+      readout, 60 Mpixel/s, is slower than that 80 Mpixel/s link; with only
+      the link fix it is slower in both frame rate settings (VTPXCK_DIV = 5,
+      PLL_VT_MPY = 57). It reports BGGR but never writes IMX219_CCI_ORIENTATION
+      (0x0172), so the sensor sends RGGB. The frame rate is now set by the
+      frame length and starts at 30 fps instead of 15. One hunk is rebased
+      because v4.5.0 lacks upstream's reset-gpios support (07facef0a917).
+      Silent when absent, so alp_patch_guard.cmake checks it. Drop once the
+      Zephyr pin contains all three commits. Built only, not tested with a
+      camera.

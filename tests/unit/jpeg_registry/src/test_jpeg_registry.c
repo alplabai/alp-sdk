@@ -349,4 +349,41 @@ ZTEST(jpeg_registry, test_zero_stride_normalizes_not_row_zero_aliases)
 	alp_jpeg_close(h);
 }
 
+ZTEST(jpeg_registry, test_pool_size_follows_kconfig)
+{
+	/* CONFIG_ALP_SDK_MAX_JPEG_HANDLES handles open at once, one more is
+	 * refused, and a closed slot can be opened again (issue #3255).
+	 * testcase.yaml runs this with the default of 1 and with 2. */
+	alp_jpeg_config_t cfg = ALP_JPEG_CONFIG_DEFAULT;
+	alp_jpeg_t       *h[CONFIG_ALP_SDK_MAX_JPEG_HANDLES];
+	alp_jpeg_t       *extra;
+	alp_status_t      extra_err;
+	alp_jpeg_t       *again;
+
+	for (size_t i = 0; i < ARRAY_SIZE(h); i++) {
+		h[i] = alp_jpeg_open(&cfg);
+	}
+	extra     = alp_jpeg_open(&cfg);
+	extra_err = alp_last_error();
+	alp_jpeg_close(h[0]);
+	again = alp_jpeg_open(&cfg);
+
+	/* Close everything before the asserts, so a failure here does not
+	 * starve the other tests in this suite. */
+	alp_jpeg_close(again);
+	for (size_t i = 1; i < ARRAY_SIZE(h); i++) {
+		alp_jpeg_close(h[i]);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(h); i++) {
+		zassert_not_null(h[i], "handle %u did not open", (unsigned int)i);
+		for (size_t j = 0; j < i; j++) {
+			zassert_true(h[i] != h[j], "two opens returned the same handle");
+		}
+	}
+	zassert_is_null(extra, "the pool is larger than its Kconfig size");
+	zassert_equal(extra_err, ALP_ERR_NOMEM);
+	zassert_not_null(again, "a closed slot must be reusable");
+}
+
 ZTEST_SUITE(jpeg_registry, NULL, NULL, NULL, NULL, NULL);

@@ -28,7 +28,7 @@ into alp-sdk so a clean checkout reproduces a working board.
 |---|-----|-------|-------|
 | 1 | Carrier device tree | **Staged, HW-validated content** | `meta-alp-sdk/recipes-kernel/linux/` (layered `e1m-v2n-som.dtsi` → `e1m-x-evk.dtsi` → per-board `e1m-v2n101-x-evk.dts`/`e1m-v2m101-x-evk.dts`, plus kernel-source patches 0001–0007, 0010–0012 and 0015 for every machine and 0009 and 0014 for e1m-v2n101, via `linux-renesas_%.bbappend`); machine confs updated |
 | 2 | Bootloader (alp DDR in BL2) | **Recipe + binary + DDR.c → alp-sdk-internal** | not in public alp-sdk (licensing) |
-| 3 | Metadata values | **Audio + board_id captured**; `ti,tas2563` audio nodes + HW wiring pending | `metadata/boards/e1m-x-evk.yaml` |
+| 3 | Metadata values | **Audio + board_id captured**; Linux playback card in the tree, listening test pending | `metadata/boards/e1m-x-evk.yaml`, `e1m-x-evk.dtsi` |
 | 4 | Errata | **Done** | `docs/errata-e1m-x-v2n.md` |
 | 5 | Yocto build flow | **Base images bake**: `core-image-minimal` (2026-05-26) and `drpai`-OFF `alp-image-edge` (12118 tasks, 716 MB `.wic.gz`); `drpai`-enabled bake + on-bench boot pending | [`bring-up-drpai-v2n.md`](bring-up-drpai-v2n.md) status banner |
 
@@ -63,17 +63,40 @@ TAS2563 amps on `ALP_E1M_X_I2C0`, I2S on `ALP_E1M_X_I2S0`, the TMUX1574 path
 mux, the `\SD_N` / `IRQ_N` control lines on E1M IOs, and `board_id` on
 `ALP_E1M_X_ADC7`.
 
-Still pending, and **data-gated** rather than merely unwritten: adding the
-`ti,tas2563` codec nodes + audio-graph-card to the carrier
-`e1m-x-evk.dtsi` needs four SoC-side values this repo does not carry —
-the SSI/SSIU node label the linux-renesas 6.1.141-cip43 `r9a09g056` dtsi
-exposes, its binding, the PFC function for the SSIU pads
-(`metadata/pinmux/v2n.yaml` still reads `e1m_pad`/`e1m_function` `"TBD"`
-on every SSIU row), and the MCLK source + rate.  A
-`CONFIG_SND_SOC_TAS2562=y` kernel fragment used to be staged ahead of
-those nodes; it was removed in #1171 because a codec driver with no DT
-consumer cannot bind, and it lands again in the same change as the nodes.
-The on-board control-line wiring on the current PCB rev is also pending.
+**Playback on Linux (A55) is in the tree** (#2536).  The carrier device tree
+`meta-alp-sdk/recipes-kernel/linux/linux-renesas/e1m-x-evk.dtsi` has the two
+`ti,tas2563` codec nodes, `&rcar_sound` and the `audio-graph-card2` sound
+card `e1m-x-evk-tas2563`; `tas2563-audio.cfg` enables the codec driver.
+
+- **Data** leaves on SSI2 (P47, `I2S0_SDO`), which feeds both amplifiers.
+- **Bit and word clock** come from SSI1 (P44 `I2S0_SCLK`, P45 `I2S0_WS`).
+  Kernel patch 0014 adds this SSI2-under-SSI1 case, selected by the
+  `alp,shared-pin-ssi1` property on `&ssi2`.
+- **Audio_CLKB** at 24.576 MHz, from the on-module 5L35023B, is the only fed
+  audio clock.  Audio_CLKA and Audio_CLKC have no source here, so both are
+  left out of the `&rcar_sound` clock list: with them, playback start fails
+  with error -110 (#2331).
+
+Verified on an E1M-V2M103 on the E1M-X EVK (2026-09-30, #2331): the card
+registers, both amplifiers bind, and 2 s of 48 kHz stereo plays in 2.06 s
+with no clock error.  **Not verified:** sound from the speakers.  No
+listening test is recorded.
+
+Not available on this carrier:
+
+- **Capture and IV sense.**  P46 (`I2S0_SDI`, the amplifiers' SDOUT net) is
+  not muxed, so that the SoC can never drive it.
+- **The second I2S group (I2S1, SSI3/SSI4).**  The device tree uses three of
+  its pads as GPIOs: P12 (amplifier shutdown), P04 (amplifier fault) and P15
+  (USB VBUS enable).
+
+**The CM33 has no I2S driver.**  Neither Zephyr nor this SDK has one for the
+RZ/V2N SSIU, so `alp_i2s_open()` on `m33_sm` fails with
+`ALP_ERR_NOT_PRESENT_ON_THIS_SOC`.  `CONFIG_ALP_SDK_I2S_SW_FALLBACK` (off by
+default on hardware) only adds a stub that moves no audio.  I2S instances are
+assignable per project, with the A55 as the default owner; the CM33 driver
+will be written when a product needs it
+([#2894](https://github.com/alplabai/alp-sdk/issues/2894)).
 
 ## Follow-ups (not blockers)
 

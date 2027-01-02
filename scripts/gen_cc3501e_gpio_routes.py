@@ -20,9 +20,11 @@ This generator instead shells out to `alp_project.py --input <board.yaml>
 (metadata/e1m_modules/E1M-AEN801.yaml `pad_routes:` + the selected
 hw_rev's overrides in metadata/e1m_modules/aen/hw-revisions.yaml, see
 scripts/alp_project_loader.py `_hwrev_pad_route_overrides`), and derives
-the table from that JSON -- so a board.yaml that declares `som.hw_rev:
-r1` gets the r1 map automatically, and the three examples can never drift
-against each other or against metadata again.
+the table from that JSON -- so the examples can never drift against each
+other or against metadata again.  A pad that hw-revisions.yaml moves between
+revisions is left OUT of these per-app tables: its route depends on the
+module, not on the build (see the SDK-owned file below), so a board.yaml with
+`som.hw_rev: r1` and one with `r2` get the same per-app table.
 
 A composed row whose target CC3501E pad is bridge-reserved (a row whose
 `from-cc3501e.tsv` peripheral column names a bridge claim -- BRIDGE_READY,
@@ -37,18 +39,16 @@ how many (if any) per-app route tables it wrote above:
 src/backends/gpio/cc3501e_rev_dependent_pins.c, carrying
 cc3501e_gpio_rev_dependent[] -- the set of E1M pads hw-revisions.yaml's
 `pad_route_overrides:` moves between chips on at least one hw_rev (see
-REVISION_DEPENDENT_E1M_PADS / _revision_dependent_e1m_pads() below), so
-src/backends/gpio/cc3501e_proxy.c can refuse one of them per pin, at
-runtime, unless a CRC-valid identity manifest confirms the running module
-is the hw_rev the CALLING board's own route table was built for (issue
-#2144) -- replacing the old all-or-nothing hw_rev guard (#1859).  This list
-is identical for every AEN board regardless of hw_rev or carrier (it names
-WHICH pads move, not where any one board's table put them), so it is
-generated once into a file compiled whenever cc3501e_proxy.c itself is
-(zephyr/CMakeLists.txt) instead of once per app -- the
-per-app-copy design #2144 originally shipped with was exactly the
-triplication issue #1859 already removed once for cc3501e_gpio_routes[]
-itself.
+REVISION_DEPENDENT_E1M_PADS / _revision_dependent_e1m_pads() below) -- and
+cc3501e_gpio_rev_tables[], the route of each of those pads on every
+BUILDABLE hw_rev, keyed by the string the identity EEPROM carries (issue
+#3162).  src/backends/gpio/cc3501e_proxy.c selects the table of the running
+module at runtime and refuses these pads, per pin, on a module whose
+manifest is unreadable or names an hw_rev without a table (issue #2144).
+See _revision_tables() for which revisions get one.  Both are identical for
+every AEN board regardless of SKU or carrier, so they are generated once
+into a file compiled whenever cc3501e_proxy.c itself is
+(zephyr/CMakeLists.txt) instead of once per app.
 
 Run:
 
@@ -69,14 +69,26 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO / "examples" / "aen"
 ALP_PROJECT = REPO / "scripts" / "alp_project.py"
-FROM_CC3501E_TSV = REPO / "metadata" / "e1m_modules" / "aen" / "from-cc3501e.tsv"
-AEN_HW_REVISIONS_YAML = REPO / "metadata" / "e1m_modules" / "aen" / "hw-revisions.yaml"
+E1M_MODULES = REPO / "metadata" / "e1m_modules"
+FROM_CC3501E_TSV = E1M_MODULES / "aen" / "from-cc3501e.tsv"
+
+sys.path.insert(0, str(REPO / "scripts"))
+from alp_orchestrate.sdk_compat import (  # noqa: E402  (import after sys.path tweak)
+    board_designator,
+    load_family_table,
+    revision_buildable,
+)
+
+# Characters the identity manifest's hw_rev field holds (ALP_HW_INFO_HW_REV_LEN
+# minus its NUL); scripts/program_eeprom.py refuses a longer string too.
+_HW_REV_MAX_CHARS = 7
 
 _TSV_IO_RE = re.compile(r"IO\d+")
 _PLAIN_GPIO_RE = re.compile(r"GPIO_?(\d+)")
@@ -123,29 +135,106 @@ _E1M_GPIO_RE = re.compile(r"E1M_GPIO_IO\d+")
 _E1M_IO_NUM_RE = re.compile(r"IO(\d+)$")
 
 
-def _revision_dependent_e1m_pads() -> frozenset[str]:
-    """E1M pads AEN_HW_REVISIONS_YAML moves between chips on at least one
-    hw_rev -- IO8/IO10/IO21 today, via r1's `pad_route_overrides` (r2 is the
-    base pad_routes table every override is relative to).  A route-table
-    entry for one of these pads is only ever correct on the ONE revision its
-    target pin/chip was resolved for -- on any other revision it silently
-    drives a DIFFERENT physical pin/chip (issue #2144: r1's IO21 reaches
-    CC3501E GPIO_30, the E1M-EVK SDIO mux SELECT, tied to +3V3 through R198
-    and a fitted P18 jumper -- a contention hazard, not just a functional
-    miss).  The single source of this set: both the generator (below, for
-    every AEN board's emitted cc3501e_gpio_rev_dependent[]) and
-    tests/scripts/test_aen_cc3501e_routes.py (which imports this function
-    rather than recomputing it) resolve through it, so the two can never
-    disagree."""
-    doc = yaml.safe_load(AEN_HW_REVISIONS_YAML.read_text(encoding="utf-8"))
+def _io_number(e1m: str) -> int:
+    return int(_E1M_IO_NUM_RE.search(e1m).group(1))
+
+
+def _revision_dependent_e1m_pads(table: dict) -> frozenset[str]:
+    """E1M GPIO pads the family table @p table moves between chips on at
+    least one hw_rev -- IO8/IO10/IO21 today, via r1's `pad_route_overrides`
+    (r2 is the base pad_routes table every override is relative to).  The
+    route of such a pad is only ever correct on the revision it was resolved
+    for -- on any other revision it silently drives a DIFFERENT physical
+    pin/chip (issue #2144: r1's IO21 reaches CC3501E GPIO_30, the E1M-EVK
+    SDIO mux SELECT, tied to +3V3 through R198 and a fitted P18 jumper -- a
+    contention hazard, not just a functional miss).  A revision that is not
+    buildable counts too, so a pad it moves is guarded from the start."""
     pads: set[str] = set()
-    for rev in (doc.get("hw_revisions") or {}).values():
+    for rev in (table.get("hw_revisions") or {}).values():
         for row in rev.get("pad_route_overrides") or []:
-            pads.add(row["e1m"])
+            if _E1M_GPIO_RE.fullmatch(row["e1m"]):
+                pads.add(row["e1m"])
     return frozenset(pads)
 
 
-REVISION_DEPENDENT_E1M_PADS = _revision_dependent_e1m_pads()
+AEN_HW_REVISIONS = load_family_table(REPO / "metadata", "aen")
+REVISION_DEPENDENT_E1M_PADS = _revision_dependent_e1m_pads(AEN_HW_REVISIONS)
+
+
+class RevRoute(NamedTuple):
+    e1m: str
+    dispatch: str  # cc3501e_rev_dispatch_t enumerator
+    pin: int       # raw CC3501E GPIO index; 0 unless CC3501E_REV_BRIDGE
+
+
+def _rev_route(rev: str, e1m: str, row: dict | None) -> RevRoute | None:
+    """The route of one pad on one revision, or None if the metadata does not
+    say (`dispatch: TBD`, a missing or an unknown value).  A pad without any
+    row is a direct Alif GPIO, as in alp_project_loader._compose_route()."""
+    dispatch = "direct" if row is None else row.get("dispatch")
+    if dispatch == "direct":
+        return RevRoute(e1m, "CC3501E_REV_DIRECT", 0)
+    if dispatch == "unrouted":
+        return RevRoute(e1m, "CC3501E_REV_UNROUTED", 0)
+    if dispatch != "cc3501e":
+        return None
+    if row.get("dispatch_pin") is None:
+        sys.exit(f"gen_cc3501e_gpio_routes: {e1m} has dispatch: cc3501e but no "
+                 f"dispatch_pin (hw_rev={rev}) -- fix its pad_routes / "
+                 f"pad_route_overrides entry")
+    pin = int(row["dispatch_pin"])
+    if pin in RESERVED_CC3501E_PADS:
+        # The pad does sit on the CC3501E, so it must not be delegated to the
+        # Alif either: refuse it.
+        print(f"  {rev}: refusing {e1m} -> CC3501E GPIO_{pin} (bridge-reserved pad)")
+        return RevRoute(e1m, "CC3501E_REV_UNROUTED", 0)
+    return RevRoute(e1m, "CC3501E_REV_BRIDGE", pin)
+
+
+def _revision_tables(
+    table: dict, sku_pad_routes: dict[str, list[dict]]
+) -> list[tuple[str, str, list[RevRoute]]]:
+    """(manifest hw_rev string, revision key, routes) for every revision of
+    @p table that may get a runtime route table (issue #3162).
+
+    A revision gets one only if it is buildable (`revision_buildable()`: not
+    `reserved`, not `tbd`, and it does carry a `status:`) AND the route of
+    every revision-dependent pad is known.  Anything else is skipped with a
+    message, and the proxy refuses the pads on such a module.  All AEN SKUs
+    share one module PCB, so all of @p sku_pad_routes must agree on these
+    pads; the firmware cannot carry one table per SKU."""
+    pads = sorted(_revision_dependent_e1m_pads(table), key=_io_number)
+    tables: list[tuple[str, str, list[RevRoute]]] = []
+    for rev, entry in (table.get("hw_revisions") or {}).items():
+        if not revision_buildable(table, rev):
+            print(f"  {rev}: no route table (status: {(entry or {}).get('status')})")
+            continue
+        overrides = {row["e1m"]: row for row in entry.get("pad_route_overrides") or []}
+        per_sku = {}
+        for sku, pad_routes in sku_pad_routes.items():
+            routes = {row["e1m"]: row for row in pad_routes} | overrides
+            per_sku[sku] = [_rev_route(rev, e1m, routes.get(e1m)) for e1m in pads]
+        rows = next(iter(per_sku.values()))
+        if any(other != rows for other in per_sku.values()):
+            sys.exit(f"gen_cc3501e_gpio_routes: the AEN SKUs disagree on the "
+                     f"revision-dependent pads of {rev}: {per_sku}")
+        if None in rows:
+            unknown = [e1m for e1m, row in zip(pads, rows) if row is None]
+            print(f"  {rev}: no route table (route not known: {', '.join(unknown)})")
+            continue
+        key = board_designator(table, rev)
+        if len(key) > _HW_REV_MAX_CHARS or key in (t[0] for t in tables):
+            sys.exit(f"gen_cc3501e_gpio_routes: {rev}: {key!r} is too long for the "
+                     f"manifest's hw_rev field, or not unique")
+        tables.append((key, rev, rows))
+    return tables
+
+
+def _aen_sku_pad_routes() -> dict[str, list[dict]]:
+    return {
+        path.stem: yaml.safe_load(path.read_text(encoding="utf-8")).get("pad_routes") or []
+        for path in sorted(E1M_MODULES.glob("E1M-AEN*.yaml"))
+    }
 
 # Declarative "this example uses the GPIO proxy" signal: the Kconfig the
 # proxy backend is gated on (zephyr/CMakeLists.txt
@@ -230,16 +319,22 @@ def _proxy_rows(composed: dict) -> list[tuple[str, int, str]]:
     return rows
 
 
-def _emit(app_name: str, hw_rev: str, rows: list[tuple[str, int, str]]) -> str:
+def _board_rows(composed: dict) -> list[tuple[str, int, str]]:
+    """The per-app table: _proxy_rows() without the revision-dependent pads,
+    which cc3501e_proxy.c routes by cc3501e_gpio_rev_tables[] alone.  A row
+    for one here would be ignored, and read as if it were not."""
+    return [row for row in _proxy_rows(composed)
+            if row[0] not in REVISION_DEPENDENT_E1M_PADS]
+
+
+def _emit(app_name: str, rows: list[tuple[str, int, str]]) -> str:
     lines = [
         "/*",
         " * SPDX-License-Identifier: Apache-2.0",
         " * Copyright 2026 Alp Lab AB",
         " *",
         f" * Auto-generated for {app_name} by scripts/gen_cc3501e_gpio_routes.py",
-        " * from metadata/e1m_modules/E1M-AEN801.yaml `pad_routes:` (resolved for",
-        f" * hw_rev={hw_rev} -- see metadata/e1m_modules/aen/hw-revisions.yaml",
-        " * `pad_route_overrides:` when board.yaml sets `som.hw_rev:`).",
+        " * from metadata/e1m_modules/E1M-AEN801.yaml `pad_routes:`.",
         " * DO NOT EDIT BY HAND -- regenerate:",
         " *   python3 scripts/gen_cc3501e_gpio_routes.py",
         " *",
@@ -257,9 +352,9 @@ def _emit(app_name: str, hw_rev: str, rows: list[tuple[str, int, str]]) -> str:
         " * would refuse them at runtime, so the generator excludes them at",
         " * generation time instead (issue #1859).",
         " *",
-        " * The revision-dependent pin guard (issue #2144) is NOT emitted here --",
-        " * it does not depend on this board's own routes, so it lives in ONE",
-        " * SDK-owned generated file instead of a per-app copy:",
+        " * The pads that move between module revisions (IO8/IO10/IO21) are NOT",
+        " * here: the proxy routes them by the hw_rev in the module's EEPROM, from",
+        " * the SDK's own table for that hw_rev (issues #2144, #3162):",
         " * src/backends/gpio/cc3501e_rev_dependent_pins.c.",
         " */",
         "",
@@ -284,7 +379,8 @@ def _emit(app_name: str, hw_rev: str, rows: list[tuple[str, int, str]]) -> str:
     return "\n".join(lines)
 
 
-# SDK-owned home of the revision-dependent pin list (issue #2144).  Unlike
+# SDK-owned home of the revision-dependent pin list (issue #2144) and of the
+# route table of each buildable hw_rev for those pins (issue #3162).  Unlike
 # cc3501e_gpio_routes[]/cc3501e_gpio_unrouted[] (genuinely per-board: they
 # depend on which pads a board's own pad_routes/pad_route_overrides
 # actually populate), REVISION_DEPENDENT_E1M_PADS is the SAME set on every
@@ -301,34 +397,30 @@ REV_DEPENDENT_OUT_PATH = (
 )
 
 
-def _emit_rev_dependent_pins() -> str:
+def _emit_rev_dependent_pins(tables: list[tuple[str, str, list[RevRoute]]]) -> str:
     lines = [
         "/*",
         " * SPDX-License-Identifier: Apache-2.0",
         " * Copyright 2026 Alp Lab AB",
         " *",
         " * Auto-generated by scripts/gen_cc3501e_gpio_routes.py from",
-        " * metadata/e1m_modules/aen/hw-revisions.yaml `pad_route_overrides:`.",
+        " * metadata/e1m_modules/aen/hw-revisions.yaml `pad_route_overrides:` over",
+        " * the `pad_routes:` of the E1M-AEN SKUs.",
         " * DO NOT EDIT BY HAND -- regenerate:",
         " *   python3 scripts/gen_cc3501e_gpio_routes.py",
         " *",
         " * The E1M pads whose target chip (CC3501E vs the Alif SoC) moves",
-        " * between AEN hw_revs -- IO8/IO10/IO21 today.  ONE copy for every AEN",
-        " * board regardless of hw_rev or carrier (this list names WHICH pads",
-        " * move, not where any one board's route table put them) -- compiled",
-        " * whenever src/backends/gpio/cc3501e_proxy.c itself is",
-        " * (zephyr/CMakeLists.txt), never a per-board override.  Replaced the",
-        " * per-app copy of this same list (originally issue #2144) that",
-        " * triplicated across every board's cc3501e_gpio_routes.c -- the exact",
-        " * pattern issue #1859 already removed once for cc3501e_gpio_routes[]",
-        " * itself.",
+        " * between AEN hw_revs -- IO8/IO10/IO21 today -- and their routes on every",
+        " * buildable hw_rev.  ONE copy for every AEN board regardless of SKU or",
+        " * carrier, compiled whenever src/backends/gpio/cc3501e_proxy.c itself is",
+        " * (zephyr/CMakeLists.txt), never a per-board override.",
         " *",
-        " * src/backends/gpio/cc3501e_proxy.c's px_open() refuses",
-        " * alp_gpio_open() on a listed pin_id with ALP_ERR_NOSUPPORT unless a",
-        " * CRC-valid identity-EEPROM manifest confirms the running module's",
-        " * hw_rev equals CONFIG_ALP_SDK_SOM_HW_REV -- the hw_rev the CALLING",
-        " * board's OWN cc3501e_gpio_routes[] was built for -- failing CLOSED on",
-        " * a missing/unreadable/mismatched manifest.",
+        " * The proxy selects the table whose som_hw_rev equals the one in the",
+        " * module's CRC-valid identity-EEPROM manifest.  An hw_rev without a table",
+        " * (not buildable, or with a route that is not known) and a missing or",
+        " * unreadable manifest select nothing, and px_open() then refuses",
+        " * alp_gpio_open() on a listed pin_id with ALP_ERR_NOSUPPORT (issues",
+        " * #2144, #3162).",
         " */",
         "",
         "#include <stdint.h>",
@@ -336,15 +428,31 @@ def _emit_rev_dependent_pins() -> str:
         "",
         "#include <alp/e1m_pinout.h>",
         "",
+        "#include \"cc3501e_proxy_internal.h\"",
+        "",
         "const uint32_t cc3501e_gpio_rev_dependent[] = {",
     ]
-    for e1m in sorted(REVISION_DEPENDENT_E1M_PADS, key=lambda p: int(_E1M_IO_NUM_RE.search(p).group(1))):
+    for e1m in sorted(REVISION_DEPENDENT_E1M_PADS, key=_io_number):
         lines.append(f"\tALP_{e1m},")
     lines += [
         "};",
         "",
         "const size_t cc3501e_gpio_rev_dependent_count =",
         "    sizeof(cc3501e_gpio_rev_dependent) / sizeof(cc3501e_gpio_rev_dependent[0]);",
+        "",
+    ]
+    for _key, rev, rows in tables:
+        lines.append(f"static const cc3501e_rev_route_t {rev}_routes[] = {{")
+        lines += [f"\t{{ ALP_{r.e1m}, {r.dispatch}, {r.pin}u }}," for r in rows]
+        lines += ["};", ""]
+    lines.append("const cc3501e_rev_table_t cc3501e_gpio_rev_tables[] = {")
+    lines += [f"\t{{ \"{key}\", {rev}_routes, sizeof({rev}_routes) / sizeof({rev}_routes[0]) }},"
+              for key, rev, _rows in tables]
+    lines += [
+        "};",
+        "",
+        "const size_t cc3501e_gpio_rev_table_count =",
+        "    sizeof(cc3501e_gpio_rev_tables) / sizeof(cc3501e_gpio_rev_tables[0]);",
         "",
     ]
     return "\n".join(lines)
@@ -416,8 +524,8 @@ def main() -> int:
     for board_yaml in targets:
         app_dir = board_yaml.parent
         composed = _composed_routes(board_yaml)
-        rows = _proxy_rows(composed)
-        out_text = _emit(app_dir.name, composed["hw_rev"], rows)
+        rows = _board_rows(composed)
+        out_text = _emit(app_dir.name, rows)
         out_path = _out_path_for(app_dir)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         # newline="": force LF regardless of host OS (.gitattributes pins
@@ -426,14 +534,18 @@ def main() -> int:
         # OUT.write_text(..., newline="") for the same reason).
         out_path.write_text(out_text, encoding="utf-8", newline="")
         _clang_format(out_path, exe)
-        print(f"wrote {out_path} ({len(rows)} routes, hw_rev={composed['hw_rev']})")
+        print(f"wrote {out_path} ({len(rows)} routes)")
 
     # ONE SDK-owned file, not one per app -- see _emit_rev_dependent_pins().
+    tables = _revision_tables(AEN_HW_REVISIONS, _aen_sku_pad_routes())
+    if not tables:
+        sys.exit("gen_cc3501e_gpio_routes: no AEN hw_rev is buildable")
     rev_out_path = _rev_dependent_out_path()
     rev_out_path.parent.mkdir(parents=True, exist_ok=True)
-    rev_out_path.write_text(_emit_rev_dependent_pins(), encoding="utf-8", newline="")
+    rev_out_path.write_text(_emit_rev_dependent_pins(tables), encoding="utf-8", newline="")
     _clang_format(rev_out_path, exe)
-    print(f"wrote {rev_out_path} ({len(REVISION_DEPENDENT_E1M_PADS)} pads)")
+    print(f"wrote {rev_out_path} ({len(REVISION_DEPENDENT_E1M_PADS)} pads, "
+          f"tables for {', '.join(key for key, _rev, _rows in tables)})")
 
     return 0
 

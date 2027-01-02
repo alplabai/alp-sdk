@@ -146,6 +146,8 @@ alp_status_from_posix_errno_ex(int err, const alp_errno_override_t *overrides, s
  *      src/backends/can/yocto_drv.c overrides the POSIX baseline the same
  *      way, for the same reason, with the same rationale written down.  Do
  *      not "harmonise" the two baselines without reading that.
+ *      Results from the Alif Secure Enclave client are not driver errnos
+ *      and have their own mapper, se_rc_to_alp() in alif_se_rc.h.
  *
  * @par -ENOSPC and -ERANGE have no baseline arm at all
  *      Both would fall through to @ref ALP_ERR_IO, but both appear in the

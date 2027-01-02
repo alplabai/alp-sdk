@@ -3,8 +3,8 @@
 # Build-only regression for the upstream Zephyr wdt_cmsdk_apb driver (Tier-1,
 # "arm,cmsdk-watchdog") on the E1M-AEN801/803 (Ensemble E8, M55-HE) and the
 # E1M-AEN401 (Ensemble E4, M55-HP): installs a timeout, feeds it a few times,
-# then disables it -- the timeout is never allowed to actually fire (a reset
-# would tear down the bench RAM-console read).
+# then disables it -- the timeout is never allowed to actually fire (it
+# would stop the core, alp-sdk#3273).
 #
 # Compile-checks the driver + DT node on the real E4 / E8 board targets; filtered
 # OUT of the native_sim PR gate (platform_allow = the AEN801/AEN803 M55-HE and

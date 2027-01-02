@@ -47,6 +47,8 @@ endif()
 #   0002  the module's colcon cross-build and link on Zephyr 4.4 / picolibc
 #   0003  Clang's --target for that colcon cross-build (build.compiler: llvm)
 #   0004  Clang's own sysroot for that colcon cross-build's compiles
+#   0005  the ROS packages built without the application's -Werror
+#   0006  <version.h> for the ROS packages on Zephyr 4.5
 # Apply each once; already-applied is detected by a reverse check.
 file(GLOB _microros_patches ${CMAKE_CURRENT_SOURCE_DIR}/patches/*.patch)
 list(SORT _microros_patches)
@@ -70,6 +72,12 @@ project(microros_ros2_v2n_m33_sm LANGUAGES C)
 
 # Two libmetal regions: the rpmsg buffer pool + the resource table.
 zephyr_compile_definitions(METAL_MAX_DEVICE_REGIONS=2)
+
+# The ROS packages include headers that Zephyr generates during the build, such
+# as <zephyr/version.h> (patch 0006).  The pinned module declares no dependency
+# on them, so without this line ninja may start its colcon build first, and it
+# then fails with "'zephyr/version.h' file not found" depending on timing.
+add_dependencies(libmicroros_project zephyr_generated_headers)
 
 # Reuse the SDK's bench-proven vendor-shaped resource table verbatim rather
 # than forking it; the board's devicetree is the same.

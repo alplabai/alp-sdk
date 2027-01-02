@@ -153,7 +153,6 @@
  * verifies them (undo_se).  A failure of that undo itself is reported as ALP_ERR_IO.
  */
 
-#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -177,6 +176,7 @@
 
 #include "alif_aipm_gen2.h"
 #include "alif_se_power_hw.h"
+#include "alif_se_rc.h"
 #include "power_ops.h"
 #include "som_power.h"
 
@@ -307,21 +307,6 @@ static const uint32_t _tcm_bank_mask[ALIF_SE_TCM_BANKS] = {
 };
 
 /* ---- Small helpers ---------------------------------------------------------- */
-
-static alp_status_t se_rc_to_alp(int rc)
-{
-	switch (rc) {
-	case 0:
-		return ALP_OK;
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		return ALP_ERR_IO;
-	}
-}
 
 /* Every refusal says which check, at which step, with what raw value: a STOP that
  * does not start must never be silent (bench U8: ALP_ERR_NOT_READY with no clue). */

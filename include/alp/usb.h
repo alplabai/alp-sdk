@@ -10,7 +10,7 @@
  * Backends:
  *   - **zephyr_drv** (silicon_ref `"*"`, priority 100): device role
  *     -- `alp_usb_device_enable`/`disable` drive Zephyr's real
- *     `usb_enable`/`usb_disable` (gated `CONFIG_ALP_SDK_USB`);
+ *     `usbd_enable`/`usbd_disable` (gated `CONFIG_ALP_SDK_USB`);
  *     `alp_usb_device_write`/`read` are still ALP_ERR_NOSUPPORT
  *     pending the per-class (CDC-ACM/MSC/HID) endpoint wiring.
  *     Host role -- wired to Zephyr's `usbh_*` stack when
@@ -94,7 +94,7 @@ typedef struct {
  * default to 0x0000 as an explicit "you must set this" placeholder
  * (0x0000 is not a registered VID -- real enumeration needs a
  * genuine VID/PID pair; on the Zephyr backend set it at build time with
- * CONFIG_USB_DEVICE_VID / CONFIG_USB_DEVICE_PID, because overriding it
+ * CONFIG_ALP_SDK_USB_DEVICE_VID / _PID, because overriding it
  * here makes alp_usb_device_open() fail with ALP_ERR_NOSUPPORT), @c
  * bcd_device defaults to 0x0100 (the conventional "v1.00" encoding),
  * and the descriptor strings @c manufacturer / @c product / @c serial
@@ -121,8 +121,8 @@ typedef struct {
  *
  * @param[in] cfg  Device class + VID/PID + strings.  Must be non-NULL.
  *            On the Zephyr backend the stack enumerates with the
- *            compile-time descriptors (CONFIG_USB_DEVICE_VID /
- *            CONFIG_USB_DEVICE_PID and the Kconfig strings); there is
+ *            compile-time descriptors (CONFIG_ALP_SDK_USB_DEVICE_VID /
+ *            CONFIG_ALP_SDK_USB_DEVICE_PID and the Kconfig strings); there is
  *            no runtime overlay, so @p cfg must carry the
  *            @ref ALP_USB_DEVICE_CONFIG_DEFAULT identity (zero
  *            VID/PID, @c bcd_device 0x0100 or 0, NULL strings).

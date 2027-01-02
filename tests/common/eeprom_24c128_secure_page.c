@@ -80,6 +80,8 @@ static rec_call_t   g_write_reads[REC_MAX_CALLS]; /* records only the WRITE half
 static int          g_write_read_count;
 static uint32_t     g_delay_ms_total; /* sum of every alp_delay_ms() argument */
 static uint32_t     g_delay_seq;      /* seq of the LAST alp_delay_ms call; 0 = never called */
+static uint32_t     g_delay_us_total; /* sum of every alp_delay_us() argument */
+static int          g_ack_poll_naks;  /* NAK this many of the 2-byte ACK polls */
 static uint8_t      g_next_read_byte;
 static alp_status_t g_next_write_status;
 static alp_status_t g_next_write_read_status;
@@ -91,6 +93,8 @@ static void rec_reset(void)
 	g_write_read_count       = 0;
 	g_delay_ms_total         = 0;
 	g_delay_seq              = 0;
+	g_delay_us_total         = 0;
+	g_ack_poll_naks          = 0;
 	g_next_read_byte         = 0;
 	g_next_write_status      = ALP_OK;
 	g_next_write_read_status = ALP_OK;
@@ -105,6 +109,10 @@ alp_status_t alp_i2c_write(alp_i2c_t *bus, uint8_t addr, const uint8_t *data, si
 		g_writes[g_write_count].len = len;
 		g_writes[g_write_count].seq = ++g_seq;
 		g_write_count++;
+	}
+	if (len == 2 && g_ack_poll_naks > 0) {
+		--g_ack_poll_naks;
+		return ALP_ERR_IO;
 	}
 	return g_next_write_status;
 }
@@ -132,7 +140,7 @@ alp_status_t alp_i2c_write_read(alp_i2c_t     *bus,
 
 void alp_delay_us(uint32_t us)
 {
-	(void)us;
+	g_delay_us_total += us;
 	++g_seq; /* keeps ordering consistent even though no test asserts on this one */
 }
 
@@ -255,6 +263,21 @@ static void test_write_frame_is_exact(void)
 	ALP_ASSERT_EQ_INT(g_writes[1].len, 2);
 }
 
+/* The ACK poll waits 1 ms per retry, so it must sleep: alp_delay_us() is a
+ * busy-wait that keeps every lower-priority thread off the CPU (#3252). */
+static void test_ack_poll_sleeps_between_retries(void)
+{
+	eeprom_24c128_t ctx = make_ctx();
+	uint8_t         page[EEPROM_24C128_SECURE_PAGE_BYTES];
+	memset(page, 0xAB, sizeof(page));
+	g_ack_poll_naks = 3;
+
+	ALP_ASSERT_EQ_INT(eeprom_24c128_secure_page_write(&ctx, page, sizeof(page)), ALP_OK);
+	ALP_ASSERT_EQ_INT(g_write_count, 5); /* the page, three NAKed polls, the ACKed one */
+	ALP_ASSERT_EQ_INT(g_delay_ms_total, 3);
+	ALP_ASSERT_EQ_INT(g_delay_us_total, 0);
+}
+
 /* ---- eeprom_24c128_secure_page_lock: the exact wire frame + no page poll ----
  *
  * {0x04, 0x00, 0xFF} -- Lock Status selector in the FIRST pointer byte
@@ -302,11 +325,7 @@ static void test_lock_frame_is_exact_and_never_polls_the_page(void)
      * waited at least as long as the driver's own post-lock wait budget
      * (EEPROM_LOCK_WAIT_MS = 20 ms; private to eeprom_24c128.c, so this is a
      * literal cross-check against the driver's documented budget, not an
-     * include. This used to be computed inline as
-     * (EEPROM_WRITE_POLL_STEP_US / 1000) * EEPROM_WRITE_POLL_MAX, integer
-     * division that rounds to 0 -- silently deleting the wait -- for any
-     * EEPROM_WRITE_POLL_STEP_US below 1000; it is now its own named,
-     * non-derived constant). */
+     * include). */
 	ALP_ASSERT_TRUE(g_delay_seq != 0);
 	ALP_ASSERT_TRUE(g_delay_ms_total >= 20u);
 
@@ -355,6 +374,7 @@ int main(void)
 	test_write_uninitialised_ctx();
 	test_write_wrong_len_rejected();
 	test_write_frame_is_exact();
+	test_ack_poll_sleeps_between_retries();
 
 	test_lock_frame_is_exact_and_never_polls_the_page();
 	test_lock_reports_io_when_confirm_reads_unlocked();

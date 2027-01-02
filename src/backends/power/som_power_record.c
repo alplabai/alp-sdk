@@ -17,18 +17,20 @@
  * emit a NOLOAD output section of that name at that address -- nothing zeroes
  * or loads it at boot, so the contents of the previous cycle are still there on
  * the cold-boot wake.  The base address is bench-verified on the E8
- * (E1M-AEN803, 2026-10-09: 4 KiB read/write at 0x4902C000, survives SYSRESETREQ,
- * lost on a cold power cycle) and matches the Alif DFP SVDs of the E1C / E3 / E5 /
- * E7 (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8
- * SVD omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
- * 0x4902F000 bit 4, set at cold boot), which this file asserts before every access;
- * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.  Only a build with the
- * STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the record there, so BKRAM is
- * untouched unless the backend that needs it is enabled.  Every other build, and
- * targets without the node (native_sim, E4/E6), keep the record in a plain
- * `__noinit` cell: that survives a warm reset but not a STOP, so a STOP cycle
- * there never finds a valid record and the wake path touches nothing, which is
- * the safe direction.
+ * (E1M-AEN803, 2026-10-09: 4 KiB read/write at 0x4902C000, lost on a cold power
+ * cycle; a SYSRESETREQ does not test retention, it resets nothing here) and
+ * matches the Alif DFP SVDs of the E1C / E3 / E5 / E7
+ * (`<memory name="Backup_SRAM" start="0x4902C000" size="0x00001000"/>`; the E8 SVD
+ * omits its <memory> list).  The clock gate is BKRAM_CKEN (CLKCTL_PER_SLV
+ * 0x4902F000 bit 4; reset value on, but found off after a chip restart through the
+ * Secure Enclave and after Linux had run), which this file asserts before every access;
+ * retention is VBAT.RET_CTRL bit 0 (BKRAM_RET_MASK), checked by the STOP backend.
+ * Only a build with the STOP backend (CONFIG_ALP_SDK_POWER_ALIF_SE) places the
+ * record there, so BKRAM is untouched unless the backend that needs it is
+ * enabled.  Every other build, and targets without the node (native_sim, E4/E6),
+ * keep the record in a plain `__noinit` cell: that survives a warm reset but not
+ * a STOP, so a STOP cycle there never finds a valid record and the wake path
+ * touches nothing, which is the safe direction.
  *
  * A bench scratch cell (CONFIG_ALP_SDK_SOM_POWER_BKRAM_BENCH_SCRATCH, off by
  * default) shares the section so a bench image can prove retention with a
@@ -44,6 +46,7 @@
 #include <zephyr/linker/devicetree_regions.h>
 #include <zephyr/linker/sections.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/crc.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/toolchain.h>
@@ -53,6 +56,7 @@
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(bkram)) && defined(CONFIG_ALP_SDK_POWER_ALIF_SE)
 #define SOMPD_BKRAM_SECTION Z_GENERIC_SECTION(LINKER_DT_NODE_REGION_NAME_TOKEN(DT_NODELABEL(bkram)))
 #define SOMPD_IN_BKRAM      1
+#include "bkram_layout.h"
 #else
 #define SOMPD_BKRAM_SECTION __noinit
 #define SOMPD_IN_BKRAM      0
@@ -70,8 +74,8 @@ typedef struct {
 } sompd_bkram_t;
 
 #if SOMPD_IN_BKRAM
-BUILD_ASSERT(sizeof(sompd_bkram_t) <= DT_REG_SIZE(DT_NODELABEL(bkram)),
-             "som_power: the BKRAM layout must fit the Utility SRAM");
+BUILD_ASSERT(sizeof(sompd_bkram_t) <= ALP_BKRAM_POWER_END,
+             "som_power: the record must end below the other users of the BKRAM");
 #endif
 
 /* The record layout is the contract between the sleep that writes it and the next
@@ -98,22 +102,34 @@ static sompd_bkram_t *_pk = &_bk;
 #if SOMPD_IN_BKRAM
 
 /* BKRAM_CKEN: CLKCTL_PER_SLV (Alif DFP soc.h CLKCTL_PER_SLV_BASE 0x4902F000) bit 4,
- * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09).
- * Asserted before every access rather than assumed: an access to a gated block would
- * fault or read garbage. */
+ * reset value 0x10 and read back as 1 at cold boot on the E8 (bench, 2026-10-09), but off
+ * after a chip restart through the Secure Enclave, and off after a cold boot when Linux
+ * had started and shut down in between (bench, 2026-12-24).
+ * Asserted before every access rather than assumed: with the clock off the block read as
+ * zeros over the debug port (bench, 2026-12-24), and writes may be lost. */
 #define SOMPD_BKRAM_CKEN_REG 0x4902F000u
 #define SOMPD_BKRAM_CKEN_BIT BIT(4)
+
+static void bkram_clock_on(void)
+{
+	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
+
+	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
+		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
+		/* A read that is the next instruction after this write returns 0, without a
+		 * fault: 6000 of 6000 on the E8, none with one instruction in between
+		 * (bench, 2026-12-24, #3287).  So the gap must not depend on the compiler. */
+		(void)sys_read32(SOMPD_BKRAM_CKEN_REG);
+		barrier_dsync_fence_full();
+	}
+}
 
 static void bkram_clock_assert(void)
 {
 	if (_pk != &_bk) {
 		return; /* shadowed: the data is in RAM, the block is not touched */
 	}
-	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
+	bkram_clock_on();
 }
 #else
 static inline void bkram_clock_assert(void)
@@ -121,48 +137,42 @@ static inline void bkram_clock_assert(void)
 }
 #endif
 
-/* Non-destructive write/readback of the words past the SDK layout (offset 0xF00, 64 words):
+/* Non-destructive write/readback of the last words of the region (bkram_layout.h):
  * every word is saved, all are written with an index-mixed pattern and then all are read back
  * (so a block that returns a constant, or a bus that echoes the last write, fails), then the
  * saved values go back.  Two patterns, complementary bits. */
-#define SOMPD_SELFTEST_OFF   0xF00u
-#define SOMPD_SELFTEST_WORDS 64u
-
 bool alp_som_pd_bkram_selftest(void)
 {
 #if SOMPD_IN_BKRAM
-	BUILD_ASSERT(sizeof(sompd_bkram_t) <= SOMPD_SELFTEST_OFF,
-	             "the BKRAM self-test words must lie past the SDK layout");
-	BUILD_ASSERT(SOMPD_SELFTEST_OFF + SOMPD_SELFTEST_WORDS * 4u <= DT_REG_SIZE(DT_NODELABEL(bkram)),
+	BUILD_ASSERT(ALP_BKRAM_RESET_MARK_HP_OFF + 4u <= ALP_BKRAM_SELFTEST_OFF,
+	             "the BKRAM self-test words must lie past the other users");
+	BUILD_ASSERT(ALP_BKRAM_SELFTEST_OFF + ALP_BKRAM_SELFTEST_WORDS * 4u <=
+	                 DT_REG_SIZE(DT_NODELABEL(bkram)),
 	             "the BKRAM self-test words must fit the region");
 	static const uint32_t pat[2] = { 0xA5A5A5A5u, 0x5A5A5A5Au };
 	volatile uint32_t    *t =
-	    (volatile uint32_t *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + SOMPD_SELFTEST_OFF);
-	uint32_t     keep[SOMPD_SELFTEST_WORDS];
+	    (volatile uint32_t *)(DT_REG_ADDR(DT_NODELABEL(bkram)) + ALP_BKRAM_SELFTEST_OFF);
+	uint32_t     keep[ALP_BKRAM_SELFTEST_WORDS];
 	bool         ok  = true;
 	unsigned int key = irq_lock();
 
 	/* Unconditionally: the block itself is under test, never the shadow. */
-	uint32_t en = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((en & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(en | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
-	for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+	bkram_clock_on();
+	for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 		keep[i] = t[i];
 	}
 	for (unsigned p = 0; p < 2u && ok; ++p) {
-		for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+		for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 			t[i] = pat[p] ^ (i * 0x9E3779B9u);
 		}
-		for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+		for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 			if (t[i] != (pat[p] ^ (i * 0x9E3779B9u))) {
 				ok = false;
 				break;
 			}
 		}
 	}
-	for (unsigned i = 0; i < SOMPD_SELFTEST_WORDS; ++i) {
+	for (unsigned i = 0; i < ALP_BKRAM_SELFTEST_WORDS; ++i) {
 		t[i] = keep[i];
 	}
 	irq_unlock(key);
@@ -193,11 +203,7 @@ bool alp_som_pd_shadow_end(void)
 		return false; /* BKRAM is dead: stay on the shadow, the sleep path refuses */
 	}
 	/* _pk is still the shadow, so assert the block's clock by hand. */
-	uint32_t v = sys_read32(SOMPD_BKRAM_CKEN_REG);
-
-	if ((v & SOMPD_BKRAM_CKEN_BIT) == 0u) {
-		sys_write32(v | SOMPD_BKRAM_CKEN_BIT, SOMPD_BKRAM_CKEN_REG);
-	}
+	bkram_clock_on();
 	memcpy(&_bk, &_shadow, sizeof(_bk));
 	if (memcmp(&_bk, &_shadow, sizeof(_bk)) != 0) {
 		return false;

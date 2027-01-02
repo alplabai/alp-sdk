@@ -1,14 +1,19 @@
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+    - native_sim/native/64
+  tags:
+    - alp
+    - gpio
+    - cc3501e
+    - backend
+    - unit
 tests:
-  alp.unit.gpio_cc3501e_rev_guard:
-    platform_allow:
-      - native_sim
-      - native_sim/native/64
-    integration_platforms:
-      - native_sim
-      - native_sim/native/64
-    tags:
-      - alp
-      - gpio
-      - cc3501e
-      - backend
-      - unit
+  alp.unit.gpio_cc3501e_rev_guard: {}
+  # The same tests in an image built for the other hw_rev (issue #3162).
+  alp.unit.gpio_cc3501e_rev_guard.built_r1:
+    extra_configs:
+      - CONFIG_ALP_SDK_SOM_HW_REV="2626-r1"

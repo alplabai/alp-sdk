@@ -2,8 +2,8 @@
 
 > **Status: M33 slice builds and boots; no ROS 2 round-trip yet.** The A55
 > bridge compiles warning-free on a Linux host; the M33 firmware builds to
-> `zephyr.elf` for the V2M101 and V2N101 CM33 targets on Zephyr 4.4.1 /
-> zephyr-sdk 1.0.1 (picolibc) with two carried patches to
+> `zephyr.elf` for the V2N101 CM33 target on Zephyr 4.5 / zephyr-sdk 1.0.1
+> (picolibc; the V2M101 target last on Zephyr 4.4.1) with carried patches to
 > `micro_ros_zephyr_module` (`m33_sm/patches/`). On an E1M-V2M103
 > (2026-10-07) the image booted on the CM33 and `main()` wrote the resource
 > table (rsctbl v1, 1 RPMSG vdev, vrings at `0x4f800000`), no SError. Not
@@ -97,6 +97,7 @@ M33 only, for iteration (needs a west workspace, network access, and the ROS 2
 colcon build prerequisites the module documents):
 
 ```bash
+pip3 install colcon-common-extensions catkin_pkg lark 'empy<4'   # empy 4 breaks rosidl's templates
 # the per-core Kconfig fragment (git-ignored generated/alp.conf) must exist first
 python3 scripts/gen_example_alp_conf.py examples/multicore/microros-ros2-v2n
 west build -b alp_e1m_v2n101_m33_sm/r9a09g056n48gbg/cm33 \
@@ -134,7 +135,7 @@ State of this change, precisely:
 - **M33 firmware: builds and boots; the micro-ROS session never ran.** The micro-ROS module build (colcon
   cross-compile of rcl/rclc/rmw_microxrcedds at CMake configure time; needs
   network + the ROS 2 Python build tools) and the Zephyr link succeed
-  against Zephyr 4.4 / zephyr-sdk 1.0.1 (picolibc). Not verified at runtime:
+  against Zephyr 4.5 / zephyr-sdk 1.0.1 (picolibc). Not verified at runtime:
   that the `.init_array` static initializers of the rosidl typesupport
   objects run, `clock_gettime` behaviour, and whether the 10000-byte main
   stack and 32768-byte heap in `prj.conf` are enough (the module's own
@@ -148,7 +149,7 @@ State of this change, precisely:
   is an ADR 0035 bench item 5.
 - **Module patch.** The pinned module has no bring-your-own-transport
   Kconfig choice (its `serial` transport needs a `usart1` node label the
-  V2N M33 board lacks). `m33_sm/patches/` carries four patches:
+  V2N M33 board lacks). `m33_sm/patches/` carries six patches:
   `0001` adds `MICROROS_TRANSPORT_CUSTOM`; `0002` makes the module's colcon
   cross-build and link work on Zephyr 4.4 with picolibc (see
   `docs/upstream/micro-ros-zephyr-4.4.md`, an upstream PR draft for
@@ -159,9 +160,13 @@ State of this change, precisely:
   headers. Drop each one once the pinned module passes `--target` itself
   (`0003`) or stops putting its own directory in `CMAKE_SYSROOT` for the
   compile (`0004`); a Clang build of `m33_sm` that still configures without
-  it shows when. Even with both, the Clang build stops in `rcutils`
-  (`-Wstrict-prototypes`), as the GCC build does (`-Wunused-parameter`):
-  #3230. `m33_sm/CMakeLists.txt` applies
+  it shows when. `0005` keeps the application's
+  bare `-Werror` (`CONFIG_COMPILER_WARNINGS_AS_ERRORS`, which twister sets)
+  out of the ROS packages, whose own warnings otherwise stop the build in
+  `rcutils` with GCC and Clang (#3230). `0006` forwards `<version.h>`, which
+  `rcutils` and Micro-XRCE-DDS-Client include, to `<zephyr/version.h>`,
+  because Zephyr 4.5 no longer puts the old path on the include path.
+  `m33_sm/CMakeLists.txt` applies
   every `patches/*.patch` in order to a per-build copy of the module
   (under the build directory, so the shared west checkout is never touched;
   `-DMICROROS_ZEPHYR_MODULE_DIR=<path>` patches that checkout in place
@@ -180,7 +185,8 @@ State of this change, precisely:
   (item 4). Only the M33 -> A55 publish direction exists; the reverse
   (A55 publisher, M33 subscriber, ADR bench item 1) is not implemented.
 - **CI:** `m33_sm` is `build_only` against the real board, like
-  `../rpmsg-v2n/m33_sm`; there is no `native_sim` build.
+  `../rpmsg-v2n/m33_sm`; `pr-twister-aen.yml` builds it with GCC and
+  `pr-twister-llvm.yml` with Clang. There is no `native_sim` build.
 
 ## Maintainer decisions
 

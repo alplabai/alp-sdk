@@ -489,6 +489,12 @@ band was carved out of it.
 > before writing zeros to any MRAM address — the bench has three J-Link probes
 > and two of them share OEM serial `603000869`.
 
+> **A Linux image can be in this window, and the helper does not check for it.**
+> Images from before #3275 had a flash window up to `0x80579fff`. If the root
+> file system reaches into the storage window, the erase destroys Linux. Check
+> the image list of the module first
+> ([persistent-psa-keys.md](persistent-psa-keys.md)).
+
 **How.** Use the helper, which derives the window from the preset, refuses to
 run unless it ends exactly where `atoc` begins, checks the SW-DP IDR is the
 AEN E8's `0x4C013477` before writing anything, resolves where the RESIDENT
@@ -510,8 +516,10 @@ is a sector-padded `loadbin` of a zero-filled file through the part-number
 device profile (`AE822FA0E5597LS0_M55_HE`) — the same mechanism Flow D uses
 to write MRAM. The zero file is also what the fresh-session read-back proof
 compares against, so "erased" is a byte-compare rather than a claim. The
-script does **not** reset or boot the board; when it exits 0, cold
-power-cycle by hand and re-run the §2 listener. The ATOC band was not
+script does **not** reset or boot the board. **Cut the power as soon as it
+ends, before anything else:** the old program is only halted and still has its
+old storage data in RAM, which it can write back into the window if it runs on.
+When the script exited 0, switch the board on again and re-run the §2 listener. The ATOC band was not
 touched, so the banner must still show your image booting — **not**
 `No ATOC`. Every pre-write sector read is also kept under
 `$BENCH_ROOT/flowd-backup/<timestamp>-erase-storage/`, printed at run time —

@@ -38,6 +38,15 @@
 #     positive check also refuses any derived base that isn't 0x0, the ITCM
 #     global alias (0x50000000 / 0x58000000), or SRAM (0x02xxxxxx) -- a DTCM
 #     address slipping through here is exactly the bug this guards against.
+#   - the watchdog of the old program is switched off after the halt and proven
+#     off before the first load (alp-sdk#3293). The reset of this `loadbin` lets the
+#     old program run briefly, so it can start its watchdog again. So the stop, a
+#     wait of 1 s for a restart that was already requested, and the proof come once
+#     more after the load. Exit 14 if one of them fails; the image is not started
+#     then. NOT covered: the other M55 and the A32 keep running, and so do their
+#     watchdogs. If the halt fails, J-Link V9.74 goes on through the load and `go`
+#     (V10.16 stops); the script reports that afterwards with exit 14.
+#     Exit 14 also if a note says that a flash script halted the other M55 (#3331).
 set -e
 
 # fd 3 -- a private copy of the ORIGINAL stderr, taken before anything else
@@ -333,7 +342,7 @@ cat > "$WORKDIR/preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
 jlink_run -nogui 1 -CommandFile "$WORKDIR/preflight.jlink" \
@@ -372,11 +381,23 @@ bench_jlink_assert_aen_dpidr "$WORKDIR/preflight.out" "RAM-run preflight" || exi
 # `exit` after resuming a core J-Link itself halted leaves it running.
 # Whether `qc` behaves the same as `exit` is NOT established and not
 # claimed here.
+#
+# The watchdog gates (alp-sdk#3293) stand before the preload file, which can
+# have a `loadbin` of its own.
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 1
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$WORKDIR")" || exit 1
+WDT_AFTER_LINES="$(bench_wdt_after_lines "$WORKDIR")" || exit 1
+# This load resets the board and starts a program: not while the other M55 may be
+# halted after a flash, and not on an MRAM that may be half written (alp-sdk#3331).
+bench_other_core_refuse_note ram-run any "Nothing was loaded." || exit $?
 {
-  echo connect
+  bench_read_connect_lines
   echo halt
+  echo "$WDT_OFF_LINES"
+  echo "$WDT_GATE_LINES"
   [ -n "$PRELOAD" ] && cat "$PRELOAD"
   echo "loadbin $BIN $BASE"
+  echo "$WDT_AFTER_LINES"
   echo "setpc $ENTRY"
   echo go
   echo exit
@@ -388,7 +409,7 @@ echo ">>> RAM-run $(basename "$BD")  entry=$ENTRY  base=$BASE  ram_console_buf=$
 # a separate, silently-dropped .err file turned those into a misleading
 # "produced no J-Link output at all" from bench_jlink_assert_connected
 # instead of the wrapper's own, more specific message (alp-sdk#2076 review).
-jlink_run -device "$JLINK_DEVICE_READ" -if SWD -speed "$JLINK_SPEED" -nogui 1 -CommandFile "$WORKDIR/load.jlink" > "$WORKDIR/load.out" 2>&1 || true
+jlink_run -device "$JLINK_DEVICE_READ" -if SWD -speed "$JLINK_SPEED" -nogui 1 -ExitOnError 1 -CommandFile "$WORKDIR/load.jlink" > "$WORKDIR/load.out" 2>&1 || true
 # Same alp-sdk#1318 hazard as the read session below: a load+go that never
 # reached the probe must not fall through into a session-2 read that then
 # reports an EMPTY console and reads as a crashed app.
@@ -431,6 +452,7 @@ if ! grep -qF 'Script processing completed.' "$WORKDIR/load.out"; then
 	echo "   Full transcript: $WORKDIR/load.out" >&2
 	exit 10
 fi
+bench_wdt_check ram-run "$WORKDIR/load.jlink" "$WORKDIR/load.out" || exit $?
 
 # _session1_window <exact-echo-line> <transcript> -- print the lines
 # between the LAST occurrence of the exact echoed command and the next
@@ -455,10 +477,9 @@ _session1_window() {
 # RAM access rejected, a bus fault mid-write) -- DTCM survives the
 # SYSRESETREQ `loadbin` triggers, so a stale image from an EARLIER run can
 # boot instead and its console would be read as if THIS load had succeeded.
-# JLinkExe does not abort the rest of the CommandFile on a failed `loadbin`
-# either (it still runs `setpc`/`go`/`exit` and prints "Script processing
-# completed." regardless), so the completeness gate above can't catch this
-# -- it needs its own check.
+# JLinkExe prints "Script processing completed." after a failed `loadbin` too,
+# also when `-ExitOnError 1` ends the script there, so the completeness gate
+# above can't catch this -- it needs its own check.
 #
 # POSITIVE check, scoped to an EXACT window, not a whole-transcript
 # substring scan -- both were bench-measured wrong on two E1M-AEN803 modules
@@ -488,10 +509,12 @@ if ! _session1_window "$LOADBIN_ECHO" "$WORKDIR/load.out" | grep -qx 'O\.K\.'; t
 	exit 8
 fi
 
-# setpc/go succeed SILENTLY on real JLinkExe V9.74, verified against 5 real
-# transcripts: `setpc`'s own window is EMPTY (it prints nothing), and
-# `go`'s window contains ONLY the one-line "Memory map '...' is active"
-# banner -- ANYTHING else is a rejection. This replaces an earlier
+# What a good `setpc` and `go` print (recorded in tan-cli
+# python/tests/fixtures/jlink_transcripts, V9.74 and V10.16): `setpc` prints
+# NOTHING. The first `go` after a load prints the line "Memory map '...' is active",
+# and V10.16 adds the line "OK". That line is required: V10.16 prints "OK" alone for
+# a core that already runs or is locked up, and after a failed halt.
+# ANYTHING else is a rejection. This replaces an earlier
 # generic-keyword heuristic (`unknown command|invalid|cannot|fail`) that
 # never fired on either of JLinkExe's REAL rejection strings -- `Syntax:
 # SetPC <addr>` (bad/missing argument) and `CPU is not halted !` (setpc
@@ -503,10 +526,19 @@ if [ -n "$SETPC_WINDOW" ]; then
 	printf '%s\n' "$SETPC_WINDOW" >&2
 	exit 11
 fi
+# J-Link stopped between `loadbin` and `go`: at a watchdog line (#3293).
+if ! grep -qE '^J-Link>go[[:space:]]*$' "$WORKDIR/load.out"; then
+	echo "!! ram-run: the image was loaded but NOT started: J-Link stopped at a watchdog" >&2
+	echo "   line after the load." >&2
+	echo "   NEXT: $AEN_WDT_NEXT_NOT_WRITTEN." >&2
+	echo "   Full transcript: $WORKDIR/load.out" >&2
+	exit "$AEN_WDT_EXIT"
+fi
 GO_WINDOW="$(_session1_window "J-Link>go" "$WORKDIR/load.out")"
-if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^Memory map '.*' is active\$"; then
-	echo "!! ram-run: 'go' did not report the expected 'Memory map ... is" >&2
-	echo "   active' banner -- treating as rejected:" >&2
+if printf '%s\n' "$GO_WINDOW" | grep -vqE "^\$|^OK\$|^Memory map '.*' is active\$" ||
+	! printf '%s\n' "$GO_WINDOW" | grep -qE "^Memory map '.*' is active\$"; then
+	echo "!! ram-run: 'go' did not report 'Memory map ... is active', or reported more" >&2
+	echo "   than that and 'OK' -- treating as rejected:" >&2
 	printf '%s\n' "$GO_WINDOW" >&2
 	exit 11
 fi
@@ -539,7 +571,7 @@ sleep "$SLEEP_S"
 # matching 'ADDR = HH HH ...' line in file order, which is address order.
 MEM8_LINES="$(bench_mem8_chunks "$BUF" "$SIZE")" || exit $?
 {
-	echo connect
+	bench_read_connect_lines
 	printf '%s\n' "$MEM8_LINES"
 	echo exit
 } > "$WORKDIR/read.jlink"

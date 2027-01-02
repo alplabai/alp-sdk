@@ -15,11 +15,10 @@ project(test_spi_dw_alif_dma_burst)
 # them for the dma_cfg burst length on both directions (and for DMARDLR on
 # RX -- TX's DMATDLR is deliberately NOT this value; see
 # spi_dw_alif_dma_burst.h) -- a mutation reverting a call site is invisible
-# here. spi_dw_alif.c is not buildable under native_sim in this environment
-# (vendored Alif DWC_ssi register layer, hal_alif-adjacent), so closing that
-# gap needs an AEN-target twister build, which is not part of any CI gate
-# today (pr-twister-aen.yml build-only scenarios don't run unit-style native
-# tests). Left open; call this out explicitly rather than claim it's covered.
+# here. spi_dw_alif.c itself does run on native_sim, against a register model:
+# see tests/unit/spi_dw_alif_lock. That test builds it without the DMA path
+# (CONFIG_SPI_DW_ALIF_USE_DMA), so the gap is still open; closing it needs a
+# model of the DMA controller there.
 target_sources(app PRIVATE src/test_spi_dw_alif_dma_burst.c)
 target_include_directories(app PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/../../../zephyr/drivers/spi)

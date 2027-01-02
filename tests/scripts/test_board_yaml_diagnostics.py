@@ -296,6 +296,15 @@ def test_peripheral_not_on_soc_emits_ALP_B010():
     assert "ALP-B010" in _codes(c)
 
 
+def test_usb_roles_match_the_soc_usb_controller():
+    """usb_device / usb_host are roles of the SoC's usb_* block (#3268)."""
+    from alp_cli.validator import _soc_has_kind
+
+    for kind in ("usb", "usb_device", "usb_host"):
+        assert _soc_has_kind({"usb_2": 1}, kind)
+        assert not _soc_has_kind({"usb_2": 0, "uart": 8}, kind)
+
+
 def test_preset_mode_rejects_inline_name():
     path = FIX_BAD / "preset-with-name.yaml"
 

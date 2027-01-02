@@ -104,11 +104,18 @@ itself stops moving once `main()` has exited.
 
 `open-amp` + `libmetal` are alp-sdk west projects (the manifest allowlists the
 Zephyr-pinned modules), so a `west update` fetches them and they are
-auto-discovered — no manual `-DEXTRA_ZEPHYR_MODULES` for them:
+auto-discovered — no manual `-DEXTRA_ZEPHYR_MODULES` for them.
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout. The same commands build for
+No `board.yaml`: build each core as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). The same commands build for
 E1M-AEN803 with `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` and
 `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+tan build --project examples/aen/aen-alp-rpc --board alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp
+tan build --project examples/aen/aen-alp-rpc --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```sh
 west build -p always -b alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp examples/aen/aen-alp-rpc -d build/hp -- "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"

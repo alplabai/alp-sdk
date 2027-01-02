@@ -22,28 +22,27 @@
  * like the two above -- names E1M pads whose
  * target chip (CC3501E vs the Alif SoC vs unrouted) metadata/e1m_modules/
  * aen/hw-revisions.yaml `pad_route_overrides:` moves between AEN hw_revs --
- * IO8/IO10/IO21 today.  A route table is always compiled for ONE hw_rev; on
- * any OTHER hw_rev, opening one of these pins would silently drive a
- * DIFFERENT physical net than the caller asked for -- on r1, IO21 reaches
- * CC3501E GPIO_30, which is tied to +3V3 through R198 and a fitted P18
- * jumper (a contention hazard, not just a functional miss).  px_open()
- * refuses a pin on this list with ALP_ERR_NOSUPPORT UNLESS a CRC-valid
- * identity-EEPROM manifest (<alp/hw_info.h>) confirms the running module's
- * hw_rev equals CONFIG_ALP_SDK_SOM_HW_REV -- the hw_rev the board's route
- * table (and this list) were built for.  FAILS CLOSED: a missing,
- * unprovisioned or corrupt manifest refuses the pin, replacing the old
- * fail-open, all-or-nothing g_hw_rev_mismatch guard (#1859) that dropped
- * every proxied pin -- including revision-INDEPENDENT ones like IO20, the
- * SD mux enable -- on any hw_rev disagreement, or silently kept routing
- * when the manifest could not be read at all.  See issue #2144.
+ * IO8/IO10/IO21 today.  Using the route of the wrong hw_rev would silently
+ * drive a DIFFERENT physical net than the caller asked for -- on r1, CC3501E
+ * GPIO_30 is IO21, tied to +3V3 through R198 and a fitted P18 jumper; on r2
+ * it is IO8 (a contention hazard, not just a functional miss).  So the board
+ * tables have no say in these pins: cc3501e_gpio_rev_tables[] carries their
+ * routes for every buildable hw_rev, and alp_gpio_cc3501e_attach() selects
+ * the one the CRC-valid identity-EEPROM manifest (<alp/hw_info.h>) names
+ * (issue #3162).  One image therefore serves r1 and r2.  FAILS CLOSED, per
+ * pin: before attach(), and with a missing, unprovisioned or corrupt manifest
+ * or an hw_rev without a table, px_open() refuses these pins with
+ * ALP_ERR_NOSUPPORT -- it never falls back to the built hw_rev -- while every
+ * revision-INDEPENDENT pin (IO20, the SD mux enable) works as usual (issue
+ * #2144).
  *
  * Because gpio uses one backend per SoC (alp_backend_select picks by
  * silicon_ref + priority), this proxy registers at a HIGHER priority than the
  * "*" platform backend and fans out per-pin internally.  It is OFF by default
  * (Kconfig n) and only enabled on AEN boards that populate the route table, so
  * it cannot disturb any other target.  With an EMPTY route table (the shipped
- * weak default) or no attached bridge, every pin delegates -- behaviourally
- * identical to the platform backend alone.
+ * weak default) or no attached bridge, every pin but the revision-dependent
+ * ones delegates, exactly like the platform backend alone.
  *
  * The logical IO11.. -> raw CC3501E GPIO index map lives in the board's route
  * table (filled from the SoM pad map), NOT on the wire and NOT in the CC3501E
@@ -67,20 +66,10 @@
 #include "cc3501e_proxy_internal.h"
 
 #if defined(CONFIG_ALP_SDK_HW_INFO)
-#include <alp/hw_info.h> /* alp_hw_info_read(), alp_hw_info_assert_matches_build() */
+#include <alp/hw_info.h> /* alp_hw_info_read() */
 #endif
 
 LOG_MODULE_REGISTER(alp_gpio_cc3501e_proxy, CONFIG_LOG_DEFAULT_LEVEL);
-
-/* Defined in the SDK-owned generated file src/backends/gpio/
- * cc3501e_rev_dependent_pins.c (scripts/gen_cc3501e_gpio_routes.py), NOT
- * declared in the public <alp/chips/cc3501e/gpio.h> -- unlike
- * cc3501e_gpio_routes[]/cc3501e_gpio_unrouted[] above (board-provided,
- * declared in that header), this list is identical on every AEN board and
- * has exactly one definition, always linked alongside this file
- * (zephyr/CMakeLists.txt), never overridden (issue #2144 design review). */
-extern const uint32_t cc3501e_gpio_rev_dependent[];
-extern const size_t   cc3501e_gpio_rev_dependent_count;
 
 /* GPIO is fast (no worker / no radio bring-up) in the CC3501E firmware, but the
  * bridge link is briefly down if a radio op overlaps; the per-request helper
@@ -115,59 +104,55 @@ extern const size_t   cc3501e_gpio_rev_dependent_count;
  * also delegate (no bridge to talk to yet). */
 static cc3501e_t *g_bridge_ctx;
 
-/* Cached ONCE in alp_gpio_cc3501e_attach() (not re-read per alp_gpio_open(),
- * which would put an EEPROM I2C transaction on every proxied pin open).
- * Declared unconditionally (not inside a CONFIG_ALP_SDK_HW_INFO guard) so a
- * build with the hw_info reader compiled OUT still has a well-defined,
- * FAIL-CLOSED value: false, "not confirmed" -- see is_rev_dependent()'s use
- * of it in px_open() below.  True only when attach() proved the running
- * module's hw_rev equals CONFIG_ALP_SDK_SOM_HW_REV, the rev this board's
- * cc3501e_gpio_routes[] table was built for (cc3501e_gpio_rev_dependent[]
- * itself is not per-rev -- it is the SDK-owned, identical-on-every-AEN-board
- * list of pins that need this check at all; see the file header)
- * (issue #2144). */
-static bool g_hw_rev_confirmed_match;
+/* The route table of the module this image runs on; NULL = not known, refuse
+ * every revision-dependent pin.  Set only by alp_gpio_cc3501e_attach(), not
+ * per alp_gpio_open(), which would put an EEPROM I2C transaction on every
+ * open.  A build with the hw_info reader compiled OUT keeps the NULL. */
+static const cc3501e_rev_table_t *g_rev_table;
 
-#if defined(CONFIG_ALP_SDK_HW_INFO)
-/* Pure decision, no I2C: does @p read_status + @p info -- an
- * alp_hw_info_read() result -- confirm the running module's hw_rev matches
- * CONFIG_ALP_SDK_SOM_HW_REV?  Split out from alp_gpio_cc3501e_attach() so a
- * native_sim test can drive every case (matching / mismatched / corrupt /
- * missing manifest) with a crafted status + alp_hw_info_t, the same
- * testability split alp_hw_info_classify_manifest() uses
- * (src/zephyr/hw_info_zephyr.c) for the manifest reader itself.
- *
- * @p read_status must be ALP_OK (a CRC-valid manifest -- alp_hw_info_read()
- * only returns ALP_OK past magic + schema_version + CRC32 validation) for a
- * match to be possible at all; alp_hw_info_assert_matches_build() then does
- * the bounded hw_rev compare, itself refusing a match against an empty
- * CONFIG_ALP_SDK_SOM_HW_REV (a build that never recorded which hw_rev its
- * route table targets fails closed too, not "nothing to compare"). */
-bool cc3501e_proxy_hw_rev_confirmed_match(alp_status_t read_status, const alp_hw_info_t *info)
-{
-	return read_status == ALP_OK &&
-	       alp_hw_info_assert_matches_build(info, NULL, CONFIG_ALP_SDK_SOM_HW_REV) == ALP_OK;
-}
+#if defined(CONFIG_ALP_SDK_HW_INFO) || defined(CONFIG_ZTEST)
+/* The first table ever selected.  A module cannot change its hw_rev while it
+ * runs, so a later attach() that reads a DIFFERENT valid hw_rev means one of
+ * the two reads is wrong: attach() then refuses instead of switching.  An
+ * open handle carries its own copy of its route, so it never moves either. */
+static const cc3501e_rev_table_t *g_rev_table_first;
 #endif
 
-#if defined(CONFIG_ZTEST)
-/* Test-only hook: force the cached decision without a real EEPROM read.
- * native_sim has no I2C EEPROM to back alp_hw_info_read(), so a ztest
- * exercising px_open()'s per-pin gate (as opposed to
- * cc3501e_proxy_hw_rev_confirmed_match()'s own logic, which it can call
- * directly) has no other way to reach the "confirmed" state.  Never called
- * by production code -- compiled only into CONFIG_ZTEST=y test images. */
-void cc3501e_proxy_test_force_hw_rev_confirmed_match(bool confirmed)
+/* One bit per cc3501e_gpio_rev_dependent[] entry: see
+ * warn_rev_dependent_refused(). */
+static uint32_t g_rev_dependent_warned_mask;
+
+static const cc3501e_rev_table_t *find_rev_table(const char *som_hw_rev)
 {
-	g_hw_rev_confirmed_match = confirmed;
+	for (size_t i = 0; i < cc3501e_gpio_rev_table_count; ++i) {
+		const cc3501e_rev_table_t *t = &cc3501e_gpio_rev_tables[i];
+
+		/* Bounded by the manifest field; a full-width, unterminated string
+		 * differs from every key in its last byte. */
+		if (strncmp(t->som_hw_rev, som_hw_rev, sizeof(t->som_hw_rev)) == 0) return t;
+	}
+	return NULL;
 }
 
-/* Test-only hook: arm a canned alp_hw_info_read() result for the next
- * alp_gpio_cc3501e_attach() call.  See cc3501e_proxy_internal.h for why
- * this (not the force hook above) is the seam a POSITIVE attach() test
- * needs -- it swaps only alp_hw_info_read()'s source, so attach()'s own
- * cc3501e_proxy_hw_rev_confirmed_match() call and cache assignment still
- * run for real. */
+/* Split out from alp_gpio_cc3501e_attach() so a test can drive every case
+ * without an EEPROM.  @p read_status must be ALP_OK: alp_hw_info_read()
+ * returns that only for a manifest with a valid magic, schema_version and
+ * CRC32.
+ *
+ * The built hw_rev does NOT take part in the choice, but it must be one the
+ * SDK knows: a build that never recorded its hw_rev (empty or "unknown")
+ * keeps refusing, as it did before there was a table per hw_rev (#2144). */
+const cc3501e_rev_table_t *cc3501e_proxy_select_rev_table(alp_status_t         read_status,
+                                                          const alp_hw_info_t *info,
+                                                          const char          *built_hw_rev)
+{
+	if (read_status != ALP_OK || info == NULL || built_hw_rev == NULL) return NULL;
+	if (find_rev_table(built_hw_rev) == NULL) return NULL;
+	return find_rev_table(info->som_hw_rev);
+}
+
+#if defined(CONFIG_ZTEST)
+/* See cc3501e_proxy_internal.h for both hooks. */
 static bool          g_test_hw_info_armed;
 static alp_status_t  g_test_hw_info_status;
 static alp_hw_info_t g_test_hw_info_info;
@@ -183,10 +168,56 @@ void cc3501e_proxy_test_inject_hw_info_read(alp_status_t status, const alp_hw_in
 	}
 }
 
-/* Test-only teardown: see cc3501e_proxy_internal.h. */
-void cc3501e_proxy_test_reset_bridge_ctx(void)
+void cc3501e_proxy_test_reset(void)
 {
-	g_bridge_ctx = NULL;
+	g_bridge_ctx                = NULL;
+	g_rev_table                 = NULL;
+	g_rev_table_first           = NULL;
+	g_rev_dependent_warned_mask = 0u;
+	g_test_hw_info_armed        = false;
+}
+#endif
+
+#if defined(CONFIG_ALP_SDK_HW_INFO)
+/* Take the table for this manifest read, and say in the log which one: every
+ * later open or refusal of a revision-dependent pin follows from it. */
+static void select_rev_table(alp_status_t rc, const alp_hw_info_t *info)
+{
+	const char                *built = CONFIG_ALP_SDK_SOM_HW_REV;
+	const cc3501e_rev_table_t *t     = cc3501e_proxy_select_rev_table(rc, info, built);
+
+	if (t != NULL && g_rev_table_first != NULL && t != g_rev_table_first) {
+		LOG_ERR("module hw_rev read as \"%s\", but as \"%s\" before -- revision-dependent E1M "
+		        "pins (IO8/IO10/IO21) will refuse ALP_ERR_NOSUPPORT",
+		        t->som_hw_rev,
+		        g_rev_table_first->som_hw_rev);
+		t = NULL;
+	} else if (t == NULL) {
+		/* Any rc but ALP_OK leaves info zero-filled, so print "(unread)"
+		 * rather than a misleadingly empty string. */
+		LOG_WRN_ONCE("no pin routes for this module: alp_hw_info_read()=%d, manifest "
+		             "som_hw_rev=\"%s\", build CONFIG_ALP_SDK_SOM_HW_REV=\"%s\" -- "
+		             "revision-dependent E1M pins (IO8/IO10/IO21) will refuse "
+		             "ALP_ERR_NOSUPPORT",
+		             (int)rc,
+		             rc == ALP_OK ? info->som_hw_rev : "(unread)",
+		             built);
+	} else if (t != g_rev_table) {
+		if (t != find_rev_table(built)) {
+			LOG_WRN("built for hw_rev \"%s\", module is \"%s\": using the \"%s\" routes for the "
+			        "revision-dependent E1M pins (IO8/IO10/IO21)",
+			        built,
+			        t->som_hw_rev,
+			        t->som_hw_rev);
+		} else {
+			LOG_INF("using the hw_rev \"%s\" routes for the revision-dependent E1M pins",
+			        t->som_hw_rev);
+		}
+	}
+
+	if (t != NULL) g_rev_table_first = t;
+	if (t != g_rev_table) g_rev_dependent_warned_mask = 0u; /* the reasons changed */
+	g_rev_table = t;
 }
 #endif
 
@@ -198,12 +229,8 @@ alp_status_t alp_gpio_cc3501e_attach(cc3501e_t *ctx)
 	alp_hw_info_t info;
 	alp_status_t  rc;
 #if defined(CONFIG_ZTEST)
-	/* One-shot test injection (see cc3501e_proxy_test_inject_hw_info_read()
-	 * above): lets a positive attach() test prove this function's real
-	 * body -- not the force hook -- turns a confirmed manifest into
-	 * g_hw_rev_confirmed_match=true, without native_sim needing a real I2C
-	 * EEPROM. Disarmed immediately so a later attach() without re-arming
-	 * falls through to the real read below. */
+	/* Disarmed at once, so a later attach() without a new injection does the
+	 * real read below. */
 	if (g_test_hw_info_armed) {
 		g_test_hw_info_armed = false;
 		rc                   = g_test_hw_info_status;
@@ -213,23 +240,7 @@ alp_status_t alp_gpio_cc3501e_attach(cc3501e_t *ctx)
 	{
 		rc = alp_hw_info_read(&info);
 	}
-	g_hw_rev_confirmed_match = cc3501e_proxy_hw_rev_confirmed_match(rc, &info);
-	/* Diagnostic (issue #2144 review): attach() runs once at bring-up, so
-	 * every revision-dependent pin's later refusal traces back to THIS
-	 * decision -- log it once here instead of leaving a bench engineer to
-	 * infer "not confirmed" from a bare ALP_ERR_NOSUPPORT on IO8. rc==ALP_OK
-	 * means info.som_hw_rev is a CRC-valid read; any other rc leaves it
-	 * zero-filled (alp_hw_info_read()'s documented contract), so print
-	 * "(unread)" rather than a misleadingly empty string. */
-	if (!g_hw_rev_confirmed_match) {
-		LOG_WRN_ONCE("hw_rev not confirmed: alp_hw_info_read()=%d, manifest "
-		             "som_hw_rev=\"%s\", build CONFIG_ALP_SDK_SOM_HW_REV=\"%s\" -- "
-		             "revision-dependent E1M pins (IO8/IO10/IO21) will refuse "
-		             "ALP_ERR_NOSUPPORT",
-		             (int)rc,
-		             rc == ALP_OK ? info.som_hw_rev : "(unread)",
-		             CONFIG_ALP_SDK_SOM_HW_REV);
-	}
+	select_rev_table(rc, &info);
 #endif
 	return ALP_OK;
 }
@@ -298,10 +309,9 @@ static bool is_unrouted(uint32_t pin_id)
 	return false;
 }
 
-/* Look up a portable pin_id in the board's revision-dependent list (issue
+/* Look up a portable pin_id in the SDK's revision-dependent list (issue
  * #2144) -- an E1M pad whose target chip metadata/e1m_modules/aen/
- * hw-revisions.yaml `pad_route_overrides:` moves across hw_revs, so a route
- * table built for one hw_rev is only correct on that ONE hw_rev. */
+ * hw-revisions.yaml `pad_route_overrides:` moves across hw_revs. */
 static bool is_rev_dependent(uint32_t pin_id)
 {
 	for (size_t i = 0; i < cc3501e_gpio_rev_dependent_count; ++i) {
@@ -314,27 +324,81 @@ static bool is_rev_dependent(uint32_t pin_id)
  * ALP_ERR_NOSUPPORT for an UNROUTED pin (the is_unrouted() check in px_open()
  * below), so a bare error code
  * alone doesn't tell a bench engineer which guard fired.  Logs at most once
- * per DISTINCT revision-dependent pin_id -- not once ever (that would miss
- * every pin after the first this process happens to refuse) and not once
- * per call (a caller retrying alp_gpio_open() on the same refused pin would
- * otherwise flood the log).
+ * per DISTINCT revision-dependent pin_id and selected table -- not once ever
+ * (that would miss every pin after the first this process happens to refuse)
+ * and not once per call (a caller retrying alp_gpio_open() on the same refused
+ * pin would otherwise flood the log).
  * ponytail: a 32-bit mask caps individual dedup at the first 32 entries of
  * cc3501e_gpio_rev_dependent[] (today: 3); pin #33 in a future hw-revisions.yaml
  * would just log on every refusal instead of once -- widen to a wider
  * bitset if that list ever grows that large. */
-static uint32_t g_rev_dependent_warned_mask;
-
-static void warn_rev_dependent_refused(uint32_t pin_id)
+static void warn_rev_dependent_refused(uint32_t pin_id, const char *why)
 {
 	for (size_t i = 0; i < cc3501e_gpio_rev_dependent_count && i < 32u; ++i) {
 		if (cc3501e_gpio_rev_dependent[i] != pin_id) continue;
 		if (g_rev_dependent_warned_mask & (1u << i)) return;
 		g_rev_dependent_warned_mask |= (1u << i);
 		LOG_WRN("alp_gpio_open(pin_id=%u) refused by the #2144 revision guard "
-		        "(not the #1854 unrouted-pad guard): manifest hw_rev unconfirmed",
-		        pin_id);
+		        "(not the #1854 unrouted-pad guard): %s",
+		        pin_id,
+		        why);
 		return;
 	}
+}
+
+/* Where @p t sends @p pin_id, and its raw CC3501E GPIO in @p raw if that is not
+ * NULL.  No table and no entry count as UNROUTED, so both refuse the pin. */
+static cc3501e_rev_dispatch_t
+rev_dispatch(const cc3501e_rev_table_t *t, uint32_t pin_id, uint8_t *raw)
+{
+	for (size_t i = 0; t != NULL && i < t->route_count; ++i) {
+		if (t->routes[i].pin_id != pin_id) continue;
+		if (raw != NULL) *raw = t->routes[i].cc35_gpio;
+		return (cc3501e_rev_dispatch_t)t->routes[i].dispatch;
+	}
+	return CC3501E_REV_UNROUTED;
+}
+
+/* Route a REVISION-DEPENDENT pin by the selected table alone; the board's
+ * cc3501e_gpio_routes[] is not asked.  ALP_OK sets @p bridge (and @p raw for a
+ * bridge pin); anything else refuses the pin.
+ *
+ * The built hw_rev cannot redirect a pin, but it can refuse one:
+ *   - A pin that is not connected on the built hw_rev stays refused on every
+ *     module.  The app was written for hardware where opening it had no
+ *     effect, so it must not start to drive a net on another hw_rev.
+ *   - A pin that is an Alif GPIO on this module is delegated only if the image
+ *     was built for the same hw_rev.  The Alif pin comes from the app's
+ *     devicetree `alp,pin-array`.  That is one static map, and the app has to
+ *     write it for the built hw_rev; nothing checks it here. */
+static alp_status_t rev_route(uint32_t pin_id, bool *bridge, uint8_t *raw)
+{
+	const cc3501e_rev_table_t *built = find_rev_table(CONFIG_ALP_SDK_SOM_HW_REV);
+	const char                *why;
+
+	switch (rev_dispatch(g_rev_table, pin_id, raw)) {
+	case CC3501E_REV_BRIDGE:
+		if (rev_dispatch(built, pin_id, NULL) == CC3501E_REV_UNROUTED) {
+			why = "not connected on the hw_rev this image was built for";
+			break;
+		}
+		if (g_bridge_ctx == NULL) return ALP_ERR_NOT_READY;
+		*bridge = true;
+		return ALP_OK;
+	case CC3501E_REV_DIRECT:
+		if (g_rev_table != built) {
+			why = "an Alif GPIO on this hw_rev, but the image was built for another";
+			break;
+		}
+		*bridge = false;
+		return ALP_OK;
+	default:
+		why =
+		    (g_rev_table == NULL) ? "manifest hw_rev unconfirmed" : "not connected on this hw_rev";
+		break;
+	}
+	warn_rev_dependent_refused(pin_id, why);
+	return ALP_ERR_NOSUPPORT;
 }
 
 static alp_status_t
@@ -347,23 +411,23 @@ px_open(uint32_t pin_id, alp_gpio_backend_state_t *state, alp_capabilities_t *ca
 	 * (issue #1854). */
 	if (is_unrouted(pin_id)) return ALP_ERR_NOSUPPORT;
 
-	/* Refuse a REVISION-DEPENDENT pin PER PIN, not all-or-nothing, unless
-	 * a CRC-valid manifest confirmed this build's hw_rev is the one its
-	 * route table was compiled for.  FAILS CLOSED -- unlike the #1859
-	 * guard this replaces, an unreadable/missing manifest refuses here
-	 * too, and a revision-INDEPENDENT pin (e.g. IO20, the SD mux enable)
-	 * never reaches this check at all, so it keeps routing/delegating
-	 * exactly as before regardless of the manifest (issue #2144). */
-	if (is_rev_dependent(pin_id) && !g_hw_rev_confirmed_match) {
-		warn_rev_dependent_refused(pin_id);
-		return ALP_ERR_NOSUPPORT;
+	/* A REVISION-DEPENDENT pin follows the table of the module's own hw_rev,
+	 * or is refused, PER PIN: a revision-INDEPENDENT pin (e.g. IO20, the SD
+	 * mux enable) never gets here, so it keeps routing/delegating
+	 * regardless of the manifest (issues #2144, #3162). */
+	bool    bridge = false;
+	uint8_t raw    = 0u;
+	if (is_rev_dependent(pin_id)) {
+		alp_status_t rrc = rev_route(pin_id, &bridge, &raw);
+		if (rrc != ALP_OK) return rrc;
+	} else {
+		bridge = g_bridge_ctx != NULL && route_lookup(pin_id, &raw);
 	}
 
 	proxy_side_t *s = _alloc_side();
 	if (s == NULL) return ALP_ERR_NOMEM;
 
-	uint8_t raw = 0u;
-	if (g_bridge_ctx != NULL && route_lookup(pin_id, &raw)) {
+	if (bridge) {
 		/* Proxied pin: the bridge owns it. */
 		s->is_bridge   = true;
 		s->cc35_raw    = raw;

@@ -42,7 +42,6 @@
  */
 
 #include <ctype.h>
-#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -54,6 +53,7 @@
 #include <alp/hw_info.h>
 #include <alp/peripheral.h>
 
+#include "alif_se_rc.h"
 #include "soc_info_ops.h"
 
 #if defined(CONFIG_ALP_SDK_SOC_INFO_ALIF_SE)
@@ -134,25 +134,6 @@ static void alif_se_warn_if_seram_below_floor(const char *rev)
 	        "docs/aen-se-services.md section 0.1.",
 	        rev,
 	        ALIF_SE_SERAM_FLOOR);
-}
-
-/* se_service_* return 0 on success, a negative errno for the
- * transport (-EAGAIN timeout, -EBUSY SE busy, -EINVAL bad arg), or a
- * positive SE firmware error for a serviced-but-rejected request. */
-static alp_status_t se_rc_to_alp(int rc)
-{
-	if (rc == 0) {
-		return ALP_OK;
-	}
-	switch (rc) {
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		return ALP_ERR_IO;
-	}
 }
 
 /* Keep the first failure; later reads still run so the caller gets

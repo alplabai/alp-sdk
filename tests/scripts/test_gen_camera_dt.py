@@ -49,9 +49,15 @@ def test_ov9281_on_cam0(want):
     assert "lane-polarities = <1 1 1>;" in t
     for s in ("avdd", "dovdd", "dvdd"):
         assert f"{s}-supply = <&cam0_supply>;" in t
-    # enable / reset have no SoM route yet: named, not driven
-    assert "XEVK_PIN_CAM0_EN (E1M_X_GPIO_IO18): SoM route is TBD" in t
-    assert "reset-gpios" not in t
+    # enable / reset have no line Linux can drive: named with the reason, not driven
+    # (V2M: DX-M1 boot straps; V2N: routing not confirmed, #3249)
+    why = ("SoM route unrouted on E1M-V2M101/102/103/104/105/106; "
+           "TBD on E1M-V2N101/102/103/104/105/106")
+    assert ("XEVK_PIN_CAM0_EN (E1M_X_GPIO_IO18): the camera enable is not driven from Linux\n"
+            f" *     {why}\n") in t
+    assert ("XEVK_PIN_CAM0_RST (E1M_X_GPIO_IO20): the camera reset is not driven from Linux\n"
+            f" *     {why}\n") in t
+    assert "reset-gpios" not in t and "cam0-en" not in t and t.count("gpio-hog;") == 1
     assert "&csi20 {" in t and "&cru0 {" in t
 
 
@@ -188,6 +194,26 @@ def test_disagreeing_som_routes_fail(tree):
 def _edit(tree, rel, fn):
     p = tree / rel
     p.write_text(fn(p.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+@pytest.mark.parametrize("sku", [f"E1M-V2M10{n}" for n in range(1, 7)])
+def test_v2m_cam0_enable_and_reset_are_dxm1_straps(sku):
+    """#3249: on V2M both pads end at DX-M1 boot straps, not at the SoC or the GD32."""
+    doc = yaml.safe_load((REPO / f"metadata/e1m_modules/{sku}.yaml").read_text(encoding="utf-8"))
+    routes = {r["e1m"]: r for r in doc["pad_routes"]}
+    for pad, strap in (("E1M_X_GPIO_IO18", "BOOT_CFG3"), ("E1M_X_GPIO_IO20", "BOOT_CFG1")):
+        assert routes[pad]["dispatch"] == "unrouted" and strap in routes[pad]["doc"]
+
+
+def test_a_drivable_route_on_only_some_skus_fails(tree):
+    """TBD and unrouted may differ between SKUs; a real GPIO on V2N next to an
+    unrouted V2M pad may not: the shared fragment would drive nothing on V2M."""
+    for p in (tree / "metadata/e1m_modules").glob("E1M-V2N*.yaml"):
+        _edit(tree, p.relative_to(tree), lambda s: s.replace(
+            "{ e1m: E1M_X_GPIO_IO20, dispatch: TBD }",
+            "{ e1m: E1M_X_GPIO_IO20, dispatch: gd32_bridge, dispatch_pin: PC0 }"))
+    with pytest.raises(g.GenError, match="E1M_X_GPIO_IO20: pad_routes disagree"):
+        g.generate(tree)
 
 
 GS_YAML = "metadata/camera_modules/raspberry_pi_global_shutter_camera.yaml"
@@ -362,3 +388,47 @@ def test_only_linux_connectors_get_fragments(tree, want):
     _edit(tree, "metadata/boards/e1m-x-evk.yaml", lambda s: s.replace("    linux:         true", "    linux:         false", 1))
     got = g.generate(tree)
     assert [k for k in got if k.endswith(".dtsi")] == []
+
+
+VC_CFG = f"{OUT}/camera-vc_mipi.cfg"
+P0038 = "0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch"
+
+
+def test_opt_in_driver_stays_out_of_the_common_config(want):
+    """#3118: the vc_mipi driver is in the kernel only when one of its modules is selected."""
+    assert "VC_MIPI" not in want[CFG]
+    assert want[VC_CFG].endswith("CONFIG_VIDEO_VC_MIPI=y\n")
+    for m in ("vc_mipi_imx568", "vc_mipi_imx568c"):
+        t = want[f"{OUT}/e1m-x-evk-cam0-{m}.dtsi"]
+        assert 'compatible = "vc,vc_mipi";' in t and "BENCH-UNVERIFIED" in t
+        assert "reset-gpios" not in t
+
+
+def test_opt_in_config_needs_its_patch_and_an_orphan_is_reported(tree):
+    (tree / OUT / P0038).unlink()
+    want = g.generate(tree)
+    assert VC_CFG not in want
+    assert any(m.startswith(VC_CFG) and m.endswith("delete it") for m in g.stale_files(tree, want))
+
+
+def test_bbappend_adds_the_opt_in_patch_and_config_only_for_its_modules():
+    text = (REPO / OUT).with_name("linux-renesas_%.bbappend").read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if f"file://{P0038}" in ln or "file://camera-vc_mipi.cfg" in ln]
+    assert len(lines) == 1 and lines[0].startswith("SRC_URI:append = ")
+    expr = lines[0].split("${@", 1)[1].rsplit("}", 1)[0]
+    mods = {p.stem for p in (REPO / "metadata/camera_modules").glob("*.yaml")}
+    ctx = g.Ctx(REPO)
+    vc = {i for i, m in ctx.modules.items() if ctx.driver_available(m) and ctx.opt_in(m)}
+    assert vc == {"vc_mipi_imx568", "vc_mipi_imx568c"}
+
+    class D:
+        def __init__(self, sel):
+            self.sel = sel
+
+        def getVar(self, name):
+            assert name == "ALP_CAMERA_CAM0"
+            return self.sel
+
+    for sel in {"", None} | mods:
+        got = eval(expr, {"d": D(sel)})
+        assert got == (f" file://{P0038} file://camera-vc_mipi.cfg" if sel in vc else ""), sel

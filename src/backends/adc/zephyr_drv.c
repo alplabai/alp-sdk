@@ -96,18 +96,18 @@ typedef struct alp_z_adc_state {
 	bool    in_use;
 } alp_z_adc_state_t;
 
-#ifndef CONFIG_ALP_SDK_ADC_HANDLE_POOL
-#define CONFIG_ALP_SDK_ADC_HANDLE_POOL 8
+#ifndef CONFIG_ALP_SDK_MAX_ADC_HANDLES
+#define CONFIG_ALP_SDK_MAX_ADC_HANDLES 8
 #endif
 
-static alp_z_adc_state_t _state_pool[CONFIG_ALP_SDK_ADC_HANDLE_POOL];
+static alp_z_adc_state_t _state_pool[CONFIG_ALP_SDK_MAX_ADC_HANDLES];
 
 /* issue #1115 round-2 dev review: claim atomically (in_use is the LAST
  * member; memset only the bytes ahead of it) -- see
  * dsp/sw_fallback.c's acquire_be_slot() for the full rationale. */
 static alp_z_adc_state_t *_alloc_state(void)
 {
-	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_ADC_HANDLE_POOL; ++i) {
+	for (size_t i = 0; i < (size_t)CONFIG_ALP_SDK_MAX_ADC_HANDLES; ++i) {
 		if (alp_slot_try_claim(&_state_pool[i].in_use)) {
 			memset(&_state_pool[i], 0, offsetof(alp_z_adc_state_t, in_use));
 			return &_state_pool[i];
@@ -190,10 +190,8 @@ static alp_status_t z_read_raw(alp_adc_backend_state_t *st, int32_t *raw_out)
 {
 	alp_z_adc_state_t *s = (alp_z_adc_state_t *)st->be_data;
 
-	/* Non-NULL options with a valid user_data: harmless on upstream
-	 * drivers, and REQUIRED on some vendor drivers (adc_alif derefs
-	 * sequence->options->user_data with no NULL guard -- see the
-	 * fault post-mortem in src/backends/adc/alif_e8.c). */
+	/* Non-NULL options with a valid user_data: some vendor drivers
+	 * dereference it without a check. */
 	uint8_t                           scratch = 0;
 	const struct adc_sequence_options opts    = {
 		.interval_us     = 0,
@@ -211,7 +209,7 @@ static alp_status_t z_read_raw(alp_adc_backend_state_t *st, int32_t *raw_out)
 	};
 	int err = adc_read(s->spec->dev, &seq);
 	if (err != 0) {
-		return ALP_ERR_IO;
+		return (err == -ETIMEDOUT) ? ALP_ERR_TIMEOUT : ALP_ERR_IO;
 	}
 	/* Drivers fill the buffer at their native sample width; a
 	 * conversion of 16 bits or less lands in the low half-word

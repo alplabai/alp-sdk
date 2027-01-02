@@ -96,6 +96,12 @@ jobs:
             # behind CMAKE_SYSTEM_NAME and this workflow did not run on it at all.
             - 'tests/**'
             - 'examples/aen/aen-trace-runner/**'
+            # tests/yocto/v2n_pmic_inspect_verdict.c builds this example's main.c
+            # with the three PMIC drivers.
+            - 'examples/v2n/v2n-pmic-inspect/**'
+            - 'chips/act8760/**'
+            - 'chips/da9292/**'
+            - 'chips/tps628640/**'
             - 'scripts/check_abidiff.py'
             - 'docs/abi/abidiff-waivers.yaml'
             - 'metadata/sdk_version.yaml'

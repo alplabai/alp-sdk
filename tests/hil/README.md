@@ -203,6 +203,12 @@ stop), accepted only when the spec sets `serial.runs_until_killed: true` -- use
 it for examples that loop forever by design (`v2n-power-monitor`).  Anywhere
 else 143 means the example hung and was killed, and fails.
 
+A spec that needs a fixture the bench may not have sets `serial.skip_on: <marker>`
+and prints that marker when the fixture is missing (`v2m103-can-two-node`).
+The runner then reports `SKIP`, never `PASS`: a skipped spec is not counted as
+passed, and a run in which nothing passed exits 1.  A non-zero exit or a
+forbidden string still fails the spec.
+
 #### Passing argv and extra files (`ssh_args:` / `ssh_files:`)
 
 An `ssh-run` example that takes filename argv besides its own binary --
@@ -236,6 +242,33 @@ after the binary and before it runs; the real run fails cleanly with
 remote invocation, so a path is passed through unmangled. The
 `serial.duration_s` bound and `ssh -tt` pty still apply exactly as
 above -- only the invoked command line changes.
+
+#### Programs no image recipe packages
+
+No meta-alp-sdk recipe packages `v2n-soc-temperature` or `v2n-pmic-inspect`,
+so build them yourself.  With an image whose `libalp_sdk.so` matches your
+checkout, follow "Manual build in the Yocto SDK" in the example's README and
+put the binary in `--artifact-dir` under the example directory's name.
+
+With an older image (the die temperature call arrived in v0.17.0), link
+statically.  From the repo root, in the SDK environment:
+
+```sh
+cmake -S . -B build-static -DCMAKE_TOOLCHAIN_FILE=$OECORE_NATIVE_SYSROOT/usr/share/cmake/OEToolchainConfig.cmake \
+      -DALP_OS=yocto -DALP_SDK_BUILD_SHARED=OFF
+cmake --build build-static --target alp_sdk
+for e in v2n-soc-temperature v2n-pmic-inspect; do
+  $CC -O2 -static -Iinclude examples/v2n/$e/src/main.c \
+      chips/act8760/act8760.c chips/da9292/da9292.c chips/tps628640/tps628640.c \
+      -Wl,--whole-archive build-static/libalp_sdk.a -Wl,--no-whole-archive \
+      -lpthread -lm -o <artifact-dir>/$e
+done
+```
+
+The link line above is enough when the configure step found none of the
+optional libraries (zcbor, OpenSSL, ALSA, libmosquitto, OpenAMP).  When it found
+some, add them to the link.  The static C library (`libc.a`) must be in the
+sysroot.  The runner copies each program to `/tmp/` on the target.
 
 #### Checking the running image (`ssh_command:`)
 

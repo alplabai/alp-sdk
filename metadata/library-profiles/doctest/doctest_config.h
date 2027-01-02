@@ -29,6 +29,10 @@
  * deterministic ordering.  Cuts out doctest's mutex layer. */
 #define DOCTEST_CONFIG_NO_MULTITHREADING
 
+/* No ANSI colours -- doctest asks isatty() first, which picolibc
+ * only declares for a POSIX host, so a board build does not compile. */
+#define DOCTEST_CONFIG_COLORS_NONE
+
 /* Use std::nullptr_t fallback instead of pulling in <type_traits>
  * if the C++ standard library headers aren't fully present. */
 #define DOCTEST_CONFIG_NO_INCLUDE_TYPETRAITS

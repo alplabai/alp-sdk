@@ -1,0 +1,37 @@
+/*
+ * Copyright 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * CAN0 on the E1M-AEN803 (Ensemble E8), M55-HE core.  The SoC overlay declares
+ * can0 disabled; this file enables it, gives it its pads and binds the alias
+ * that <alp/can.h> resolves BOARD_CAN0 through.
+ *
+ * Pads: CAN0_TX is P0_5 (CAN_TXD_B), CAN0_RX is P0_4 (CAN_RXD_B).  The
+ * default internal loopback does not use them; normal mode does.
+ */
+
+#include <zephyr/dt-bindings/pinctrl/alif-ensemble-pinctrl.h>
+
+/ {
+	aliases {
+		alp-can0 = &can0;
+	};
+};
+
+&pinctrl {
+	pinctrl_can0: pinctrl_can0 {
+		group0 {
+			pinmux = <PIN_P0_4__CAN_RXD_B>;
+			input-enable; /* the RX pad needs its input buffer on */
+		};
+		group1 {
+			pinmux = <PIN_P0_5__CAN_TXD_B>;
+		};
+	};
+};
+
+&can0 {
+	pinctrl-0 = <&pinctrl_can0>;
+	pinctrl-names = "default";
+	status = "okay";
+};

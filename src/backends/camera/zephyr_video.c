@@ -93,10 +93,6 @@ typedef struct {
 	bool in_use;
 } alp_z_video_state_t;
 
-#ifndef CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
-#define CONFIG_ALP_SDK_MAX_CAMERA_HANDLES 2
-#endif
-
 static alp_z_video_state_t _state_pool[CONFIG_ALP_SDK_MAX_CAMERA_HANDLES];
 
 /* issue #1115 round-2 dev review: claim atomically (in_use is the LAST

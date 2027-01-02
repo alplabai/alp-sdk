@@ -465,6 +465,28 @@ zephyr_library_sources_ifdef(CONFIG_MBOX_ALIF_MHUV2
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alif_se.c)
 
+# Alif Ensemble whole-chip restart request to the Secure Enclave, usable in an
+# NMI (#3273) -- Tier 1.5 glue over hal_alif's protocol headers + ipm_arm_mhuv2.c.
+# The watchdog and sys_reboot() use it, each with its own option.
+if(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET OR CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    zephyr_library_sources(
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+endif()
+zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_sys_reboot.c)
+# The reason of the last restart, for Zephyr's hwinfo API; writes and reads the mark.
+zephyr_library_sources_ifdef(CONFIG_HWINFO_ALIF_ENSEMBLE
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c)
+if((CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
+   AND CONFIG_REBOOT AND NOT CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    message(WARNING "sys_reboot() hangs the core in this build, because "
+        "CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT is off. It needs the Secure Enclave "
+        "services (CONFIG_HAS_ALIF_SE_SERVICES) and the main RAM in DTCM (chosen "
+        "zephyr,sram). Ignore this if the program never calls sys_reboot() or has "
+        "its own sys_arch_reboot(). CONFIG_RUNTIME_NMI, which the watchdog needs, "
+        "also switches CONFIG_REBOOT on. See alp-sdk#3273.")
+endif()
+
 # GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
 # the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALP_GD32_TRNG
@@ -1298,7 +1320,7 @@ endif()
 # Dispatcher + sw_fallback ship unconditionally -- they ARE the
 # production code on every SoC.  CONFIG_ALP_SDK_DSP is the opt-in
 # feature gate; when off, neither file is linked so the static
-# cost (~17 KB pool slot) is paid only by apps that use the chain
+# cost (~19 KB per pool slot) is paid only by apps that use the chain
 # API.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_DSP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/dsp_dispatch.c
@@ -1816,6 +1838,12 @@ zephyr_include_directories_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
     ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
 )
+# Clang also warns where a float is passed to a double parameter, which GCC
+# does not, and twister builds with -Werror (#3270).
+set_source_files_properties(
+    ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
+    PROPERTIES COMPILE_OPTIONS -Wno-double-promotion
+)
 # Mirrors examples/testing/catch2-selftest/CMakeLists.txt's
 # target_compile_definitions(app ...) -- both catch_amalgamated.cpp
 # (compiled here, into the alp-sdk module library) and the app's own
@@ -1929,8 +1957,9 @@ endif()
 # into its own TU so cc3501e_proxy.c never sees a same-TU `const` definition
 # to constant-fold a board's strong override away at -Os (issue #1860).
 # cc3501e_rev_dependent_pins.c is the SDK-owned (never board-overridden)
-# generated revision-dependent pin list (scripts/gen_cc3501e_gpio_routes.py,
-# issue #2144) -- identical on every AEN board, so unlike the weak file
+# generated revision-dependent pin list with its route table per hw_rev
+# (scripts/gen_cc3501e_gpio_routes.py, issues #2144 and #3162) -- identical
+# on every AEN board, so unlike the weak file
 # above it compiles whenever the proxy is compiled, not per board.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_GPIO_CC3501E_PROXY
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/gpio/cc3501e_proxy.c

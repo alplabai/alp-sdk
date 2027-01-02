@@ -11,6 +11,8 @@
  * those are measured separately (#3202, #3203).
  */
 
+#include <alp/protocol/crc16.h>
+
 #include "kernels.h"
 
 #include <zephyr/toolchain.h>
@@ -61,6 +63,24 @@ __noinline uint32_t crc32_bitwise(const uint8_t *buf, size_t len)
 		}
 	}
 	return c ^ 0xFFFFFFFFu;
+}
+
+__noinline uint16_t crc16_sdk(uint16_t seed, const uint8_t *buf, size_t len)
+{
+	return alp_crc16_ccitt_false_update(seed, buf, len);
+}
+
+__noinline uint16_t crc16_bitwise(uint16_t seed, const uint8_t *buf, size_t len)
+{
+	uint16_t c = seed;
+
+	for (size_t i = 0; i < len; i++) {
+		c ^= (uint16_t)((uint16_t)buf[i] << 8);
+		for (int k = 0; k < 8; k++) {
+			c = (c & 0x8000u) ? (uint16_t)((c << 1) ^ 0x1021u) : (uint16_t)(c << 1);
+		}
+	}
+	return c;
 }
 
 __noinline void fmac_f32(const float *a, const float *b, const float *c, float *out, size_t n)

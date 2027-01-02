@@ -312,9 +312,11 @@ int main(int argc, char **argv)
 		 * v2n-m1-deepx-inference sibling: a build without
 		 * ALP_SDK_USE_DRPAI_V2N=ON, or a board whose &drpai0 DT node
 		 * was never enabled, lands here instead of crashing.
-		 * ALP_ERR_NOSUPPORT -- backend not compiled in; ALP_ERR_IO --
-		 * commonly /dev/drpai0 absent; ALP_ERR_TIMEOUT / ALP_ERR_BUSY
-		 * -- driver present but contended.  Full triage table:
+		 * ALP_ERR_NOSUPPORT -- backend not compiled in, or a device node
+		 * or lock file is missing (the SDK then names it on stderr);
+		 * ALP_ERR_IO -- commonly a model bundle that does not load;
+		 * ALP_ERR_TIMEOUT / ALP_ERR_BUSY -- driver present but
+		 * contended.  Full triage table:
 		 * docs/bring-up-drpai-v2n.md Sec 7. */
 		alp_status_t err = alp_last_error();
 		printf("[drpai]   open returned NULL: last_err=%d (%s)\n", (int)err, alp_status_name(err));
