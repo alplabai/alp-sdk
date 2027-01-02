@@ -478,7 +478,7 @@ patches:
       restart), not an Alp-Lab/OV5647-specific one; nothing in it depends
       on our sensor or board.
   - path: hal_alif/0010-isp-clamp-ae-writeback-to-ctrl-range.patch
-    sha256sum: 6798dcf0528d70f99b2c6bf8f5697b121e32ad32986bc9cc676f64a30106fc81
+    sha256sum: c41aa47a149f412d75fc77d5df5ec36f887f229392bb4cc8cb31d2f6a9a2a8d7
     # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
@@ -842,7 +842,8 @@ patches:
       (0.1 dB/count) and whole-line exposure are converted correctly (alp-sdk#2287
       Stage B unit 3). OV5647 computes the same values as before. Split out of the
       old IMX296 patch (0013) when the sensor tables moved into per-sensor files
-      (alp-sdk#3149); the patched wrapper is the same file as before the split.
+      (alp-sdk#3149); apart from one comment (patch 0010), the patched wrapper is
+      the same file as before the split.
       Sensor-integration specific, not upstreamable.
   - path: hal_alif/0021-isp-sensor-params-generic.patch
     sha256sum: be3236b4e724bc6e7d74b2449948fa3b9b35649023a220e8641b57afcb8cd4d5
