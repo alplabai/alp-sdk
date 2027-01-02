@@ -5,9 +5,9 @@
 // ==============
 //
 // ROS 2 perception node for V2N + V2N-M1.  On V2N-M1 the on-module
-// DEEPX DX-M1 NPU runs the object-detection inference; on V2N (no
-// DEEPX) the runtime falls back to the on-die DRP-AI3.  Either way
-// the ROS 2 message contract is the same, so customer downstream
+// DEEPX DX-M1 NPU runs the object detection from a .dxnn model.  V2N
+// has no DX-M1 and refuses a .dxnn; there the on-die DRP-AI3 runs it
+// from a model that you compile for DRP-AI.  Either way the ROS 2 message contract is the same, so customer downstream
 // nodes (navigation, planning, etc.) don't care which SoM is below.
 //
 //

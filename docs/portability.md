@@ -269,26 +269,25 @@ there is no Zephyr Kconfig for it) is unchanged — both SKUs carry the
 same RZ/V2N silicon, so DRP-AI3 is present on both.  V2M101 lights up
 DEEPX *in addition*.
 
-**The application code does not change.**  An app written like
-this, on V2N101, picks DRP-AI3.  The same app, on V2M101, can
-pick DEEPX explicitly *or* let the SDK pick:
+**The application code does not change, the model does.**  On Linux
+the SDK picks the NPU from the model format.  A model compiled for
+DRP-AI runs on V2N101 and V2M101; a `.dxnn` runs on the DX-M1 of a
+V2M101 and is refused on V2N101:
 
 ```c
 #include "alp/inference.h"
 
-/* Compile-time identical on both V2N101 and V2M101; on the V2M
- * SKU the dispatcher picks DEEPX because it is the higher-tier
- * accelerator present; on the V2N SKU it picks DRP-AI3.  No
- * source change between the two. */
-static alp_inference_t *load_my_model(const void *vela_bytes, size_t n)
+/* The same source on V2N101 and V2M101.  `format` is
+ * ALP_INFERENCE_MODEL_DRPAI (DRP-AI3, both SKUs) or
+ * ALP_INFERENCE_MODEL_DXNN (DX-M1, V2M only). */
+static alp_inference_t *load_my_model(const void *model, size_t n,
+                                      alp_inference_model_format_t format)
 {
     alp_inference_config_t cfg = {
-        .model_data  = vela_bytes,
+        .model_data  = model,
         .model_size  = n,
-        .format      = ALP_INFERENCE_MODEL_TFLITE,
-        .backend     = ALP_INFERENCE_BACKEND_AUTO,   /* dispatcher picks */
-        .arena_bytes = 256u * 1024u,
-        .arena       = NULL,                         /* heap-allocate */
+        .format      = format,
+        .backend     = ALP_INFERENCE_BACKEND_AUTO,   /* from the format */
     };
     return alp_inference_open(&cfg);
 }

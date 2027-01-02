@@ -671,8 +671,10 @@ one unit and takes only `0` or `0x1`; any other mask fails the open with
 `ALP_ERR_NOSUPPORT`. `examples/v2n/v2n-two-models/` does exactly
 this and prints per-NPU latency and combined FPS.
 
-> **Not bench-verified.** The two backends have never run together. The
-> V2M machine configs already enable both stacks when their layers are
+> **Not bench-verified.** DRP-AI3 and DX-M1 have never run together. What
+> did run in one process, one after the other, is an `.onnx` on the CPU
+> (ONNX Runtime) and a `.dxnn` on the DX-M1 (E1M-V2M103, 2027-01-02,
+> `.dxnn` output not compared). The V2M machine configs already enable both stacks when their layers are
 > present (DEEPX with `meta-deepx-m1`, DRP-AI with `meta-rz-drpai`), so the
 > gap is RUHMI, not a switch: the SDK's DRP-AI backend is only compiled when
 > `RUHMI_DRPAI_TVM_DIR` points at an account-gated Renesas RUHMI checkout

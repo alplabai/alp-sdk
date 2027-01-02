@@ -12,11 +12,13 @@
 # run it, which is why `requires:` carries only `os: [yocto]` + `core_class: a`
 # and docs/portability-matrix.md marks every such SKU.  What has actually been
 # EXERCISED is narrower.
-#   Silicon: the SDK's ORT backend ran on E1M-V2M103 only (#1255), against the
-#   DEEPX layer's libonnxruntime 1.20.1 (2026-09-28, outputs match an x86 run)
-#   and this recipe's former version 1.28.0 (2026-09-30, outputs not compared).
-#   Of this recipe's 1.32.0 only a C API smoke test passed on E1M-V2M103
-#   (2026-12-17); the SDK backend itself has not yet run against 1.32.0.
+#   Silicon: the SDK's ORT backend ran on E1M-V2M103 only, against the DEEPX
+#   layer's libonnxruntime 1.20.1 (2026-09-28, #1255, outputs match an x86
+#   run), this recipe's former version 1.28.0 (2026-09-30, outputs not
+#   compared) and this recipe's 1.32.0 (2027-01-02, #1259, a small test model,
+#   outputs match an x86 run).  The 1.32.0 run used one module, a libalp_sdk
+#   built outside bitbake and a temporary folder on a V2M image that itself
+#   ships 1.20.1: no baked image with 1.32.0 has run this backend yet.
 #   Build (#1259): `alp-image-edge` of v0.19.0-rc1 built on 2026-12-19 for
 #   MACHINE e1m-v2m101-a55, e1m-v2m102-a55 and e1m-v2n102-a55 without
 #   meta-deepx-m1.  ALP_SDK_USE_ORT_CPU and ALP_SDK_ORT_REQUIRED were ON and

@@ -237,9 +237,9 @@ the on-die DRP-AI3 at the same time, see
   reinstalls `SIG_DFL` at start-up. Read from the library's behaviour and
   symbols; the hang risk and the DRP-AI-only-process case are unverified
   on the bench.
-- **`ALP_INFERENCE_BACKEND_AUTO` means DX-M1 here.** On a build with both
-  NPU backends, AUTO resolves to DEEPX at compile time. A model for the
-  on-die DRP-AI3 must name `.backend = ALP_INFERENCE_BACKEND_DRPAI`.
+- **`ALP_INFERENCE_BACKEND_AUTO` picks the NPU from the model format.** A
+  `.dxnn` (`ALP_INFERENCE_MODEL_DXNN`) goes to the DX-M1, a model compiled
+  for DRP-AI (`ALP_INFERENCE_MODEL_DRPAI`) to the on-die DRP-AI3.
 - **One model on each NPU at the same time** (DRP-AI3 + DX-M1) is what
   `examples/v2n/v2n-two-models/` does. The two stacks share no driver,
   device node, memory carve-out or IRQ; they do share the 4 A55 cores and

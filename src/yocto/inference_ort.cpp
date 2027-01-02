@@ -15,8 +15,10 @@
  * from the DEEPX layer): yolox-S_VOC.onnx matches Python ONNX Runtime on x86
  * to 3.6e-5 on every output head.  Ran there again 2026-09-30 with the own
  * recipe's former version 1.28.0 (mobilenetv2-12.onnx, outputs not
- * compared).  A C API smoke test of the own 1.32.0 recipe's library passed on
- * E1M-V2M103 (2026-12-17); this backend itself has not yet run against it.
+ * compared), and 2027-01-02 with the own recipe's 1.32.0 (#1259): a small
+ * test model under CPU and AUTO matches the x86 run to 7.45e-8.  That was a
+ * test program in a temporary folder, not a baked image; details and limits
+ * are in docs/test-plan.md.
  *
  * ----------------------------------------------------------------------
  * Real vendor API

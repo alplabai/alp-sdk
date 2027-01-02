@@ -18,9 +18,10 @@
 # alp-sdk does NOT consume ORT's execution-provider mechanism at all -- NPU
 # dispatch happens one level up, in src/yocto/inference_yocto.c's
 # resolve_auto(), which picks the backend from the model format: a DRP-AI or
-# DXNN model goes to its NPU, an `.onnx` to this library on the CPU.  The vendor forks above exist mainly to add EPs (neutron,
-# vsinpu); this recipe's whole job is the CPU floor, which upstream serves
-# exactly as well as any fork, without inheriting the fork's version skew.
+# DXNN model goes to its NPU, an `.onnx` to this library on the CPU.  The
+# vendor forks above exist mainly to add EPs (neutron, vsinpu); this recipe's
+# whole job is the CPU floor, which upstream serves exactly as well as any
+# fork, without inheriting the fork's version skew.
 #
 # It does NOT vendor sources (ADR 0018 non-goal: no in-tree vendors/ tree --
 # do_fetch pulls upstream at build time, this recipe carries no payload of

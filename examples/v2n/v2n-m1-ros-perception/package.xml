@@ -7,8 +7,9 @@
     Publishes camera frames, IMU, 3V3 rail telemetry, and DEEPX-
     accelerated object detections.  Subscribes to control
     commands.  Lives on top of the alp-sdk runtime so the same
-    source compiles against V2N (no DEEPX -- DRP-AI fallback) +
-    V2N-M1 (DEEPX primary) by swapping the Yocto MACHINE.
+    source compiles against V2N + V2N-M1 by swapping the Yocto
+    MACHINE.  The model differs: a .dxnn for V2N-M1; V2N refuses
+    it and needs a model compiled for DRP-AI.
   </description>
 
   <maintainer email="contact@alplab.ai">Alp Lab AB</maintainer>

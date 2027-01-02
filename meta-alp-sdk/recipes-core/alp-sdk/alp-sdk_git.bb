@@ -66,6 +66,8 @@ EXTRA_OECMAKE += "${@'-DALP_SDK_V2N_DOORBELL_RSP_CH8=ON' if d.getVar('ALP_V2N_DO
 # SoM-declared ALP_INFERENCE_BACKEND_AUTO accelerator order (comma list, best
 # first, e.g. "deepx_dxm1,drpai,cpu").  Generated from the SoM preset
 # `inference.auto_order` into local.conf by `--emit yocto-conf`; empty means no preset order.
+# Only the `.alpmodel` selector reads it, to choose between targets that fit;
+# for a plain model AUTO goes by the model format.
 ALP_SDK_INFERENCE_AUTO_ORDER ?= ""
 EXTRA_OECMAKE:append = "${@' -DALP_SDK_INFERENCE_AUTO_ORDER=' + d.getVar('ALP_SDK_INFERENCE_AUTO_ORDER') if d.getVar('ALP_SDK_INFERENCE_AUTO_ORDER') else ''}"
 
