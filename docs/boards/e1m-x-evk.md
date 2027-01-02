@@ -138,7 +138,7 @@ row says so.
 |---|---|---|---|---|
 | I2C0 (`XEVK_I2C_BUS_SENSORS`) | RZ/V2N RIIC0 | `i2c-0` | 100 kHz | Carrier sensors, power monitors, I/O expanders, audio amplifiers; the SoM identity EEPROM; the PCIe / M.2 branch (below) |
 | I2C0, PCIe / M.2 branch | same bus, through a level shifter | `i2c-0` | 100 kHz | PCIe I/O expander, then a 2:1 switch to the M.2 E-key or M.2 M-key slot |
-| I2C1 | RZ/V2N RIIC1 | `i2c-1` | 400 kHz | 14-pin expansion header only; no fixed device.  On 2026-12-29, with a display attached to the board, `0x2C`, `0x41` and `0x50` answered (`0x2C` matches that display's SN65DSI8x bridge; the other two are not identified) |
+| I2C1 | RZ/V2N RIIC1 | `i2c-1` | 400 kHz | 14-pin expansion header only; no fixed device.  On 2026-12-29, with a display attached to the board, `0x2C`, `0x41` and `0x50` answered (`0x2C` matches that display's SN65DSI8x bridge; the other two are not identified).  How that `0x2C` reaches `i2c-1` is not recorded: the J6 panel I²C described below is not wired to a module bus |
 | I2C2 (`XEVK_I2C_BUS_DSI_CSI0`) | RZ/V2N RIIC2 | enabled only by the camera device trees; it has no alias, so read its number from `i2cdetect -l` | 400 kHz | Camera connectors (CAM0 pair and the parallel-camera connector); no fixed device |
 | I3C | RZ/V2N I3C | none | n/a | 3-pin header, not fitted |
 | SoM-internal power / clock bus | RZ/V2N RIIC8 | `i2c-8` | 400 kHz | On-module parts only, see the last table |
