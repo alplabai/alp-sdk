@@ -928,6 +928,7 @@ def test_od_dump_with_a_bad_middle_row_gives_no_bytes(row):
     assert lt.od_octal_bytes("\n".join(lines)) == b""
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a PATH-shadowed `od` needs a POSIX PATH")
 @pytest.mark.skipif(not (shutil.which("sh") and shutil.which("od")), reason="needs sh and od")
 @pytest.mark.parametrize("impl", ["od", "busybox od"])
 def test_sfdp_read_command_with_the_options_of_the_board_od(tmp_path, impl):
