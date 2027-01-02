@@ -21,6 +21,48 @@ The v6.30 TF-A has a built-in CM33 boot path, gated by `PLAT_M33_BOOT_SUPPORT`:
 So the M33 FW is a raw image at xSPI `0x200000`, loaded to `0x08000000`, and the
 CM33 boots at `0x08003000`.
 
+## What the xSPI boot needs from the flash {#xspi-nor-boot-requirements}
+
+The xSPI NOR can come from more than one vendor
+([`soms/v2n.md`](soms/v2n.md#on-module-xspi-nor)). The smallest allowed size is 32 MiB, and
+every larger part is allowed. Before Linux can find the part by its
+JEDEC id, the boot ROM and then BL2 must already have read it. This list is taken from
+the public Renesas TF-A source (`github.com/renesas-rz/rzg_trusted-firmware-a`, tag
+`2.10.5/rzv2n_1.2.0`; file names below are from that tree) and from this repo. It was
+not measured.
+
+**Boot ROM (loads BL2):**
+
+- Boot mode: `SYS_LSI_MODE` bits `[2:0]` = `6`, "serial flash 1.8 V"
+  (`SYS_LSI_MODE_SFLASH18` in `sys_regs.h`; `2` is the 3.3 V mode). A module in xSPI boot
+  reads `0x3c06`.
+- A 512-byte boot parameter block at flash offset `0x0`, little endian, all unused bytes
+  `0xFF` (`tools/renesas/rz_boot_param/bptool.c`, mode `spi`):
+
+  | Offset | Value |
+  |---|---|
+  | `0x000` | size of BL2 in bytes, rounded up to 4 |
+  | `0x010` | flash offset of BL2: `0x200` |
+  | `0x020` | load address of BL2: `0x08103000` |
+  | `0x1FC` | `0xAA55FFFF` (signature) |
+
+- BL2 directly after this block. Block and BL2 together must fit below the FIP at
+  `0x60000`, so the ROM reads only the start of the flash.
+
+**BL2 (loads the FIP and the CM33 image, `plat/renesas/rz/common/drivers/xspi.c`):**
+
+- Commands on one data line (1S-1S-1S): read id `0x9F`, software reset `0x66` then
+  `0x99`, read `0x03` with a 3-byte address and no dummy cycles.
+- After the software reset the part must accept these commands. A part that starts in an
+  octal or 4-byte address mode does not fit.
+- With a 3-byte address BL2 reaches only the first 16 MiB. The FIP (`0x60000`) and the
+  CM33 image (`0x200000`) are below that.
+
+**Not in these sources, so open for every new part:** the read command, dummy cycles,
+number of data lines and clock that the boot ROM itself uses, if it needs the quad enable
+bit, and a list of supported parts. A new part is proven only by a cold boot of a module
+with that part in xSPI boot mode.
+
 ## The two-line TF-A enablement — `meta-alp-sdk/recipes-bsp/trusted-firmware-a/trusted-firmware-a/0001-rzv2n-boot-the-CM33-from-xSPI.patch`
 Applied by `trusted-firmware-a_%.bbappend` on every `rzv2n-family` MACHINE, so
 `bitbake firmware-pack` produces a BL2 that boots the CM33 (#2354).

@@ -88,9 +88,10 @@ extern "C" {
  *  the matching driver shim, picked from the SoM's capabilities
  *  (`CONFIG_ALP_SDK_INFERENCE_*`). */
 typedef enum {
-	ALP_INFERENCE_BACKEND_AUTO    = 0, /**< Whichever backend loads cfg->format on this SoM
-					 *   (a DRP-AI model goes to DRP-AI, a DXNN model to
-					 *   DX-M1); ::ALP_ERR_NOSUPPORT if the SoM has none. */
+	ALP_INFERENCE_BACKEND_AUTO    = 0, /**< Yocto: the backend for cfg->format (DRP-AI,
+					 *   DXNN to DX-M1, ONNX to CPU), else
+					 *   ::ALP_ERR_NOSUPPORT.  Zephyr: the
+					 *   highest-priority backend for the SoM. */
 	ALP_INFERENCE_BACKEND_CPU     = 1, /**< Portable CPU floor: TFLM reference
 					    *   kernels on M-class/Zephyr, ONNX
 					    *   Runtime on the A55s under Yocto.
@@ -106,8 +107,7 @@ typedef enum {
 
 /** Model format, set by the caller.  Each backend supports a subset.
  *  On Yocto AUTO picks the backend from this field; the bytes of the
- *  model are not inspected for it.  On Zephyr AUTO takes the
- *  registered backend with the highest priority. */
+ *  model are not inspected for it. */
 typedef enum {
 	ALP_INFERENCE_MODEL_TFLITE     = 0, /**< `.tflite` flatbuffer. */
 	ALP_INFERENCE_MODEL_VELA       = 1, /**< Vela-compiled `.tflite`. */
@@ -117,7 +117,7 @@ typedef enum {
 					     *   live: ExecutorchAdapter (issue #1260)
 					     *   produces this format from a .pte
 					     *   source.  No backend runtime consumes
-					     *   it yet.  Backend selection is
+					     *   it yet.  On Zephyr backend selection is
 					     *   silicon_ref+priority and never reads
 					     *   cfg->format, so the outcome depends on
 					     *   which backend wins: on a TFLM-linked

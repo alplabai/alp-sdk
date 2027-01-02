@@ -19,14 +19,17 @@
 #   outputs match an x86 run).  The 1.32.0 run used one module, a libalp_sdk
 #   built outside bitbake and a temporary folder on a V2M image that itself
 #   ships 1.20.1: no baked image with 1.32.0 has run this backend yet.
-#   Build (#1259): `alp-image-edge` of v0.19.0-rc1 built on 2026-12-19 for
-#   MACHINE e1m-v2m101-a55, e1m-v2m102-a55 and e1m-v2n102-a55 without
+#   Image build (#1259): `alp-image-edge` of v0.19.0-rc1 built on 2026-12-19
+#   for MACHINE e1m-v2m101-a55, e1m-v2m102-a55 and e1m-v2n102-a55 without
 #   meta-deepx-m1.  ALP_SDK_USE_ORT_CPU and ALP_SDK_ORT_REQUIRED were ON and
-#   libalp_sdk links this recipe's 1.32.0.  V2M101/102 and V2N102 have had no
-#   run on their own silicon.
-#   With meta-deepx-m1 a V2M image ships dx-rt's libonnxruntime 1.20.1 and not
-#   this recipe (ALP_ORT_PKG in alp-sdk_git.bb), as in the E1M-V2M101 image of
-#   v0.19.0-rc2.
+#   libalp_sdk links this recipe's 1.32.0.
+#   Recipe build (#1259): with meta-deepx-m1 in the layers, the `alp-sdk` recipe
+#   built on 2027-01-02 for the same three MACHINEs, with the trusted firmware
+#   recipe masked and no image.  The V2M101 and V2M102 builds link dx-rt's
+#   libonnxruntime 1.20.1 and not this recipe (ALP_ORT_PKG in alp-sdk_git.bb),
+#   as in the E1M-V2M101 image of v0.19.0-rc2; the V2N102 build links this
+#   recipe's 1.32.0.  V2N102 has no DX-M1, so DRP-AI is its only NPU.
+#   No V2M101, V2M102 or V2N102 module has run any of these builds.
 #
 # WHY THIS IS OUR OWN RECIPE, NOT A VENDOR LAYER DEPENDENCY.
 #   Neither `openembedded-core` nor `meta-openembedded` -- the only layers

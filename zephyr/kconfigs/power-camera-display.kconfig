@@ -330,7 +330,8 @@ config ALP_SDK_POWER_ALIF_SE
 	  does not return, and the cause is read with alp_power_boot_wake_info().
 
 	  STOP is bench-proven on the E1M-AEN803 M55-HE (U8h: LPTIMER, RV-3028
-	  countdown and alarm wakes); STANDBY is not.  The M55-HP STOP is
+	  countdown and alarm wakes), and STANDBY passed there 3 of 3
+	  (2026-10-10).  The M55-HP STOP is
 	  bench-proven on the E1M-AEN803 (2026-10-10), HP-only and with the HE
 	  running; the AEN801 HP is not verified.  The E4 M55-HP (E1M-AEN401)
 	  uses the same registers; a customer bench ran 14/14 RV-3028 wakes on

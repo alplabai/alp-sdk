@@ -31,7 +31,7 @@ Exit status:
 | Code | Meaning |
 |------|---------|
 | 0 | Silicon matches the metadata. |
-| 1 | Silicon and metadata disagree: a DA9292 identity byte differs, ACT88760 MODE4 is not `0x08`, a power chip is missing, or a present rail's live voltage reads outside its power-tree.yaml window (presence alone is not "matches metadata"). |
+| 1 | Silicon and metadata disagree: a DA9292 identity byte differs, ACT88760 MODE4 is not `0x08`, a power chip is missing, or a present rail's live voltage reads outside its power-tree.yaml window (presence alone is not "matches metadata"). Also when a read fails on a chip that answered its probe: a `READ ERROR:` line, and no write is allowed. A kernel-owned chip or an absent optional one is not a read error. |
 | 2 | Usage error, or `/dev/i2c-8` could not be opened. |
 | 3 | A write action was refused or failed. |
 
@@ -44,7 +44,7 @@ These registers are never read unless you pass `--include-clear-on-read`:
 - ACT88760 ADD1 `0x2B` (GPIO9..11 toggles). GPIO9..11 level and IRQ mask are also in this register, so without the flag those columns show `?`.
 - TPS628640 `0x05` (STATUS)
 
-`act8760_init()` reads `0x00` as its presence probe, so the VSYS latches are consumed even without the flag. The DA9292 EVENT registers are write-1-to-clear, so they are always peeked.
+`act8760_init()` probes the chip by reading `0x03` (GPIO levels), not `0x00`, so a run without the flag leaves the VSYS latches set. The DA9292 EVENT registers are write-1-to-clear, so they are always peeked.
 
 ### Kernel-owned addresses
 

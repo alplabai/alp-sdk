@@ -2,8 +2,8 @@
 #
 # A low-power M55 node reads the on-board BME280 temperature/humidity/pressure
 # sensor on a slow logging cadence, computes the cold-chain metrics (MKT,
-# dewpoint, excursion time), and classifies the integrity state.  Same source
-# targets the V2N DEEPX path when som.sku is flipped.
+# dewpoint, excursion time), and classifies the integrity state.  The DEEPX
+# NPU of E1M-V2M is reached from Linux only, so using it needs a new project.
 
 libraries:
   - name: tflite-micro

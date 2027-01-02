@@ -2627,7 +2627,7 @@ ZTEST(power_alif_se, test_the_built_profile_is_checked_for_mram_and_seram)
 	zassert_true(off_memory_ok(&p));
 }
 
-/* ---- The M55-HP (built, not bench-verified) ---------------------------------------------
+/* ---- The M55-HP (only STOP on the E1M-AEN803 is bench-proven) ---------------------------
  *
  * The same compiled backend drives both cores through alif_se_hw_core_is_hp(); the real seam
  * answers from CONFIG_SOC_AE822FA0E5597LS0_RTSS_HP or CONFIG_SOC_AE402FA0E5597LE0_RTSS_HP

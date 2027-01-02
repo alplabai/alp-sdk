@@ -664,8 +664,9 @@ IRQs and DMA engines), so one model on each can run at the same time:
 open one handle with `.format = ALP_INFERENCE_MODEL_DRPAI` and one with
 `.format = ALP_INFERENCE_MODEL_DXNN`, and invoke each from its own
 thread. `.backend` can stay `ALP_INFERENCE_BACKEND_AUTO`: on Linux it
-picks the NPU from the model format. `alp_inference_config_t.accel_unit_mask`
-chooses the unit(s) inside a backend (bit `n` = unit `n`, `0` = default):
+picks the NPU from the model format. To name the NPU explicitly, use
+`ALP_INFERENCE_BACKEND_DRPAI` and `ALP_INFERENCE_BACKEND_DEEPX_DXM1`.
+`alp_inference_config_t.accel_unit_mask` chooses the unit(s) inside a backend (bit `n` = unit `n`, `0` = default):
 the DX-M1 handle can name NPU cores (`0x7` is all three), while DRP-AI3 is
 one unit and takes only `0` or `0x1`; any other mask fails the open with
 `ALP_ERR_NOSUPPORT`. `examples/v2n/v2n-two-models/` does exactly
