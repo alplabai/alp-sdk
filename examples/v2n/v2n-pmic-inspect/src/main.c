@@ -50,10 +50,10 @@
  *                                       place GPIO9..11 level lives)
  *   TPS628640     0x05  STATUS          thermal / HICCUP / UVLO latches
  *
- * One exception the app cannot avoid: act8760_init() probes ADD1 by
- * reading 0x00, so the VSYS latches are consumed by init itself.  The
- * DA9292 EVENT_00/01 registers are write-1-to-clear, not clear-on-read,
- * so the app always peeks them (da9292_peek_events()).
+ * act8760_init() does not touch them: it probes ADD1 by reading 0x03
+ * (GPIO levels), so the VSYS latches survive a default run.  The DA9292
+ * EVENT_00/01 registers are write-1-to-clear, not clear-on-read, so the
+ * app always peeks them (da9292_peek_events()).
  *
  * Bus ownership.  A kernel driver bound to one of these addresses owns
  * it: user space must not talk to it behind the driver's back.  Linux
@@ -405,8 +405,7 @@ static void collect_act(alp_i2c_t *bus)
 	}
 
 	if (g.cor) {
-		/* Note: act8760_init() already read 0x00 once, so VSYS latches
-		 * seen here are only those set since then. */
+		/* Both reads clear what they return. */
 		g.act_sys_ok = act8760_get_status(&g.act, &g.act_sys) == ALP_OK;
 		g.act_tog_ok = act8760_gpio_toggles_peek(&g.act, &g.act_toggles) == ALP_OK;
 	}
@@ -613,8 +612,7 @@ static void print_text(void)
 	       g.fam->name,
 	       g.fam_explicit ? "" : ", default -- pass --family");
 	printf("clear-on-read registers: %s\n",
-	       g.cor ? "READ (--include-clear-on-read)"
-	             : "not read (ACT 0x00/0x04/0x2B, TPS 0x05; act8760_init reads 0x00 anyway)");
+	       g.cor ? "READ (--include-clear-on-read)" : "not read (ACT 0x00/0x04/0x2B, TPS 0x05)");
 
 	printf("\nact8760 0x25/0x26: %s\n", presence_name(g.act_p));
 	printf("da9292  0x1E:      %s", presence_name(g.da_p));

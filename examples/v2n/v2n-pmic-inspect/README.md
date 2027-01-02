@@ -44,7 +44,7 @@ These registers are never read unless you pass `--include-clear-on-read`:
 - ACT88760 ADD1 `0x2B` (GPIO9..11 toggles). GPIO9..11 level and IRQ mask are also in this register, so without the flag those columns show `?`.
 - TPS628640 `0x05` (STATUS)
 
-`act8760_init()` reads `0x00` as its presence probe, so the VSYS latches are consumed even without the flag. The DA9292 EVENT registers are write-1-to-clear, so they are always peeked.
+`act8760_init()` probes the chip by reading `0x03` (GPIO levels), not `0x00`, so a run without the flag leaves the VSYS latches set. The DA9292 EVENT registers are write-1-to-clear, so they are always peeked.
 
 ### Kernel-owned addresses
 
