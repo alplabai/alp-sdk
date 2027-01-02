@@ -950,7 +950,7 @@ def test_sfdp_read_command_with_the_options_of_the_board_od(tmp_path, impl):
     def run(cmd):
         cmd = cmd.replace("/sys/bus/spi/devices", sysfs.as_posix())
         return subprocess.run([shutil.which("sh"), "-c", cmd], capture_output=True, text=True,
-                              env={"PATH": str(bin_dir)})
+                              encoding="utf-8", env={"PATH": str(bin_dir)})
 
     p = run(lt.SFDP_READ_CMD)
     assert (p.returncode, p.stdout, p.stderr) == (0, "", "")        # no such file

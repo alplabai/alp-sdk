@@ -155,6 +155,28 @@
           "$ref": "#/$defs/driver_status",
           "description": "alp-sdk driver maturity for the on-module NOR flash reached via `nor_flash:`. `nor_flash:` names the SoC controller, not a chip slug, so there is no `chips/<part>/` driver to tier -- `none` is the honest (not aspirational) value per ADR 0017 (#1169)."
         },
+        "nor_flash_class": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["data_width", "voltage_v", "jedec_detect_required"],
+          "description": "What every on-module NOR flash part that `nor_flash:` reaches has in common, for a SoM whose flash can come from more than one vendor. It names no part, no vendor and no size. A minimum size is not part of this block: the smallest allowed size is not decided yet (#3238).",
+          "properties": {
+            "data_width": {
+              "type": "integer",
+              "enum": [1, 2, 4, 8],
+              "description": "Number of data lines wired between the SoC and the flash. A part that can use more lines runs with this number."
+            },
+            "voltage_v": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Supply voltage of the flash in volts."
+            },
+            "jedec_detect_required": {
+              "type": "boolean",
+              "description": "true: software must find the fitted part at run time by its JEDEC id, and must not assume a part or a size."
+            }
+          }
+        },
         "emmc": {
           "$ref": "#/$defs/chip_ref",
           "description": "SoC controller / peripheral name that reaches the on-module eMMC (routing annotation -- e.g. `sd0`)."

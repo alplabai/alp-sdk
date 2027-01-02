@@ -1,11 +1,48 @@
 # SPDX-License-Identifier: Apache-2.0
 """The on-module xSPI NOR of the V2N family is multi-source (#3238): U-Boot must know the
-JEDEC ids of every vendor, and must keep the bank register it needs above 16 MiB."""
+JEDEC ids of every vendor, and must keep the bank register it needs above 16 MiB. The
+presets' nor_flash_class and the SoC's cm33_boot must agree with the Linux device tree."""
+import json
 import re
 from pathlib import Path
 
-UBOOT = Path(__file__).resolve().parents[2] / "meta-alp-sdk" / "recipes-bsp" / "u-boot"
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+UBOOT = REPO / "meta-alp-sdk" / "recipes-bsp" / "u-boot"
 FRAGMENT = UBOOT / "u-boot" / "xspi-multisource.cfg"
+SOM_DTSI = REPO / "meta-alp-sdk/recipes-kernel/linux/linux-renesas/e1m-v2n-som.dtsi"
+PRESETS = sorted((REPO / "metadata/e1m_modules").glob("E1M-V2[NM]10[1-6].yaml"))
+
+
+def _flash_node() -> str:
+    """The `&xspi { ... };` block of the SoM device tree, without comments."""
+    text = re.sub(r"/\*.*?\*/", "", SOM_DTSI.read_text(encoding="utf-8"), flags=re.S)
+    return re.search(r"^&xspi \{\n(.*?)^\};", text, re.M | re.S)[1]
+
+
+def test_all_twelve_presets_are_checked():
+    assert len(PRESETS) == 12
+
+
+@pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.stem)
+def test_nor_flash_class_matches_the_device_tree(preset):
+    flash, node = yaml.safe_load(preset.read_text(encoding="utf-8"))["on_module"]["nor_flash_class"], _flash_node()
+    assert flash == {"data_width": 4, "voltage_v": 1.8, "jedec_detect_required": True}
+    assert set(re.findall(r"spi-[rt]x-bus-width = <(\d+)>", node)) == {str(flash["data_width"])}
+    assert re.findall(r'compatible = "([^"]+)"', node)[0] == "jedec,spi-nor"    # no part name
+    assert "vcc-supply = <&reg_1p8v>" in node
+
+
+def test_cm33_image_is_inside_its_partition_and_below_16_mib():
+    boot = json.loads((REPO / "metadata/socs/renesas/rzv2n/n44.json").read_text(encoding="utf-8"))["cm33_boot"]
+    parts = {label: (int(start, 16), int(size, 16)) for label, start, size in
+             re.findall(r'label = "(\w+)";\s*reg = <(0x[0-9a-f]+) (0x[0-9a-f]+)>', _flash_node())}
+    start, size = parts[boot["mtd_name"]]
+    assert start + boot["xspi_offset"] == 0x200000          # where BL2 reads it (RZV2N_M33_FW_OFFSET)
+    assert boot["xspi_offset"] + boot["image_max"] <= size
+    assert 0x200000 + boot["image_max"] <= 16 << 20         # BL2 and U-Boot use 3 address bytes
 
 
 def test_fragment_enables_exactly_the_five_vendors():

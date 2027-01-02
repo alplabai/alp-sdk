@@ -34,6 +34,10 @@ on_module:
   # *_driver_status fields below rather than left to this comment (#1169).
   nor_flash:               xspi                # on-module via Renesas xSPI0; no alp-sdk driver yet
   nor_flash_driver_status: none
+  nor_flash_class:                            # more than one vendor: no part, no size (#3238)
+    data_width:            4
+    voltage_v:             1.8
+    jedec_detect_required: true
   emmc:                    sd0                 # on-module via Renesas SD0; no alp-sdk driver yet
   emmc_driver_status:      none
   emmc_boot:                                  # boot-partition layout: provisioning, U-Boot env, fw_env.config, Mender

@@ -46,11 +46,29 @@ memory budget and whether you need the security option.
 | Ethernet PHY 0          | Realtek RTL8211FDI-VD-CG   | RGMII + MDIO     | [`<alp/chips/rtl8211fdi.h>`](../../include/alp/chips/rtl8211fdi.h) |
 | Ethernet PHY 1          | Realtek RTL8211FDI-VD-CG   | RGMII + MDIO     | (same driver, second instance)          |
 | eMMC                    | (variant per SKU)          | Renesas SD0      | Linux (A55) `mmc` block device; no CM33 SDHI driver |
-| NOR flash               | (variant per SKU)          | Renesas xSPI0    | Linux (A55) `mtd`; no CM33 xSPI driver  |
+| NOR flash               | (more than one vendor)     | Renesas xSPI0    | Linux (A55) `mtd`; no CM33 xSPI driver -- see [On-module xSPI NOR](#on-module-xspi-nor) |
 
 Full chip catalogue + manifest URLs:
 [`metadata/chips/`](../../metadata/chips/).
 Per-SKU populated parts: [`metadata/e1m_modules/E1M-V2N10{1,2,3}.yaml`](../../metadata/e1m_modules/).
+
+## On-module xSPI NOR {#on-module-xspi-nor}
+
+The NOR flash can come from more than one vendor, so software must not assume a part, a
+vendor or a size. The SoM presets hold what all parts have in common, in
+`on_module.nor_flash_class`:
+
+| Field | Value | Meaning |
+|---|---|---|
+| `data_width` | `4` | four data lines are wired (`XSPI0_IO0` to `XSPI0_IO3`); a wider part runs with four |
+| `voltage_v` | `1.8` | supply voltage |
+| `jedec_detect_required` | `true` | the part is found at run time by its JEDEC id |
+
+There is no minimum size in the presets yet: the smallest allowed size is not decided
+(#3238). The partitions cover the first 32 MiB. To read the real size, see the census key
+`xspi_size_bytes` in [`provisioning-v2n.md`](../provisioning-v2n.md). What the boot chain
+needs from a part is listed in
+[`rzv2n-m33-secure-boot.md`](../rzv2n-m33-secure-boot.md#xspi-nor-boot-requirements).
 
 ## Real-time clock {#real-time-clock}
 
