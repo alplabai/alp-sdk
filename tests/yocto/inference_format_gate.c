@@ -6,8 +6,8 @@
  * (src/yocto/inference_yocto.c): alp_inference_open() used to hand
  * cfg->model_data straight to whatever backend AUTO/the caller resolved
  * to, with no check that cfg->format matches what that backend actually
- * parses.  AUTO then resolved to DRP-AI whenever it was compiled in, so a
- * `.onnx` blob opened with backend=AUTO was piped straight into DRP-AI's
+ * parses.  AUTO then resolved to DRP-AI in a build with DRP-AI and without
+ * DEEPX, so a `.onnx` blob opened with backend=AUTO was piped into DRP-AI's
  * `tar -xf -` extractor with nothing rejecting the mismatch first.  Today
  * resolve_auto() picks the backend from the format: an `.onnx` goes to the
  * CPU, and an NPU model never falls back to it.

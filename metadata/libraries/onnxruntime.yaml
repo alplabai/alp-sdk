@@ -30,6 +30,7 @@
 #   as in the E1M-V2M101 image of v0.19.0-rc2; the V2N102 build links this
 #   recipe's 1.32.0.  V2N102 has no DX-M1, so DRP-AI is its only NPU.
 #   No V2M101, V2M102 or V2N102 module has run any of these builds.
+#   Parsed only: `e1m-v2n101-a55` resolves this recipe to 1.32.0.
 #
 # WHY THIS IS OUR OWN RECIPE, NOT A VENDOR LAYER DEPENDENCY.
 #   Neither `openembedded-core` nor `meta-openembedded` -- the only layers
