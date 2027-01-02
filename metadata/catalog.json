@@ -2502,7 +2502,7 @@
         ],
         "path": "examples/peripheral-io/usb-host-storage",
         "som": "E1M-AEN401",
-        "summary": "Opens the USB host role via `<alp/usb.h>` and enumerates an attached USB mass-storage device on the E1M-AEN401 Cortex-M55-HP."
+        "summary": "Opens the USB host role via `<alp/usb.h>`, so that Zephyr's host stack enumerates an attached USB device on the E1M-AEN401 Cortex-M55-HP."
       },
       {
         "board": "e1m-evk",

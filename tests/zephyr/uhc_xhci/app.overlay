@@ -1,0 +1,28 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/delete-node/ &zephyr_udc0;
+
+/ {
+	fake_intc: interrupt-controller@c0000000 {
+		compatible = "vnd,intc";
+		reg = <0xc0000000 0x1000>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+
+	zephyr_uhc0: fake-xhci@d0000000 {
+		compatible = "alp,fake-xhci";
+		reg = <0xd0000000 0x10000>;
+		interrupt-parent = <&fake_intc>;
+		interrupts = <20 0>;
+
+		/* The parent's name connects the device to the virtual USB bus */
+		zephyr_udc0: udc_vrt0 {
+			compatible = "zephyr,udc-virtual";
+			num-bidir-endpoints = <8>;
+			maximum-speed = "high-speed";
+		};
+	};
+};

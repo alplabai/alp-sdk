@@ -3,8 +3,8 @@
 > **Active.** Design spec dated 2026-06-26; still current design intent,
 > not settled history. Tracked by #812 (prove the M55-HP xHCI USB-host
 > path on E8 silicon) and #388 (stack complete on E8, enumeration blocked
-> on the EVK D+/D- path). `zephyr/drivers/usb/uhc/uhc_xhci_alif.c` is
-> still a `TODO(aen401-bench)` skeleton and host lifecycle is
+> on the EVK D+/D- path). The driver (`zephyr/drivers/usb/uhc/uhc_xhci.c`
+> and `uhc_xhci_alif.c`) is tested on native_sim only, and host lifecycle is
 > BENCH-UNVERIFIED (`docs/abi-markers.md`'s `usb.h` row) -- cross-check
 > the tree, but this is the grounded record and should not be discarded.
 

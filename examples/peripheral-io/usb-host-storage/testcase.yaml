@@ -4,7 +4,7 @@ sample:
   name: usb-host-storage
   description: |
     Opens the USB host role through <alp/usb.h> on the E1M-AEN401 M55-HP.
-    The uhc_xhci_alif driver is a skeleton, so this proves the build only.
+    Build only: the xHCI driver is not yet verified on silicon.
 
 tests:
   alp_sdk.example.usb_host_storage.aen:

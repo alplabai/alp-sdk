@@ -46,8 +46,8 @@
  * @par ABI status: [ABI-EXPERIMENTAL]
  *      Surface skeleton; device enable/disable is real on Zephyr,
  *      host lifecycle routes to `usbh_*`/`uhc_xhci_alif` but is
- *      BENCH-UNVERIFIED (the UHC driver is a TODO(aen401-bench)
- *      skeleton), endpoint I/O is not yet wired.
+ *      BENCH-UNVERIFIED (the xHCI UHC driver is tested on
+ *      native_sim only), endpoint I/O is not yet wired.
  *      See docs/abi-markers.md for the convention.
  */
 

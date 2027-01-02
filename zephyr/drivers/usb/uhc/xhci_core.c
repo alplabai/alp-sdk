@@ -22,26 +22,62 @@ void xhci_ring_init(struct xhci_ring *ring, struct xhci_trb *seg, uint32_t size)
 	seg[size - 1u].control  = XHCI_TRB_TYPE(XHCI_TRB_TYPE_LINK) | XHCI_TRB_LINK_TC;
 }
 
-void xhci_ring_enqueue(struct xhci_ring *ring, const struct xhci_trb *in)
+static uint32_t ring_put(struct xhci_ring *ring, const struct xhci_trb *in, uint32_t cycle_bit)
 {
-	struct xhci_trb *slot = &ring->seg[ring->enqueue];
+	uint32_t         index = ring->enqueue;
+	struct xhci_trb *slot  = &ring->seg[index];
 
 	slot->param_lo = in->param_lo;
 	slot->param_hi = in->param_hi;
 	slot->status   = in->status;
 	/* Producer owns the slot by setting its cycle bit to the producer cycle. */
-	slot->control = (in->control & ~XHCI_TRB_CYCLE) | (ring->cycle ? XHCI_TRB_CYCLE : 0u);
+	slot->control = (in->control & ~XHCI_TRB_CYCLE) | cycle_bit;
 
 	ring->enqueue++;
 	if (ring->enqueue == ring->size - 1u) {
 		/* Reached the Link TRB: stamp its cycle with the producer cycle,
-		 * then toggle and wrap (spec §4.11.5.1). */
+		 * then toggle and wrap (spec §4.11.5.1).  A transfer that continues
+		 * past the Link TRB needs the Chain bit there too, so copy it from
+		 * the TRB just written. */
 		struct xhci_trb *link = &ring->seg[ring->size - 1u];
 
-		link->control = (link->control & ~XHCI_TRB_CYCLE) | (ring->cycle ? XHCI_TRB_CYCLE : 0u);
+		link->control = (link->control & ~(XHCI_TRB_CYCLE | XHCI_TRB_CHAIN)) |
+		                (in->control & XHCI_TRB_CHAIN) | (ring->cycle ? XHCI_TRB_CYCLE : 0u);
 		ring->cycle ^= 1;
 		ring->enqueue = 0u;
 	}
+	return index;
+}
+
+void xhci_ring_enqueue(struct xhci_ring *ring, const struct xhci_trb *in)
+{
+	(void)ring_put(ring, in, ring->cycle ? XHCI_TRB_CYCLE : 0u);
+}
+
+uint32_t xhci_ring_enqueue_held(struct xhci_ring *ring, const struct xhci_trb *in)
+{
+	return ring_put(ring, in, ring->cycle ? 0u : XHCI_TRB_CYCLE);
+}
+
+void xhci_ring_commit(struct xhci_ring *ring, uint32_t index)
+{
+	ring->seg[index].control ^= XHCI_TRB_CYCLE;
+}
+
+int xhci_ring_cycle_at(const struct xhci_ring *ring, uint32_t index)
+{
+	/* An index past the producer was written on the previous lap. */
+	return (index > ring->enqueue) ? !ring->cycle : ring->cycle;
+}
+
+uint32_t xhci_ring_next_index(const struct xhci_ring *ring, uint32_t index)
+{
+	uint32_t next = index + 1u;
+
+	if (next == ring->size - 1u) {
+		next = 0u;
+	}
+	return next;
 }
 
 void xhci_dcbaa_set(uint64_t *dcbaa, uint32_t slot, uint64_t ctx_phys)
@@ -58,14 +94,36 @@ void xhci_build_slot_context(uint32_t *ctx,
 	ctx[0] = (route_string & 0xFFFFFu) | ((speed & 0xFu) << 20) | ((ctx_entries & 0x1Fu) << 27);
 }
 
-void xhci_build_ep_context(
-    uint32_t *ctx, uint32_t ep_type, uint32_t max_packet, uint64_t tr_dequeue_phys, int dcs)
+void xhci_build_ep_context(uint32_t *ctx,
+                           uint32_t  ep_type,
+                           uint32_t  max_packet,
+                           uint64_t  tr_dequeue_phys,
+                           int       dcs,
+                           uint32_t  interval,
+                           uint32_t  avg_trb_len)
 {
-	/* §6.2.3 dword1: EPType[5:3], MaxPacketSize[31:16]. */
-	ctx[1] = ((ep_type & 0x7u) << 3) | ((max_packet & 0xFFFFu) << 16);
+	/* §6.2.3 dword0: Interval[23:16]. */
+	ctx[0] = (interval & 0xFFu) << 16;
+	/* dword1: CErr[2:1] (set to the spec-recommended max of 3 retries
+	 * before the xHC reports an error up), EPType[5:3], MaxPacketSize[31:16]. */
+	ctx[1] = (3u << 1) | ((ep_type & 0x7u) << 3) | ((max_packet & 0xFFFFu) << 16);
 	/* dword2/3: TR Dequeue Pointer (16-byte aligned) | DCS[bit0]. */
 	ctx[2] = ((uint32_t)(tr_dequeue_phys & 0xFFFFFFF0u)) | (dcs ? 1u : 0u);
 	ctx[3] = (uint32_t)(tr_dequeue_phys >> 32);
+	/* dword4: Average TRB Length[15:0] (spec requires nonzero); Max ESIT
+	 * Payload Lo[31:16] left 0 -- the caller sets it for periodic endpoints. */
+	ctx[4] = avg_trb_len & 0xFFFFu;
+}
+
+uint8_t xhci_dci_for_ep(uint8_t ep_addr)
+{
+	uint8_t num    = ep_addr & 0x0Fu;
+	uint8_t dir_in = (ep_addr & 0x80u) != 0u;
+
+	if (num == 0u) {
+		return 1u;
+	}
+	return (uint8_t)(2u * num + (dir_in ? 1u : 0u));
 }
 
 void xhci_init_sequence(struct xhci_op_regs *op,
