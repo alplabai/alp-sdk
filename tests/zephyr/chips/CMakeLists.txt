@@ -38,6 +38,10 @@ project(alp_sdk_chips_test LANGUAGES C)
 # example's Phase 11 AMP_FAULT raw-pin mapping, pulled out for the same
 # reason (#2097 review follow-up) so test_audio.c can exercise it here.
 #
+# riftrunner_logic.h (examples/aen/aen-tilt-arcade/src/) is that game's tilt,
+# movement and score-bar arithmetic (#3241), pure functions so
+# test_riftrunner_logic.c can check them without a panel or a sensor.
+#
 # range_policy.h (examples/v2n/v2n-power-monitor/src/) is that example's
 # INA228 auto-range decision, a pure function kept in a header so
 # test_ina228.c can exercise it here without the Linux-only example main.c.
@@ -52,6 +56,7 @@ target_include_directories(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../chips/da9292
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../chips/bme280
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../examples/aen/aen-evk-demo/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../examples/aen/aen-tilt-arcade/src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../examples/v2n/v2n-power-monitor/src)
 
 target_sources(app PRIVATE
@@ -76,6 +81,7 @@ target_sources(app PRIVATE
     src/test_sound_verdict.c
     src/test_ioexp_verdict.c
     src/test_hw_rev_verdict.c
+    src/test_riftrunner_logic.c
 )
 
 # Fake i2c-emul fixtures (fake_lsm6dso / fake_ssd1306 / fake_bme280)

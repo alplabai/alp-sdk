@@ -273,6 +273,7 @@ than the download link, and it is not recorded which version they used.
 | [`aen-isp-regcheck`](aen-isp-regcheck/)            | **staging** -- VeriSilicon ISP Pico (`vsi,isp-pico`) bind-only staging check. |
 | [`aen-dsi-regcheck`](aen-dsi-regcheck/)            | **staging** -- Alif C2-MIPI-DSI display stack bind-only check (the TX twin of the CSI camera path). |
 | [`aen-dsi-display`](aen-dsi-display/)              | **bench** -- live RK055HDMIPI4MA0 pixels-on-glass path through CDC200 + DesignWare MIPI-DSI + D-PHY, via the `e1m_evk_rk055hdmipi4ma0` shield. |
+| [`aen-tilt-arcade`](aen-tilt-arcade/) | Tilt-steered game on the RK055HDMIPI4MA0 panel: dirty-rectangle drawing through `<alp/display.h>`, steered by the carrier BMI323. Not yet run on a board. |
 | [`aen-lvds-display`](aen-lvds-display/) | **bench** -- Riverdi RVT121HVDFWCA0-B 12.1" LVDS panel through the E8 MIPI-DSI chain plus a TI SN65DSI83 DSI-to-LVDS bridge on an adapter PCB. |
 | [`aen-i2s-amp-alif`](aen-i2s-amp-alif/)            | Drive a tone out of the E8 audio I2S (`i2s3`) over the vendored DesignWare I2S driver (Zephyr I2S API). |
 | [`aen-pdm-mic-alif`](aen-pdm-mic-alif/)            | Capture PCM from the EVK's PDM mics (MP34DT05) through the HP PDM block + the vendored `alif,alif-pdm` DMIC driver (Zephyr DMIC API). |
