@@ -73,10 +73,11 @@
 extern "C" {
 #endif
 
-/** Backend selector.  AUTO lets the SDK pick: on Yocto from
- *  cfg->format, on Zephyr by backend registry priority.  The others
- *  force a specific backend (useful for benchmarking, or to fall
- *  through to CPU when the model doesn't map to NPU ops).
+/** Backend selector.  AUTO picks for you: on Linux by the model format
+ *  alone, on Zephyr the registered backend with the highest priority (an
+ *  NPU before the CPU).  The others force a specific backend (useful for
+ *  benchmarking).  On Linux each backend loads one format, so forcing
+ *  the CPU does not run a model compiled for an NPU.
  *
  *  The `ETHOS_U` token is a single customer-facing handle that
  *  covers every Arm Ethos NPU variant the SDK targets:
@@ -94,17 +95,19 @@ typedef enum {
 	ALP_INFERENCE_BACKEND_CPU     = 1, /**< Portable CPU floor: TFLM reference
 					    *   kernels on M-class/Zephyr, ONNX
 					    *   Runtime on the A55s under Yocto.
-					    *   Under AUTO on Yocto it takes ONNX
-					    *   models only. */
+					    *   Under AUTO it has the lowest priority
+					    *   on Zephyr; on Yocto AUTO picks it
+					    *   for an `.onnx` and never for an NPU
+					    *   model. */
 	ALP_INFERENCE_BACKEND_ETHOS_U = 2, /**< Arm Ethos-U via Vela (U55 / U65 / U85). */
 	ALP_INFERENCE_BACKEND_DRPAI   = 3, /**< Renesas DRP-AI3. */
 	ALP_INFERENCE_BACKEND_DEEPX_DXM1 =
 	    4 /**< DEEPX DX-M1 (canonical id; matches the .alpmodel `deepx_dxm1` backend string). */
 } alp_inference_backend_t;
 
-/** Model format.  Each backend supports a subset.  The caller states
- *  the format in cfg->format; the SDK does not detect it from the model
- *  bytes.  On Yocto, AUTO picks the backend from it. */
+/** Model format, set by the caller.  Each backend supports a subset.
+ *  On Yocto AUTO picks the backend from this field; the bytes of the
+ *  model are not inspected for it. */
 typedef enum {
 	ALP_INFERENCE_MODEL_TFLITE     = 0, /**< `.tflite` flatbuffer. */
 	ALP_INFERENCE_MODEL_VELA       = 1, /**< Vela-compiled `.tflite`. */
@@ -114,7 +117,7 @@ typedef enum {
 					     *   live: ExecutorchAdapter (issue #1260)
 					     *   produces this format from a .pte
 					     *   source.  No backend runtime consumes
-					     *   it yet.  Backend selection is
+					     *   it yet.  On Zephyr backend selection is
 					     *   silicon_ref+priority and never reads
 					     *   cfg->format, so the outcome depends on
 					     *   which backend wins: on a TFLM-linked

@@ -46,6 +46,13 @@ then `bitbake-layers add-layer` the Renesas feature sublayers +
 `meta-alp-sdk` (and `meta-deepx-m1` for V2N-M1).  `meta-renesas` comes
 from the extracted BSP, not a public clone.
 
+With `meta-deepx-m1`, do not put the build folder below `/var` or `/opt`: the
+layer's `dx-rt` recipe does not remove the files that `dx-rt` installs under
+the build path there, so they stay in its package, and the build can stop at
+the package check (`do_package_qa`). This was seen with a build folder below
+`/var/tmp` (`empty-dirs` error); other folders below `/var` and `/opt` were
+not tried.
+
 ## 3. Build
 
 ```bash

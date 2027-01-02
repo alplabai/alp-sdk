@@ -129,7 +129,7 @@ The portable bus + GPIO + analog surfaces.  Start here.
 | `v2n/v2n-display-bars`             | Eight colour bars through `<alp/display.h>` on DRM/KMS; takes over the screen, check the panel by eye. **(V2N / V2M, Yocto, panel not yet seen)** |
 | `v2n/v2n-two-models`               | DRP-AI3 and DX-M1 running at the same time -- one model per NPU, one thread each, per-NPU latency and combined FPS. **(V2M, Yocto, not bench-verified)** |
 | `v2n/v2n-m1-deepx-inference`       | DEEPX DX-M1 NPU bring-up + a single inference through `<alp/inference.h>`. **(V2N-M1)** |
-| `v2n/v2n-m1-ros-perception`        | ROS 2 perception node -- detection on DEEPX, DRP-AI3 fallback on plain V2N. **(V2N / V2N-M1, Yocto)** |
+| `v2n/v2n-m1-ros-perception`        | ROS 2 perception node -- detection on DEEPX with a `.dxnn`; plain V2N needs a model compiled for DRP-AI. **(V2N / V2N-M1, Yocto)** |
 | `v2n/v2n-ros2-som-temperature`     | Minimal ROS 2 node: portable `alp_temperature_read_milli_c()` -> `sensor_msgs/Temperature`. `[UNTESTED]` **(V2N / V2N-M1, Yocto)** |
 | `cold-chain-monitor`               | Pharma/food cold-chain integrity monitor -- BME280 T/RH/P samples → anomaly classification; paper-correct, HiL bench-gated. |
 | `motor-current-signature`          | DC motor/load current-signature health monitor -- INA236 current sensing → 1D-CNN health classifier; paper-correct, HiL bench-gated. |

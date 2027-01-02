@@ -5,18 +5,20 @@
  * ONNX Runtime CPU backend hook for <alp/inference.h>, A55 / Linux / Yocto
  * side.
  *
- * Fills the ALP_INFERENCE_BACKEND_CPU slot whose header comment in
- * inference_yocto.c has read "Wiring deferred to v0.4" since v0.4.  It is
- * chosen by that file's resolve_auto() for ONNX models only (the choice
- * follows cfg->format), so a DRP-AI or DXNN model still goes to its NPU --
- * this is the portable CPU floor, not a replacement for the NPU paths.  Same
- * posture as the DRP-AI (inference_drpai.cpp) and DEEPX (inference_deepx.cpp)
- * hooks: compiled only when its CMake option (ALP_SDK_USE_ORT_CPU, default OFF)
- * is on.  Ran on silicon 2026-09-28
- * (#1255, E1M-V2M103, libonnxruntime 1.20.1 from the DEEPX layer):
- * yolox-S_VOC.onnx matches Python ONNX Runtime on x86 to 3.6e-5 on every
- * output head.  A C API smoke test of the own 1.32.0 recipe's library passed
- * on E1M-V2M103 (2026-12-17); this backend itself has not yet run against it.
+ * Fills the ALP_INFERENCE_BACKEND_CPU slot of inference_yocto.c.  That file's
+ * resolve_auto() picks the backend from the model format: under AUTO an
+ * `.onnx` comes here, a DRP-AI or DXNN model never does -- this is the
+ * portable CPU floor, not a replacement for the NPU paths.  Same posture as
+ * the DRP-AI (inference_drpai.cpp) and DEEPX (inference_deepx.cpp) hooks:
+ * compiled only when its CMake option (ALP_SDK_USE_ORT_CPU, default OFF) is
+ * on.  Ran on silicon 2026-09-28 (#1255, E1M-V2M103, libonnxruntime 1.20.1
+ * from the DEEPX layer): yolox-S_VOC.onnx matches Python ONNX Runtime on x86
+ * to 3.6e-5 on every output head.  Ran there again 2026-09-30 with the own
+ * recipe's former version 1.28.0 (mobilenetv2-12.onnx, outputs not
+ * compared), and 2027-01-02 with the own recipe's 1.32.0 (#1259): a small
+ * test model under CPU and AUTO matches the x86 run to 7.45e-8.  That was a
+ * test program in a temporary folder, not a baked image; details and limits
+ * are in docs/test-plan.md.
  *
  * ----------------------------------------------------------------------
  * Real vendor API

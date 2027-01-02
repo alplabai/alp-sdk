@@ -1,28 +1,36 @@
 # ONNX Runtime -- the CPU inference floor on the Cortex-A / Yocto peer.
 #
 # Fills the `ALP_INFERENCE_BACKEND_CPU` slot in src/yocto/inference_yocto.c.
-# It is the CPU floor, not an NPU replacement: `resolve_auto()` chooses by
-# the model format.  An ONNX model goes to the CPU (ORT); a DRP-AI or DXNN
-# model goes to its NPU and never falls back to ORT under AUTO.
+# It is the CPU floor, not an NPU replacement: `resolve_auto()` picks the
+# backend from the model format, so AUTO gives an `.onnx` to ORT, a DXNN model
+# to DEEPX and a DRP-AI model to DRP-AI.  An NPU model never falls back to ORT:
+# without its NPU backend in the build, open() fails with ALP_ERR_NOSUPPORT.
 #
 # CAPABILITY vs VERIFICATION -- read `requires:` below as the capability claim
 # and this paragraph as the verification status; they are deliberately not the
 # same statement.  ORT needs nothing SKU-specific: any Yocto A-class SoM can
 # run it, which is why `requires:` carries only `os: [yocto]` + `core_class: a`
 # and docs/portability-matrix.md marks every such SKU.  What has actually been
-# EXERCISED is narrower: the recipe was parsed and version-resolved against the
-# `E1M-V2N101` layer stack (meta-renesas + meta-rz-features, MACHINE
-# `e1m-v2n101-a55`) via `bitbake -p` then `bitbake-layers show-recipes
-# onnxruntime` -> `onnxruntime: 1.32.0`.  See the PR for the state of the full
-# `bitbake onnxruntime` build -- nothing here is a build claim.  The SDK's ORT
-# backend has run on E1M-V2M103 silicon (#1255, 2026-09-28), but against the
-# DEEPX layer's libonnxruntime 1.20.1.  A C API smoke test of the 1.32.0
-# library from this recipe passed on E1M-V2M103 (2026-12-17); the SDK backend
-# itself has not yet run against 1.32.0.
-# V2M101/102 and V2N102 are now wired into the image (alp-sdk `ort`
-# PACKAGECONFIG, ALP_ENABLE_ORT_CPU in their MACHINE confs, #1259) but await a
-# build + silicon pass of their own; V2N102 has no DX-M1, so DRP-AI is its
-# only NPU.
+# EXERCISED is narrower.
+#   Silicon: the SDK's ORT backend ran on E1M-V2M103 only, against the DEEPX
+#   layer's libonnxruntime 1.20.1 (2026-09-28, #1255, outputs match an x86
+#   run), this recipe's former version 1.28.0 (2026-09-30, outputs not
+#   compared) and this recipe's 1.32.0 (2027-01-02, #1259, a small test model,
+#   outputs match an x86 run).  The 1.32.0 run used one module, a libalp_sdk
+#   built outside bitbake and a temporary folder on a V2M image that itself
+#   ships 1.20.1: no baked image with 1.32.0 has run this backend yet.
+#   Image build (#1259): `alp-image-edge` of v0.19.0-rc1 built on 2026-12-19
+#   for MACHINE e1m-v2m101-a55, e1m-v2m102-a55 and e1m-v2n102-a55 without
+#   meta-deepx-m1.  ALP_SDK_USE_ORT_CPU and ALP_SDK_ORT_REQUIRED were ON and
+#   libalp_sdk links this recipe's 1.32.0.
+#   Recipe build (#1259): with meta-deepx-m1 in the layers, the `alp-sdk` recipe
+#   built on 2027-01-02 for the same three MACHINEs, with the trusted firmware
+#   recipe masked and no image.  The V2M101 and V2M102 builds link dx-rt's
+#   libonnxruntime 1.20.1 and not this recipe (ALP_ORT_PKG in alp-sdk_git.bb),
+#   as in the E1M-V2M101 image of v0.19.0-rc2; the V2N102 build links this
+#   recipe's 1.32.0.  V2N102 has no DX-M1, so DRP-AI is its only NPU.
+#   No V2M101, V2M102 or V2N102 module has run any of these builds.
+#   Parsed only: `e1m-v2n101-a55` resolves this recipe to 1.32.0.
 #
 # WHY THIS IS OUR OWN RECIPE, NOT A VENDOR LAYER DEPENDENCY.
 #   Neither `openembedded-core` nor `meta-openembedded` -- the only layers

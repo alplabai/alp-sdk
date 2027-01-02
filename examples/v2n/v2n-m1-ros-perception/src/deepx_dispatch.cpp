@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // DeepxDispatcher implementation -- the bridge from the alp-sdk
-// inference dispatcher (which picks DEEPX vs DRP-AI vs CPU per
-// SoM) to the ROS 2 vision_msgs Detection2DArray topic.
+// inference dispatcher (which picks DEEPX vs DRP-AI vs CPU from the
+// model format) to the ROS 2 vision_msgs Detection2DArray topic.
 
 #include "deepx_dispatch.hpp"
 
@@ -25,11 +25,13 @@ DeepxDispatcher::DeepxDispatcher(rclcpp::Node &parent) : parent_(parent)
 	det_pub_ = parent_.create_publisher<vision_msgs::msg::Detection2DArray>("/alp/detections", 10);
 	img_pub_ = parent_.create_publisher<sensor_msgs::msg::Image>("/alp/image", 5);
 
-	// Open the inference backend.  AUTO -> the SDK picks the
-	// highest-priority backend the active SoM populates:
-	//   V2M101..V2M106 -> ALP_INFERENCE_BACKEND_DEEPX_DXM1
-	//   V2N101..V2N106 -> ALP_INFERENCE_BACKEND_DRPAI
-	//   Anything else / no NPU -> ALP_INFERENCE_BACKEND_CPU
+	// Open the inference backend.  AUTO -> on Linux the SDK picks the
+	// backend from `.format`:
+	//   ALP_INFERENCE_MODEL_DXNN  -> ALP_INFERENCE_BACKEND_DEEPX_DXM1 (V2M)
+	//   ALP_INFERENCE_MODEL_DRPAI -> ALP_INFERENCE_BACKEND_DRPAI
+	//   ALP_INFERENCE_MODEL_ONNX  -> ALP_INFERENCE_BACKEND_CPU
+	// A format whose backend is not in the build fails with
+	// ALP_ERR_NOSUPPORT; there is no fallback to another backend.
 	// Field names + order match alp_inference_config_t in
 	// <alp/inference.h>: model_data, model_size, format, backend,
 	// arena_bytes, arena.
@@ -38,9 +40,9 @@ DeepxDispatcher::DeepxDispatcher(rclcpp::Node &parent) : parent_(parent)
 		                       // /etc/alp/models/perception.dxnn at
 		                       // image-bake time.
 		.model_size = 0,
-		.format     = ALP_INFERENCE_MODEL_DXNN, // DEEPX-native;
-		                                        // dispatcher transcodes for
-		                                        // DRP-AI if needed.
+		.format     = ALP_INFERENCE_MODEL_DXNN, // DX-M1 (V2M) only; for
+		                                        // V2N use a DRP-AI model and
+		                                        // ALP_INFERENCE_MODEL_DRPAI.
 		.backend     = ALP_INFERENCE_BACKEND_AUTO,
 		.arena_bytes = 0,
 		.arena       = nullptr,

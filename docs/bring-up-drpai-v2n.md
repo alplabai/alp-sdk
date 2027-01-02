@@ -661,29 +661,30 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
 
 An E1M-V2M has two NPUs, and they are independent hardware (own drivers,
 IRQs and DMA engines), so one model on each can run at the same time:
-open one handle with `.backend = ALP_INFERENCE_BACKEND_DRPAI` and one
-with `.backend = ALP_INFERENCE_BACKEND_DEEPX_DXM1`, and invoke each from
-its own thread. (`ALP_INFERENCE_BACKEND_AUTO` picks by the model `format`,
-so naming the backend is the explicit form.) `alp_inference_config_t.accel_unit_mask`
-chooses the unit(s) inside a backend (bit `n` = unit `n`, `0` = default):
+open one handle with `.format = ALP_INFERENCE_MODEL_DRPAI` and one with
+`.format = ALP_INFERENCE_MODEL_DXNN`, and invoke each from its own
+thread. `.backend` can stay `ALP_INFERENCE_BACKEND_AUTO`: on Linux it
+picks the NPU from the model format. To name the NPU explicitly, use
+`ALP_INFERENCE_BACKEND_DRPAI` and `ALP_INFERENCE_BACKEND_DEEPX_DXM1`.
+`alp_inference_config_t.accel_unit_mask` chooses the unit(s) inside a backend (bit `n` = unit `n`, `0` = default):
 the DX-M1 handle can name NPU cores (`0x7` is all three), while DRP-AI3 is
 one unit and takes only `0` or `0x1`; any other mask fails the open with
 `ALP_ERR_NOSUPPORT`. `examples/v2n/v2n-two-models/` does exactly
 this and prints per-NPU latency and combined FPS.
 
-> **Not bench-verified.** The two backends have never run together. The
-> V2M machine configs already enable both stacks when their layers are
+> **Not bench-verified.** DRP-AI3 and DX-M1 have never run together. What
+> did run in one process, one after the other, is an `.onnx` on the CPU
+> (ONNX Runtime) and a `.dxnn` on the DX-M1 (E1M-V2M103, 2027-01-02,
+> `.dxnn` output not compared). The V2M machine configs already enable both stacks when their layers are
 > present (DEEPX with `meta-deepx-m1`, DRP-AI with `meta-rz-drpai`), so the
 > gap is RUHMI, not a switch: the SDK's DRP-AI backend is only compiled when
 > `RUHMI_DRPAI_TVM_DIR` points at an account-gated Renesas RUHMI checkout
 > (section 4). Without it the image carries the DRP-AI kernel driver and TVM
-> runtime but `libalp_sdk` has no DRP-AI backend, and
-> `.backend = ALP_INFERENCE_BACKEND_DRPAI` fails with `ALP_ERR_NOSUPPORT`
-> (the `alp-sdk` recipe warns at parse time when it sees this combination).
-> On a build with both backends, `ALP_INFERENCE_BACKEND_AUTO` follows the
-> model format: a DRP-AI model goes to DRP-AI, a DXNN model to the DX-M1.
-> Shared DDR bandwidth, CPU pre/post-processing, power and
-> thermal under both NPUs at full load are unmeasured.
+> runtime but `libalp_sdk` has no DRP-AI backend, and opening a DRP-AI
+> model fails with `ALP_ERR_NOSUPPORT` (the `alp-sdk` recipe warns at parse
+> time when it sees this combination). Shared DDR bandwidth, CPU
+> pre/post-processing, power and thermal under both NPUs at full load are
+> unmeasured.
 >
 > **CPU threads.** The DRP-AI TVM runtime starts a CPU worker pool
 > (`TVM_NUM_THREADS`, `TVM_BIND_THREADS`) and, by upstream TVM's default,

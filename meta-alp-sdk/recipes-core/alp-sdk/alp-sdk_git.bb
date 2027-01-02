@@ -66,6 +66,8 @@ EXTRA_OECMAKE += "${@'-DALP_SDK_V2N_DOORBELL_RSP_CH8=ON' if d.getVar('ALP_V2N_DO
 # SoM-declared ALP_INFERENCE_BACKEND_AUTO accelerator order (comma list, best
 # first, e.g. "deepx_dxm1,drpai,cpu").  Generated from the SoM preset
 # `inference.auto_order` into local.conf by `--emit yocto-conf`; empty means no preset order.
+# Only the `.alpmodel` selector reads it, to choose between targets that fit;
+# for a plain model AUTO goes by the model format.
 ALP_SDK_INFERENCE_AUTO_ORDER ?= ""
 EXTRA_OECMAKE:append = "${@' -DALP_SDK_INFERENCE_AUTO_ORDER=' + d.getVar('ALP_SDK_INFERENCE_AUTO_ORDER') if d.getVar('ALP_SDK_INFERENCE_AUTO_ORDER') else ''}"
 
@@ -309,7 +311,8 @@ PACKAGECONFIG:append:class-target = "${@' gles' if ('mali-family' in (d.getVar('
 #       on, dx-rt ships its own libonnxruntime (1.20.1), so ALP_ORT_PKG
 #       points DEPENDS/RDEPENDS at that one and the layer's onnxruntime is
 #       not built or installed (same libonnxruntime.so files would collide).
-#       RDEPENDS puts libonnxruntime in the image.  Under AUTO resolve_auto() takes it for ONNX models only.
+#       RDEPENDS puts libonnxruntime in the image.  AUTO gives it `.onnx`
+#       models only, never an NPU model.
 ALP_ORT_PKG = "${@'libonnxruntime' if d.getVar('ALP_ENABLE_DEEPX_DXM1') == '1' else 'onnxruntime'}"
 PACKAGECONFIG[ort]      = "-DALP_SDK_USE_ORT_CPU=ON -DALP_SDK_ORT_REQUIRED=ON,-DALP_SDK_USE_ORT_CPU=OFF,${ALP_ORT_PKG},${ALP_ORT_PKG}"
 PACKAGECONFIG:append = "${@' ort' if d.getVar('ALP_ENABLE_ORT_CPU') == '1' else ''}"
