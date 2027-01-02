@@ -2850,8 +2850,11 @@ class Record(Step):
         for note, old in sorted(recovered.values(), key=lambda v: not v[0]):
             facts.update(old.get("evidence") or {})
         facts.update(ctx.facts)
+        min_xspi = ledger_out.xspi_min_size(ctx.preset)
+        # The size rule reads the ledger, so the size is recorded even if the catalogue omits it.
         auto = {k: v for k, v in facts.items()
-                if (catalogue.get(k, {}).get("mode") == "auto" or k.startswith("test_")) and v != ""}
+                if (catalogue.get(k, {}).get("mode") == "auto" or k.startswith("test_")
+                    or (min_xspi and k == ledger_out.XSPI_SIZE_KEY and k not in catalogue)) and v != ""}
         # Bundle facts describe what the bundle CONTAINS; they are ledger facts
         # about the unit only once every flash step succeeded (done, or skipped
         # because the probe found the bundle's bytes already on the unit).
@@ -2911,7 +2914,7 @@ class Record(Step):
             ctx.mutate("regenerate shipped-units.xlsx", regen)
         after = {**before, **{k: str(v) for k, v in auto.items() if catalogue.get(k, {}).get("mode") != "manual"},
                  **{k: v for k, v in defaults.items() if k not in before}}
-        blockers = ledger_out.ship_check(after, catalogue, expected_family(ctx.preset))
+        blockers = ledger_out.ship_check(after, catalogue, expected_family(ctx.preset), min_xspi)
         if voided:
             # not left to ship-required keys: sd_out, census_final, clkgen, rtc_set and hil_smoke
             # have none, and a struck key is only as good as the catalogue that names it
@@ -2958,7 +2961,8 @@ class SecurePageLock(Step):
             bad.append(f"secure page differs from {staged.name}")
         unit = ledger_out.read_unit_yaml(ctx.unit_dir / f"{ctx.serial}.unit.yaml")
         catalogue = ledger_out.load_catalogue(ctx.ledger_root / "schema" / "v2n.keys.yaml")
-        bad += [f"ship check: {b}" for b in ledger_out.ship_check(unit, catalogue, expected_family(ctx.preset))]
+        bad += [f"ship check: {b}" for b in ledger_out.ship_check(unit, catalogue, expected_family(ctx.preset),
+                                                                 ledger_out.xspi_min_size(ctx.preset))]
         bad += [f"{n} is void ({why})" for n, why in voided_steps(ctx.state).items()]
         return bad
 

@@ -726,15 +726,20 @@
 		spi-tx-bus-width = <4>;
 		spi-rx-bus-width = <4>;
 
-		/* Layout for the populated 32 MiB MX25U25635F: bl2 (mtd0) +
-		 * fip (mtd1, spans the remainder; also carries the CM33
-		 * image).  The EVK reference layout this was ported from
-		 * assumed a 64 MiB part and declared a third "user"
-		 * partition at 0x2000000 -- past the end of this flash, so
-		 * the kernel disabled it on every boot ("partition is out
-		 * of reach").  Re-cutting fip to free real user space is a
-		 * deliberate layout decision (it moves mtd1's bounds for
-		 * provisioning and CM33 flashing) -- not done casually here. */
+		/* The fitted part can come from more than one vendor and can
+		 * have more than one size (on_module.nor_flash_class in
+		 * metadata/e1m_modules/E1M-V2*.yaml); the kernel finds it by
+		 * its JEDEC id.  The layout covers the first 32 MiB: bl2
+		 * (mtd0) + fip (mtd1, the rest; also carries the CM33 image).
+		 * On a bigger part the space above 32 MiB is in no partition,
+		 * so the sum of the partitions is not the size of the part.
+		 * The EVK reference layout this was ported from has a third
+		 * "user" partition at 0x2000000; on a 32 MiB part that is past
+		 * the end, and the kernel disables it on every boot
+		 * ("partition is out of reach").  Re-cutting fip to free real
+		 * user space is a deliberate layout decision (it moves mtd1's
+		 * bounds for provisioning and CM33 flashing) -- not done
+		 * casually here. */
 		partitions {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;

@@ -232,7 +232,7 @@ def _record_ctx(tmp_path):
     unit = ctx.unit_dir / f"{ctx.serial}.unit.yaml"
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text("eeprom_unique_id: ab12\ndisposition: ship\ncold_boots_passed: 3/3\n"
-                    "test_functional: pass\n", encoding="utf-8")
+                    "test_functional: pass\nxspi_size_bytes: 134217728\n", encoding="utf-8")
     return ctx, unit
 
 
