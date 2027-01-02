@@ -23,16 +23,10 @@
  *   - The sensor pipeline (open / start / stop / capture / release /
  *     close) routes through Zephyr's video API verbatim -- those
  *     functions are NOT stubs.  They resolve a device ONLY through
- *     the alp-camera0..3 DT aliases below, so they reach silicon
- *     exactly when a V2N board or overlay points one of those
- *     aliases at a real drivers/video/ device -- and not one step
- *     sooner.  No V2N board or overlay in this repo defines one
- *     today, so isp_open() below fails its _devs[] NULL check and
- *     alp_camera_open() on V2N hands back NULL with last_error =
- *     ALP_ERR_NOT_READY.  An earlier revision of this comment said
- *     the calls would go to real silicon "for free" once the SoC
- *     port landed; that undersold the gap by five separate missing
- *     facts -- see the DATA-GATED block below.
+ *     the alp-camera0..3 DT aliases below.  No V2N board or overlay
+ *     in this repo defines one, so isp_open() below fails its _devs[]
+ *     NULL check and alp_camera_open() on V2N hands back NULL with
+ *     last_error = ALP_ERR_NOT_READY.
  *   - configure_isp() validates the input, latches the config into
  *     backend state, and returns ALP_ERR_NOSUPPORT: no ISP register
  *     is written.  The ISP is section 9.8 of the RZ/V2N Hardware
@@ -43,47 +37,10 @@
  *     3A window rectangles, per-channel gain tables, LSC LUT)
  *     reads this backend's latched state; no MMIO is written.
  *
- * DATA-GATED -- what an alp-cameraN alias on V2N Zephyr still needs, and
- * why none of it can be written from this tree.  Tracked by alp-sdk #1149;
- * every claim below was checked against the pinned Zephyr v4.4.1 and the
- * hal_renesas revision that pin imports, not recalled:
- *   1. A CSI-2 receiver DRIVER.  Zephyr v4.4.1's drivers/video/ ships no
- *      Renesas RZ/V receiver at all -- video_renesas_ra_ceu.c is the
- *      RA-family parallel CEU, and dts/bindings/video/ carries CSI-2
- *      receiver bindings only for NXP (nxp,mipi-csi2rx.yaml).  There is
- *      no upstream binding to point a node at, so ADR 0017's
- *      consume-upstream rung has nothing to consume yet.
- *   2. Its reg base.  dts/arm/renesas/rz/rzv/r9a09g056.dtsi declares no
- *      csi2 / cru / isp node; hal_renesas's rzv2n bsp_slave_address.h
- *      carries no CRU entry; and metadata/socs/renesas/rzv2n/n44.json's
- *      peripheral_instances block covers i2c / uart / gpt / gtm only, so
- *      the board generator has no base to emit either.  Source for the
- *      real value: the RZ/V2N Hardware User's Manual R01UH1071EJ0120 (CRU +
- *      MIPI CSI-2 register chapters; details in R01UH1072EJ0120).  The
- *      Renesas BSP reference dts also carries it; neither ships in this
- *      repo.
- *   3. Its CM33 interrupt, which is NOT a datasheet constant here.
- *      hal_renesas's rzv2n bsp_irq_id.h lists CRU0_CSI2_LINK_INT_IRQSELn
- *      = 494 and CRU1_CSI2_LINK_INT_IRQSELn = 500 in IRQSELn_Type -- the
- *      IRQSEL multiplexer's SELECTOR numbers.  IRQn_Type, the enum that
- *      actually feeds a DT `interrupts` cell, holds no CRU vector at all;
- *      it ends at SEL126_IRQn = 479.  So the cell is a free choice of one
- *      SELn vector PLUS an IRQSEL programming step that no code in this
- *      tree performs.  Contrast the mbox1 node in
- *      zephyr/boards/alp/e1m_v2n101_m33_sm/, whose `interrupts = <293 2>`
- *      came straight out of IRQn_Type as MHU_MSG5_NS_IRQn.
- *   4. The CAM1 connector.  Sensor modules (chip, CCI address, lanes, link
- *      frequency) are described in metadata/camera_modules/, and CAM0's
- *      connector in camera_connectors.CAM0 of
- *      metadata/boards/e1m-x-evk.yaml.  CAM1 has no entry there: its CSI
- *      instance, lane count and select / enable lines are not recorded.
- *   5. The CAM1 power rail.  Which of the GD32-owned CAM_EN_LDO0..3 rails
- *      (metadata/e1m_modules/v2n/gd32-io-mcu-map.csv: PC3 / PE8 / PE7 /
- *      PE10) powers it is a carrier-schematic fact that is not public
- *      metadata.
- *
- * Guessing any of 2-5 produces a devicetree that builds clean and binds to
- * nothing, which then reads as reviewed.  Leave it unwritten.
+ * Why there is no alp-cameraN alias on V2N Zephyr: capture from the CM33 is
+ * not planned on V2N / V2M (alp-sdk #1149); cameras run from Linux.  The
+ * pinned Zephyr v4.4.1 has no Renesas RZ/V CSI-2 receiver driver or
+ * devicetree node, and CRU / CSI-2 are A55-owned.
  *
  * configure_isp returns ALP_ERR_NOSUPPORT; see its note above.
  */
@@ -270,13 +227,9 @@ static alp_status_t isp_open(const alp_camera_config_t  *cfg,
 
 	/* fps AFTER format, same ordering rationale as zephyr_video.c (#2278).
 	 * No backend default -- cfg->fps == 0 leaves the device at its own
-	 * rate.  Unexercised on real silicon until the N44 CSI-2 receiver
-	 * driver lands (#1149) -- see the DATA-GATED block above: `dev` is
-	 * already known non-NULL by this point (the _devs[]/device_is_ready
-	 * check above returns ALP_ERR_NOT_READY before this line), but no
-	 * V2N board or overlay in this repo populates alp-camera0..3 with a
-	 * real drivers/video/ device today, so this call has never had a
-	 * real device to reach in practice, same as the rest of isp_open(). */
+	 * rate.  Never run against a device on V2N: no board or overlay here
+	 * populates alp-camera0..3, and CM33 capture is not planned (#1149,
+	 * see the file header). */
 	alp_status_t fps_status = camera_apply_fps(dev, cfg->camera_id, cfg->fps, 0u, NULL);
 	if (fps_status != ALP_OK) {
 		_free_state(st);

@@ -148,17 +148,16 @@
  *     Its control bus is not missing: E1M-X I2C3 (which reaches only
  *     J12/CAM1) is the GD32 bridge I2C proxy adapter (e1m_x_i2c3).
  *
- *     The Zephyr/CM33 side of this is a DIFFERENT and larger gap, not a
- *     mirror of it: upstream Zephyr v4.4.1 ships no Renesas RZ/V CSI-2
- *     receiver driver or binding at all.  Full analysis in
- *     src/backends/camera/v2n_n44_isp.c's DATA-GATED block.
+ *     Capture from the CM33 is not planned: cameras run from Linux.
+ *     Upstream Zephyr v4.4.1 ships no Renesas RZ/V CSI-2 receiver
+ *     driver or binding (see src/backends/camera/v2n_n44_isp.c).
  *
  *     See issue #1149.
  *   - CAN-FD: nothing to do here.  Both transceivers are on the module, so
  *     the channels and pads come from e1m-v2n-ownership.dtsi (generated)
  *     and the standby line from reg_can_stby in e1m-v2n-som.dtsi.  Set-up
- *     and limits: docs/build-yocto-v2n.md "CAN-FD".  The CM33 side is
- *     alp-sdk#1146.
+ *     and limits: docs/build-yocto-v2n.md "CAN-FD".  CAN-FD on the CM33
+ *     is not supported and not planned (alp-sdk#1146).
  */
 
 #include <dt-bindings/interrupt-controller/irq.h>
