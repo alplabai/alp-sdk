@@ -7,10 +7,9 @@
  *
  * Fills the ALP_INFERENCE_BACKEND_CPU slot whose header comment in
  * inference_yocto.c has read "Wiring deferred to v0.4" since v0.4.  It is
- * lowest priority in that file's resolve_auto() (task #14 sibling wiring),
- * so an NPU-bearing SoM still selects its Ethos-U / DRP-AI / DEEPX NPU
- * backend under AUTO -- this is the portable CPU floor, not a replacement
- * for the NPU paths.  Same posture as the DRP-AI (inference_drpai.cpp) and
+ * chosen by that file's resolve_auto() for ONNX models only (the choice
+ * follows cfg->format), so a DRP-AI or DXNN model still goes to its NPU --
+ * this is the portable CPU floor, not a replacement for the NPU paths.  Same posture as the DRP-AI (inference_drpai.cpp) and
  * DEEPX (inference_deepx.cpp) hooks: compiled only when its CMake option
  * (ALP_SDK_USE_ORT_CPU, default OFF) is on.  Ran on silicon 2026-09-28
  * (#1255, E1M-V2M103, libonnxruntime 1.20.1 from the DEEPX layer):

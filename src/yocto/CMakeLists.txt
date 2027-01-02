@@ -147,10 +147,10 @@ option(ALP_SDK_GPU2D_GLES_REQUIRED
 option(ALP_SDK_USE_ORT_CPU
     "Wire the ONNX Runtime CPU backend hook (src/yocto/inference_ort.cpp) for \
 <alp/inference.h>'s ALP_INFERENCE_BACKEND_CPU slot.  The portable CPU floor, \
-lowest priority under AUTO -- an NPU-bearing SoM still selects its NPU \
-backend first.  Links the upstream (own-recipe, never a vendor fork) \
-onnxruntime C API (libonnxruntime) located via the Yocto sysroot; has not \
-run on silicon yet.  Default OFF."
+AUTO takes it for ONNX models only -- an NPU model still goes to its NPU \
+backend.  Links the upstream (own-recipe, never a vendor fork) \
+onnxruntime C API (libonnxruntime) located via the Yocto sysroot.  \
+Default OFF."
     OFF)
 
 option(ALP_SDK_ORT_REQUIRED
