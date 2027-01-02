@@ -29,6 +29,9 @@
 #
 # NOTE: E1M-V2M101 ships the same 4 GB part and the same D8S32 BL2 DDR
 # config as this SKU (#2991).
+#
+# Also here (A55, ssh-run, prebuilt binaries, read-only): v2n-soc-temperature.yaml,
+# v2n-pmic-inspect.yaml.
 
 schema_version: 1
 board: alp_e1m_v2m103_m33_sm

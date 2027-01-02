@@ -31,7 +31,7 @@
  * the violator. test_clamp_regresses_the_bench_value below pins the real
  * (exposure) case. This clamp is a defensive layer, not the whole story:
  * isp_param_conf.h's compiled-in OV5647 AE calibration block also decoded
- * exactly against the same 94470-line ceiling (hal_alif patch 0011 brings
+ * exactly against the same 94470-line ceiling (hal_alif patch 0006 brings
  * it in line with the sensor's real envelope, #2271).
  */
 #include <stdint.h>

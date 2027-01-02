@@ -455,6 +455,28 @@ target_compile_features(alp_test_gpu2d_dispatcher PRIVATE c_std_99)
 add_test(NAME alp_test_gpu2d_dispatcher
          COMMAND alp_test_gpu2d_dispatcher)
 
+# v2n-pmic-inspect's verdict and exit code (#1160).  #includes the example's
+# main.c (same technique as the peripheral_*_closed_status tests) and links
+# the real PMIC drivers; the test supplies its own alp_i2c_* fakes, so no
+# alp::sdk.  Linux only: the example includes <linux/gpio.h>.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(alp_test_v2n_pmic_inspect_verdict
+        ${CMAKE_CURRENT_SOURCE_DIR}/v2n_pmic_inspect_verdict.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/act8760/act8760.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/da9292/da9292.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../chips/tps628640/tps628640.c
+    )
+    target_link_libraries(alp_test_v2n_pmic_inspect_verdict PRIVATE alp_sdk_headers)
+    target_include_directories(alp_test_v2n_pmic_inspect_verdict PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../src/common
+    )
+    target_compile_definitions(alp_test_v2n_pmic_inspect_verdict PRIVATE _GNU_SOURCE)
+    # assert() is the check here; keep it in release builds too.
+    target_compile_options(alp_test_v2n_pmic_inspect_verdict PRIVATE -UNDEBUG)
+    add_test(NAME alp_test_v2n_pmic_inspect_verdict
+             COMMAND alp_test_v2n_pmic_inspect_verdict)
+endif()
+
 # issue #1117 round-2 dev review: _blend_px()'s `_u8(x) << 24` shift
 # (src/backends/gpu2d/sw_fallback.c) is signed-integer-overflow UB for
 # any opaque alpha (>= 0x80) -- gpu2d_dispatcher.c's

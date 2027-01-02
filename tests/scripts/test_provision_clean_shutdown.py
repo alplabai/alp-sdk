@@ -361,6 +361,7 @@ def test_a_step_that_cuts_power_records_how_in_its_evidence_and_log(tmp_path):
 
 def test_a_step_without_a_cut_has_no_power_cut_key(tmp_path):
     ctx, _ = _setup(tmp_path)
+    ctx.linux.files = {"/dev/mtd0": b"bl2", "/dev/mtd1": b"fip"}    # the census hashes both
     ctx.bench.console.feed("login: ")
     assert "power_cut" not in steps.run_one(steps.Census(), ctx).evidence
 
