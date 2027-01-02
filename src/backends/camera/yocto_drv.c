@@ -51,13 +51,15 @@
  *
  * @par Cached capture buffers
  *      REQBUFS asks for V4L2_MEMORY_FLAG_NON_COHERENT buffers, which the CPU
- *      reads through its cache (#2792).  The kernel then cleans the cache at
- *      QBUF and invalidates it at DQBUF; this file never passes the
+ *      reads through its cache (#2792).  videobuf2 then cleans the cache at
+ *      QBUF and invalidates it when the driver completes the frame, which the
+ *      RZ CRU does in its interrupt.  This file never passes the
  *      V4L2_BUF_FLAG_NO_CACHE_* hints that skip it, so a frame is never stale.
  *      A driver that does not set vb2_queue.allow_cache_hints ignores the
  *      request.  Then, or when REQBUFS, mmap or the QBUF at start() refuses,
- *      the uncached mapping and its bounce copy are used.  The RZ CRU needs kernel
- *      patch 0039 of meta-alp-sdk.  One LOG_DEBUG syslog line names the kind.
+ *      the uncached mapping and its bounce copy are used.  The RZ CRU of
+ *      today's BSP kernel is such a driver: docs/v2n-camera-csi.md, "Cached
+ *      capture buffers".  One LOG_DEBUG syslog line names the kind.
  *
  * @par Threading
  *      One thread per handle: capture(), release(), start() and stop() on the
@@ -163,7 +165,7 @@ typedef struct cam {
 	void    *map[CAM_NBUF];
 	size_t   map_len[CAM_NBUF];
 	uint8_t *out[CAM_NBUF];
-	bool     cached;         /* map[] is cacheable; the kernel syncs it at QBUF/DQBUF */
+	bool     cached;         /* map[] is cacheable; the kernel syncs it, see the file header */
 	bool     no_cached;      /* cached buffers were refused: do not ask again */
 	bool     held[CAM_NBUF]; /* app owns out[i] (copy) / map[i] (direct) */
 	bool     dead;           /* a requeue failed twice: the queue is short, stop capturing */
@@ -246,9 +248,10 @@ static void cam_munmap(void *p, size_t len)
  * are bounced into the cached @p scratch and unpacked from there with NEON
  * (cam_cr10_unpack.h).  The bounce holds CAM_CR10_BOUNCE_ROWS rows so the
  * copy phase issues back-to-back uncached reads (and prefetches the next
- * rows) before the unpack phase runs on L1-resident data.  Ceiling: about
- * 19 ms per 1456x1088 frame, too slow for 60 fps; a cached mapping (see
- * cam_reqbufs) takes cam_cr10_unpack_cached instead.
+ * rows) before the unpack phase runs on L1-resident data.  Ceiling: 18.89 ms
+ * per 1456x1088 frame, measured on an uncached display buffer (E1M-V2M103);
+ * 60 fps leaves 16.7 ms.  A cached mapping (see cam_reqbufs) takes
+ * cam_cr10_unpack_cached instead.
  */
 static void cam_cr10_unpack_mapped(const uint8_t *src,
                                    uint32_t       stride,

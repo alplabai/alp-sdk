@@ -94,7 +94,6 @@ SRC_URI:append = " \
     file://0032-gpio-gd32-bridge-gate-can-stby-on-protocol-minor-13.patch \
     file://0033-watchdog-rzv2h_wdt-do-not-ping-the-WDT-after-it-is-s.patch \
     file://0036-drm-panel-hx8394-send-rk055-init-before-video-non-burst.patch \
-    file://0039-media-rzg2l-cru-allow-cache-hints-for-cached-mmap-buffers.patch \
     file://uio.cfg \
     file://e1m-v2n-doorbell.dtsi \
     file://panic.cfg \

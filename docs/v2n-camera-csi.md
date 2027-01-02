@@ -530,20 +530,34 @@ non-CMake link takes them from the installed `alp-sdk.pc`:
 (3) One thread per handle: do not run `capture()` and
 `release()` on the same handle concurrently.
 
-**Cached capture buffers (not run with a camera yet).** The CPU reads the
-normal CRU buffers uncached. On an E1M-V2M103, copying one 1456x1088 RAW10
-frame out of an uncached display buffer takes 16.59 ms, and 18.89 ms with the
-unpack; a frame at 60 fps lasts 16.7 ms. The backend therefore asks V4L2 for
-cached buffers (`V4L2_MEMORY_FLAG_NON_COHERENT`). The kernel then cleans the
-cache when a buffer is queued and invalidates it when a frame is taken, so the
-application has nothing to do.
+**Cached capture buffers (not used on today's kernel, not run with a camera).**
+The CPU reads the CRU buffers uncached. On an E1M-V2M103, copying one 1456x1088
+RAW10 frame out of an uncached display buffer takes 16.59 ms, and 18.89 ms with
+the unpack; a frame at 60 fps lasts 16.7 ms. A camera buffer was not measured.
+The backend asks V4L2 for cached buffers (`V4L2_MEMORY_FLAG_NON_COHERENT`). The
+CRU driver of today's kernel does not offer them, so the backend uses the
+uncached buffers, as before and without an error.
 
-- **Kernel:** it needs kernel patch `0039` of `meta-alp-sdk`. With an older
-  kernel the backend uses the uncached buffers, as before, without an error.
-- **Cost:** the kernel does this for the whole buffer, 12673024 bytes, not only
-  for the about 2 MB of pixel data, because the CRU pads each line to 11648
-  bytes. `tests/yocto/camera_cache_bench.c` measures this on the board without
-  a camera.
-- **Which one is in use:** the backend writes one debug line to syslog,
-  `alp_camera: cached capture buffers` or `alp_camera: uncached capture buffers`.
+What a kernel needs before the cached buffers can be used:
+
+- **Permission:** the CRU driver must set `allow_cache_hints`. Patch `0039` in
+  `meta-alp-sdk` does this, but no recipe lists it, because of the next point.
+- **Cache work outside the interrupt:** the kernel cleans the cache when a buffer
+  is queued, and invalidates it when the driver completes the frame. The CRU
+  driver does that in its interrupt, with interrupts off. The invalidate must
+  first move to the driver's `buf_finish`, which runs when the application takes
+  the frame.
+- **A smaller line pitch (recommended):** the kernel works on the whole buffer.
+  This kernel counts 8 bytes per pixel for `CR10`, although 8 bytes hold 6
+  pixels: 11648 bytes per line and 12673024 per frame at 1456x1088. The hardware
+  needs a multiple of 128, so 2048 bytes per line and 2228224 per frame are
+  enough. The backend reads the pitch from the driver and needs no change.
+
+With a camera, measure first: the time with interrupts off for each frame and at
+stream stop, lost frames at 60 fps, and that every picture is complete and new.
+`tests/yocto/camera_cache_bench.c` needs no camera, but it only estimates the
+kernel's cache work from user space.
+
+The backend writes one debug line to syslog,
+`alp_camera: cached capture buffers` or `alp_camera: uncached capture buffers`.
 

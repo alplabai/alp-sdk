@@ -7,15 +7,18 @@
  * Usage: camera_cache_bench [width height stride [heap]]
  *        defaults 1456 1088 width*8 (the CRU's line pitch); heap is a path
  *        below /dev/dma_heap, default: the first CMA heap found.
+ *        "1456 1088 2048" measures the smallest line pitch the CRU can use.
  *
  * Every row runs the real unpack functions of src/backends/camera/yocto_drv.c:
  *   uncached  a DRM dumb buffer, bounce copy + unpack: the path without cached
  *             V4L2 buffers.  Needs a /dev/dri/card* with dumb buffers.
  *   cached    ordinary memory + the same by-line maintenance over the whole
  *             padded buffer that the kernel does for NON_COHERENT V4L2
- *             buffers: clean (QBUF) and invalidate (DQBUF).  User space may
- *             only run DC CIVAC, not DC IVAC; the lines are clean, so it writes
- *             nothing back.  AArch64 only.
+ *             buffers: clean at QBUF, invalidate when the driver completes the
+ *             frame (for the RZ CRU: in its interrupt).  This only estimates
+ *             the kernel's cost from user space, which may run DC CIVAC but not
+ *             DC IVAC; the lines are clean, so it writes nothing back.
+ *             AArch64 only.
  *   dma-heap  a cached CMA heap buffer + DMA_BUF_IOCTL_SYNC.  A heap syncs only
  *             for attached devices, so the buffer is first imported into the
  *             DRM device; without that import the sync does nothing, and the
@@ -161,7 +164,7 @@ static void bench_cached(void)
 	}
 	puts("cached (ordinary memory, V4L2 NON_COHERENT maintenance)");
 	report("clean (as QBUF)", clean);
-	report("invalidate (as DQBUF)", inval);
+	report("invalidate (frame done)", inval);
 	report("read + unpack", read);
 	report("total", total);
 	check("cached");

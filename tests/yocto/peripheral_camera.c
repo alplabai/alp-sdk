@@ -83,14 +83,16 @@ static bool     g_reqbufs_fail;
 static int      g_hop_fd[3];
 
 /* Cached (NON_COHERENT) buffers.  For them the fake keeps the "DRAM" the camera
- * writes apart from the mapping the CPU reads: only DQBUF copies one to the
- * other, as the kernel's invalidate does, and only if QBUF did not opt out. */
+ * writes apart from the mapping the CPU reads and copies one to the other where
+ * the kernel has invalidated, unless QBUF opted out.  The kernel does that when
+ * the driver completes the frame; the fake does it at DQBUF, the first moment
+ * the backend can see the frame. */
 static bool     g_hints;           /* the driver allows cache hints */
 static bool     g_echo_flag;       /* a driver that ignores rb.flags and leaves it set */
 static bool     g_reqbufs_no_hint; /* REQBUFS with the flag fails */
 static bool     g_qbuf_no_cached;  /* QBUF of a cached buffer fails */
 static bool     g_mmap_no_cached;  /* mmap of a cached buffer fails */
-static bool     g_dqbuf_fail;      /* DQBUF, so the sync in it, fails */
+static bool     g_dqbuf_fail;      /* DQBUF fails */
 static bool     g_alloc_cached;    /* what the last REQBUFS gave */
 static int      g_reqbufs_calls;   /* REQBUFS with count != 0 */
 static int      g_reqbufs_free;    /* REQBUFS with count == 0 */
@@ -1206,8 +1208,9 @@ static void test_cached_refused_at_mmap(void)
 	y_close(&st);
 }
 
-/* The kernel syncs inside DQBUF: when that fails, no frame is handed out. */
-static void test_cached_sync_failure_gives_no_frame(void)
+/* The kernel reports no error for its cache sync; a failing DQBUF is the only
+ * error the backend can see there, and it must hand out no frame. */
+static void test_cached_dqbuf_failure_gives_no_frame(void)
 {
 	cam_t                      c;
 	alp_camera_backend_state_t st;
@@ -1233,7 +1236,7 @@ int main(void)
 	test_cached_refused_at_reqbufs();
 	test_cached_refused_at_qbuf();
 	test_cached_refused_at_mmap();
-	test_cached_sync_failure_gives_no_frame();
+	test_cached_dqbuf_failure_gives_no_frame();
 	test_cancel_wakes_capture_not_ready();
 	test_missing_alias_is_not_ready();
 	test_negotiation_y10_grey8();

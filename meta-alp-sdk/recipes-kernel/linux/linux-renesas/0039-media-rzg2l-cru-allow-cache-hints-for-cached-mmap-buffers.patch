@@ -3,18 +3,27 @@ From: Alp Lab AB <contact@alplab.ai>
 Date: Sat, 2 Jan 2027 12:00:00 +0000
 Subject: [PATCH] media: rzg2l-cru: allow cache hints, for cached MMAP buffers
 
+NOT IN THE BUILD: no recipe lists this patch.  Do not ship it alone.
+
 The CRU capture queue hands out coherent MMAP buffers only, which
-userspace maps uncached.  Reading one 1456x1088 CR10 frame through an
-uncached mapping takes about 17 ms on RZ/V2N, more than a 60 fps frame.
+userspace maps uncached.  On an E1M-V2M103, copying one 1456x1088 CR10
+frame out of an uncached display buffer takes 16.59 ms, and 18.89 ms with
+the unpack; a frame at 60 fps lasts 16.7 ms.
 
 Set vb2_queue.allow_cache_hints, so that userspace can ask for
 V4L2_MEMORY_FLAG_NON_COHERENT buffers.  videobuf2-dma-contig then
 allocates one contiguous block, maps it cached and does the cache
-maintenance itself: clean at QBUF, invalidate at DQBUF.  The driver never
-touches the buffer with the CPU, so nothing else changes.  Without that
-flag the buffers stay coherent, as before.
+maintenance: clean at QBUF, invalidate when the driver completes the
+frame.
 
-Not run with a camera yet.
+The open problem is that last step: vb2_buffer_done() does the
+invalidate, and rzg3e_cru_irq() calls it with qlock held, in a hard
+interrupt.  For 1456x1088 that is 12673024 bytes per frame with interrupts
+off, and return_unused_buffers() can do four buffers in one go.  First
+move the invalidate to buf_finish(), which runs in process context at
+DQBUF, and then test with a camera.
+
+Without the flag the buffers stay coherent, as before.
 
 Upstream-Status: Pending
 ---
