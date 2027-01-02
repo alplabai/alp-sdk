@@ -72,19 +72,15 @@
  *      tree performs.  Contrast the mbox1 node in
  *      zephyr/boards/alp/e1m_v2n101_m33_sm/, whose `interrupts = <293 2>`
  *      came straight out of IRQn_Type as MHU_MSG5_NS_IRQn.
- *   4. The sensor part.  A CSI-2 sensor node needs a real compatible, CCI
- *      address, lane count and link frequency.  The E1M-X carrier exposes
- *      bare CAM0 / CAM1 connectors: metadata/boards/e1m-x-evk.yaml sets
- *      `ov5640: false` and names no sensor anywhere.  The part is a
- *      product decision, not a value to be looked up.
- *   5. The carrier routing.  Which of the E1M-X edge connector's four
- *      CSI instances (metadata/e1m/pinout-x-v1.json, CSI0..CSI3, ten pins
- *      each) lands on which of this SoC's two CRUs, and which of the
- *      GD32-owned CAM_EN_LDO0..3 rails
+ *   4. The CAM1 connector.  Sensor modules (chip, CCI address, lanes, link
+ *      frequency) are described in metadata/camera_modules/, and CAM0's
+ *      connector in camera_connectors.CAM0 of
+ *      metadata/boards/e1m-x-evk.yaml.  CAM1 has no entry there: its CSI
+ *      instance, lane count and select / enable lines are not recorded.
+ *   5. The CAM1 power rail.  Which of the GD32-owned CAM_EN_LDO0..3 rails
  *      (metadata/e1m_modules/v2n/gd32-io-mcu-map.csv: PC3 / PE8 / PE7 /
- *      PE10) powers which connector.  metadata/pinmux/v2n.yaml carries no
- *      CSI lane row at all -- these are carrier-schematic facts, not
- *      public metadata.
+ *      PE10) powers it is a carrier-schematic fact that is not public
+ *      metadata.
  *
  * Guessing any of 2-5 produces a devicetree that builds clean and binds to
  * nothing, which then reads as reviewed.  Leave it unwritten.
