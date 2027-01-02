@@ -931,7 +931,7 @@ def test_evk_r3_address_macros_of_absent_parts_are_renamed(tmp_path):
         out = subprocess.run(
             [cc, "-E", "-dM", "-I", str(REPO / "include"), *defines, "-x", "c",
              str(REPO / "include" / "alp" / "boards" / "alp_e1m_evk_routes.h")],
-            capture_output=True, text=True, check=True).stdout
+            capture_output=True, text=True, encoding="utf-8", check=True).stdout
         return {line.split()[1] for line in out.splitlines()}
 
     r2, r3 = macros(), macros("-DALP_E1M_EVK_HW_REV_R3")
