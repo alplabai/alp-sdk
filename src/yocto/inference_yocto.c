@@ -10,32 +10,26 @@
  * helper compiled in only when the matching ALP_SDK_USE_<BACKEND>
  * CMake option is on.
  *
- * Backend dispatch (Yocto / V2N-M1 priority)
- *   ALP_INFERENCE_BACKEND_AUTO     -> picks the first available real
- *                                     backend in this order: DEEPX_DX,
- *                                     ETHOS_U, DRPAI, CPU.  DEEPX_DX
- *                                     comes first on V2N-M1 builds
- *                                     because that's the SoM's reason
- *                                     for shipping a companion NPU; CPU
- *                                     is deliberately LAST -- an
- *                                     NPU-bearing SoM must never
- *                                     silently fall to CPU under AUTO.
- *   ALP_INFERENCE_BACKEND_DEEPX_DXM1 -> DEEPX DX-M1 (proprietary).  Real
- *                                     dispatch lands in v0.4 once
- *                                     deepx-dxm1-host-sdk is on the
- *                                     sysroot; v0.3 wires routing only.
+ * Backend dispatch (Yocto)
+ *   ALP_INFERENCE_BACKEND_AUTO     -> picks the backend from the model
+ *                                     format: DXNN goes to DEEPX_DXM1,
+ *                                     DRPAI to DRPAI, ONNX to CPU.  If
+ *                                     that backend is not in the build,
+ *                                     open() fails with
+ *                                     ALP_ERR_NOSUPPORT: an NPU model
+ *                                     never falls back to the CPU.
+ *   ALP_INFERENCE_BACKEND_DEEPX_DXM1 -> DEEPX DX-M1 through dx-rt, in
+ *                                     src/yocto/inference_deepx.cpp when
+ *                                     ALP_SDK_USE_DEEPX_DXM1 is on.
  *   ALP_INFERENCE_BACKEND_ETHOS_U  -> reserved (no Yocto adapter;
  *                                     the slot stays empty).
- *   ALP_INFERENCE_BACKEND_DRPAI    -> reserved for the V2N Yocto path
- *                                     (task #14 sibling).
- *   ALP_INFERENCE_BACKEND_CPU      -> ONNX Runtime (own-recipe upstream
- *                                     pin, see metadata/libraries/onnxruntime.yaml)
- *                                     on the A55s, wired in
- *                                     src/yocto/inference_ort.cpp when
- *                                     ALP_SDK_USE_ORT_CPU is on.  The
- *                                     portable CPU floor -- lowest
- *                                     priority under AUTO, never
- *                                     displaces an NPU backend.
+ *   ALP_INFERENCE_BACKEND_DRPAI    -> Renesas DRP-AI3, in
+ *                                     src/yocto/inference_drpai.cpp when
+ *                                     ALP_SDK_USE_DRPAI_V2N is on.
+ *   ALP_INFERENCE_BACKEND_CPU      -> ONNX Runtime on the A55s (see
+ *                                     metadata/libraries/onnxruntime.yaml),
+ *                                     in src/yocto/inference_ort.cpp when
+ *                                     ALP_SDK_USE_ORT_CPU is on.
  *
  * This file overrides the inference stubs that src/common/stub_backend.c
  * would otherwise provide (the ALP_VENDOR_OVERRIDES_INFERENCE macro

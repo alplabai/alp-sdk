@@ -92,7 +92,10 @@ typedef enum {
 	ALP_INFERENCE_BACKEND_CPU     = 1, /**< Portable CPU floor: TFLM reference
 					    *   kernels on M-class/Zephyr, ONNX
 					    *   Runtime on the A55s under Yocto.
-					    *   Lowest priority under AUTO. */
+					    *   Under AUTO it has the lowest priority
+					    *   on Zephyr; on Yocto AUTO picks it
+					    *   for an `.onnx` and never for an NPU
+					    *   model. */
 	ALP_INFERENCE_BACKEND_ETHOS_U = 2, /**< Arm Ethos-U via Vela (U55 / U65 / U85). */
 	ALP_INFERENCE_BACKEND_DRPAI   = 3, /**< Renesas DRP-AI3. */
 	ALP_INFERENCE_BACKEND_DEEPX_DXM1 =
