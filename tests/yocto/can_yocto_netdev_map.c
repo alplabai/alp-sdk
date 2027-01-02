@@ -69,6 +69,11 @@ int main(void)
 	/* empty entry and a bus beyond the map: failure, NOT can<bus_id>. */
 	put_map(holey, sizeof(holey));
 	ALP_ASSERT_EQ_INT(resolve(0, out, sizeof(out)), ALP_ERR_NOT_READY);
+	/* Both channels off, the V2N/V2M default (#2332): `"", ""` is two NULs. */
+	static const char off[] = "\0";
+	put_map(off, sizeof(off));
+	ALP_ASSERT_EQ_INT(resolve(0, out, sizeof(out)), ALP_ERR_NOT_READY);
+	ALP_ASSERT_EQ_INT(resolve(1, out, sizeof(out)), ALP_ERR_NOT_READY);
 	put_map(swapped, sizeof(swapped));
 	ALP_ASSERT_EQ_INT(resolve(3, out, sizeof(out)), ALP_ERR_NOT_READY);
 	/* a map longer than the read buffer is rejected, not silently truncated. */

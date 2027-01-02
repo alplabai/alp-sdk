@@ -76,10 +76,9 @@ def test_v2n_core_field_matches_verified_ownership_only():
 
 
 def test_canfd_rows_resolve_the_e1m_x_can_crosswalk():
-    """The four CANFD2/CANFD3 rows (#2332's on-module CAN-FD transceivers)
-    resolve to real E1M-X edge pads instead of "TBD", per the schematic-
-    sourced transceiver-to-channel mapping in #2332: CANFD3 (U15, P86/P87)
-    is carrier CAN0, CANFD2 (U16, P84/P85) is carrier CAN1. Pad ids and
+    """The four CANFD2/CANFD3 rows resolve to real E1M-X edge pads instead of
+    "TBD", per the channel mapping in #2332: CANFD3 (P86/P87) is carrier
+    CAN0, CANFD2 (P84/P85) is carrier CAN1. Pad ids and
     silkscreen names come from the public e1m-spec E1M-X pinout (`B21`/
     `B22`/`B24`/`B25`), not from any private netlist."""
     doc = yaml.safe_load((gpc.PINMUX_DIR / "v2n.yaml").read_text(encoding="utf-8"))
