@@ -225,7 +225,7 @@ static void bind_all_logging(void)
 	g_fail_on         = ALP_POWER_DOMAIN_COUNT;
 	g_fail_restore_on = ALP_POWER_DOMAIN_COUNT;
 	for (int d = 0; d < (int)ALP_POWER_DOMAIN_COUNT; ++d) {
-		alp_power_domain_info_t i;
+		alp_power_domain_info_t i = { 0 };
 		(void)alp_som_power_ops_domain_info((alp_power_domain_t)d, &i);
 		if (i.present) {
 			zassert_ok(alp_som_power_bind((alp_power_domain_t)d, &log_hooks, (void *)(uintptr_t)d));
@@ -1418,6 +1418,9 @@ bool alp_som_power_core_off_take(void)
 
 static void wake_boot(alp_power_boot_info_t *info)
 {
+	/* The op is called directly here: clear the result first, as alp_power_boot_wake_info()
+	 * does (power_ops.h: "pre-zeroed").  A boot with nothing to report leaves it untouched. */
+	memset(info, 0, sizeof(*info));
 	zassert_equal(alp_som_power_boot_restore(), 0);
 	zassert_equal(alp_som_power_boot_restore_i2c(), 0);
 	zassert_ok(alp_som_power_ops_boot_wake_info(info));
