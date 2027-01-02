@@ -7,9 +7,9 @@
  * M55-HP (E1M-AEN803 / E1M-AEN801; bench-proven HP-only on the AEN803); the app code is core-agnostic and the
  * backend refuses what the HP cannot do (see README.md, "M55-HP").
  *
- * STOP passed on silicon (U8h); STANDBY is untested.  Back up the MRAM image before flashing this (Flow D
- * backup / restore): if the entry sequence is wrong the module can sit with the
- * Secure Enclave until it is power-cycled.
+ * STOP passed on silicon (U8h), and STANDBY passed on the M55-HE (3 of 3 cycles, 2026-10-10).
+ * Back up the MRAM image before flashing this (Flow D backup / restore): if the entry sequence is
+ * wrong the module can sit with the Secure Enclave until it is power-cycled.
  *
  *
  * ==== WHAT STOP IS ON THIS PART ======================================

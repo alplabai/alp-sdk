@@ -17,8 +17,8 @@
 #
 # alp-sdk does NOT consume ORT's execution-provider mechanism at all -- NPU
 # dispatch happens one level up, in src/yocto/inference_yocto.c's
-# resolve_auto(), which routes to the Ethos-U / DRP-AI / DEEPX backends
-# ahead of CPU.  The vendor forks above exist mainly to add EPs (neutron,
+# resolve_auto(), which chooses the backend by model format (DRP-AI, DXNN,
+# or ONNX to the CPU).  The vendor forks above exist mainly to add EPs (neutron,
 # vsinpu); this recipe's whole job is the CPU floor, which upstream serves
 # exactly as well as any fork, without inheriting the fork's version skew.
 #

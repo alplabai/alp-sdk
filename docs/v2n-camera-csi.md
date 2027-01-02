@@ -130,8 +130,9 @@ clock survives the driver swap.
   reaches it as adapter `i2c3` through the bridge's I2C proxy (protocol >= 0.17).
 - Connector-to-receiver and lane mapping (CAM0 -> receiver 0, 2 lanes
   is an assumption).
-- The Zephyr/CM33 side (`src/backends/camera/v2n_n44_isp.c`) is a
-  separate gap: no upstream Zephyr RZ/V CSI-2 driver. Untouched.
+- Capture from the CM33 is not planned on V2N/V2M (#1149): cameras run from
+  Linux. The Zephyr backend (`src/backends/camera/v2n_n44_isp.c`) therefore
+  reaches no sensor.
 
 ## CAM0 enable and reset (#3249)
 

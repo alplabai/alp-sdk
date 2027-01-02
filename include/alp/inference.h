@@ -73,9 +73,10 @@
 extern "C" {
 #endif
 
-/** Backend selector.  AUTO routes to the best available NPU; the
- *  others force a specific backend (useful for benchmarking, or to
- *  fall through to CPU when the model doesn't map to NPU ops).
+/** Backend selector.  AUTO lets the SDK pick: on Yocto from
+ *  cfg->format, on Zephyr by backend registry priority.  The others
+ *  force a specific backend (useful for benchmarking, or to fall
+ *  through to CPU when the model doesn't map to NPU ops).
  *
  *  The `ETHOS_U` token is a single customer-facing handle that
  *  covers every Arm Ethos NPU variant the SDK targets:
@@ -86,22 +87,24 @@ extern "C" {
  *  the matching driver shim, picked from the SoM's capabilities
  *  (`CONFIG_ALP_SDK_INFERENCE_*`). */
 typedef enum {
-	ALP_INFERENCE_BACKEND_AUTO    = 0, /**< Whichever backend loads cfg->format on this SoM
-					 *   (a DRP-AI model goes to DRP-AI, a DXNN model to
-					 *   DX-M1); ::ALP_ERR_NOSUPPORT if the SoM has none. */
+	ALP_INFERENCE_BACKEND_AUTO    = 0, /**< Yocto: the backend for cfg->format (DRP-AI,
+					 *   DXNN to DX-M1, ONNX to CPU), else
+					 *   ::ALP_ERR_NOSUPPORT.  Zephyr: the
+					 *   highest-priority backend for the SoM. */
 	ALP_INFERENCE_BACKEND_CPU     = 1, /**< Portable CPU floor: TFLM reference
 					    *   kernels on M-class/Zephyr, ONNX
 					    *   Runtime on the A55s under Yocto.
-					    *   Lowest priority under AUTO. */
+					    *   Under AUTO on Yocto it takes ONNX
+					    *   models only. */
 	ALP_INFERENCE_BACKEND_ETHOS_U = 2, /**< Arm Ethos-U via Vela (U55 / U65 / U85). */
 	ALP_INFERENCE_BACKEND_DRPAI   = 3, /**< Renesas DRP-AI3. */
 	ALP_INFERENCE_BACKEND_DEEPX_DXM1 =
 	    4 /**< DEEPX DX-M1 (canonical id; matches the .alpmodel `deepx_dxm1` backend string). */
 } alp_inference_backend_t;
 
-/** Model format.  Each backend supports a subset; AUTO picks based
- *  on whichever loader matches the magic bytes at the head of the
- *  model buffer. */
+/** Model format.  Each backend supports a subset.  The caller states
+ *  the format in cfg->format; the SDK does not detect it from the model
+ *  bytes.  On Yocto, AUTO picks the backend from it. */
 typedef enum {
 	ALP_INFERENCE_MODEL_TFLITE     = 0, /**< `.tflite` flatbuffer. */
 	ALP_INFERENCE_MODEL_VELA       = 1, /**< Vela-compiled `.tflite`. */

@@ -18,9 +18,9 @@
  *     sensor driver; `configure_isp` is ALP_ERR_NOSUPPORT (the
  *     portable video class has no in-line ISP knobs).
  *   - **v2n_n44_isp** (silicon_ref `"renesas:rzv2n:n44"`, priority
- *     100): same sensor pipeline as zephyr_video, real once the
- *     V2N N44 SoC port wires its MIPI CSI-2 IP up to
- *     `drivers/video/` (not yet landed), plus the N44 on-die ISP's
+ *     100): same sensor pipeline as zephyr_video, but no V2N board
+ *     has a `drivers/video/` device and CM33 capture is not planned
+ *     (cameras run from Linux), plus the N44 on-die ISP's
  *     `configure_isp`, which validates and returns ALP_ERR_NOSUPPORT:
  *     no ISP register is written (the CM33 FSP has no CRU/CSI-2/ISP
  *     module and the A55 owns them; RZ/V2N Hardware User's Manual

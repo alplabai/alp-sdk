@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Build-only regression for the aen-power-stop bench app on the E1M-AEN803
-# (Ensemble E8, M55-HE; the M55-HP entries below are built, not bench-verified): compiles the Alif SE STOP backend
+# (Ensemble E8, M55-HE; of the M55-HP builds below, only STOP on the AEN803 is bench-proven): compiles the Alif SE STOP backend
 # (src/backends/power/alif_se_power*.c), the SoM power-domain runtime and the app
 # against the real board target, and links the BKRAM region.  The behaviour is a
 # bench signal (MRAM image, three STOP cycles, a cold boot after each); native_sim

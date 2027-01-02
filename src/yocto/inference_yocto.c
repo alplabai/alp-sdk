@@ -10,16 +10,13 @@
  * helper compiled in only when the matching ALP_SDK_USE_<BACKEND>
  * CMake option is on.
  *
- * Backend dispatch (Yocto / V2N-M1 priority)
- *   ALP_INFERENCE_BACKEND_AUTO     -> picks the first available real
- *                                     backend in this order: DEEPX_DX,
- *                                     ETHOS_U, DRPAI, CPU.  DEEPX_DX
- *                                     comes first on V2N-M1 builds
- *                                     because that's the SoM's reason
- *                                     for shipping a companion NPU; CPU
- *                                     is deliberately LAST -- an
- *                                     NPU-bearing SoM must never
- *                                     silently fall to CPU under AUTO.
+ * Backend dispatch (Yocto)
+ *   ALP_INFERENCE_BACKEND_AUTO     -> picks by cfg->format (see
+ *                                     resolve_auto()): DRP-AI model to
+ *                                     DRPAI, DXNN to DEEPX_DXM1, ONNX
+ *                                     to CPU.  If that backend is not
+ *                                     compiled in, ALP_ERR_NOSUPPORT: an
+ *                                     NPU model never falls to the CPU.
  *   ALP_INFERENCE_BACKEND_DEEPX_DXM1 -> DEEPX DX-M1 (proprietary).  Real
  *                                     dispatch lands in v0.4 once
  *                                     deepx-dxm1-host-sdk is on the
@@ -33,9 +30,8 @@
  *                                     on the A55s, wired in
  *                                     src/yocto/inference_ort.cpp when
  *                                     ALP_SDK_USE_ORT_CPU is on.  The
- *                                     portable CPU floor -- lowest
- *                                     priority under AUTO, never
- *                                     displaces an NPU backend.
+ *                                     portable CPU floor: under AUTO it
+ *                                     takes ONNX models only.
  *
  * This file overrides the inference stubs that src/common/stub_backend.c
  * would otherwise provide (the ALP_VENDOR_OVERRIDES_INFERENCE macro
