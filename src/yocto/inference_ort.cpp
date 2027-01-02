@@ -9,9 +9,10 @@
  * inference_yocto.c has read "Wiring deferred to v0.4" since v0.4.  It is
  * chosen by that file's resolve_auto() for ONNX models only (the choice
  * follows cfg->format), so a DRP-AI or DXNN model still goes to its NPU --
- * this is the portable CPU floor, not a replacement for the NPU paths.  Same posture as the DRP-AI (inference_drpai.cpp) and
- * DEEPX (inference_deepx.cpp) hooks: compiled only when its CMake option
- * (ALP_SDK_USE_ORT_CPU, default OFF) is on.  Ran on silicon 2026-09-28
+ * this is the portable CPU floor, not a replacement for the NPU paths.  Same
+ * posture as the DRP-AI (inference_drpai.cpp) and DEEPX (inference_deepx.cpp)
+ * hooks: compiled only when its CMake option (ALP_SDK_USE_ORT_CPU, default OFF)
+ * is on.  Ran on silicon 2026-09-28
  * (#1255, E1M-V2M103, libonnxruntime 1.20.1 from the DEEPX layer):
  * yolox-S_VOC.onnx matches Python ONNX Runtime on x86 to 3.6e-5 on every
  * output head.  A C API smoke test of the own 1.32.0 recipe's library passed
