@@ -1115,8 +1115,8 @@ alp_status_t tas2563_resume(const tas2563_t *ctx);
  *   but not the algorithm.  Real parts (rev 0x10) do not do what that
  *   sentence says.  Measured: CRC-8, polynomial 0x07, init 0x00, over
  *   the DATA bytes written to book 0x00 only.  Register-address bytes,
- *   PAGE (0x00) writes, BOOK (0x7F) writes, reads, and data writes to
- *   book 0x8C are not counted.  Books other than 0x00 and 0x8C were
+ *   PAGE (0x00) writes, BOOK (0x7F on page 0) writes, reads, and data
+ *   writes to book 0x8C are not counted.  Books other than 0x00 and 0x8C were
  *   not measured.  A checksum computed here from the same records
  *   could not find a record that was already wrong in the caller's
  *   array, so the expected byte comes from the caller.

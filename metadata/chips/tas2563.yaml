@@ -135,7 +135,8 @@ verification:
                                     # switch), and the I2C_CKSUM / tuning mode readback
                                     # (#2580).  STILL partial: no sound was played with a
                                     # PPC3 tuning, and the driver has not loaded a
-                                    # complete one on silicon.
+                                    # complete one on silicon (before the #2580 fix it
+                                    # refused one: register 0x7F).
   smoke_tests:    null_arg_guard
 tracking:
   blocker: "ADR 0017 tier decision pending"
