@@ -1020,3 +1020,48 @@ def test_rproc_spec_does_not_touch_remoteproc_when_unreadable(
     assert b"neither devmem nor python3" in proc.stderr
     assert b"HIL_RPROC_DONE beacon not readable" in proc.stdout
     assert (rp / "state").read_text(encoding="utf-8") == "detached\n"
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("board", _V2M_BOARDS)
+@pytest.mark.parametrize("version, accepted", [
+    ("0x00000002", True),   # examples/multicore/rpmsg-v2n/m33_sm
+    ("0x00000100", False),  # firmware/alp-stock-shim, idle but ticking
+    ("0x00000001", False),
+])
+def test_rproc_spec_demands_the_rpc_beacon(
+    board: str, version: str, accepted: bool, tmp_path: Path,
+) -> None:
+    rp = tmp_path / "remoteproc0"
+    rp.mkdir()
+    (rp / "name").write_text("remoteproc-cm33\n", encoding="utf-8")
+    (rp / "state").write_text("detached\n", encoding="utf-8")
+    bin_dir = _bin_dir(tmp_path)
+    _stub(bin_dir / "devmem", textwrap.dedent(f"""\
+        #!/bin/sh
+        case $1 in
+          0x4f700ff0) echo 0xA10D0683 ;;
+          0x4f700ff4) echo {version} ;;
+          *) echo 0x00000007 ;;
+        esac
+        """))
+    cmd = _ssh_command(board, "remoteproc-lifecycle")
+    proc = _sh(cmd.replace("/sys/class/remoteproc/remoteproc0", str(rp)), bin_dir)
+    refused = b"HIL_RPROC_BAD beacon before attach" in proc.stdout
+    assert refused is not accepted
+    state = (rp / "state").read_text(encoding="utf-8")
+    assert state == ("start\n" if accepted else "detached\n")
+
+
+@pytest.mark.parametrize("board, family", [
+    ("v2n101", "v2n"), ("v2n102", "v2n"), ("v2n103", "v2n"),
+    ("v2m101", "v2n-m1"), ("v2m102", "v2n-m1"), ("v2m103", "v2n-m1"),
+])
+def test_v2n_a55_specs_ship_and_never_write(board: str, family: str) -> None:
+    d = _SHIPPED_HIL_DIR / f"{board}-x-evk"
+    soc = run_smoke.parse_spec(d / "v2n-soc-temperature.yaml")
+    assert soc.flash_method == run_smoke.SSH_RUN
+    pmic = run_smoke.parse_spec(d / "v2n-pmic-inspect.yaml")
+    assert pmic.flash_method == run_smoke.SSH_RUN
+    # Exactly the family, nothing else: no --write, no action flag.
+    assert pmic.ssh_args == ("--family", family)
