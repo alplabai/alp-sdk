@@ -443,10 +443,9 @@ alp_status_t alp_ble_test_read_cb(uint8_t err, const void *data, uint16_t length
 /* Test-only seam (issue #1939): reproduces ble_read_cb()'s CAS-loss branch
  * -- a late callback arriving after the caller has already abandoned the
  * ctx must lose its own alp_lifecycle_cas() and touch nothing. The abandon
- * itself is z_gatt_read()'s real "Deadline passed" branch (zephyr_drv.c
- * :1047) firing on a genuine timeout; that stays BENCH-OWED (see
- * docs/test-plan.md) because native_sim has no live peer to time out
- * against. This drives the CAS-loss half only, by pre-abandoning a
+ * itself is z_gatt_read()'s real "Deadline passed" branch, which
+ * tests/zephyr/ble_gatt_server/src/late_answer.c runs with a simulated slow
+ * peer. This drives the CAS-loss half only, by pre-abandoning a
  * synthetic stack ctx directly via alp_lifecycle_cas() -- the same call
  * z_gatt_read() makes. That pre-abandon always wins (single-threaded,
  * freshly-LIVE ctx), so ble_read_cb()'s own CAS always loses. The dummy
@@ -562,8 +561,8 @@ alp_status_t alp_ble_test_write_cb(uint8_t err)
 /* Test-only seam (issue #1939): the write-ctx-pool counterpart of
  * alp_ble_test_read_cb_loses_cas_after_abandon() above -- same CAS-loss
  * race, against ble_write_ctx/ble_write_cb. The real abandon branch is
- * z_gatt_write()'s "Timeout handoff" (zephyr_drv.c :1109), which stays
- * BENCH-OWED for the same reason as the read side. err is not taken: the
+ * z_gatt_write()'s "Timeout handoff", which late_answer.c runs like the
+ * read side. err is not taken: the
  * pre-abandon always wins, so ble_write_cb()'s own CAS always loses and
  * returns before ever reading err. */
 alp_status_t alp_ble_test_write_cb_loses_cas_after_abandon(void)
