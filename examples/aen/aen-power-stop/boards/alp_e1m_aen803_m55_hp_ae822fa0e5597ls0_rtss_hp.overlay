@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * aen-power-stop overlay for the E1M-AEN803 (Ensemble E8, M55-HP), MRAM image.
- * BUILT, NOT BENCH-VERIFIED: the HE overlay beside it is the bench-proven one.
+ * STOP is bench-proven with this overlay's app on the E1M-AEN803 M55-HP (2026-10-10, 3 of 3
+ * cycles); see the README.
  *
  * The HP image must be MRAM-booted (VTOR >= 0x80000000): STOP wakes through a cold boot
  * and the HP has no TCM retention, so the backend refuses a TCM-booted HP image
