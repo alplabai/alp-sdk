@@ -489,6 +489,12 @@ band was carved out of it.
 > before writing zeros to any MRAM address — the bench has three J-Link probes
 > and two of them share OEM serial `603000869`.
 
+> **A Linux image can be in this window, and the helper does not check for it.**
+> Images from before #3275 had a flash window up to `0x80579fff`. If the root
+> file system reaches into the storage window, the erase destroys Linux. Check
+> the image list of the module first
+> ([persistent-psa-keys.md](persistent-psa-keys.md)).
+
 **How.** Use the helper, which derives the window from the preset, refuses to
 run unless it ends exactly where `atoc` begins, checks the SW-DP IDR is the
 AEN E8's `0x4C013477` before writing anything, resolves where the RESIDENT

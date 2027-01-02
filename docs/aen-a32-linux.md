@@ -78,6 +78,26 @@ a power of two, because the kernel rounds the flash size down to one.
   the window is still writable, so a crashing kernel can damage the root file
   system. It can no longer reach the boot package through this window.
 
+### M55 programs that store data in the MRAM
+
+The board files of the M55-HE have a partition for application data,
+`storage_partition`, at `0x80560000` to `0x80577fff`. Zephyr settings, and so
+[persistent PSA keys](persistent-psa-keys.md), are stored there.
+
+- **With the images in the table above there is no conflict.** They end at
+  `0x8047ffff`.
+- **With a larger root file system there can be one.** The flash window of images
+  before #3275 went up to `0x80579fff`, and on one module the root file system
+  filled this partition. On such a module an M55 program that
+  stores data destroys the root file system, without a warning. Linux in turn
+  has no protection against it.
+- **The M55 program slots overlap this chain in any case:** the M55-HE slot is
+  `0x80010000` to `0x802affff` and the M55-HP slot `0x802b0000` to `0x8054ffff`.
+  An M55 program that you write to its slot replaces parts of Linux.
+
+Check the partition before the first start of such a program; the guide for
+persistent PSA keys says how.
+
 ### On-chip SRAM belongs to the M55 cores
 
 > **Tested on one E1M-AEN803 on its EVK** (2026-12-28); the temperature was not measured.

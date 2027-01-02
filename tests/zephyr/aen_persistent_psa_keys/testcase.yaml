@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Do PSA keys survive a reset with the recipe of docs/persistent-psa-keys.md
+# (#3218)?  The program does one step per start: create, find again, delete.
+# The board steps are in docs/bench/aen-persistent-psa-keys.md.
+tests:
+  alp_sdk.aen.persistent_psa_keys:
+    build_only: true
+    platform_allow:
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - aen
+      - security
+  # Step 1 only: Twister starts the program once, on an empty simulated flash.
+  alp_sdk.aen.persistent_psa_keys.sim:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "RESULT step 1 of 3 PASS"
+    tags:
+      - alp-sdk
+      - security
