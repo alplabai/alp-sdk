@@ -2,7 +2,7 @@
 
 Run two models at the same time on an E1M-V2M, one on the RZ/V2N's on-die **DRP-AI3** NPU and one on the **DEEPX DX-M1**, each in its own thread, through `<alp/inference.h>`. Prints per-NPU latency and combined FPS.
 
-> **`[UNTESTED on silicon]`.** Nothing here has run on an E1M-V2M. It builds against the public header only, and the two backends have never been run together. Each NPU has been run alone (DRP-AI3 YOLOX-S, DX-M1 yolo11n; see `docs/bring-up-drpai-v2n.md` and `docs/soms/v2n-m1.md`).
+> **`[UNTESTED on silicon]`.** Nothing here has run on an E1M-V2M. It builds against the public header only, and DRP-AI3 and DX-M1 have never been run together. What did run in one process, one after the other, is an `.onnx` on the CPU (ONNX Runtime) and a `.dxnn` on the DX-M1 (E1M-V2M103, 2027-01-02, `.dxnn` output not compared). Each NPU has been run alone (DRP-AI3 YOLOX-S, DX-M1 yolo11n; see `docs/bring-up-drpai-v2n.md` and `docs/soms/v2n-m1.md`).
 
 ## What this shows
 

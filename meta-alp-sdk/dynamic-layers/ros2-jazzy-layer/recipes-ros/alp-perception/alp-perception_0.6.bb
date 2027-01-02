@@ -16,8 +16,9 @@ inherit ros_${ROS_BUILD_TYPE}
 SUMMARY = "Alp SDK ROS 2 perception node for V2N + V2N-M1"
 DESCRIPTION = "Publishes IMU / GNSS / battery / camera / \
                object-detection topics from the Alp SDK chip \
-               drivers.  Runs DEEPX inference on V2N-M1; DRP-AI \
-               on V2N (no DEEPX).  Same source for both."
+               drivers.  Inference on the DEEPX DX-M1 (V2N-M1, \
+               .dxnn model) or the DRP-AI3 (model compiled for \
+               DRP-AI).  Same source for both."
 HOMEPAGE = "https://github.com/alplabai/alp-sdk"
 LICENSE = "Apache-2.0"
 LIC_FILES_CHKSUM = "file://../../../LICENSE;md5=787726818c896f394f6627ab59d98d69"
@@ -56,5 +57,7 @@ RDEPENDS:${PN} = "${ROS_EXEC_DEPENDS} alp-sdk"
 # silicon), via conf/machine/include/e1m-v2m-deepx.inc when
 # ALP_ENABLE_DEEPX_DXM1 = "1" (on by default whenever DEEPX's
 # meta-deepx-m1 layer is in bblayers.conf).  On V2N101/V2N102 (no DEEPX)
-# the node's alp_inference_open AUTO-falls through to DRP-AI.  Same
-# source builds for both; only the machine's install set differs.
+# alp_inference_open() refuses a .dxnn model (ALP_ERR_NOSUPPORT, no
+# fallback to DRP-AI): the node needs a model compiled for DRP-AI there.
+# Same source builds for both; the machine's install set and the model
+# differ.

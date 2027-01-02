@@ -63,8 +63,8 @@ control program.  v0.2 ships a thin `alp_drpai_*` wrapper that
 mmap's the `.dat` and invokes the Renesas FSP driver.
 
 In v0.3 the inference surface unifies behind `<alp/inference.h>`,
-which dispatches to Ethos-U (AEN), DRP-AI3 (V2N), or DEEPX DX-M1
-(V2N-M1) based on the active SoM.  Both this app and the EdgeAI
+which dispatches to Ethos-U (AEN) or, on Linux by model format, to
+DRP-AI3 (V2N and V2N-M1) or DEEPX DX-M1 (V2N-M1).  Both this app and the EdgeAI
 vision-AEN app converge on it.
 
 ### 4. Network (v0.3)

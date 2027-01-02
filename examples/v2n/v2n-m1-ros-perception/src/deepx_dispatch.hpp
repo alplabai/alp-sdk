@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // DeepxDispatcher: bridges the alp-sdk inference dispatcher to a
-// ROS 2 Detection2DArray topic.  Picks DEEPX on V2N-M1, DRP-AI on
-// V2N (no DEEPX).
+// ROS 2 Detection2DArray topic.  The model format picks the NPU: a
+// .dxnn runs on the DX-M1 (V2N-M1 only, refused on V2N), a model
+// compiled for DRP-AI on the DRP-AI3.
 
 #pragma once
 

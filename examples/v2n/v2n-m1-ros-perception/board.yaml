@@ -8,9 +8,9 @@
 # This is the SDK's flagship ROS 2 demo: V2N (Renesas RZ/V2N
 # quad-Cortex-A55 + M33) acts as the ROS 2 compute node,
 # delegating object detection to the on-module DEEPX DX-M1 NPU
-# over PCIe.  The same C++ source builds against V2N (no DEEPX --
-# falls through to DRP-AI) and V2N-M1 (DEEPX) by swapping
-# `som.sku`.
+# over PCIe.  The same C++ source builds against V2N and V2N-M1 by
+# swapping `som.sku`.  The model does not carry over: V2N has no
+# DX-M1 and refuses a .dxnn, so give it a model compiled for DRP-AI.
 libraries:
   - name: tflite-micro
     cores: [a55_cluster]
@@ -33,9 +33,9 @@ cores:
     # ros-sensor-msgs at image-build time.  The host SDK's libraries:
     # field still drives the alp_* compile-time profile.
     # ROS 2 perception node uses the DEEPX NPU on V2N-M1 + DRP-AI3
-    # on V2N; both dispatchers compile in from the SoM `capabilities:`
-    # block, and the C++ source picks per-handle at runtime via
-    # alp_inference_open(.backend=DEEPX_DXM1 or DRPAI).  Vision model on
+    # on V2N; the dispatchers compile in from the SoM `capabilities:`
+    # block, and the model format of each handle picks the NPU
+    # (ALP_INFERENCE_MODEL_DXNN or _DRPAI).  Vision model on
     # DEEPX, optional audio model on DRP-AI3 = concurrent multi-NPU.
     peripherals:
       - i2c                   # IMU (ICM-42670) + 3V3 rail monitor (INA236 U21).

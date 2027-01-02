@@ -11,13 +11,15 @@ ROS 2 perception node for **V2N + V2N-M1**.
 
 - **V2N** (Renesas RZ/V2N quad-Cortex-A55 + Cortex-M33) acts as
   a ROS 2 compute node on Yocto Linux.
-- **V2N-M1** adds a DEEPX DX-M1 NPU over PCIe.  Object detection
-  runs on DEEPX; on V2N (no DEEPX) the dispatcher falls back to
-  the on-die **DRP-AI3** automatically.
+- **V2N-M1** adds a DEEPX DX-M1 NPU over PCIe.  The alp-sdk
+  inference dispatcher picks the NPU from the model format: a
+  `.dxnn` runs on the DX-M1, a DRP-AI model on the on-die
+  **DRP-AI3** that both modules have.
 - The **same C++ source** builds for both SKUs.  Customers swap
   `som.sku` in `board.yaml` (`E1M-V2N101` ↔ `E1M-V2M101`) to
-  retarget; the alp-sdk inference dispatcher resolves the right
-  backend from the SoM's `capabilities:` block.
+  retarget.  `src/deepx_dispatch.cpp` names a `.dxnn`; for V2N
+  give it a DRP-AI model and `ALP_INFERENCE_MODEL_DRPAI`, because
+  a `.dxnn` does not run on the DRP-AI3.
 
 ## ROS 2 graph
 

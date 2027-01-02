@@ -55,8 +55,8 @@ removed).  The backend resolves the real dx_rt headers + `libdxrt`:
 
 All of this is wired directly in `src/yocto/CMakeLists.txt`'s
 `ALP_SDK_USE_DEEPX_DXM1` block (default **OFF**).  When ON the backend
-links + calls dx_rt for real; when OFF the dispatcher's auto-resolve
-skips DEEPX_DXM1 and the V2N-M1 host falls back to CPU.
+links + calls dx_rt for real; when OFF a `.dxnn` is refused with
+`ALP_ERR_NOSUPPORT`. There is no fallback to DRP-AI or the CPU.
 
 ## Where to get the DEEPX software
 
