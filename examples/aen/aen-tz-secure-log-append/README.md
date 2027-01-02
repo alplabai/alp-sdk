@@ -55,14 +55,28 @@ holds on E4 unchanged.
 
 ## Running
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout.
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN801 use `--board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he`.
+
+```sh
+tan build --project examples/aen/aen-tz-secure-log-append \
+  --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or build with the bench script:
+
+```
+scripts/bench/aen/build.sh   $PWD/examples/aen/aen-tz-secure-log-append
+```
+
+Then run:
 
 ```
 # Non-destructive (ITCM-linked, RAM-run):
-scripts/bench/aen/build.sh   $PWD/examples/aen/aen-tz-secure-log-append
 export BENCH_PLACE=<your-bench-place>               # your held labgrid-client place
 export AEN_JLINK_RUN=<board-farm>/bin/jlink-run.sh
-scripts/bench/aen/ram-run.sh "$BENCH_ROOT/build/aen-tz-secure-log-append"
+BUILD=$PWD/examples/aen/aen-tz-secure-log-append/build/m55_he-zephyr/build
+                                                    # bench script: BUILD=$BENCH_ROOT/build/aen-tz-secure-log-append
+scripts/bench/aen/ram-run.sh "$BUILD"
 # then read 0x02001100 over SWD (table above)
 
 # Or SES-boot it via Flow D: drop boards/*.overlay (the board _defconfig then

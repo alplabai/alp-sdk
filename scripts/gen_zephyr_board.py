@@ -1781,6 +1781,19 @@ _AEN_LOG_MODE_DEFAULT = (
 )
 
 
+# Board-level I2C input clock for every AEN board (#3274); the hand-written
+# AEN401 / AEN601 trees carry the same block.
+_AEN_I2C_CLOCK_DEFAULT = (
+    "# Input clock of i2c0..i2c3 in MHz: SYST_PCLK, 100 MHz on the Ensemble\n"
+    "# E4 / E6 / E8.  i2c_dw calculates SCL from this number and not from the\n"
+    "# devicetree clock; its own default of 32 made SCL three times too fast\n"
+    "# (#3274).  Same value as Zephyr's boards/alif/ensemble_e8_dk.\n"
+    "configdefault I2C_DW_CLOCK_SPEED\n"
+    "\tdefault 100\n"
+    "\n"
+)
+
+
 def _aen_kconfig_defconfig(dir_name: str, role: str, part: str) -> str:
     board_sym = dir_name.upper()
     role_u = role.upper()
@@ -1837,7 +1850,7 @@ def _aen_kconfig_defconfig(dir_name: str, role: str, part: str) -> str:
         "config TMP112\n"
         "\tdefault n\n"
         "\n"
-        + _AEN_LOG_MODE_DEFAULT +
+        + _AEN_I2C_CLOCK_DEFAULT + _AEN_LOG_MODE_DEFAULT +
         f"endif # BOARD_{board_sym}\n"
     )
 
@@ -2915,12 +2928,12 @@ _V2N_OPENAMP_TAIL: tuple[str, ...] = (
     '/*',
     ' * No &canfd node here (alp-sdk#1146): CAN-FD cannot be enabled on this',
     ' * core at the pinned Zephyr v4.4.1 / hal_renesas 06282060fa, and what is',
-    ' * missing is vendor data this tree does not carry -- not lines nobody has',
-    ' * got round to writing.  Upstream DOES ship the driver',
+    ' * missing is vendor code -- not lines nobody has got round to writing.',
+    ' * Upstream DOES ship the driver',
     ' * (drivers/can/can_renesas_rz_canfd.c) and both bindings',
     ' * (dts/bindings/can/renesas,rz-canfd.yaml + renesas,rz-canfd-global.yaml),',
     ' * and src/backends/can/zephyr_drv.c already binds any DT_ALIAS(alp_canN),',
-    ' * so this is an enablement gap and not a missing backend.  Four things',
+    ' * so this is an enablement gap and not a missing backend.  Two things',
     ' * block the enablement:',
     ' *',
     ' *   1. No FSP CAN-FD module for RZ/V.  CONFIG_CAN_RENESAS_RZ_CANFD',
@@ -2945,31 +2958,22 @@ _V2N_OPENAMP_TAIL: tuple[str, ...] = (
     " *      doc-comment is a template annotation, not this SoC's base; it is",
     ' *      the second trap in one header.',
     ' *',
-    " *   3. No static NVIC vector exists to write.  RZ/V2N's CM33 gives CAN-FD",
-    " *      no dedicated vector at all: bsp_irq_id.h's IRQn_Type enum has zero",
-    ' *      CANFD entries, and all 20 CAN-FD sources live in the separate',
-    ' *      IRQSELn_Type enum (354..373 -- per-channel err/rec/trx, plus',
-    ' *      CANFD_INTRCANGERR_IRQSELn 366 and CANFD_INTRCANGRECC_IRQSELn 367',
-    ' *      for the global controller).  Reaching the NVIC means routing an',
-    ' *      IRQSEL source onto one of the selectable slots',
-    ' *      SEL0_IRQn..SEL126_IRQn (NVIC 353..479) at run time, through',
-    " *      R_BSP_SelectIrqSet() (bsp/mcu/all/bsp_mcu_api.h).  Upstream's dtsi",
-    ' *      hands those slots out itself (adc0 = 403 = SEL50, gpt0 = 406..408',
-    ' *      = SEL53..55, on up to 453) and both CAN-FD bindings require',
-    ' *      `interrupts`, so choosing slots here means inventing an allocation',
-    ' *      that collides with whatever upstream picks when it adds the nodes.',
+    ' * What IS already in place, so a future port does not re-derive it',
+    ' * (docs/v2n-canfd-integration-data.md has the full set):',
     ' *',
-    ' *   4. No PFC function index for the pads.  The module bonds out two of',
-    " *      the SoC's six controllers -- CANFD2 (CTX2 = P84, CRX2 = P85) and",
-    ' *      CANFD3 (CTX3 = P86, CRX3 = P87), per',
-    ' *      metadata/e1m_modules/v2n/renesas-peripheral-map.tsv -- but',
-    ' *      metadata/pinmux/v2n.yaml carries pad <-> signal only, with no',
-    ' *      alternate-function number.  RZV_PINMUX() needs one, and it comes',
-    " *      from the RZ/V2N hardware manual's PFC table (the same source",
-    ' *      sci7_spi_pins above cites), not from this tree.',
+    " * Interrupt slots.  RZ/V2N's CM33 gives CAN-FD no vector of its own: all",
+    ' * 20 sources are in the IRQSELn_Type enum of bsp_irq_id.h (354..373) and',
+    ' * must be routed onto a selectable slot SEL0_IRQn..SEL126_IRQn (NVIC',
+    ' * 353..479) at run time, through R_BSP_SelectIrqSet()',
+    " * (bsp/mcu/all/bsp_mcu_api.h).  Upstream's dtsi uses 353..453; the SoM",
+    ' * metadata reserves 454..461 for the eight events of channels 2 and 3',
+    ' * (metadata/e1m_modules/v2n/core-ownership.yaml `m33_irqsel`).  Use those',
+    ' * numbers, after a check of the event numbers against the manual.',
     ' *',
-    ' * What IS already in place, so a future port does not re-derive it: the',
-    ' * clock path.  RZ_CLOCK_CANFD(ch) exists',
+    ' * Pads.  CANFD2 (CTX2 = P84, CRX2 = P85) and CANFD3 (CTX3 = P86,',
+    ' * CRX3 = P87) are PFC function 5.',
+    ' *',
+    ' * Clock path.  RZ_CLOCK_CANFD(ch) exists',
     ' * (dt-bindings/clock/renesas_rzv_clock.h) and',
     ' * clock_control_renesas_rz_cpg.c already maps RZ_IP_CANFD onto',
     ' * R_BSP_MODULE_START(FSP_IP_CANFD, ch); the rzv2n bsp_feature.h declares',

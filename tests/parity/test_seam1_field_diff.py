@@ -142,6 +142,30 @@ def test_deferred_placeholders_is_not_diffed():
     assert not _fails(oracle, mutated)
 
 
+def test_build_root_token_and_board_yaml_anchor_match_the_oracle():
+    """#3223: `${BUILD_ROOT}/x` is the oracle's `<project>/build/x`, and
+    `${PROJECT_ROOT}/board.yaml` its repo-relative `boardYaml`. A wrong
+    location or file name behind either token still fails."""
+    oracle = _load("connectivity_iot-fleet-ota")
+    board = oracle["boardYaml"]
+    project = f"{s._discover_sdk_root(oracle)}/{board.rsplit('/', 1)[0]}"
+    text = json.dumps(oracle).replace(f"{project}/build/", "${BUILD_ROOT}/")
+    text = text.replace(s._discover_sdk_root(oracle), "${SDK_ROOT}")
+    assert "${BUILD_ROOT}/alp_sysbuild.conf" in text
+
+    def fails(live_text: str, board_yaml: str = "${PROJECT_ROOT}/board.yaml") -> bool:
+        live = {**json.loads(live_text), "planPathMode": "tokened",
+                "boardYaml": board_yaml}
+        _, failing = s.diff_plans(s.normalize_plan(oracle),
+                                  s.normalize_plan(live, board))
+        return bool(failing)
+
+    assert not fails(text)
+    assert fails(text.replace("${BUILD_ROOT}/alp_sysbuild.conf",
+                              "${BUILD_ROOT}/generated/alp_sysbuild.conf"))
+    assert fails(text, "${PROJECT_ROOT}/other.yaml")
+
+
 def test_other_new_top_level_key_still_fails():
     """Dropping `deferredPlaceholders` must not become a blanket rule."""
     oracle = _load("multicore_rpmsg-aen")
@@ -181,6 +205,36 @@ def test_non_sysbuild_slice_extra_conf_file_still_stripped():
     sl["command"]["args"] = list(sl["command"]["args"]) + [
         "-DEXTRA_CONF_FILE=/some/path/alp.conf"]
     assert not _fails(oracle, mutated)
+
+
+def _with_extra_arg(arg: str) -> tuple[dict, dict]:
+    oracle = _load("multicore_rpmsg-aen")
+    mutated = copy.deepcopy(oracle)
+    sl = mutated["slices"][1]
+    sl["command"]["args"] = list(sl["command"]["args"]) + [arg]
+    return oracle, mutated
+
+
+def test_requested_compiler_gnu_arg_stripped():
+    """#3200: every Zephyr slice gains `-DALP_REQUESTED_COMPILER=gnu`."""
+    assert not _fails(*_with_extra_arg("-DALP_REQUESTED_COMPILER=gnu"))
+
+
+def test_requested_compiler_llvm_arg_still_fails():
+    """Every oracle board is a default-compiler project: `=llvm` is a real
+    change, not the intended delta."""
+    assert _fails(*_with_extra_arg("-DALP_REQUESTED_COMPILER=llvm"))
+
+
+def test_psa_key_slots_unset_arg_stripped():
+    """#3217: every Zephyr slice gains `-DALP_PSA_KEY_SLOTS=` (empty when
+    board.yaml sets no persistent_slots)."""
+    assert not _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS="))
+
+
+def test_psa_key_slots_count_still_fails():
+    """No oracle board sets persistent_slots: a count is a real change."""
+    assert _fails(*_with_extra_arg("-DALP_PSA_KEY_SLOTS=32"))
 
 
 # ---------------------------------------------------------------------

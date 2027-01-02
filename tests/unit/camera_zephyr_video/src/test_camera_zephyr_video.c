@@ -55,11 +55,9 @@ LOG_MODULE_REGISTER(test_camera_zephyr_video, CONFIG_LOG_DEFAULT_LEVEL);
 #define CAM_W   64u
 #define CAM_H   64u
 
-/* zephyr_video.c's own fallback when CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
- * isn't a real Kconfig symbol (it isn't -- no Kconfig file declares it,
- * so this #define always applies): the state pool holds this many
- * handles.  The leak-regression test below deliberately exceeds it. */
-#define CAMERA_STATE_POOL_SIZE 2
+/* zephyr_video.c's state pool holds this many handles.  The
+ * leak-regression test below deliberately exceeds it. */
+#define CAMERA_STATE_POOL_SIZE CONFIG_ALP_SDK_MAX_CAMERA_HANDLES
 
 /* video_sw_generator.c's own DEFAULT_FRAME_RATE. */
 #define SW_GENERATOR_DEFAULT_FPS 30u

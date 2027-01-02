@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * aen-core-microbench, E1M-AEN803 M55-HP: ITCM-linked HP image, booted by the
+ * Secure Enclave as an M55_HP ATOC (loadAddress 0x50000000, the HP ITCM
+ * global base), as examples/aen/aen-hp-core-smoke does.  The HP core sees its
+ * ITCM at local 0x0.
+ *
+ * PATH-REFERENCE form (&itcm) so the code region is the ITCM; the
+ * code-partition is deleted because this is not an MCUboot slot image.
+ * No console change: the HP board default is the UART5 console (E1M edge
+ * "UART0", 115200 8N1), which is what this core prints to.
+ */
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+	};
+};

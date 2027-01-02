@@ -93,9 +93,9 @@ config ALP_SDK_GPIO_CC3501E_PROXY
 	  route table from the SoM pad map; with the shipped weak EMPTY
 	  tables (and until alp_gpio_cc3501e_attach() is called) every pin
 	  delegates -- except the revision-dependent E1M pins (IO8/IO10/IO21),
-	  which are refused with ALP_ERR_NOSUPPORT until a CRC-valid manifest
-	  confirms the module's hw_rev matches CONFIG_ALP_SDK_SOM_HW_REV
-	  (#2144).
+	  which follow the SDK's own route table for the hw_rev in the
+	  module's CRC-valid manifest and are refused with ALP_ERR_NOSUPPORT
+	  until one is selected (#2144, #3162).
 
 config ALP_SDK_MAX_PWM_HANDLES
 	int "Maximum concurrent alp_pwm_t handles"
@@ -188,6 +188,14 @@ config ALP_SDK_STORAGE_ZEPHYR_LITTLEFS
 	  zephyr_flash, so it is not raw-addressable through
 	  alp_storage_open().  Mounts absent from alp_storage_mounts[]
 	  are not detected.
+
+config ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL
+	int "Maximum alp_storage_t handles open on the littlefs backend"
+	depends on ALP_SDK_STORAGE_ZEPHYR_LITTLEFS
+	default 2
+	help
+	  ALP_SDK_MAX_STORAGE_HANDLES limits the handles of all storage
+	  backends together, so a value above it has no effect.
 
 config ALP_SDK_STORAGE_ZEPHYR_DISK
 	bool "Zephyr disk_access backend for <alp/storage.h> (SD/MMC)"

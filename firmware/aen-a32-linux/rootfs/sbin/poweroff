@@ -1,0 +1,4 @@
+#!/bin/sh
+# This module cannot switch itself off. A real power-off request would come
+# back from the firmware and leave Linux unable to restart, so stop it instead.
+exec /sbin/halt "$@"

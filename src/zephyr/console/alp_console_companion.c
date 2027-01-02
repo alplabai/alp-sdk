@@ -308,7 +308,6 @@ static int cmd_companion_ping(const struct shell *sh, size_t argc, char **argv)
  * event) without self-deadlocking.  Print-only -- printk goes to the active
  * console backend, so it is safe off the shell thread. */
 static volatile uint32_t companion_evt_seen;
-static volatile bool     companion_attn_backoff;
 
 static void companion_event_cb(uint8_t opcode, const uint8_t *payload, size_t len, void *user)
 {
@@ -400,6 +399,7 @@ K_THREAD_DEFINE(companion_event_tid, 1024, companion_event_thread, NULL, NULL, N
 
 static const struct gpio_dt_spec companion_attn = GPIO_DT_SPEC_GET(DT_ALIAS(cc3501e_attn), gpios);
 static struct gpio_callback      companion_attn_cb_data;
+static volatile bool             companion_attn_backoff;
 
 /* Strong override of the driver's weak hook: the bridge is idle exactly when its
  * request lock is free, and that is the only window in which a rising edge on

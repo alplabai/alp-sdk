@@ -81,20 +81,21 @@ LOG_MODULE_REGISTER(alp_iot_mqtt_zephyr, CONFIG_LOG_DEFAULT_LEVEL);
 
 #if defined(CONFIG_ALP_SDK_IOT_MQTT)
 struct mqtt_be {
-	alp_mqtt_msg_cb_t       msg_cb;
-	void                   *msg_user;
-	struct mqtt_client      client;
-	struct sockaddr_storage broker_addr;
-	uint8_t                 rx_buf[CONFIG_ALP_SDK_MQTT_BUF_SIZE];
-	uint8_t                 tx_buf[CONFIG_ALP_SDK_MQTT_BUF_SIZE];
-	uint8_t                 topic_buf[128]; /* scratch for incoming topic */
-	bool                    connected;
-	char                    client_id_buf[64];
-	char                    username_buf[64];
-	char                    password_buf[64];
-	struct mqtt_utf8        username_utf8;
-	struct mqtt_utf8        password_utf8;
-	uint16_t                next_msg_id; /* monotonic, wraps past 0xFFFF */
+	alp_mqtt_msg_cb_t         msg_cb;
+	void                     *msg_user;
+	alp_mqtt_backend_state_t *state; /* the dispatcher's state; mqtt_drain_finish() sets msg_size */
+	struct mqtt_client        client;
+	struct sockaddr_storage   broker_addr;
+	uint8_t                   rx_buf[CONFIG_ALP_SDK_MQTT_BUF_SIZE];
+	uint8_t                   tx_buf[CONFIG_ALP_SDK_MQTT_BUF_SIZE];
+	uint8_t                   topic_buf[128]; /* scratch for incoming topic */
+	bool                      connected;
+	char                      client_id_buf[64];
+	char                      username_buf[64];
+	char                      password_buf[64];
+	struct mqtt_utf8          username_utf8;
+	struct mqtt_utf8          password_utf8;
+	uint16_t                  next_msg_id; /* monotonic, wraps past 0xFFFF */
 
 	/* Resumable PUBLISH-payload drain (issue #1938) -- see
 	 * mqtt_drain_step()'s doc comment.  A drain can span more than one
@@ -412,17 +413,17 @@ static void mqtt_drain_finish(struct mqtt_be *be)
 	if (!be->drain_deliver) return;
 
 	if (be->drain_rx_got < be->drain_total) {
-		/* alp_mqtt_msg_cb_t (<alp/iot.h>) has no channel to report a
-		 * truncated delivery to the caller -- drain_rx_got below is
-		 * silently short.  Log it so the drop is at least visible;
-		 * widening the callback signature is a public-API change out
-		 * of scope for this fix. */
+		/* The callback only gets the delivered length.  It learns about
+		 * the missing bytes from alp_mqtt_message_size(), which returns
+		 * the msg_size set below (issue #3253). */
 		LOG_WRN("mqtt: payload %u B truncated to rx_buf's %u B",
 		        (unsigned)be->drain_total,
 		        (unsigned)be->drain_rx_got);
 	}
 
+	be->state->msg_size = be->drain_total;
 	be->msg_cb((const char *)be->topic_buf, be->rx_buf, be->drain_rx_got, be->msg_user);
+	be->state->msg_size = 0;
 }
 
 /* Resumes a drain an earlier alp_mqtt_loop()/alp_mqtt_connect() call left
@@ -510,6 +511,7 @@ z_open(const alp_mqtt_config_t *cfg, alp_mqtt_backend_state_t *st, alp_capabilit
 	if (be == NULL) {
 		return ALP_ERR_NOMEM;
 	}
+	be->state = st;
 
 	char     host[64];
 	uint16_t port;

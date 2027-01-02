@@ -4,24 +4,13 @@
 # The ONLY ALP-custom bootloader content is the BL2 DDR parameters: the
 # `alp` LPDDR4X config (L4X.R2W32X16D16S32.ADEE) generated from the SoM's
 # memory layout via Renesas gen_tool v3.0.2 / AN R01AN7349 -- the
-# rzv2n-family default, currently applied to e1m-v2n101-a55/e1m-v2n102-a55/
-# e1m-v2m101-a55/e1m-v2m102-a55. The E1M-V2N103/E1M-V2M103 4 GB / 16 GB
-# memory-tier SKUs need the 2-rank/8 Gb-per-channel sibling config
-# (L4X.R2W32X16D8S32.ADEE) instead -- bench-proven 2026-09-24 -- SKU-scoped
-# below via ALP_TFA_DDR_SRC, keyed on the exact x103 MACHINE names so it can
-# never be picked up by e1m-v2n101-a55/e1m-v2m101-a55.
-#
-# OPEN (maintainer decision 2026-09-24): e1m-v2n101-a55/e1m-v2m101-a55's OWN
-# catalogue entry (metadata/e1m_modules/E1M-V2N101.yaml, E1M-V2M101.yaml:
-# dram_mbit: 32768 = 4 GB) states the same 4 GB this D8S32 config targets,
-# yet those MACHINEs still ship the D16S32/8 GB default above. The
-# maintainer's call: firmware STAYS D16S32 for V2N101/V2M101 -- this is
-# DECIDED, not a placeholder -- but which of the two (catalogue or firmware)
-# reflects the real production DRAM part/tier remains undecided and is a
-# PRODUCTION BLOCKER (see the OPEN comment in e1m-v2n101-a55.conf /
-# e1m-v2m101-a55.conf). Do not read "8 GB" anywhere in this file as a
-# settled fact about V2N101/V2M101's true DRAM size, only as the config
-# those MACHINEs build with today.
+# rzv2n-family default (8 GB), applied to the 8 GB e1m-v2n102-a55/
+# e1m-v2m102-a55 (and their x105 twins). The 4 GB SKUs -- E1M-V2N101/V2M101
+# (maintainer decision 2026-12-18: they ship the same 4 GB LPDDR4 part as the
+# x103s, #2991), E1M-V2N103/V2M103 and the N48 twins x104/x106 -- need the
+# 2-rank/8 Gb-per-channel sibling config (L4X.R2W32X16D8S32.ADEE) instead
+# (bench-proven on x103 2026-09-24), selected below via ALP_TFA_DDR_SRC.
+# Not yet boot-tested on a V2x101 module.
 #
 # DECIDED + APPLIED (maintainer, 2026-09-24): meta-rz-drpai's DDR
 # MC-arbitration register patch (0000-ddr_param_def_lpddr4-rzv2n_1.patch:
@@ -79,26 +68,20 @@
 
 FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
 
-# DDR param source file: 8 GB/D16S32 by default, 4 GB/D8S32 for the two x103
-# memory-tier MACHINEs (e1m-v2n106-a55 / e1m-v2m106-a55 inherit it through the
-# x103 override their MACHINEOVERRIDES chain carries). Keyed on the exact MACHINE name (not on a shared
-# override like e1m-v2m101-a55/e1m-v2n101-a55) so a plain read of THIS file
-# can't pull the wrong config into any other SKU.
+# DDR param source file: 4 GB/D8S32 for the 4 GB SKUs (x101/x103 and their N48
+# twins x104/x106), 8 GB/D16S32 for the rest (x102/x105).
 #
-# OVERRIDE-PRECEDENCE HAZARD (read before adding another ALP_TFA_DDR_SRC
-# line): this is a plain (non-:append) override assignment, and bitbake
-# resolves multiple matching plain overrides by OVERRIDES rank -- the
-# rightmost-listed override wins. e1m-v2n103-a55.conf sets
-# `MACHINEOVERRIDES =. "e1m-v2n103-a55:e1m-v2n103:e1m-v2n101-a55:e1m-v2n101:"`
-# (e1m-v2m103-a55.conf similarly also lists e1m-v2m101-a55) -- so
-# e1m-v2n101-a55/e1m-v2m101-a55 sit to the RIGHT of the x103 names in an
-# x103 MACHINE's own OVERRIDES and would outrank them. A future
-# `ALP_TFA_DDR_SRC:e1m-v2n101-a55 = "..."` line (added for some unrelated
-# V2N101 reason, with no memory of this file) would then SILENTLY win over
-# the x103-keyed lines above on x103 MACHINEs too, reverting them to the
-# wrong DDR param with no error. Don't trust override discipline to catch
-# that -- do_compile:prepend below asserts the resolved value instead.
-ALP_TFA_DDR_SRC ?= "ddr_param_def_lpddr4-alp.c"
+# OVERRIDE-PRECEDENCE HAZARD (read before adding an ALP_TFA_DDR_SRC override):
+# bitbake resolves multiple matching plain overrides by OVERRIDES rank -- the
+# rightmost-listed wins -- and e1m-v2n101-a55/e1m-v2m101-a55 appear in the
+# MACHINEOVERRIDES chain of EVERY V2x102/x103/x105 MACHINE, to the RIGHT of
+# their own names (e.g. e1m-v2n102-a55.conf sets
+# `MACHINEOVERRIDES =. "e1m-v2n102-a55:e1m-v2n102:e1m-v2n101-a55:e1m-v2n101:"`).
+# An `ALP_TFA_DDR_SRC:e1m-v2n101-a55` line would therefore hand the 4 GB
+# file to the 8 GB x102 and outrank the x103 lines. So the x101/x104 choice is
+# a plain MACHINE string compare (immune to OVERRIDES rank), and
+# do_compile:prepend below asserts the resolved value per MACHINE.
+ALP_TFA_DDR_SRC ?= "${@'ddr_param_def_lpddr4-alp-d8s32.c' if d.getVar('MACHINE') in ('e1m-v2n101-a55', 'e1m-v2m101-a55', 'e1m-v2n104-a55', 'e1m-v2m104-a55') else 'ddr_param_def_lpddr4-alp.c'}"
 ALP_TFA_DDR_SRC:e1m-v2n103-a55 = "ddr_param_def_lpddr4-alp-d8s32.c"
 ALP_TFA_DDR_SRC:e1m-v2m103-a55 = "ddr_param_def_lpddr4-alp-d8s32.c"
 
@@ -156,13 +139,18 @@ do_compile:prepend:rzv2n-family() {
     fi
 
     # Assert the override-precedence hazard documented above ALP_TFA_DDR_SRC
-    # never actually reverted an x103 MACHINE to the 8 GB file -- catches any
-    # future ALP_TFA_DDR_SRC:e1m-v2n101-a55/:e1m-v2m101-a55 override collision
-    # at build time instead of shipping the wrong DDR size silently.
+    # never put a MACHINE on the wrong-size file (4 GB SKUs on the 8 GB file
+    # or the 8 GB x102/x105 on the 4 GB one) -- fails the build instead of
+    # shipping the wrong DDR size silently.
     case "${MACHINE}" in
-        e1m-v2n103-a55|e1m-v2m103-a55|e1m-v2n106-a55|e1m-v2m106-a55)
+        e1m-v2n101-a55|e1m-v2m101-a55|e1m-v2n104-a55|e1m-v2m104-a55|e1m-v2n103-a55|e1m-v2m103-a55|e1m-v2n106-a55|e1m-v2m106-a55)
             if [ "${ALP_TFA_DDR_SRC}" != "ddr_param_def_lpddr4-alp-d8s32.c" ]; then
-                bbfatal "meta-alp-sdk: ALP_TFA_DDR_SRC resolved to '${ALP_TFA_DDR_SRC}' for MACHINE=${MACHINE} -- expected ddr_param_def_lpddr4-alp-d8s32.c. An override-precedence collision (see the comment above ALP_TFA_DDR_SRC) reverted this x103 MACHINE to the wrong DDR param."
+                bbfatal "meta-alp-sdk: ALP_TFA_DDR_SRC resolved to '${ALP_TFA_DDR_SRC}' for MACHINE=${MACHINE} -- expected ddr_param_def_lpddr4-alp-d8s32.c (4 GB part). See the comment above ALP_TFA_DDR_SRC."
+            fi
+            ;;
+        e1m-v2n102-a55|e1m-v2m102-a55|e1m-v2n105-a55|e1m-v2m105-a55)
+            if [ "${ALP_TFA_DDR_SRC}" != "ddr_param_def_lpddr4-alp.c" ]; then
+                bbfatal "meta-alp-sdk: ALP_TFA_DDR_SRC resolved to '${ALP_TFA_DDR_SRC}' for MACHINE=${MACHINE} -- expected ddr_param_def_lpddr4-alp.c (8 GB part). See the comment above ALP_TFA_DDR_SRC."
             fi
             ;;
     esac

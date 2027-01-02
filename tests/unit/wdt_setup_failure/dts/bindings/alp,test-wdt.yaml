@@ -1,0 +1,10 @@
+# Copyright 2026 Alp Lab AB
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Fake watchdog for the wdt_setup_failure ztest.  It has several timeout
+  channels, no way to release one, and a wdt_setup() the test can make fail.
+
+compatible: "alp,test-wdt"
+
+include: base.yaml

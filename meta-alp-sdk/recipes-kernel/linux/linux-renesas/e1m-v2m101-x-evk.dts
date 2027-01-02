@@ -4,7 +4,7 @@
  * (Renesas RZ/V2N + on-module DEEPX DX-M1 NPU over PCIe).
  * Composition: SoC dtsi (via SoM) -> SoM dtsi -> carrier dtsi -> DEEPX.
  * Builds to renesas/e1m-v2m101-x-evk.dtb.
- * STATUS: UNVALIDATED — first DEEPX PCIe bring-up; verify on the bench.
+ * STATUS of the DX-M1 PCIe path: see the header of e1m-v2m-deepx.dtsi.
  */
 
 /dts-v1/;
@@ -35,7 +35,7 @@
 		 * authoritative per-SKU DRAM size lives in the firmware
 		 * pack (U-Boot dts + TF-A DDR parameters), not here.  This
 		 * value is only the no-fixup fallback. */
-		reg = <0x0 0x48000000 0x1 0xf8000000>;
+		reg = <0x0 0x48000000 0x0 0xf8000000>;
 	};
 };
 

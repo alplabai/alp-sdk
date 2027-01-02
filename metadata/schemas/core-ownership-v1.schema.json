@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/alplabai/alp-sdk/metadata/schemas/core-ownership-v1.schema.json",
   "title": "SoM-family AMP core ownership (core-ownership.yaml)",
-  "description": "Alp Lab policy for which core drives a SoM-family pad. `core_ownership` = FIXED facts (cited rows keyed by (peripheral, pad)); `assignable` = per-product choices keyed by E1M instance (a project overrides the default with board.yaml `ownership:`); `a55_only_resources` = resources with no pinmux row. Row references are validated against metadata/pinmux by scripts/validate_metadata.py.",
+  "description": "Alp Lab policy for which core drives a SoM-family pad. `core_ownership` = FIXED facts (cited rows keyed by (peripheral, pad)); `assignable` = per-product choices keyed by E1M instance (a project overrides the default with board.yaml `ownership:`); `a55_only_resources` = resources with no pinmux row. `m33_irqsel` = CM33 interrupt slots reserved for an event. Row references are validated against metadata/pinmux by scripts/validate_metadata.py.",
   "type": "object",
   "additionalProperties": false,
   "required": ["core_ownership"],
@@ -85,6 +85,39 @@
               }
             }
           }
+        }
+      }
+    },
+    "m33_irqsel": {
+      "type": "array",
+      "description": "Fixed CM33 interrupt slots reserved for `assignable` instances whose interrupt sources are SELECT events on the RZ/V2N CM33. Uniqueness, and collisions with the slots the SoC devicetree uses, are checked by scripts/validate_metadata.py.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["instances", "events", "evidence"],
+        "properties": {
+          "instances": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "Keys of `assignable` that need these events; more than one = events shared by a common controller.",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+          },
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "event", "irq"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "description": "Event name in the SoC hardware manual." },
+                "event": { "type": "integer", "minimum": 0, "maximum": 1022, "description": "SELnnn event number: the 10-bit ICU_INTM33SELk field value (0x3FF = no source)." },
+                "irq": { "type": "integer", "description": "CM33 interrupt number of the reserved slot (353 + k for SELk), as used in a Zephyr `interrupts` cell. Valid range 353..479, checked by scripts/validate_metadata.py." }
+              }
+            }
+          },
+          "evidence": { "type": "string", "minLength": 1 }
         }
       }
     },

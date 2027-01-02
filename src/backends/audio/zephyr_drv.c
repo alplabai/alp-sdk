@@ -57,10 +57,12 @@
 #include <alp/peripheral.h>
 
 #include "alp_errno.h"
+#include "alp_sat.h"
 #include "alp_slot_claim.h"
 #include "alp_sliced_wait.h"
 #include "audio_ops.h"
 #include "audio_volume_guard.h"
+#include "audio_volume_scale.h"
 
 #if defined(CONFIG_ALP_SDK_AUDIO_IN)
 #include <zephyr/audio/dmic.h>
@@ -110,7 +112,7 @@ struct hw_in_be {
 	 * means native, no decimator. */
 	uint32_t            ratio;
 	alp_dsp_decimator_t dec;
-	bool    in_use;
+	bool                in_use;
 };
 
 static struct hw_in_be g_in_be_pool[CONFIG_ALP_SDK_MAX_AUDIO_IN_HANDLES];
@@ -228,10 +230,8 @@ dc_block_s16(int16_t *frames, size_t n_frames, uint8_t channels, int32_t *x_prev
 	const int32_t alpha_q15 = 32604; /* round(0.995 * 32768) */
 	for (size_t i = 0; i < n_frames; ++i) {
 		for (uint8_t c = 0; c < channels; ++c) {
-			int32_t x = frames[i * channels + c];
-			int32_t y = x - x_prev[c] + ((alpha_q15 * y_prev[c]) >> 15);
-			if (y > INT16_MAX) y = INT16_MAX;
-			if (y < INT16_MIN) y = INT16_MIN;
+			int32_t x                = frames[i * channels + c];
+			int32_t y                = alp_sat_s16(x - x_prev[c] + ((alpha_q15 * y_prev[c]) >> 15));
 			frames[i * channels + c] = (int16_t)y;
 			x_prev[c]                = x;
 			y_prev[c]                = y;
@@ -659,12 +659,9 @@ static alp_status_t z_out_write(alp_audio_out_backend_state_t *state,
 		while (remaining_frames > 0) {
 			size_t n  = MIN(remaining_frames, chunk_frames);
 			size_t ns = n * state->cfg.channels;
-			for (size_t i = 0; i < ns; ++i) {
-				int32_t scaled = ((int32_t)src[i] * be->volume_q8) >> 8;
-				if (scaled > INT16_MAX) scaled = INT16_MAX;
-				if (scaled < INT16_MIN) scaled = INT16_MIN;
-				chunk[i] = (int16_t)scaled;
-			}
+			/* arm_scale_q15 with CMSIS-DSP, else the portable loop --
+			 * bit-identical, see audio_volume_scale.h. */
+			alp_audio_scale_s16(src, chunk, ns, be->volume_q8);
 			alp_status_t s = z_i2s_write_cancelable(
 			    state, be, chunk, n * bytes_per_frame(&state->cfg), timeout_ms);
 			if (s != ALP_OK) {

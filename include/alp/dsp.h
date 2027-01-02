@@ -22,7 +22,12 @@
  *
  * Backends:
  *   - **CMSIS-DSP** when `ALP_HAS_CMSIS_DSP=1` (preferred — `arm_fir_*`,
- *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`).
+ *     `arm_biquad_cascade_df1_*`, `arm_rfft_fast_f32`, `arm_cmplx_mag_f32`,
+ *     `arm_q31_to_float`).  Zephyr sets it with `CONFIG_CMSIS_DSP`.  A Linux
+ *     build is opt-in: CMake options `ALP_HAS_CMSIS_DSP` and
+ *     `ALP_CMSIS_DSP_DIR` (a CMSIS-DSP source tree), shared library only.
+ *     On Linux, filter in calls of 8 samples or more: on a Cortex-A55 a 64-tap
+ *     FIR in calls of 1 or 4 samples is slower than the portable C.
  *   - **Portable C fallback** otherwise (naive convolution + radix-2
  *     Cooley-Tukey).  Documented as O(N*M) / O(N^2) — fine for unit
  *     tests and small (~< 256-point) chains; not suitable for the hot
@@ -31,8 +36,15 @@
  *     today; AEN once the wave-2 bridge ships).
  *
  * @ref alp_dsp_decimator_t (streaming integer-ratio decimator) is
- * separate from the chain above: plain portable C on every target, no
- * backend selection.
+ * separate from the chain above, with no backend selection.  With
+ * `ALP_HAS_CMSIS_DSP=1` it runs CMSIS-DSP's `arm_fir_decimate_q15` on the
+ * library builds where that matches the portable C bit for bit -- plain C
+ * (tested on native_sim), DSP extension with the default loop unrolling
+ * (tested on Cortex-M33 under QEMU) and Helium (tested on Cortex-M55 under
+ * QEMU).  It keeps the portable C only on a DSP-extension build with
+ * `CONFIG_CMSIS_DSP_LOOPUNROLL=n` (and on non-Zephyr builds with the DSP
+ * extension, whose library flags it cannot see), so the output is the
+ * same on every build.
  *
  * Chain validation rules (enforced at @ref alp_dsp_chain_open):
  *   - 1..@ref ALP_DSP_MAX_STAGES stages.
@@ -428,7 +440,9 @@ typedef struct {
  * `arm_mean_f32` / `arm_rms_f32` / `arm_min_f32` / `arm_max_f32` /
  * `arm_absmax_f32` on Cortex-M (when the cmsis-dsp module is linked) and
  * a single portable-C pass otherwise, so application code never calls
- * `arm_*` directly and the same source builds on every target.
+ * `arm_*` directly and the same source builds on every target.  64-bit Arm
+ * Linux uses the single pass even with CMSIS-DSP linked: it is faster
+ * there than the five kernels.
  *
  * @param[in]  x    Sample buffer; must be non-NULL and hold @p n floats.
  * @param[in]  n    Sample count; must be > 0.
@@ -609,6 +623,9 @@ alp_status_t alp_dsp_decimator_init(alp_dsp_decimator_t *dec, uint32_t ratio, ui
  * 256, ... frames per call) produces EXACTLY the same output samples,
  * in the same order, as feeding it in one call -- no dropped or
  * duplicated output frame at a block boundary.
+ *
+ * @par Stack: with `ALP_HAS_CMSIS_DSP=1` this call uses about 0.7 KB
+ *      of stack for the CMSIS state and de-interleave scratch.
  *
  * @param[in]  dec       Decimator from @ref alp_dsp_decimator_init.
  * @param[in]  in        Interleaved input samples, `in_frames *

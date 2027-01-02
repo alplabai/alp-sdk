@@ -14,23 +14,16 @@ the V2N-specific BSP, deploy, and on-board verification detail.
 > [`e1m-x-v2n-sdk-integration.md`](e1m-x-v2n-sdk-integration.md)).
 >
 > **The firmware pack is per memory tier, not shared across a family.**
-> `E1M-V2N103` / `E1M-V2M103` populate a different (4 GB) DRAM tier of the
-> same V2N-family PCB as `E1M-V2N101` / `E1M-V2M101`, and their BL2 needs a
-> different DDR param (`L4X.R2W32X16D8S32.ADEE` vs the family's
-> `L4X.R2W32X16D16S32.ADEE`) plus a different U-Boot `CONFIG_SYS_SDRAM_SIZE`
-> / control-DT memory node — selected automatically by `MACHINE` in
-> `meta-alp-sdk/recipes-bsp/{trusted-firmware-a,u-boot}/*_%.bbappend`. This
-> only matters if you rebuild the bootloader yourself (`alp-sdk-internal`
-> flow above); the on-module xSPI you receive already carries the right one
-> for your SoM.
->
-> **OPEN: production `E1M-V2N101`/`E1M-V2M101` DRAM part/tier undecided.**
-> Their catalogue entry (`metadata/e1m_modules/E1M-V2N101.yaml`,
-> `E1M-V2M101.yaml`: `dram_mbit: 32768` = 4 GB) states the same 4 GB the
-> x103 tier above targets, yet their firmware still ships the family-default
-> 8 GB D16S32 config — a production blocker, not resolved by this doc or by
-> the x103 firmware-pack work. Firmware stays D16S32 for V2N101/V2M101 until
-> this resolves.
+> `E1M-V2N101` / `E1M-V2M101` and `E1M-V2N103` / `E1M-V2M103` populate the
+> same 4 GB LPDDR4 part and use the same BL2 DDR param
+> (`L4X.R2W32X16D8S32.ADEE`) plus a 4 GB U-Boot `CONFIG_SYS_SDRAM_SIZE` /
+> control-DT memory node; `E1M-V2N102` / `E1M-V2M102` (8 GB) keep the
+> family-default `L4X.R2W32X16D16S32.ADEE`. Selected automatically by
+> `MACHINE` in `meta-alp-sdk/recipes-bsp/{trusted-firmware-a,u-boot}/*_%.bbappend`.
+> This only matters if you rebuild the bootloader yourself
+> (`alp-sdk-internal` flow above); the on-module xSPI you receive already
+> carries the right one for your SoM. A V2x101 module flashed with an older
+> image trained its DDR as 8 GB and needs BL2 + FIP reflashed.
 
 ## 1. Prerequisites
 
@@ -67,6 +60,13 @@ V2N-M1: `ALP_SOC_RENESAS_RZV2N_N44`), so the plain-`bitbake` flow above still
 builds libalp_sdk with the right SoC capability profile
 (`ALP_SOC_REF_STR`, `ALP_HAS()`, the UIO/MHU rpc backend). A build plan's
 generated `local.conf` sets the same variable with `?=` and wins.
+
+`<alp/dsp.h>` runs on the SDK's portable C by default.  To run it on CMSIS-DSP
+(Neon on the A55), configure a plain CMake build with `-DALP_OS=yocto
+-DALP_SDK_BUILD_SHARED=ON -DALP_HAS_CMSIS_DSP=ON
+-DALP_CMSIS_DSP_DIR=<CMSIS-DSP source tree> -DCMAKE_BUILD_TYPE=RelWithDebInfo`.
+The last option is there for its `-O2`: plain CMake sets no optimisation level by
+itself.  The `alp-sdk` recipe has no option for CMSIS-DSP yet.
 
 Output (under `build/tmp/deploy/images/e1m-v2n101-a55/`):
 - `alp-image-edge-*.wic[.gz]` — full SD/eMMC image (bootloader excluded;
@@ -139,7 +139,9 @@ not the distro.
 > unconditionally: `uio.cfg`, `rv3028-rtc.cfg`, `wifi-bt.cfg`,
 > `trim-unused-storage-net-fs.cfg`, `no-kernel-audit.cfg`, and the generated `camera-sensors.cfg`. Per carrier:
 > `display.cfg` and `tas2563-audio.cfg` (with kernel patches `0009` and
-> `0014`). Opt-in camera DT: `ALP_CAMERA_CAM0` (see `v2n-camera-csi.md`).
+> `0014`). Opt-in camera DT: `ALP_CAMERA_CAM0` (see `v2n-camera-csi.md`); a
+> Vision Components module also adds `camera-vc_mipi.cfg` and kernel patch `0038`
+> (untested: compiled only, never run with a module).
 > To build a minimal image without
 > Weston/display, remove the `alp-lvgl-dashboard`, `weston`, and
 > `weston-init` packages from `IMAGE_INSTALL` in your `local.conf` and
@@ -214,6 +216,148 @@ regressed.
 (End-to-end link needs the MDI-reversal layout fix — see
 [`errata-e1m-x-v2n.md`](errata-e1m-x-v2n.md) E1 — until the respin, a
 pair-mirror cable links at 100M.)
+
+### CAN-FD
+
+The two CAN-FD channels of the V2N/V2M modules are network interfaces. The
+TCAN1044 transceivers are on the module.
+
+| E1M bus | Linux interface | SoC channel | Transceiver |
+|---|---|---|---|
+| `E1M_X_CAN0` | `can1` | CANFD3 (P86/P87) | U15 |
+| `E1M_X_CAN1` | `can0` | CANFD2 (P84/P85) | U16 |
+
+**The Linux numbers are swapped**, because `rcar_canfd` counts the channels
+upwards. `/proc/device-tree/alp,e1m-can-netdev` holds the interface name of each
+E1M bus (index = bus number), and `alp_can_open()` uses it.
+
+The interfaces stay down until you set a bitrate. The devicetree has none, and
+`<alp/can.h>` does not set one either:
+
+```bash
+tr '\0' '\n' < /proc/device-tree/alp,e1m-can-netdev    # can1, can0
+ip link set can1 type can bitrate 500000 dbitrate 2000000 fd on    # E1M_X_CAN0
+ip link set can1 up
+ip -d link show can1                                   # clock, timing, state
+```
+
+**Set both bitrates with `fd on`, also if you send only classic frames.** The driver
+refuses `fd off` (`RTNETLINK answers: Operation not supported`), and the port then
+does not come up because its data bitrate is missing.
+
+**Do not force the sample points.** With `sample-point 0.8` and
+`dsample-point 0.7`, a lone node went BUS-OFF on the first classic frame. With the
+values that the driver chooses, a classic frame did not cause this.
+
+#### Standby and the GD32 firmware
+
+Both transceivers share one standby line, GD32 `PB13` (bridge line 20,
+`can-stby`). Linux drives it low on **every boot of every V2N/V2M module**, so
+both transceivers leave standby even if no CAN interface is used. A carrier that
+does not want this adds `&reg_can_stby { status = "disabled"; };`.
+
+**After a cold boot, wait for the standby line before you start CAN.** The CAN
+interfaces exist before the GD32 bridge answers: after about 1.7 s and 5 s in one
+cold boot of an E1M-V2M103. Until then the transceivers are still in standby, and an interface that
+sends can go BUS-OFF. A start-up script has two ways to handle this:
+
+- Wait until `can-stby` is `out lo`, and only then run `ip link set ... up`:
+
+  ```bash
+  for n in $(seq 30); do
+    grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio && break
+    sleep 1
+  done
+  grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio || echo "CAN still in standby"
+  ```
+
+  Run it as root with debugfs mounted. The message also appears with a GD32
+  bridge older than protocol 0.13 and when `reg_can_stby` is disabled.
+
+- Or add `restart-ms 100` to the `ip link set ... type can` command. Linux then
+  restarts the interface by itself after a BUS-OFF.
+
+The line needs GD32 bridge protocol 0.13 or newer. On an older bridge the driver
+refuses it: the `reg_can_stby` regulator does not probe, and the rest of the
+bridge (Wi-Fi and Bluetooth enable, panel reset, I2C3) is not affected. The CAN
+interfaces still appear, but Linux never takes the transceivers out of standby,
+so do not expect traffic. Update the GD32 firmware in that case. This follows
+from the driver source; it has not been run on a module with such a bridge.
+
+```bash
+dmesg | grep -i -e 'GD32 bridge protocol' -e can-stby -e rcar_canfd
+grep can-stby /sys/kernel/debug/gpio                   # "out lo" = transceivers active
+```
+
+#### What has been tested
+
+On an E1M-V2M103 on 2026-12-29, with this devicetree and the kernel 6.1.141-cip43,
+after a warm reboot:
+
+- Both channels registered after 2.0 s, with a CAN clock of 80 MHz. `E1M_X_CAN0` was
+  `can1` and `E1M_X_CAN1` was `can0`.
+- P84 to P87 were at function 5, and `can-stby` was `out lo`.
+- A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
+  with ACK errors only and no BUS-OFF. That is correct for a node without a partner.
+- `restart-ms 100` and `tdc-mode manual` were accepted with the interface down. No
+  restart after a BUS-OFF was seen, because no port went BUS-OFF.
+- Wi-Fi, Bluetooth, Ethernet and the DX-M1 were detected in the same state as with
+  the old devicetree, and an application drew on the display. Wi-Fi and Bluetooth
+  traffic was not tested.
+
+On 2026-09-30, with an earlier devicetree that had the same pins, **an FD frame with
+bit-rate switching (BRS) on a lone node went BUS-OFF.** The cause is not known. A
+missing ACK alone does not explain it.
+
+**Not proven yet:**
+
+- **No frame has been exchanged between two nodes**, so the bus wiring and FD with
+  BRS are open.
+- This devicetree has not been started from a cold power-on, and the wait loop above
+  has not been run. The times in the standby section are from the earlier one.
+- The devicetree of the V2N modules has not been booted.
+
+#### Two-node test
+
+Connect the two ports of one board: CANH to CANH, CANL to CANL, and 120 ohm
+between CANH and CANL at each end. Then:
+
+```bash
+ssh root@<board-ip> touch /etc/alp-hil-can-cabled      # remove it with the cable
+python3 tests/hil/run_smoke.py --ssh-host root@<board-ip> tests/hil/v2m103-x-evk/v2m103-can-two-node.yaml
+```
+
+It sends a classic, an FD and an FD+BRS frame in each direction and then checks
+the state of both ports. The image needs `can-utils`. Without the marker file or
+the interfaces the runner reports `SKIP` and exits 1. To read a failure:
+
+- **Classic frames arrive, FD or FD+BRS frames do not, or a port goes BUS-OFF:**
+  the data phase. The partner sends an ACK here, so these are real bit errors.
+  `ip -d link show` prints `tdcv`, the measured transceiver delay. It means something
+  only after an FD+BRS frame; before that it is 0. After such a frame, 0 or nearly one
+  bit (40 clocks at 80 MHz and 2 Mbit/s) points to a wrong measurement. This has not
+  been checked with FD+BRS frames on a board.
+- **Nothing arrives in either direction:** the cable, the termination or the
+  standby line.
+- **Frames arrive in one direction only:** the transceiver or the wiring of one
+  port.
+
+If only the data phase fails, you can try to set the delay compensation by hand on
+both ports and repeat the frames with `cansend` and `candump`. The kernel
+6.1.141-cip43 accepts `tdc-mode manual`, but **no frame has been sent with it.** It
+needs an `iproute2` with `tdc-mode`:
+
+```bash
+for i in can0 can1; do
+  ip link set $i down
+  ip link set $i type can bitrate 500000 dbitrate 2000000 fd on tdc-mode manual tdco 30 tdcv 12
+  ip link set $i up
+done
+```
+
+`tdco` is the data sample point in clock periods (75 % of 40). Try `tdcv` 8, 12,
+16 and 20. `tdc-mode auto` is refused afterwards; set the bitrates again without
+`tdc-mode` to go back to the automatic setting.
 
 ### Hand-building the kernel (outside bitbake)
 

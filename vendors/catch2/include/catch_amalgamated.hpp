@@ -988,7 +988,12 @@ namespace Catch {
         template <typename Clock>
         using TimePoint = typename Clock::time_point;
 
+        // Alp SDK change: steady_clock where the library has it, else the clock it has.
+#if defined( _LIBCPP_HAS_NO_MONOTONIC_CLOCK )
+        using default_clock = std::chrono::system_clock;
+#else
         using default_clock = std::chrono::steady_clock;
+#endif
     } // namespace Benchmark
 } // namespace Catch
 
@@ -2315,6 +2320,11 @@ namespace Catch {
 #if defined(__DJGPP__)
 #  define CATCH_INTERNAL_CONFIG_NO_WCHAR
 #endif // __DJGPP__
+
+// Alp SDK change: a libc++ built without wide characters has no std::wstring.
+#if defined( _LIBCPP_HAS_NO_WIDE_CHARACTERS )
+#  define CATCH_INTERNAL_CONFIG_NO_WCHAR
+#endif
 
 #if !defined( CATCH_INTERNAL_CONFIG_NO_WCHAR ) && \
     !defined( CATCH_CONFIG_NO_WCHAR ) && \

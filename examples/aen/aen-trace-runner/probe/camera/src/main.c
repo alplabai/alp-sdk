@@ -10,9 +10,9 @@
  * ALP_ERR_IO. alp_last_error() returns that same translated status. So
  * ALP_ERR_IO alone says nothing about which call failed or why.
  *
- * This probe deliberately bypasses <alp/*> and calls the Zephyr
+ * This probe deliberately bypasses the portable API and calls the Zephyr
  * drivers/video/ and drivers/i2c/ APIs directly, in the same order z_open()
- * does, printing each call's RAW return value -- the thing <alp/*> throws
+ * does, printing each call's RAW return value -- the thing the portable API throws
  * away. Its only job is to say which step fails and with what errno; it is
  * not a camera example and does not use the portable API.
  *

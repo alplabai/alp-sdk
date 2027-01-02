@@ -21,6 +21,30 @@
 # see the GUARD before the write, below). The package is written to MRAM only
 # when ALP_CONFIRM_DESTRUCTIVE_FLASH=yes is present. Use --package-only to
 # validate the SETOOLS package without touching the board.
+#
+# WATCHDOG (alp-sdk#3293): a read-only session proves that the core that
+# $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
+# halts it and switches its watchdog off before the write. Exit 14 if one of these
+# is not proven, or if the core was reset during the write.
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
+# program could restart the chip, and stops before the write (exit 14) if that is not
+# proven. After a good write it runs again if the reset is proven to have come to it;
+# else, also if its port gives no answer, the script says so, reads nothing more and
+# ends with exit 15. After a failed or unknown write it stays
+# halted: run the same command again, without a reset. A port that gives no answer is
+# only a warning. See "The other M55 core" in bench-env.sh.
+# While a write by another script is not proven good, this script stops after its own good
+# write and before its reset (exit 15). So it does not start the new program: do what it
+# says, then run it again.
+# Tested in only one real write with a script, flash-jlink.sh, not this one
+# (alp-sdk#3331).
+#
+# NOT covered: the A32 keeps running, and Linux on it can still restart the chip
+# during the write. If the halt of the M55-HE works in the first session and fails
+# only in the second, J-Link V9.74 writes although the old program runs (V10.16
+# stops); the script reports that afterwards with exit 14. When the write
+# session ends, the old program runs on (watchdog off) until the boot step.
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -74,6 +98,7 @@ cat > "${TMPDIR:-/tmp}/firmware-update-log-dual-preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -130,11 +155,12 @@ echo ">>> AEN firmware-update-log dual-entry ATOC" >&2
 ./app-gen-toc -f build/config/firmware-update-log-dual.json >"${TMPDIR:-/tmp}/firmware-update-log-dual-gentoc.log" 2>&1 \
 	|| { echo "gen-toc FAILED"; tail -20 "${TMPDIR:-/tmp}/firmware-update-log-dual-gentoc.log"; exit 1; }
 bench_atoc_extent_guard build/app-package-map.txt || exit 1
+bench_other_core_list build/config/firmware-update-log-dual.json
 
 PKG="$SET/build/AppTocPackage.bin"
 ATOC_ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ATOC_ADDR" ] && { echo "could not parse APP Package Start Address" >&2; exit 1; }
-echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ATOC_ADDR" >&2
+echo "    package: $PKG ($(bench_file_size "$PKG") B) -> MRAM $ATOC_ADDR" >&2
 
 if [ "$PACKAGE_ONLY" -eq 1 ]; then
 	echo "package-only: not flashing MRAM" >&2
@@ -171,7 +197,10 @@ bench_flowd_prepare_write flash-update-log-dual "$FLOWD_SCRATCH" "$PKG:$ATOC_ADD
 #
 # Computed into a variable BEFORE the heredoc (#2233 review item 13c): a
 # `$(...)` inline inside a heredoc discards the command's own exit status.
-FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
+#
+# 1 = `, noreset` (#3293): the reset of a plain `loadbin` would start the old
+# program again, and with it the watchdog that was just switched off.
+FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 1)" || {
 	echo "!! bench_flowd_loadbin_lines failed for $FLOWD_MANIFEST -- refusing to write nothing." >&2
 	exit 9
 }
@@ -182,6 +211,10 @@ FLOWD_LOADBIN_LINES="$(bench_flowd_loadbin_lines "$FLOWD_MANIFEST" 0)" || {
 # RACE CHECK setup (#2233 review major 4) -- see bench-env.sh's "Pre-read ->
 # write RACE detection" section.
 FLOWD_PREWRITE_LINES="$(bench_flowd_prewrite_lines "$FLOWD_SECTORS_FILE" "$FLOWD_SCRATCH/prewrite")"
+# The old program's watchdog off, and proven, before the write (#3293).
+WDT_OFF_LINES="$(bench_wdt_off_lines)" || exit 9
+WDT_GATE_LINES="$(bench_wdt_gate_lines "$FLOWD_SCRATCH")" || exit 9
+WDT_WRITTEN_LINES="$(bench_wdt_written_lines restore)" || exit 9
 FLOWD_WRITE_JLINK="${TMPDIR:-/tmp}/firmware-update-log-dual-write.jlink"
 FLOWD_WRITE_OUT="${TMPDIR:-/tmp}/firmware-update-log-dual-write.out"
 cat > "$FLOWD_WRITE_JLINK" <<EOF
@@ -189,8 +222,12 @@ si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_FLASH
 connect
+h
+$WDT_OFF_LINES
 $FLOWD_PREWRITE_LINES
+$WDT_GATE_LINES
 $FLOWD_LOADBIN_LINES
+$WDT_WRITTEN_LINES
 exit
 EOF
 
@@ -202,6 +239,9 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
 	# alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
 	# -- the read-only DPIDR preflight above already opened one.
 	echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+	bench_other_core_lines
+	bench_wdt_halt_lines
+	echo "--- write session, only if the session above proves the halt (#3293) ---"
 	cat "$FLOWD_WRITE_JLINK"
 	exit 10
 fi
@@ -215,10 +255,15 @@ fi
 # CAPTURE THE WRITE-SESSION STATUS (alp-sdk#2233 review round 3, finding 3) --
 # see flash-jlink.sh's identical comment for why `write_rc=0; cmd ||
 # write_rc=$?`, not a later `if ...; then ...; fi; rc=$?`.
+#
+# First a session that cannot write: J-Link V9.74 goes on to `loadbin` after a
+# failed `h`, so the halt is proven before the write session starts (#3293).
+bench_wdt_halt_check flash-update-log-dual "$FLOWD_SCRATCH" || exit $?
 write_rc=0
-"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
+"${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
 	> "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
+	bench_other_core_nothing_written
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
 	echo "   Refusing before any race check, proof, or boot." >&2
 	exit 13
@@ -229,8 +274,10 @@ grep -iE "could not connect|fail|error|Verify|O\\.K\\.|Reset|Writing|Programming
 if grep -qiE "Could not connect to the target device|Cannot connect to the probe/programmer" \
 	"$FLOWD_WRITE_OUT"; then
 	echo "!! $JLINK_DEVICE_FLASH profile failed to connect" >&2
+	bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
 	exit 2
 fi
+bench_wdt_check flash-update-log-dual "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
 
 # RUN THE PROOF BEFORE THE RACE CHECK, PRINT BOTH (alp-sdk#2233 review round
 # 3, finding 7): an earlier version ran the race check FIRST and exited 11
@@ -259,17 +306,20 @@ fi
 # persistence proof across a power cycle.
 proof_failed=0
 if ! bench_flowd_proof flash-update-log-dual "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-	echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded image for $PKG @ $ATOC_ADDR." >&2
-	echo "   Do not treat this board as flashed." >&2
+	bench_flowd_proof_failed "the padded image for $PKG @ $ATOC_ADDR" >&2
 	echo "   The board was NOT reset or booted (#1526): the reset/boot CommanderScript" >&2
-	echo "   runs only past this gate, so neither the HP owner nor the HE client ran," >&2
-	echo "   and alp_ulog_partition is intact.  MRAM now holds an image that failed" >&2
-	echo "   proof -- reflash before booting this board." >&2
+	echo "   runs only past this gate, so neither the HP owner nor the HE client ran, and" >&2
+	echo "   alp_ulog_partition is intact." >&2
+	[ "$AEN_PROOF_EXIT" != 3 ] ||
+		echo "   MRAM now holds an image that failed proof -- reflash before booting this board." >&2
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
 	echo "verify: read-back proof OK ($PKG @ $ATOC_ADDR, sector-padded; not a cold-cycle persistence proof)" >&2
 fi
+
+# Never boot after a session that ended at a failed `loadbin` (#3293).
+bench_wdt_session_whole flash-update-log-dual || proof_failed=1
 
 # RACE CHECK (#2233 review major 4).
 race_failed=0
@@ -284,8 +334,9 @@ if [ "$race_failed" -eq 1 ]; then
 	exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-	exit 3
+	exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
+bench_other_core_good || exit $?
 
 # ONLY NOW reset into the image (#1526).  Separate CommanderScript so the boot
 # is genuinely downstream of the verify result -- inside one script JLinkExe
@@ -307,6 +358,8 @@ if grep -qiE "Could not connect to the target device|Cannot connect to the probe
 	echo "   board was not booted; alp_ulog_partition is untouched." >&2
 	exit 2
 fi
+# Before the generic device reads the beacons.
+bench_other_core_good booted "${TMPDIR:-/tmp}/firmware-update-log-dual-boot.out" || exit $?
 
 echo "flash complete; capture labgrid console for HP owner + HE client output" >&2
 sleep 3

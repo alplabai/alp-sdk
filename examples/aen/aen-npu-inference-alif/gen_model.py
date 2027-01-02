@@ -20,8 +20,8 @@
 #   ethosu_address_remap()/ethosu_config_select() overrides -- now alp-sdk's AEN
 #   Ethos-U backend (src/backends/inference/ethos_u_aen.cpp), see src/main.cpp.
 #
-#   The Alif system-config (when AEN_NPU_VELA_CONFIG IS supplied) still matters
-#   for matching the bench-validated command-stream layout exactly, but it is
+#   The Alif system-config (when AEN_NPU_VELA_CONFIG IS supplied) still matters:
+#   it tells Vela that model and arena are in on-chip SRAM.  But it is
 #   not what makes ethosu_invoke succeed.  The .ini path is passed in from
 #   CMake (AEN_NPU_VELA_CONFIG); see the app CMakeLists.txt.
 #

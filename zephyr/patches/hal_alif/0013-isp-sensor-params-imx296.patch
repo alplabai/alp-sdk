@@ -196,7 +196,7 @@ index 0000000..4329ae4
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX296_AE_ENVELOPE_H */
 diff --git a/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c b/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c
 new file mode 100644
-index 0000000..b4f3b9a
+index 0000000..a109d93
 --- /dev/null
 +++ b/drivers/isp/isp_wrapper/src/imx296_isp_param_conf.c
 @@ -0,0 +1,381 @@
@@ -273,11 +273,11 @@ index 0000000..b4f3b9a
 +			.opType = OP_TYPE_AUTO,
 +			/*
 +			 * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): same
-+			 * mechanism as the OV5647 arm above, IMX296's own
++			 * mechanism as ov5647_isp_param_conf.c, IMX296's own
 +			 * envelope instead (imx296_ae_envelope.h's IMX296_AE_*
 +			 * macros -- see that header's comment for the datasheet
-+			 * sourcing). AWB/CCM stay on the ARX3A0 #else arm for
-+			 * IMX296 below (this #elif only replaces the .ae block)
++			 * sourcing). The AWB/CCM blocks below are the ARX3A0
++			 * values (only the .ae block is IMX296's own)
 +			 * -- there is no IMX296-fitted AWB/CCM calibration yet
 +			 * (#2287 unit 4); reusing ARX3A0's existing AWB/CCM
 +			 * defaults here compiles and runs, it does not colour-

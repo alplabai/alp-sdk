@@ -55,6 +55,11 @@ alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t t)
 	(void)t;
 	return ALP_ERR_NOSUPPORT;
 }
+size_t alp_mqtt_message_size(const alp_mqtt_t *m)
+{
+	(void)m;
+	return 0;
+}
 void alp_mqtt_close(alp_mqtt_t *m)
 {
 	(void)m;

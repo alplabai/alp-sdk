@@ -1,0 +1,43 @@
+From: Alp Lab AB <contact@alplab.ai>
+Subject: libmicroros: do not build the ROS packages with -Werror
+
+The ROS packages take the application's Zephyr compile options (X_CFLAGS /
+X_CXXFLAGS).  With CONFIG_COMPILER_WARNINGS_AS_ERRORS=y, which twister sets
+for every build, those contain a bare -Werror, so any warning in the
+third-party ROS sources stopped the build (alp-sdk#3230):
+
+  GCC    rcutils/src/error_handling_helpers.h:109:48: error: unused parameter
+         'number' [-Werror=unused-parameter]
+  Clang  rcutils/src/allocator.c:101:30: error: a function declaration without
+         a prototype is deprecated [-Werror,-Wstrict-prototypes]
+
+Drop the bare -Werror from both flag lists.  The warnings are still printed,
+and options such as -Werror=implicit-int stay.  The application and Zephyr
+keep their own setting.  Applies after 0002 (0001, 0003 and 0004 do not
+matter).
+
+Drop it once the pinned module filters -Werror itself.
+
+diff --git a/modules/libmicroros/libmicroros.mk b/modules/libmicroros/libmicroros.mk
+index 5974805..502d9b2 100644
+--- a/modules/libmicroros/libmicroros.mk
++++ b/modules/libmicroros/libmicroros.mk
+@@ -38,8 +38,16 @@ POSIX_SHADOW_INCLUDES := -I%/include/zephyr/posix
+ # on the include path: a real header from the Zephyr tree always wins.
+ COMPAT_FLAGS_INTERNAL := -I$(COMPONENT_PATH)/compat
+ 
+-CFLAGS_INTERNAL := -c -I$(PROJECT_BINARY_DIR)/include/generated $(LIBC_FLAGS_INTERNAL) $(filter-out $(POSIX_SHADOW_INCLUDES),$(X_CFLAGS)) $(COMPAT_FLAGS_INTERNAL)
+-CXXFLAGS_INTERNAL := -c -I$(PROJECT_BINARY_DIR)/include/generated $(LIBC_FLAGS_INTERNAL) $(filter-out $(POSIX_SHADOW_INCLUDES),$(X_CXXFLAGS)) $(COMPAT_FLAGS_INTERNAL)
++# Zephyr passes a bare -Werror when the application sets
++# CONFIG_COMPILER_WARNINGS_AS_ERRORS (twister always does).  Whether a warning
++# is fatal is the application's rule for its own code; the ROS packages are
++# third-party code with known warnings (unused parameters, old-style
++# prototypes), which must not stop the build.  Specific -Werror=<name> options
++# stay.
++APP_WERROR := -Werror
++
++CFLAGS_INTERNAL := -c -I$(PROJECT_BINARY_DIR)/include/generated $(LIBC_FLAGS_INTERNAL) $(filter-out $(POSIX_SHADOW_INCLUDES) $(APP_WERROR),$(X_CFLAGS)) $(COMPAT_FLAGS_INTERNAL)
++CXXFLAGS_INTERNAL := -c -I$(PROJECT_BINARY_DIR)/include/generated $(LIBC_FLAGS_INTERNAL) $(filter-out $(POSIX_SHADOW_INCLUDES) $(APP_WERROR),$(X_CXXFLAGS)) $(COMPAT_FLAGS_INTERNAL)
+ 
+ all: $(COMPONENT_PATH)/libmicroros.a
+ 

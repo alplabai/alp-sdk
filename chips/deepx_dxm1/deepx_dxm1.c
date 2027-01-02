@@ -83,12 +83,12 @@ alp_status_t deepx_dxm1_bring_up(deepx_dxm1_t *ctx, uint32_t boot_us)
 	if (s != ALP_OK) return s;
 
 	/* 3. Wait for the firmware to come online if the caller asked
-     *    for it.  Uses the portable alp_delay_us primitive which
-     *    routes to k_busy_wait on Zephyr (cycle-accurate) and a
-     *    calibrated portable-C busy-loop on yocto / baremetal. */
-	if (boot_us > 0u) {
-		alp_delay_us(boot_us);
-	}
+     *    for it.  Whole milliseconds sleep, so other threads run
+     *    during the default 50 ms wait; only the remainder below
+     *    1 ms is a busy-wait.  Both calls wait for at least the time
+     *    asked for and do nothing for 0. */
+	alp_delay_ms(boot_us / 1000u);
+	alp_delay_us(boot_us % 1000u);
 
 	return ALP_OK;
 }

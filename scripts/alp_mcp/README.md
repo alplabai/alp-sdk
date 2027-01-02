@@ -54,7 +54,11 @@ The MCP runtime is an optional extra. From an Alp SDK checkout:
 pip install -e '.[mcp]'
 ```
 
-This installs the `mcp` package and the `alp-mcp` console script.
+This installs the `mcp` package (2.3 or later; alp-mcp uses its
+`mcp.server.mcpserver.MCPServer` class, which mcp 1.x does not have) and the
+`alp-mcp` console script. When the server cannot start, `alp-mcp` prints the
+reason to stderr and exits with status 1: either `mcp` is not installed, or the
+installed version is older than 2.3.
 
 ## Wire it into an MCP client
 

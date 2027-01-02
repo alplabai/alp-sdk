@@ -54,6 +54,7 @@
           "machine": { "type": "string", "description": "Yocto MACHINE." },
           "board": { "type": "string", "description": "Zephyr board target." },
           "toolchain": { "type": "string" },
+          "enum_size": { "type": "string", "enum": ["packed"], "description": "OPTIONAL, additive (alp-sdk#3215). The C enum layout this image is built for, named after the Arm build attribute Tag_ABI_enum_size. `packed`: an enum is only as large as its values need (GCC's default; alp-sdk gives Clang -fshort-enums). A plan-time value, emitted on every `os: zephyr` slice whose toolchain is `arm-zephyr-eabi`, not a measurement of a built image. The alp-sdk Zephyr module's post-link check fails a build that links an object with another enum size into such an image. Absent on other slices." },
           "build_dir": { "type": "string", "description": "Per-slice build directory (build/<core_id>-<os>); populated by fan-out." },
           "output_artefact": { "type": "string", "description": "Built image path; populated after a successful build." },
           "status": { "type": "string", "enum": ["pending", "ok", "failed", "skipped"] },

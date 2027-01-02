@@ -21,30 +21,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import aen_atoc  # noqa: E402
+from mram_map import MapError, check_map, load_pins  # noqa: E402
 
 HW_OK = ("aen803-r2-ckfix", "aen803-r3")
 HW_HELP = ("aen803-r2-ckfix = E1M-AEN803 2626-R2 with the OSPI0 HyperRAM "
            "clock-pair correction (bench-proven); aen803-r3 = R3 PCB "
            "(expected to work, NOT built or verified yet)")
-PINS = Path(__file__).resolve().parents[2] / "firmware" / "aen-a32-linux" / "pins.env"
-
-
-def load_pins(path: Path = PINS) -> "dict[str, int | str]":
-    """Parse pins.env (KEY=VALUE, '#' comments); numbers become ints."""
-    out: "dict[str, int | str]" = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        key, _, val = line.partition("=")
-        out[key] = int(val, 0) if re.fullmatch(r"0[xX][0-9a-fA-F]+|[0-9]+", val) else val
-    return out
 
 
 def chain(pins: "dict[str, int | str]"):
@@ -61,9 +48,16 @@ def chain(pins: "dict[str, int | str]"):
 
 
 def build_config(images: Path, pins: "dict[str, int | str] | None" = None) -> dict:
+    pins = pins or load_pins()
+    # Each image is checked against the start of the next one below; this
+    # keeps the last slot, and so all of them, below the boot package (#3275).
+    try:
+        check_map(pins)
+    except MapError as exc:
+        raise SystemExit(f"aen-a32: {exc}") from exc
     cfg: dict = {"DEVICE": {"disabled": False, "binary": "app-device-config.json",
                             "version": "0.5.00", "signed": True}}
-    for name, binary, addr, end, extra in chain(pins or load_pins()):
+    for name, binary, addr, end, extra in chain(pins):
         size = (images / binary).stat().st_size
         if addr + size > end:
             raise SystemExit(

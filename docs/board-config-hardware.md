@@ -60,18 +60,20 @@ for this hardware" two ways:
   app-overridden `k_sys_fatal_error_handler()` it becomes a reboot loop
   that re-applies those early pad drives on every cycle.
   On an AEN target with the CC3501E GPIO proxy enabled
-  (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 get a STRONGER,
-  per-pin runtime guard on top of this boot-banner warning:
-  `src/backends/gpio/cc3501e_proxy.c`'s `px_open()` refuses
-  `ALP_ERR_NOSUPPORT` on any of those three pads unless a CRC-valid
-  manifest confirms the SAME `hw_rev` match this banner check tests,
-  failing CLOSED (not just warning) on a missing, unprovisioned, or
-  mismatched manifest -- see
-  [#2144](https://github.com/alplabai/alp-sdk/issues/2144), which
-  replaced the earlier all-or-nothing guard
-  ([#1859](https://github.com/alplabai/alp-sdk/issues/1859)) that
-  dropped every proxied pin, including revision-independent ones, on
-  any disagreement.
+  (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 do not depend on
+  the built `hw_rev` in this way: the image carries their routes for every
+  buildable `hw_rev`, and the proxy uses the ones of the `hw_rev` in the
+  manifest.  With a missing, unprovisioned or corrupt manifest, or an
+  `hw_rev` the image has no routes for, `alp_gpio_open()` refuses the three
+  pads with `ALP_ERR_NOSUPPORT`.  The built `hw_rev` can only refuse more
+  of them: an image built for r2 refuses all three on an r1 module.  The
+  banner still warns about a mismatch,
+  because everything else in the image (devicetree, pinctrl) is built for
+  one `hw_rev`, and `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL=y` still halts:
+  leave it off in an image that has to run on more than one revision.  See
+  "Revision-dependent pads" in [`cc3501e-bridge.md`](cc3501e-bridge.md),
+  [#2144](https://github.com/alplabai/alp-sdk/issues/2144) and
+  [#3162](https://github.com/alplabai/alp-sdk/issues/3162).
   There is no SoM-side ADC cross-check (`<alp/hw_info.h>`).  A
   carrier/EVK board may
   separately encode its own revision on a board-side BOARD_ID
@@ -163,6 +165,29 @@ still works. A rev key with `-` maps to `_` in the macro (`r3-a` ->
 `..._HW_REV_R3_A`). `ALP_BOARD_HW_REV_DEFINE` is a CMake cache variable,
 so in a reused plain-CMake build directory dropping the `-D` keeps the old
 revision; reconfigure from a clean build directory when you change it.
+
+The carrier revision also applies its parts from that field. A
+`hw_revisions.<rN>` entry can carry `populated_overrides:`, a map of part
+to `true` or `false` that replaces those entries of the preset's
+`populated:` block:
+
+```yaml
+hw_revisions:
+  r3:
+    status: preview
+    populated_overrides:
+      bmi323: false
+      tcal9538: false
+```
+
+With `hw_rev: r3` the build then writes `CONFIG_ALP_SDK_CHIP_BMI323=n`,
+and `--emit carrier-netlist` leaves the part out of the carrier BOM. To
+use such a part anyway, for example on an external module, list it in the
+project's `chips:`. A name that is not in the preset's `populated:` block
+stops the build. Only `populated:` changes: `i2c_devices:`,
+`overlay_pins:` and `mux_enums:` are the same for every revision, so the
+generated header still defines the address macros of an absent part.
+`tan build` needs a tan version that knows `populated_overrides`.
 
 ## Modular SoM: optional chip populations
 

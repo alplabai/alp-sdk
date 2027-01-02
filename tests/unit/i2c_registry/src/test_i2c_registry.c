@@ -161,6 +161,31 @@ ZTEST(alp_i2c_registry, test_sw_fallback_loopback_round_trip)
 	}
 }
 
+/* The answers of zephyr_drv.c to empty transfers (#3247). */
+ZTEST(alp_i2c_registry, test_sw_fallback_refuses_empty_transfers)
+{
+	const alp_i2c_ops_t *ops = _find_sw_fallback_ops();
+	zassert_not_null(ops);
+
+	alp_i2c_backend_state_t st    = { 0 };
+	alp_capabilities_t      caps  = { 0 };
+	alp_i2c_config_t        cfg   = { .bus_id = 0u, .bitrate_hz = 100000u };
+	const uint8_t           tx[2] = { 0xDE, 0xAD };
+	uint8_t                 rx[2] = { 0 };
+	uint8_t                 guard = 0xA5;
+
+	zassert_equal(ops->open(&cfg, &st, &caps), ALP_OK);
+	zassert_equal(ops->write_read(&st, 0x42u, tx, 2u, &guard, 0u), ALP_OK, "a plain write");
+
+	zassert_equal(ops->write(&st, 0x42u, tx, 0u), ALP_ERR_NOSUPPORT);
+	zassert_equal(ops->read(&st, 0x42u, &guard, 0u), ALP_ERR_NOSUPPORT);
+	zassert_equal(ops->write_read(&st, 0x42u, tx, 0u, &guard, 0u), ALP_ERR_NOSUPPORT);
+	zassert_equal(guard, 0xA5);
+
+	zassert_equal(ops->write_read(&st, 0x42u, tx, 0u, rx, 2u), ALP_OK, "a plain read");
+	zassert_mem_equal(rx, tx, 2u, "an empty transfer changed the stored frame");
+}
+
 /* ---------- (g) pre-seeded caps survive a "nothing to report" backend ----- */
 
 ZTEST(alp_i2c_registry, test_sw_fallback_leaves_preseeded_caps_untouched)

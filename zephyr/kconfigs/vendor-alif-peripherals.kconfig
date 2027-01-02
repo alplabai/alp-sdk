@@ -415,6 +415,123 @@ config ENTROPY_ALIF_SE
 	  CSPRNG (and the mbedTLS PSA core) seeds from it instead of
 	  TEST_RANDOM_GENERATOR. Thread context only: there is no ISR variant.
 
+config ALP_SDK_ALIF_SE_SOC_RESET
+	bool "Whole-chip restart request through the Secure Enclave, usable in an NMI"
+	depends on HAS_ALIF_SE_SERVICES
+	help
+	  Build alp_se_soc_reset_try() (zephyr/soc-bridge/alif/se_soc_reset.h),
+	  which asks the Secure Enclave to restart the whole chip. It can be
+	  called from a thread, a fault handler or the watchdog NMI: no mutex,
+	  no kernel time, bounded waits.
+
+	  The restart takes everything down: this core, the other M55 core and
+	  Linux on the A32, without a clean shutdown. There is no variant for one
+	  core.
+
+	  With this option a missed deadline of alp_wdt_open() with
+	  ALP_WDT_RESET_SOC restarts the chip this way. Without it the core stops
+	  in the watchdog's interrupt handler. It is not a hardware reset: if the
+	  Secure Enclave does not answer, the chip does not restart.
+
+	  The watchdog stands still while a debugger halts the core (measured
+	  for a halt through DHCSR with a program in RAM), but it counts while
+	  J-Link writes the MRAM (measured), so the restart can cut the
+	  flashing of a module whose program has the watchdog running. The
+	  bench scripts (alp-sdk#3293) and "tan flash" switch off the watchdog
+	  of the core that they halt before they write.
+
+	  sys_reboot() has its own option, ALP_SDK_ALIF_SE_SYS_REBOOT. Needs the
+	  main RAM (chosen zephyr,sram) in the core's DTCM; the build stops
+	  otherwise.
+
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM:
+	  the request, also from an NMI that interrupts another Secure Enclave
+	  call, and the watchdog path, also with an idle core (all threads
+	  blocked) and over a fault handler. A request made by a fault handler
+	  itself is tested through sys_reboot().
+	  tests/zephyr/aen_se_soc_reset is the board program.
+
+# A name with a comma has to reach a Kconfig function through a variable.
+DT_CHOSEN_ALP_MAIN_RAM := zephyr,sram
+
+config ALP_SDK_ALIF_SE_SYS_REBOOT
+	bool "sys_reboot() restarts the whole chip through the Secure Enclave"
+	depends on REBOOT && HAS_ALIF_SE_SERVICES
+	default y if "$(dt_chosen_path,$(DT_CHOSEN_ALP_MAIN_RAM))" = "$(dt_nodelabel_path,dtcm)"
+	help
+	  Without this option sys_reboot() hangs an E1M-AEN core. With it, the
+	  SDK's sys_arch_reboot() asks the Secure Enclave to restart the chip and
+	  repeats that until it does. The same holds for everything that calls
+	  sys_reboot(): `alp reboot`, the MCUmgr reset command,
+	  RESET_ON_FATAL_ERROR.
+
+	  WARM and COLD do the same. The whole chip restarts: this core, the
+	  other M55 core and Linux on the A32. Linux gets no clean shutdown and
+	  can lose data it has not written yet: shut it down first and call
+	  sys_reboot() last. The SDK does not do that. With RESET_ON_FATAL_ERROR=y a
+	  program that crashes at every start restarts the chip again and again,
+	  so Linux may never come up.
+
+	  The restart can cut a flash or MRAM write by Linux, the other M55 or a
+	  debugger. A crash loop can make single attempts to flash a repaired
+	  program fail; the bench scripts (alp-sdk#3293) and "tan flash" first
+	  check in a session of its own that the core halts, and start no write
+	  if it does not. Flashing in such a loop is not measured.
+
+	  If the chip does not restart, one message comes after about 15 s and
+	  the core goes on trying; only a reset or a power cycle helps then.
+	  After a set-up error the core prints it and stops with its interrupts
+	  locked.
+
+	  If the watchdog runs and ALP_SDK_ALIF_SE_SOC_RESET is off,
+	  sys_reboot() stops the watchdog first, because its interrupt handler
+	  would end the attempts. A deadline before that, for example while the
+	  fault handler still prints, keeps the core in that handler and nothing
+	  restarts. Set ALP_SDK_ALIF_SE_SOC_RESET=y against that; it covers a
+	  watchdog opened with alp_wdt_open() and ALP_WDT_RESET_SOC only.
+
+	  Needs the main RAM (chosen zephyr,sram) in the core's DTCM; the build
+	  stops otherwise. Say n if the application has its own
+	  sys_arch_reboot(), or the link fails with a duplicate symbol. The
+	  watchdog does not use this option; see ALP_SDK_ALIF_SE_SOC_RESET.
+
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM. Not
+	  tested: a Secure Enclave that has really stopped, a program in MRAM,
+	  other modules. tests/zephyr/aen_se_soc_reset is the board program.
+
+config HWINFO_ALIF_ENSEMBLE
+	bool "Alif Ensemble E8 reset cause (hwinfo)"
+	default y
+	depends on HWINFO && !MCUBOOT
+	depends on SOC_SERIES_E8
+	depends on ALP_SDK_ALIF_SE_SYS_REBOOT || ALP_SDK_ALIF_SE_SOC_RESET
+	depends on $(dt_nodelabel_enabled,bkram)
+	# Do not select HWINFO_HAS_DRIVER. Secure storage takes it for "there is a
+	# device id" (subsys/secure_storage/Kconfig.its_transform) and switches HWINFO
+	# on by itself. It would then derive its keys from the id that this driver
+	# does not have: every psa_its_set() fails, and entries that an older build
+	# stored cannot be read. tests/zephyr/aen_hwinfo_secure_storage checks it.
+	help
+	  hwinfo_get_reset_cause() for an M55 core of the Ensemble E8.
+	  RESET_SOFTWARE: this core called sys_reboot(). RESET_WATCHDOG: it
+	  missed the deadline of alp_wdt_open() with ALP_WDT_RESET_SOC (needs
+	  ALP_SDK_ALIF_SE_SOC_RESET). Everything else gives cause 0, "unknown":
+	  power-on, the reset pin, a debugger, a wake from STOP, Linux and the
+	  other M55 core. If the Secure Enclave did not answer a request, a later
+	  reset by the pin or a debugger can still report that request.
+
+	  The core writes a mark into the backup RAM before it asks for the
+	  restart, and the next boot reads and clears it. There is no device id.
+
+	  This driver is only there with HWINFO on an M55 core of the E8, with
+	  ALP_SDK_ALIF_SE_SYS_REBOOT or ALP_SDK_ALIF_SE_SOC_RESET on and the
+	  devicetree node `bkram` enabled, and not in MCUboot. Otherwise, and on the other Ensemble
+	  chips, the calls return -ENOSYS.
+
+	  Tested on both M55 cores of an E1M-AEN803 with the program in RAM.
+	  Not tested: a program in MRAM, a wake from STOP, other modules. See
+	  docs/aen-se-services.md.
+
 # hal_alif (drivers/CMakeLists.txt) gates its UTIMER HW library on
 # CONFIG_USE_ALIF_HAL_UTIMER but never DEFINES that symbol -- it only `select`s
 # it (under ALIF_BLE_HOST) and uses it in add_subdirectory_ifdef. On upstream
@@ -1157,20 +1274,22 @@ config VIDEO_ISP_VSI_CALIB_OV5647
 	default y if VIDEO_OV5647
 	depends on VIDEO_ISP_VSI
 	help
-	  hal_alif's isp_param_conf.h compiles in ONE static AWB/CCM/AE
+	  hal_alif compiles in ONE static AWB/CCM/AE
 	  calibration blob per build (.wb.autoAttr.calibParam's centLine/rgMin/
 	  rgMax/wpRange0/wpRange1/illuminant[] gains, .ccm.autoAttr.illuminantCCM[],
-	  and -- as of patch 0011 -- .ae's manualAttr/autoAttr ranges), loaded
-	  once by patch 0007's SetCalib guard. Alif's stock table (kept as the
-	  #else arm, patches 0008/0011) is ARX3A0's -- a different sensor's
+	  and .ae's manualAttr/autoAttr ranges), loaded
+	  once by patch 0007's SetCalib guard. Alif's stock table (used when no
+	  VIDEO_ISP_VSI_CALIB_* symbol is set: ISP_SENSOR_GENERIC,
+	  hal_alif patch 0021) is ARX3A0's -- a different sensor's
 	  silicon than the OV5647 this branch runs, and bench run 140
 	  (E1M-AEN803, AE+AWB running after 1c3d8ccc9) showed the WB/CCM
 	  mismatch as a strong magenta cast on a ceiling-white target (RGB mean
 	  [195, 109, 247], AWB converging to rGain 0x19e bGain 0x26a); the AE
 	  mismatch (ARX3A0's expTimeRange.max 3000000 us, #2271) showed up as
 	  the per-frame AE writeback saturating against a ceiling far past
-	  OV5647's real one. Selecting this symbol switches isp_param_conf.h's
-	  #if/#else to OV5647-derived AWB/CCM/AE calibration instead.
+	  OV5647's real one. Selecting this symbol makes ISP_SENSOR_OV5647 the
+	  default of hal_alif's ISP_SENSOR_PARAMS choice, which compiles the
+	  OV5647-derived AWB/CCM/AE calibration instead (patch 0006).
 
 	  Source data (manufacturer-side tuning, BSD-2-Clause): Raspberry Pi
 	  libcamera's src/ipa/rpi/vc4/data/ov5647.json
@@ -1182,7 +1301,7 @@ config VIDEO_ISP_VSI_CALIB_OV5647
 	  distParam*1e6, verified holding for its A/D50/D65 illuminant gains)
 	  before applying the same derivation to OV5647's. illuminantCCM is the
 	  RPi CCMs interpolated by colour temperature onto this struct's
-	  fixed-point scale (128 = 1.0, rows sum to 128). See patch 0008's own
+	  fixed-point scale (128 = 1.0, rows sum to 128). See patch 0006's own
 	  comment for the wpRange dist-width caveat (a starting heuristic, not
 	  a direct derivation like the rest of the table).
 
@@ -1195,19 +1314,20 @@ config VIDEO_ISP_VSI_CALIB_IMX296
 	default y if VIDEO_IMX296
 	depends on VIDEO_ISP_VSI && !VIDEO_ISP_VSI_CALIB_OV5647
 	help
-	  Same mechanism as VIDEO_ISP_VSI_CALIB_OV5647 above (isp_param_conf.h
-	  compiles in one static calibration blob, patch 0007's SetCalib guard
+	  Same mechanism as VIDEO_ISP_VSI_CALIB_OV5647 above (one static
+	  calibration blob per build, patch 0007's SetCalib guard
 	  loads it once), but for hal_alif patch 0013's IMX296 AE envelope
-	  (sensor_attributes.h's AE_SNS_DEFAULT_S table and isp_param_conf.h's
-	  .ae block, both sourced from imx296_ae_envelope.h) instead of patch
-	  0011's OV5647 one. AWB/CCM stay on the ARX3A0 #else arm for IMX296 --
+	  (imx296_sensor_attributes.c's AE_SNS_DEFAULT_S table and
+	  imx296_isp_param_conf.c's .ae block, both with the
+	  imx296_ae_envelope.h figures) instead of patch
+	  0006's OV5647 one. AWB/CCM stay on the ARX3A0 values for IMX296 --
 	  there is no IMX296-fitted colour calibration yet (#2287 unit 4);
 	  this symbol only swaps the AE envelope.
 
 	  `depends on !VIDEO_ISP_VSI_CALIB_OV5647` (rather than the reverse)
 	  keeps the two mutually exclusive without touching the OV5647 symbol
-	  above: hal_alif patch 0013's isp_param_conf.h #if chain only has one
-	  slot for a non-ARX3A0 AE block, so both can never legitimately be y
+	  above: hal_alif's ISP_SENSOR_PARAMS choice compiles exactly one
+	  parameter set, so both can never legitimately be y
 	  in the same build regardless of which sensor drivers happen to be
 	  enabled.
 
@@ -1220,9 +1340,9 @@ config VIDEO_ISP_VSI_CALIB_IMX335
 	depends on VIDEO_ISP_VSI && !VIDEO_ISP_VSI_CALIB_OV5647 && !VIDEO_ISP_VSI_CALIB_IMX296
 	help
 	  Same mechanism as VIDEO_ISP_VSI_CALIB_IMX296 above, but for hal_alif
-	  patch 0014's IMX335 AE envelope (sensor_attributes.h's
-	  AE_SNS_DEFAULT_S table and isp_param_conf.h's .ae block, both sourced
-	  from imx335_ae_envelope.h). AWB/CCM stay on the ARX3A0 #else arm for
+	  patch 0014's IMX335 AE envelope (imx335_sensor_attributes.c's
+	  AE_SNS_DEFAULT_S table and imx335_isp_param_conf.c's .ae block, both
+	  with the imx335_ae_envelope.h figures). AWB/CCM stay on the ARX3A0 values for
 	  IMX335 -- there is no IMX335-fitted colour calibration; this symbol
 	  only swaps the AE envelope. Issue #2327 Stage B: BUILD-ONLY, no bench
 	  run backs this envelope's figures the way IMX296's bench-derived ones
@@ -1232,8 +1352,8 @@ config VIDEO_ISP_VSI_CALIB_IMX335
 
 	  `depends on !VIDEO_ISP_VSI_CALIB_OV5647 && !VIDEO_ISP_VSI_CALIB_IMX296`
 	  keeps all three mutually exclusive without touching either existing
-	  symbol -- hal_alif patch 0014's isp_param_conf.h #if/#elif chain only
-	  has one slot for a non-ARX3A0 AE block per build.
+	  symbol -- hal_alif's ISP_SENSOR_PARAMS choice compiles exactly one
+	  parameter set per build.
 
 	  default y whenever CONFIG_VIDEO_IMX335 is enabled, same reasoning as
 	  the IMX296 symbol's own default.
@@ -1245,7 +1365,7 @@ config VIDEO_ISP_VSI_SNS_GAIN_DB_TENTHS
 	depends on VIDEO_ISP_VSI
 	help
 	  isp_pico.c's isp_sns_gain_ctrl_from_lib()/isp_sns_gain_lib_from_ctrl()
-	  (zephyr/drivers/video/isp_sns_gain_conv.h) and hal_alif patch 0013's
+	  (zephyr/drivers/video/isp_sns_gain_conv.h) and hal_alif patch 0020's
 	  isp_api_wrapper.c writeback both need to know whether the bound
 	  sensor's analogue-gain register is LINEAR (OV5647's AGC_GAIN,
 	  register value directly proportional to gain --
@@ -1345,7 +1465,7 @@ config VIDEO_ISP_VSI_SNS_EXPOSURE_CTRL_PER_LINE
 	depends on VIDEO_ISP_VSI
 	help
 	  isp_sns_exposure_ctrl_from_lines() (isp_sns_gain_conv.h) and hal_alif
-	  patch 0013's isp_api_wrapper.c writeback both scale a LINE count
+	  patch 0020's isp_api_wrapper.c writeback both scale a LINE count
 	  (the library's own exposure unit) by this factor before writing the
 	  sensor's VIDEO_CID_EXPOSURE control -- NOT its hardware register
 	  directly. OV5647's VIDEO_CID_EXPOSURE is in 1/16-line units (default
@@ -1451,8 +1571,8 @@ config VIDEO_ISP_VSI_AE_TARGET
 	depends on VIDEO_ISP_VSI
 	help
 	  isp_apply_ae()'s struct isp_ae_param.ae_target (isp_pico.c),
-	  hal_alif's own sensor_attributes.h reference table's .aeTarget, and
-	  -- as of patch 0011 -- isp_param_conf.h's OV5647 .ae.autoAttr.aeTarget
+	  the .aeTarget of the sensor_attributes tables that alp-sdk's hal_alif
+	  patches add, and those patches' per-sensor .ae.autoAttr.aeTarget
 	  all read this ONE Kconfig value (Zephyr's Kconfig namespace is
 	  global, so a hal_alif-side compiled patch can read a symbol declared
 	  here without any extra plumbing) -- kept as a single source of truth
@@ -1548,11 +1668,12 @@ config VIDEO_ISP_VSI_WB_GAIN_B
 rsource "../drivers/video/Kconfig.jpeg_hantro_vc9000e"
 
 # alp-sdk ABI enforcement: the hal_alif prebuilt JPEG SW helper lib
-# (libjpeg_hantro_sw_gcc.a, linked in via CONFIG_USE_ALIF_JPEG_SW_LIB, which
-# this driver needs to link at all -- see jpeg_hantro_vc9000e.c) is built
-# hard-float (VFP register args).  Without the hard-float FP ABI, linking
-# fails with "libjpeg_hantro_sw_gcc.a(...) uses VFP register arguments,
-# zephyr_pre0.elf does not".  Zephyr's Cortex-M FP ABI (FP_HARDABI vs
+# (libjpeg_hantro_sw_gcc.a, or libjpeg_hantro_sw_llvm.a in a Clang build;
+# linked in via CONFIG_USE_ALIF_JPEG_SW_LIB, which this driver needs to link at
+# all -- see jpeg_hantro_vc9000e.c) is built hard-float (VFP register args).
+# Without the hard-float FP ABI, linking fails with
+# "libjpeg_hantro_sw_gcc.a(...) uses VFP register arguments, zephyr_pre0.elf
+# does not".  Zephyr's Cortex-M FP ABI (FP_HARDABI vs
 # FP_SOFTABI, arch/arm/core/Kconfig) is a `choice` member under FPU, not a
 # plain bool -- no in-tree Zephyr Kconfig `select`s a choice member (fragile:
 # the choice's own visible default/user pick can still override a select), so
@@ -1580,10 +1701,11 @@ config VIDEO_JPEG_HANTRO_VC9000E
 # driver -- so this fork copy is the only Zephyr can_* device for the part.  The
 # portable <alp/can.h> backend (src/backends/can/zephyr_drv.c) binds it via the
 # alp_can0 alias.  ADR 0017 Tier-2 (fork-driver copy): INTERIM, retires onto the
-# opt-in sdk-alif fork once bench-verified.  BENCH-UNVERIFIED.
+# opt-in sdk-alif fork once verified on a live bus.  Internal loopback benched
+# on E1M-AEN803 M55-HE (#2592), live bus not.
 # ---------------------------------------------------------------------------
 config CAN_ALIF_CAST
-	bool "Alif Ensemble CAN-FD controller (CAST IP, ADR 0017 Tier-2 INTERIM, BENCH-UNVERIFIED)"
+	bool "Alif Ensemble CAN-FD controller (CAST IP, ADR 0017 Tier-2 INTERIM, internal loopback benched, live bus not)"
 	default y
 	depends on CAN
 	depends on DT_HAS_CAST_CAN_ENABLED

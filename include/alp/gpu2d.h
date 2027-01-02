@@ -148,11 +148,9 @@ typedef struct alp_gpu2d alp_gpu2d_t;
  * ALP_ERR_NOT_PRESENT_ON_THIS_SOC) or when the handle pool is
  * exhausted (ALP_ERR_NOMEM).
  *
- * The pool defaults to ONE handle (the 2D engine is a system-wide
- * singleton): a second open() before @ref alp_gpu2d_close fails
- * with ALP_ERR_NOMEM rather than aliasing the live handle.  The
- * pool size is the CONFIG_ALP_SDK_MAX_GPU2D_HANDLES compile-time
- * override (no Kconfig entry today -- define it on the build).
+ * There is ONE handle (the 2D engine is a system-wide singleton): a
+ * second open() before @ref alp_gpu2d_close fails with
+ * ALP_ERR_NOMEM rather than aliasing the live handle.
  *
  * @return Handle on success, NULL with alp_last_error set on
  *         failure.

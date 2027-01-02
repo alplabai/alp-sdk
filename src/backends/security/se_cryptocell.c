@@ -84,7 +84,6 @@
  *      TCM-resident buffers are unreachable by the SE.
  */
 
-#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -97,6 +96,7 @@
 #include <alp/peripheral.h>
 #include <alp/security.h>
 
+#include "alif_se_rc.h"
 #include "alp_checked_arith.h"
 #include "alp_slot_claim.h"
 #include "security_ops.h"
@@ -134,33 +134,6 @@
  * alp_random_bytes() requests chunk under this ceiling.
  */
 #define SE_RND_MAX_CHUNK 256u
-
-/* ------------------------------------------------------------------ */
-/* errno (hal_alif transport) -> alp_status_t                          */
-/*                                                                     */
-/* se_service_* return 0 on success, a negative errno for the transport */
-/* (-EAGAIN timeout, -EBUSY SE busy, -EINVAL bad arg), or a POSITIVE SE */
-/* firmware error code for a serviced-but-rejected request.            */
-/* ------------------------------------------------------------------ */
-
-static alp_status_t se_rc_to_alp(int rc)
-{
-	if (rc == 0) {
-		return ALP_OK;
-	}
-	switch (rc) {
-	case -EINVAL:
-		return ALP_ERR_INVAL;
-	case -EAGAIN:
-	case -EBUSY:
-		return ALP_ERR_NOT_READY;
-	default:
-		/* Negative non-handled errno or a positive SE firmware error
-		 * code: report as an I/O failure (the SE answered but the
-		 * operation did not complete). */
-		return ALP_ERR_IO;
-	}
-}
 
 /* ================================================================== */
 /* Backend-owned per-handle state                                      */

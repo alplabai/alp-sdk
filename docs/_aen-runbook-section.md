@@ -302,8 +302,9 @@ J-Link> go
 
 Then read the result with flow B (mem8 of `ram_console_buf`).
 
-> **Reset caveat.** A J-Link reset asserts **SYSRESETREQ**, which reboots the
-> **SES**, not just the M55 — so a reset takes you back through the SES boot
+> **Reset caveat.** J-Link `r` / `RSetType 2` reboots the whole device, the
+> **SES** included, not just the M55 (mechanism unverified; an `AIRCR.SYSRESETREQ`
+> write over OpenOCD is ignored on both M55 cores, alp-sdk#3201) — so a reset takes you back through the SES boot
 > path (and, on a board with no ATOC, back to a gated core). For the RAM-run
 > loop prefer `loadbin`/`setpc`/`go` over `reset`; if you must reset, expect to
 > re-attach after the SES comes back up.
@@ -325,4 +326,4 @@ Then read the result with flow B (mem8 of `ram_console_buf`).
 | J-Link: `Could not connect to the target device` | You used the **Alif part-number** device on an **older J-Link DLL** (pre-V9.46). Switch to the generic `-device Cortex-M55`, or update J-Link to V9.46+ — see [`aen-bench-bringup.md`](aen-bench-bringup.md) §1. |
 | J-Link: `Could not find core in CoreSight setup` | Fresh/un-provisioned SoM — the SES holds the M55. Provision an app first (flow A / [`aen-provisioning.md`](aen-provisioning.md)); then the debug-AP comes alive. |
 | Wrong SW-DP IDR (not `0x4C013477`) | Wrong target or reversed SWD wiring. The other two probes on this rack (both on the V2N bench unit; see `scripts/bench/aen/bench-env.sh`): `0x6BA02477` is the **bench-measured V2N CM33 DAP**; `0x0BE12477` is the only **GD32 bridge** candidate on record but is NOT bench-verified — no bench transcript, no datasheet reference, no commit message (#1369). Either seeing one of these means you're on the wrong chip. (`0x6BA02477` was previously labelled "the GD32/Cortex-M33" here — that was the generic Cortex-M33 expectation, not a GD32 measurement; #1512.) |
-| After a J-Link reset the RAM-run image is gone | A reset is **SYSRESETREQ** → reboots the **SES**; ITCM contents and your `go` are lost. Re-`loadbin`/`setpc`/`go`; don't reset mid-loop. |
+| After a J-Link reset the RAM-run image is gone | J-Link `r` / `RSetType 2` reboots the whole device, the **SES** included (mechanism unverified); ITCM contents and your `go` are lost. Re-`loadbin`/`setpc`/`go`; don't reset mid-loop. |

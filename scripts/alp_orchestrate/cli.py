@@ -21,7 +21,7 @@ from . import (
     emit_kconfig,
     emit_storage_mounts_c,
     emit_system_manifest,
-    emit_tfm_sysbuild_conf,
+    emit_tfm_conf,
     load_board_yaml,
 )
 
@@ -44,7 +44,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                         choices=["system-manifest", "ipc-contract-h",
                                  "dts-reservations", "dts-partitions",
                                  "storage-mounts-c",
-                                 "tfm-sysbuild-conf", "build-plan",
+                                 "tfm-conf", "build-plan",
                                  "kconfig"],
                         help="Skip the build; just emit one of the "
                              "generated artefacts to stdout.")
@@ -68,8 +68,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                 sys.stdout.write(emit_dts_partitions(project))
             elif args.emit == "storage-mounts-c":
                 sys.stdout.write(emit_storage_mounts_c(project))
-            elif args.emit == "tfm-sysbuild-conf":
-                sys.stdout.write(emit_tfm_sysbuild_conf(project))
+            elif args.emit == "tfm-conf":
+                sys.stdout.write(emit_tfm_conf(project))
             elif args.emit == "build-plan":
                 sys.stdout.write(emit_build_plan(
                     project, board_yaml=args.input,

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18",
+  "generated": "2026-12-29",
   "headers": {
     "alp/adc.h": {
       "functions": {
@@ -11565,6 +11565,10 @@
         "alp_gui_lvgl_attach": {
           "hash": "d550030e741987b6",
           "signature": "alp_status_t alp_gui_lvgl_attach(alp_display_t *display);"
+        },
+        "alp_gui_lvgl_detach": {
+          "hash": "1015e1e9e8e4d47f",
+          "signature": "alp_status_t alp_gui_lvgl_detach(alp_display_t *display);"
         }
       },
       "macros": {},
@@ -12045,6 +12049,10 @@
         "alp_mqtt_loop": {
           "hash": "c1b2a52fb8ced50e",
           "signature": "alp_status_t alp_mqtt_loop(alp_mqtt_t *m, uint32_t timeout_ms);"
+        },
+        "alp_mqtt_message_size": {
+          "hash": "127febc8dce9733c",
+          "signature": "size_t alp_mqtt_message_size(const alp_mqtt_t *m);"
         },
         "alp_mqtt_open": {
           "hash": "9a4054a30c37321a",
@@ -12591,6 +12599,10 @@
           "hash": "1dcbaf1cb5aefaf2",
           "signature": "alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);"
         },
+        "alp_uart_write_timeout": {
+          "hash": "1cde73b085b7d336",
+          "signature": "alp_status_t alp_uart_write_timeout(alp_uart_t *port, const uint8_t *data, size_t len, size_t *written, uint32_t timeout_ms);"
+        },
         "alp_uptime_ms": {
           "hash": "3773450cbf6a197e",
           "signature": "uint64_t alp_uptime_ms(void);"
@@ -12620,6 +12632,10 @@
         "ALP_SPI_TARGET_CONFIG_DEFAULT": {
           "hash": "25fd53078b348a56",
           "value": "(id) ((alp_spi_target_config_t){ .bus_id = (id), .mode = ALP_SPI_MODE_0, .bits_per_word = 0u })"
+        },
+        "ALP_UART_CAP_WRITE_TIMEOUT": {
+          "hash": "f77003e2d4fab92d",
+          "value": "(1u << 0)"
         },
         "ALP_UART_CONFIG_DEFAULT": {
           "hash": "8294a351f7c5504f",
@@ -15519,8 +15535,8 @@
           "value": "0"
         },
         "ALP_VERSION_STRING": {
-          "hash": "2d5a7ff3bb1e14c1",
-          "value": "\"0.19.0-rc1\""
+          "hash": "a3a4328c8576ced7",
+          "value": "\"0.19.0-rc3\""
         }
       },
       "typedefs": {},

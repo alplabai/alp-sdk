@@ -111,14 +111,20 @@ For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and the matc
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout, same shape
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml), same shape
 as its `aen-cc3501e-*` siblings:
+
+```sh
+tan build --project examples/aen/aen-cc3501e-silent-scan-probe \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \
   -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-cc3501e-silent-scan-probe -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-cc3501e-silent-scan-probe/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>"
 ```
 
 RAM-run over J-Link (no MRAM programming needed — the overlay retargets

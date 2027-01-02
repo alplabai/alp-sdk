@@ -398,7 +398,7 @@ static void print_ov5647_ae_regs(int f)
 /*
  * #2287 Stage B unit 3, AE-on IMX296 scenario: reads back the SENSOR's own AE registers directly
  * over I2C every printed frame, same purpose as print_ov5647_ae_regs()'s 0x3500-02/0x350a-0b dump
- * above -- proof of what hal_alif patch 0013's writeback (isp_api_wrapper.c's
+ * above -- proof of what hal_alif patch 0020's writeback (isp_api_wrapper.c's
  * isp_sns_gain_ctrl_from_lib()/isp_sns_exposure_ctrl_from_lines() calls, dB-tenths gain scale for
  * this sensor) actually landed in the sensor, not just what isp_pico.c's isp_apply_ae() computed
  * as a target. SHS (0x308D-0x308F, 24-bit LSB-first, imx296.c's IMX296_REG_SHS) is in LINES

@@ -144,13 +144,82 @@ def _cap_family_revision(meta: Path, family: str, rev: str, ceiling: str) -> Non
 
 
 def test_the_shipped_tree_loads_cleanly():
-    """The gate must not break anything currently in tree.
+    """One real example, end to end through the loader.
 
-    Every one of the 27 ranges shipped today is open-ended on the high
-    side with a floor of 0.3.0 or none, against an SDK of 0.13.0.
+    `test_every_shipped_revision_range_admits_the_shipped_sdk_version`
+    covers the revisions this board does not use.
     """
     project = load_board_yaml(EXAMPLE)
     assert project.sku == "E1M-AEN801"
+
+
+def _revision_range_problems(meta: Path) -> tuple[int, list[str]]:
+    """Compare every SoM family and carrier board `hw_revisions:` range under
+    `meta` with `meta`/sdk_version.yaml.
+
+    Returns (number of declared bounds, problems).  Uses the comparison the
+    build itself uses, so a pre-release version such as `0.19.0-rc1` counts
+    as `0.19.0`.  `incompatibility()` treats an unparseable bound as absent,
+    so that case is reported here instead of passing unchecked.
+    """
+    sdk_version = sc.read_sdk_version(meta)
+    if sc.parse_version(sdk_version) is None:
+        return 0, [f"sdk_version.yaml: unreadable version {sdk_version!r}"]
+
+    bounds = 0
+    problems: list[str] = []
+    for path in [*sorted(meta.glob("e1m_modules/*/hw-revisions.yaml")),
+                 *sorted(meta.glob("boards/*.yaml"))]:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for rev, entry in (doc.get("hw_revisions") or {}).items():
+            where = f"{path.relative_to(meta).as_posix()} {rev}"
+            lo, hi = entry.get("min_sdk_version"), entry.get("max_sdk_version")
+            for bound in (lo, hi):
+                if bound is None:
+                    continue
+                bounds += 1
+                if sc.parse_version(bound) is None:
+                    problems.append(f"{where}: unreadable bound {bound!r}")
+            why = sc.incompatibility(sdk_version, lo, hi)
+            if why:
+                problems.append(f"{where} {why}")
+    return bounds, problems
+
+
+def test_every_shipped_revision_range_admits_the_shipped_sdk_version():
+    """#3246: a release must not refuse a hardware revision it ships."""
+    bounds, problems = _revision_range_problems(REPO / "metadata")
+    assert problems == []
+    assert bounds > 0, "no hw_revisions bound found, so nothing was checked"
+
+
+@pytest.mark.parametrize("sdk,lo,hi,expected", [
+    ("0.19.0-rc1", '"0.3.0"', "~", None),
+    ("0.19.0-rc1", '"0.19.0"', '"0.19.0"', None),
+    ("0.19.0-rc1", '"0.20.0"', "~", "needs SDK >= 0.20.0"),
+    ("0.19.0-rc1", "~", '"0.18.0"', "is supported up to SDK 0.18.0"),
+    ("0.19.0-rc1", '"0.x"', "~", "unreadable bound '0.x'"),
+    ("unknown", '"0.3.0"', "~", "unreadable version 'unknown'"),
+])
+@pytest.mark.parametrize("rel", ["e1m_modules/fam/hw-revisions.yaml",
+                                 "boards/evk.yaml"])
+def test_the_revision_range_sweep_reports_a_range_that_excludes_the_sdk(
+        tmp_path, rel, sdk, lo, hi, expected):
+    (tmp_path / "sdk_version.yaml").write_text(
+        f"version: {sdk}\n", encoding="utf-8")
+    table = tmp_path / rel
+    table.parent.mkdir(parents=True)
+    table.write_text(
+        "hw_revisions:\n  r1:\n"
+        f"    min_sdk_version: {lo}\n    max_sdk_version: {hi}\n",
+        encoding="utf-8")
+
+    _, problems = _revision_range_problems(tmp_path)
+    if expected is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1, problems
+        assert expected in problems[0]
 
 
 def test_an_out_of_range_som_revision_refuses_through_the_loader(tmp_path):

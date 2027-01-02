@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build guards of the memcpy() and memset() overrides (#2285, #3205).
+#
+# The guards compile src/common/alp_fast_memcpy_core.c and
+# src/zephyr/fast_memset.c with the Zephyr SDK's GCC and Clang and inspect the
+# objects: no recursion into the function being replaced, no FP or MVE
+# register, no unaligned store.  The bare-checkout pytest sweeps have no
+# Zephyr SDK and skip them.  ALP_REQUIRE_ZEPHYR_SDK=1 turns that skip into a
+# failure here, where both toolchains are installed.
+#
+# No west workspace and no minimal SDK: the guards call the compilers and
+# binutils directly, so the two toolchain archives are enough.
+#
+# ADVISORY, not a required context: it is path-filtered, and a required check
+# that does not run would block every other pull request.
+
+name: pr-fast-mem-guards
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'src/common/alp_fast_mem*'
+      - 'src/zephyr/fast_mem*'
+      - 'tests/scripts/test_fast_mem*_build_guard.py'
+      # The memset() guard compares its flags with this file's.
+      - 'zephyr/CMakeLists.txt'
+      - 'metadata/toolchains.json'
+      - '.github/workflows/pr-fast-mem-guards.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    name: fast-mem guards · GCC + Clang
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout alp-sdk
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version-file: .python-version
+
+      - name: Install Python deps
+        timeout-minutes: 5
+        run: pip install jsonschema pyyaml pytest
+
+      # metadata/toolchains.json is the single source for the Zephyr SDK pin;
+      # scripts/check_toolchain_lock.py keeps workflows from copying it.
+      - name: Read toolchain pins (metadata/toolchains.json)
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import json
+          sdk = json.load(open("metadata/toolchains.json"))["zephyrSdk"]
+          for name, component in (("GNU", "arm-zephyr-eabi-toolchain"), ("LLVM", "llvm-toolchain")):
+              row = next(a for a in sdk["artifacts"]
+                         if a["host"] == "linux-x86_64" and a["component"] == component)
+              print("ZEPHYR_SDK_" + name + "_URL=" + sdk["baseUrl"] + row["filename"])
+              print("ZEPHYR_SDK_" + name + "_SHA256=" + row["sha256"])
+          ' >> "$GITHUB_ENV"
+
+      # Extracted where the SDK's own setup.sh would put them: the GNU
+      # toolchain under <sdk>/gnu, the LLVM one under <sdk>/llvm.
+      - name: Install the GNU and LLVM toolchains
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/zephyr-sdk/gnu"
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/gnu.tar.xz "${ZEPHYR_SDK_GNU_URL}"
+          echo "${ZEPHYR_SDK_GNU_SHA256}  /tmp/gnu.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/gnu.tar.xz -C "$HOME/zephyr-sdk/gnu"
+          curl -fsSL --retry 3 --retry-delay 5 -o /tmp/llvm.tar.xz "${ZEPHYR_SDK_LLVM_URL}"
+          echo "${ZEPHYR_SDK_LLVM_SHA256}  /tmp/llvm.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/llvm.tar.xz -C "$HOME/zephyr-sdk"
+          rm -f /tmp/gnu.tar.xz /tmp/llvm.tar.xz
+          "$HOME/zephyr-sdk/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc" --version
+          "$HOME/zephyr-sdk/llvm/bin/clang" --version
+          echo "ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk" >> "$GITHUB_ENV"
+
+      - name: Run the memcpy() and memset() build guards
+        timeout-minutes: 5
+        env:
+          ALP_REQUIRE_ZEPHYR_SDK: '1'
+        run: |
+          python3 -m pytest -q \
+            tests/scripts/test_fast_memcpy_core_build_guard.py \
+            tests/scripts/test_fast_memset_build_guard.py

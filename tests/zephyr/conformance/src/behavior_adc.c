@@ -49,7 +49,7 @@ static void adc_behavior_before(void *fixture)
 /* After-each teardown, mirroring behavior_gpio.c's / behavior_uart.c's
  * dispatcher pool-health check: alp_testing_reset_all() wipes the
  * testing double's own state but cannot reach the DISPATCHER's
- * private static handle pool (CONFIG_ALP_SDK_ADC_HANDLE_POOL slots,
+ * private static handle pool (CONFIG_ALP_SDK_MAX_ADC_HANDLES slots,
  * src/adc_dispatch.c).  A test that leaks a handle would otherwise
  * silently shrink the pool for every later test until it quietly runs
  * out, surfacing as a confusing ALP_ERR_NOMEM far from the actual

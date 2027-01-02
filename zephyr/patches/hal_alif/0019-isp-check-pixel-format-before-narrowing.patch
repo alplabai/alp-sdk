@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Mon, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] isp: check the pixel format before narrowing it to the enum
+
+isp_vsi_update_cfg() stored the int result of isp_pixelfmt_from_fourcc()
+(-1 for an unsupported fourcc) in a PIXEL_FORMAT_E field and then tested
+the field for -1. PIXEL_FORMAT_E has no negative member, so with
+-fshort-enums (the arm-zephyr-eabi GCC default) it is an unsigned byte
+and the test is never true: an unsupported port or channel format went
+to the ISP library as 255 instead of failing with -ENOTSUP. Clang
+rejects the comparison under -Werror
+(-Wtautological-constant-out-of-range-compare). Test the int first,
+then store it.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+--- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
++++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+@@ -538,6 +538,7 @@
+ 	ISP_BINNING_ATTR_S bin_attr = {};
+ #endif /* defined(CONFIG_ISP_LIB_BINNING_MODULE) */
+ 
++	int pix_fmt;
+ 	int ret;
+ 
+ 	if (!init_cfg) {
+@@ -620,13 +621,18 @@
+ 		break;
+ 	}
+ 
+-	isp_port_config.pixelFormat =
+-		isp_pixelfmt_from_fourcc(port->port_fmt.pixelformat);
+-
+-	if (isp_port_config.pixelFormat == -1) {
++	/*
++	 * Test the int result before it is narrowed to PIXEL_FORMAT_E: the
++	 * enum has no negative member, so with -fshort-enums (GCC's default
++	 * on arm-zephyr-eabi) it is unsigned and a stored -1 never compares
++	 * equal to -1.
++	 */
++	pix_fmt = isp_pixelfmt_from_fourcc(port->port_fmt.pixelformat);
++	if (pix_fmt < 0) {
+ 		LOG_ERR("Unsupported pixel format");
+ 		return -ENOTSUP;
+ 	}
++	isp_port_config.pixelFormat = (PIXEL_FORMAT_E)pix_fmt;
+ 
+ 	/* This is what sensor is transmitting. */
+ 	isp_port_config.snsRect.top    = port->sns_rect.top;
+@@ -750,13 +756,12 @@
+ 
+ 	isp_chan_attr.chnFormat.width = channel->output_fmt.width;
+ 	isp_chan_attr.chnFormat.height = channel->output_fmt.height;
+-	isp_chan_attr.chnFormat.pixelFormat =
+-		isp_pixelfmt_from_fourcc(channel->output_fmt.pixelformat);
+-
+-	if (isp_chan_attr.chnFormat.pixelFormat == -1) {
++	pix_fmt = isp_pixelfmt_from_fourcc(channel->output_fmt.pixelformat);
++	if (pix_fmt < 0) {
+ 		LOG_ERR("Unsupported Channel pixel format!");
+ 		return -ENOTSUP;
+ 	}
++	isp_chan_attr.chnFormat.pixelFormat = (PIXEL_FORMAT_E)pix_fmt;
+ 
+ 	ret = VSI_MPI_ISP_SetChnAttr(isp_chn_id, &isp_chan_attr);
+ 	if (ret) {

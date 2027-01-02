@@ -147,7 +147,7 @@ def classify_module(patch_files: list[Path], module_dir: Path) -> dict[Path, str
     Per-patch `git apply --reverse --check` is UNSOUND when two patches touch
     the same file, and several of this repo's do:
     `hal_alif/0002` and `0015` both write `se_services/zephyr/src/se_service.c`,
-    and `0003`/`0005`/`0007`/`0010`/`0012`/`0018` all write
+    and `0003`/`0005`/`0007`/`0010`/`0012`/`0017`/`0019`/`0020` all write
     `drivers/isp/isp_wrapper/src/isp_api_wrapper.c`. With a later patch applied
     on top, reversing an earlier one alone fails on changed context and reports
     a patch that IS applied as DRIFTED (`git apply -R --check` on the single

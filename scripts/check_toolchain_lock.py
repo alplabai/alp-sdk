@@ -24,8 +24,11 @@ fails loudly when:
      and a bare `pip install` both routinely have none).
   3. ANY `.github/workflows/*.yml` file -- not a curated list -- names the
      sdk-ng release URL (derived from `zephyrSdk.baseUrl`) or one of the
-     manifest's own artifact filename shapes (derived from each
-     `zephyrSdk.artifacts[].filename`) with a version slot that is not the
+     manifest's own versioned artifact filename shapes (derived from each
+     `zephyrSdk.artifacts[].filename` that contains the version -- today
+     only the `minimal-sdk` rows; the version-less `toolchain_gnu_*` /
+     `toolchain_llvm_*` names are not filename triggers, see
+     `_artifact_filename_triggers`) with a version slot that is not the
      manifest-sourced `${{ env.ZEPHYR_SDK_VERSION }}` / `${ZEPHYR_SDK_VERSION}`
      reference; or names either one with no `ZEPHYR_SDK_SHA256` reference
      anywhere in the file (a download with no integrity check); or has a
@@ -56,6 +59,12 @@ fails loudly when:
      enforced by check 1 (the schema's `required` list); this is the
      cross-row CONSISTENCY check schema validation cannot express. See
      `_check_artifact_provenance_consistency`.
+  6. A host with an `llvm-toolchain` row in `zephyrSdk.artifacts` has no
+     positive `measuredFootprint.extractedBytes.llvmToolchain.<host>` figure
+     (issue #3200 step 3). tan's disk-space preflight reads that figure
+     before it installs LLVM, so a new llvm-toolchain host row must land
+     with its measured extracted size. The schema keeps the field optional;
+     this is the presence check. See `_check_llvm_footprint_coverage`.
 
 Why check 3 looks like this (history): this gate originally scanned only
 TOOLCHAIN_WORKFLOWS -- then a curated, four-file list, with the stated
@@ -399,14 +408,24 @@ def _sdk_ng_url_trigger(zephyr_sdk: dict) -> re.Pattern:
 
 
 def _artifact_filename_triggers(zephyr_sdk: dict) -> list[re.Pattern]:
-    """One regex per artifact row in `zephyrSdk.artifacts`, each derived by
-    wildcarding the CURRENT pinned version substring out of that artifact's
-    own recorded `filename` -- e.g. `zephyr-sdk-1.0.1_linux-x86_64_minimal.
-    tar.xz` becomes `zephyr-sdk-(.+?)_linux-x86_64_minimal\\.tar\\.xz`. Never
-    a second hardcoded copy of the `zephyr-sdk-<ver>_<host>_minimal.*` /
-    `toolchain_gnu_<host>_arm-zephyr-eabi.*` shapes in this gate -- the
-    manifest's own filenames are the only place those shapes are spelled
-    out."""
+    """One regex per artifact row in `zephyrSdk.artifacts` whose `filename`
+    contains the pinned version, each derived by wildcarding the CURRENT
+    pinned version substring out of that filename -- e.g. `zephyr-sdk-1.0.1_
+    linux-x86_64_minimal.tar.xz` becomes `zephyr-sdk-(.+?)_linux-x86_64_
+    minimal\\.tar\\.xz`. Never a second hardcoded copy of the
+    `zephyr-sdk-<ver>_<host>_minimal.*` shape in this gate -- the manifest's
+    own filenames are the only place it is spelled out.
+
+    Only the `minimal-sdk` rows produce a trigger. The
+    `toolchain_gnu_<host>_arm-zephyr-eabi.*` and `toolchain_llvm_<host>.*`
+    filenames carry no version, so they are skipped below: a workflow
+    naming one of them is scanned only if it also spells out the release
+    URL (`_sdk_ng_url_trigger`), and even then the file-wide
+    `ZEPHYR_SDK_SHA256` check does not tie a sha256 to that particular
+    archive. The `zephyr/llvm` CI
+    leg in #3200 step 4 is the first workflow to download a toolchain
+    archive by name, so it must extend this trigger to the version-less
+    toolchain filenames and add a per-artifact sha256 check."""
     version = zephyr_sdk["version"]
     triggers: list[re.Pattern] = []
     for art in zephyr_sdk["artifacts"]:
@@ -552,7 +571,8 @@ def _check_still_reads_manifest(path: Path) -> list[str]:
 def _check_artifact_provenance_consistency(manifest: dict) -> list[str]:
     """Check 5 (module docstring, issue #1603): `tier`/`licence` are per-row
     fields (schema `$defs.artifact`) but `component` is the real artifact
-    identity -- `minimal-sdk` and `arm-zephyr-eabi-toolchain` are each ONE
+    identity -- `minimal-sdk`, `arm-zephyr-eabi-toolchain` and
+    `llvm-toolchain` (issue #3200) are each ONE
     logical upstream artifact repeated across three `host` rows (issue
     #1603's own field placement, chosen to avoid restructuring the existing
     per-host `sizeBytes`/`sha256` shape rather than inventing a
@@ -584,6 +604,29 @@ def _check_artifact_provenance_consistency(manifest: dict) -> list[str]:
                 f"component {component!r} has disagreeing licence values {sorted(licences, key=lambda v: (v is None, v))} "
                 f"across its host rows -- one logical artifact must have one licence "
                 f"(issue #1603)"
+            )
+    return problems
+
+
+def _check_llvm_footprint_coverage(manifest: dict) -> list[str]:
+    """Check 6 (module docstring, issue #3200 step 3): every host with an
+    `llvm-toolchain` artifact row needs a positive
+    `measuredFootprint.extractedBytes.llvmToolchain.<host>` byte count -- the
+    measured `du -sb llvm/` a disk-space preflight checks before install."""
+    extracted = (manifest.get("measuredFootprint") or {}).get("extractedBytes") or {}
+    figures = extracted.get("llvmToolchain") or {}
+    hosts = sorted(
+        {a["host"] for a in manifest["zephyrSdk"]["artifacts"] if a["component"] == "llvm-toolchain"}
+    )
+    problems: list[str] = []
+    for host in hosts:
+        value = figures.get(host)
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            problems.append(
+                f"host {host!r} has an llvm-toolchain artifact row but no positive "
+                f"measuredFootprint.extractedBytes.llvmToolchain[{host!r}] (got {value!r}) -- "
+                f"extract the pinned archive, record `du -sb llvm/` in bytes, and add a "
+                f"measuredFootprint.notes line with method and date (issue #3200)"
             )
     return problems
 
@@ -627,6 +670,7 @@ def main() -> int:
         problems += _check_still_reads_manifest(wf)
 
     problems += _check_artifact_provenance_consistency(manifest)
+    problems += _check_llvm_footprint_coverage(manifest)
 
     if problems:
         print(f"FAIL toolchain lock drift (metadata/toolchains.json declares "

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] jpeg: pick the LLVM library by compiler, not toolchain name
+
+The software JPEG library comes prebuilt for armclang, LLVM and GCC.
+The LLVM one was chosen only when ZEPHYR_TOOLCHAIN_VARIANT is exactly
+"llvm". The Zephyr SDK's own Clang is selected with
+ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm (or zephyr plus
+TOOLCHAIN_VARIANT_COMPILER=llvm), where the variant is "zephyr", so a
+Clang build linked the GCC library without any warning. Test the
+compiler CMake detected instead, which is "Clang" for every way of
+selecting it.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+diff --git a/drivers/jpeg/CMakeLists.txt b/drivers/jpeg/CMakeLists.txt
+--- a/drivers/jpeg/CMakeLists.txt
++++ b/drivers/jpeg/CMakeLists.txt
+@@ -4,7 +4,7 @@ if (CONFIG_USE_ALIF_JPEG_SW_LIB)
+
+   if ("${ZEPHYR_TOOLCHAIN_VARIANT}" STREQUAL "armclang")
+     zephyr_link_libraries(jpeg_hantro_sw_armclang)
+-  elseif ("${ZEPHYR_TOOLCHAIN_VARIANT}" STREQUAL "llvm")
++  elseif ("${CMAKE_C_COMPILER_ID}" STREQUAL "Clang")
+     zephyr_link_libraries(jpeg_hantro_sw_llvm)
+   else()
+     zephyr_link_libraries(jpeg_hantro_sw_gcc)

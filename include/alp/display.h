@@ -188,6 +188,9 @@ alp_status_t alp_display_clear(alp_display_t *d);
 /**
  * @brief Release the display handle.  Idempotent on NULL.
  *
+ * Does not release what alp_gui_lvgl_attach() allocated for this display;
+ * call alp_gui_lvgl_detach() (<alp/gui.h>) before closing.
+ *
  * @param[in] d  Handle from @ref alp_display_open, or NULL.
  */
 void alp_display_close(alp_display_t *d);

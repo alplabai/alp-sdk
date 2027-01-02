@@ -123,7 +123,8 @@ class Slice:
     recipe: Optional[str] = None
     machine: Optional[str] = None        # Yocto MACHINE
     board: Optional[str] = None          # Zephyr board target
-    toolchain: Optional[str] = None
+    toolchain: Optional[str] = None      # target identity (arm-zephyr-eabi)
+    compiler: str = "gnu"                # build.compiler, Zephyr only (#3200)
     peripherals: list[str] = field(default_factory=list)
     libraries: list[str] = field(default_factory=list)
     # Open-set escape hatch for libraries the SDK doesn't curate.  Each
@@ -134,8 +135,11 @@ class Slice:
     extra_libraries: list[dict[str, Any]] = field(default_factory=list)
     inference: dict[str, Any] = field(default_factory=dict)
     iot: dict[str, Any] = field(default_factory=dict)
-    memory: dict[str, Any] = field(default_factory=dict)   # stack_kib, heap_kib, isr_stack_kib
+    memory: dict[str, Any] = field(default_factory=dict)   # stack_kib, heap_kib, isr_stack_kib, workqueue_stack_kib
     power: dict[str, Any] = field(default_factory=dict)    # sleep_mode, wakeup_sources
+    build: dict[str, Any] = field(default_factory=dict)    # optimization, lto (#3204)
+    cache: dict[str, Any] = field(default_factory=dict)    # dcache, icache (#3204)
+    runtime: dict[str, Any] = field(default_factory=dict)  # cpp, full_libcpp, printf_float, shell, assert (#3204)
     # False when this core has no hardware UART console (headless -- e.g.
     # the RZ/V2N M33 system-manager, whose debug UART the A55 owns).  A
     # SoM-topology fact (`topology.<id>.hw_console:` in the SoM preset),
@@ -222,6 +226,13 @@ class Slice:
         from alp_orchestrate.orchestrator import _slice_flash_recipe
 
         flash_method, flash_args = _slice_flash_recipe(self)
+        # The enum layout every Zephyr Arm image is built for: packed (GCC's
+        # default; alp_clang.cmake gives Clang -fshort-enums).  The post-link
+        # check in zephyr/cmake/alp_enum_size_guard.cmake fails an image that
+        # links an object built otherwise (#3215).  Plan-time value, not a
+        # measurement of a built image.
+        enum_size = ("packed" if self.os == "zephyr"
+                     and self.toolchain == "arm-zephyr-eabi" else None)
         entry: dict[str, Any] = {
             "core_id":          self.core_id,
             "os":               self.os,
@@ -231,6 +242,7 @@ class Slice:
             "machine":          self.machine,
             "board":            self.board,
             "toolchain":        self.toolchain,
+            "enum_size":        enum_size,
             "build_dir":        str(self.build_dir) if self.build_dir else None,
             "output_artefact":  self.output_artefact,
             "status":           self.status,

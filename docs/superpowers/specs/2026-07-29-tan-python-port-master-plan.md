@@ -11,21 +11,17 @@ status was verified against), and alp-sdk's `pr-renode-*` CI and the
 `aen-sim-vision` example are deleted. Distribution is decided, not open (below). Sub-projects 2-4 remain the
 open work.
 
-**Provenance note (2026-08-05):** this file was carried over from
-`design/tan-python-purge` (`ac3ae8be`), which is not part of this branch's
-history, to reconcile it per alp-sdk#1194. Its two sibling documents,
-[`2026-07-29-tan-python-executor-mvp-design.md`](2026-07-29-tan-python-executor-mvp-design.md)
-and [`../plans/2026-07-29-tan-python-executor-mvp.md`](../plans/2026-07-29-tan-python-executor-mvp.md),
-still live only on that branch and are not carried over by this pass — the
-links below are dead until/unless those land too. Read this document for the
-now-corrected distribution/mechanism/status facts; do not follow the two
-sibling links expecting them to resolve here.
+**Provenance note (2026-08-05, updated 2026-12-22):** this file came from a
+design branch and was reconciled per alp-sdk#1194. The
+[executor design](2026-07-29-tan-python-executor-mvp-design.md), the
+[executor plan](../plans/2026-07-29-tan-python-executor-mvp.md) and the
+[port invariants](2026-07-29-tan-port-invariants.md) landed later as history
+(alp-sdk#3237). They were not reconciled: where they disagree with this
+document on distribution, mechanism or status, this document is right.
 
 Supersedes the sequencing in
-[2026-07-29-tan-python-executor-mvp-design.md](2026-07-29-tan-python-executor-mvp-design.md)
-(design-branch only, see provenance note — **this link is currently dead in
-this branch's tree**), which stays authoritative for sub-project 1's detail
-once it lands. It covers the two acceptance targets, the ADR-0017 unification
+[2026-07-29-tan-python-executor-mvp-design.md](2026-07-29-tan-python-executor-mvp-design.md),
+which keeps sub-project 1's detail. It covers the two acceptance targets, the ADR-0017 unification
 guard, and the plugin-pattern decision; this document is the plan across all
 four sub-projects.
 
@@ -435,9 +431,8 @@ avoided the interpreter-boundary problem it would have hit.
 ### Sub-project 1 — executor MVP *(SHIPPED — reconciled 2026-08-05)*
 
 Tasks 1-8 of
-[the MVP plan](../plans/2026-07-29-tan-python-executor-mvp.md) (design-branch
-only — **this link is currently dead in this branch's tree**, see provenance
-note above). Delivered the plan parser, token
+[the MVP plan](../plans/2026-07-29-tan-python-executor-mvp.md).
+Delivered the plan parser, token
 substitution, materialise, execute+cancel, the contract-golden harness, and
 the Rust-oracle parity harness. Packaging shipped as PyInstaller
 **`--onedir`**, not the `--onefile` this plan originally specified (dropped,

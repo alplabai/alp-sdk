@@ -201,7 +201,13 @@ def _write_stub_west(bin_dir: Path) -> None:
     through to `west build`, distinct from the guard's own exit 2."""
     stub = bin_dir / "west"
     stub.write_text(
-        "#!/usr/bin/env bash\necho 'stub west invoked' >&2\nexit 0\n",
+        "#!/usr/bin/env bash\n"
+        "echo 'stub west invoked' >&2\n"
+        # Arguments, one per line, for the tests that check what `west build`
+        # is given. build.sh itself also calls `west list`, so only record
+        # the build call.
+        '[ "$1" = build ] && printf \'%s\\n\' "$@" >"$BENCH_ROOT/west-args.txt"\n'
+        "exit 0\n",
         encoding="utf-8",
     )
     mode = stub.stat().st_mode
@@ -218,7 +224,7 @@ def _make_app(tmp_path: Path, name: str, board_files: dict[str, str]) -> Path:
 
 
 def _run(
-    tmp_path: Path, app_dir: Path, aen_board: str
+    tmp_path: Path, app_dir: Path, aen_board: str, *extra_args: str
 ) -> subprocess.CompletedProcess[str]:
     scripts_dir = tmp_path / "scripts"
     scripts_dir.mkdir(exist_ok=True)
@@ -248,7 +254,7 @@ def _run(
     env["ZEPHYR_BASE"] = ""
 
     return subprocess.run(
-        ["bash", str(build_copy), str(app_dir)],
+        ["bash", str(build_copy), str(app_dir), *extra_args],
         cwd=tmp_path, env=env, capture_output=True, text=True,
         encoding="utf-8", timeout=60,
     )
@@ -636,6 +642,132 @@ class TestBuildShBoardQualifiedGuard:
         assert "ships AEN board" not in result.stderr, result.stderr
         assert "BUILD FAILED" in result.stderr, result.stderr
         assert result.returncode == 1
+
+
+def _west_args(tmp_path: Path) -> list[str]:
+    """The arguments of the `west build` call; empty when it never ran."""
+    log = tmp_path / "bench-root" / "west-args.txt"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def _assert_reached_west(
+    tmp_path: Path, result: subprocess.CompletedProcess[str], *extra_args: str
+) -> None:
+    """The guard let the build through and `west` got the arguments unchanged."""
+    assert "ships AEN board" not in result.stderr, result.stderr
+    assert "BUILD FAILED" in result.stderr, result.stderr
+    assert result.returncode == 1
+    args = _west_args(tmp_path)
+    for arg in extra_args:
+        assert arg in args
+
+
+def _assert_refused(
+    tmp_path: Path, result: subprocess.CompletedProcess[str], ext: str
+) -> None:
+    assert result.returncode == 2, result.stderr
+    assert f"ships AEN board {EXT_LABELS[ext]} files, but none for" in result.stderr
+    assert not _west_args(tmp_path)
+
+
+# Which argument replaces the automatic lookup of which file kind.
+FILE_ARGS = {"overlay": "DTC_OVERLAY_FILE", "conf": "CONF_FILE"}
+
+
+@_NEEDS_BASH
+class TestExplicitFileArguments:
+    """alp-sdk#3244 -- an argument that replaces Zephyr's automatic lookup
+    turns off the matching part of the guard, and nothing else."""
+
+    @pytest.mark.parametrize("ext", EXTS)
+    def test_without_arguments_the_mismatch_is_refused_and_names_the_argument(
+        self, tmp_path: Path, ext: str
+    ) -> None:
+        app = _make_app(tmp_path, "app", {f"{HE.other_stem}.{ext}": "\n"})
+        result = _run(tmp_path, app, HE.fq_board)
+        _assert_refused(tmp_path, result, ext)
+        assert f"-D{FILE_ARGS[ext]}=" in result.stderr
+        assert "build: skipped" not in result.stderr
+
+    @pytest.mark.parametrize("ext", EXTS)
+    @pytest.mark.parametrize("cmake_type", ["", ":STRING"])
+    def test_file_argument_skips_its_own_check(
+        self, tmp_path: Path, ext: str, cmake_type: str
+    ) -> None:
+        app = _make_app(tmp_path, "app", {f"{HE.other_stem}.{ext}": "\n"})
+        arg = f"-D{FILE_ARGS[ext]}{cmake_type}=my-file.{ext}"
+        result = _run(tmp_path, app, HE.fq_board, arg)
+        _assert_reached_west(tmp_path, result, arg)
+        skipped = [ln for ln in result.stderr.splitlines() if "build: skipped" in ln]
+        assert len(skipped) == 1, result.stderr
+        assert f"-D{FILE_ARGS[ext]} is given" in skipped[0]
+        assert f"my-file.{ext}" in result.stderr  # the ">>> build" line
+
+    @pytest.mark.parametrize("ext", EXTS)
+    def test_file_argument_does_not_skip_the_other_check(
+        self, tmp_path: Path, ext: str
+    ) -> None:
+        other_ext = "conf" if ext == "overlay" else "overlay"
+        app = _make_app(tmp_path, "app", {
+            f"{HE.other_stem}.overlay": "\n",
+            f"{HE.other_stem}.conf": "\n",
+        })
+        result = _run(tmp_path, app, HE.fq_board, f"-D{FILE_ARGS[ext]}=my-file.{ext}")
+        _assert_refused(tmp_path, result, other_ext)
+
+    def test_both_file_arguments_skip_both_checks(self, tmp_path: Path) -> None:
+        app = _make_app(tmp_path, "app", {
+            f"{HE.other_stem}.overlay": "\n",
+            f"{HE.other_stem}.conf": "\n",
+        })
+        args = ("-DDTC_OVERLAY_FILE=a.overlay", "-DCONF_FILE=prj.conf;a.conf")
+        result = _run(tmp_path, app, HE.fq_board, *args)
+        _assert_reached_west(tmp_path, result, *args)
+
+    @pytest.mark.parametrize("args", [
+        ("-DDTC_OVERLAY_FILE=",),
+        ("-DDTC_OVERLAY_FILE=a.overlay", "-DDTC_OVERLAY_FILE="),
+        ("-DEXTRA_DTC_OVERLAY_FILE=a.overlay",),
+        ("-DAPPLICATION_CONFIG_DIR=",),
+    ], ids=["empty", "last-one-empty", "extra-only-adds", "empty-config-dir"])
+    def test_argument_that_replaces_nothing_does_not_skip(
+        self, tmp_path: Path, args: tuple[str, ...]
+    ) -> None:
+        app = _make_app(tmp_path, "app", {f"{HE.other_stem}.overlay": "\n"})
+        result = _run(tmp_path, app, HE.fq_board, *args)
+        _assert_refused(tmp_path, result, "overlay")
+
+    @pytest.mark.parametrize("relative", [True, False], ids=["relative", "absolute"])
+    def test_config_dir_skips_the_check_of_the_app_boards(
+        self, tmp_path: Path, relative: bool
+    ) -> None:
+        app = _make_app(tmp_path, "app", {
+            f"{HE.other_stem}.overlay": "\n",
+            f"{HE.other_stem}.conf": "\n",
+        })
+        config = app / "cfg"
+        config.mkdir()
+        arg = f"-DAPPLICATION_CONFIG_DIR={'cfg' if relative else config.as_posix()}"
+        result = _run(tmp_path, app, HE.fq_board, arg)
+        _assert_reached_west(tmp_path, result, arg)
+        assert "-DAPPLICATION_CONFIG_DIR is given" in result.stderr
+
+    @pytest.mark.parametrize("ext", EXTS)
+    def test_config_dir_with_files_for_another_board_is_refused(
+        self, tmp_path: Path, ext: str
+    ) -> None:
+        # The app's own boards/ matches, but Zephyr does not read it here.
+        app = _make_app(tmp_path, "app", {f"{HE.stem}.{ext}": "\n"})
+        _make_app(app, "cfg", {f"{HE.other_stem}.{ext}": "\n"})
+        result = _run(tmp_path, app, HE.fq_board, "-DAPPLICATION_CONFIG_DIR=cfg")
+        _assert_refused(tmp_path, result, ext)
+
+    def test_config_dir_that_does_not_exist_is_refused(self, tmp_path: Path) -> None:
+        app = _make_app(tmp_path, "app", {})
+        result = _run(tmp_path, app, HE.fq_board, "-DAPPLICATION_CONFIG_DIR=missing")
+        assert result.returncode == 2, result.stderr
+        assert "APPLICATION_CONFIG_DIR is not a directory" in result.stderr
+        assert not _west_args(tmp_path)
 
 
 if __name__ == "__main__":

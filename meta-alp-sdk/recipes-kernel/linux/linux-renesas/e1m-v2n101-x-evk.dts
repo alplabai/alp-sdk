@@ -25,9 +25,11 @@
 
 	memory@48000000 {
 		device_type = "memory";
-		/* First 128 MB reserved for the secure area. Size must match
-		 * the BL2 DDR config. VERIFY per SKU (V2N101 vs V2N102). */
-		reg = <0x0 0x48000000 0x1 0xf8000000>;
+		/* First 128 MB reserved for the secure area. 4 GB (the V2x101/
+		 * x103 tier); U-Boot rewrites the size from its own control DT,
+		 * so this is only the no-fixup fallback and is safe on the
+		 * 8 GB V2N102 sharing this dts. */
+		reg = <0x0 0x48000000 0x0 0xf8000000>;
 	};
 };
 

@@ -359,7 +359,11 @@ static void mhuv2_isr(const struct device *dev)
  * @param[in] pdata   : pointer to data
  * @param[in] size    : data size in bytes
  * @param[in] timeout : wait timeout in ms
- * @return    0 on success, negative error code on failure
+ * @return    0 the receiver has read the word
+ *	    -EAGAIN posted, not read in time; it can still be read later, and
+ *		    ACCESS_REQUEST stays raised for that
+ *	    -EBUSY  not posted: an earlier word is unread, or no access
+ *	    other negative error code on failure
  */
 static int mhuv2_poll_out(const struct device *dev, uint32_t ch_id,
 			const void *pdata, int size, k_timeout_t timeout)
@@ -424,8 +428,27 @@ static int mhuv2_poll_out(const struct device *dev, uint32_t ch_id,
 		}
 	}
 
-	/* Reset access request */
-	SND->ACCESS_REQUEST = !MHU_ACC_REQ;
+	/* The word can have been read since the last look, or never looked at. */
+	ack = ack || (SND->CHANNEL[ch_id].CH_ST == 0);
+
+	/* Drop the access request only when the word has been read (alp-sdk
+	 * change, #3273). An unread word is still in flight: the receiver may
+	 * need the request to come and read it, and a retry returns -EBUSY
+	 * above without raising it again. mhuv2_send() holds it as long.
+	 *
+	 * The next call that finds the channel empty posts its own word under
+	 * the same request and drops it here, or in mhuv2_send_isr().
+	 * If nobody calls again, the request stays raised, also while this core
+	 * is suspended: this driver has no suspend hook that clears it. The
+	 * receiver side is then asked to stay accessible, which can cost power.
+	 * Not measured.
+	 *
+	 * Limits: ACCESS_REQUEST is shared by all channels, but only this one is
+	 * checked (only channel 0 is used); and a sender that preempts between
+	 * the check and the clear loses the request for its own word. */
+	if (ack) {
+		SND->ACCESS_REQUEST = !MHU_ACC_REQ;
+	}
 
 	ret = ack ? 0 : -EAGAIN;
 

@@ -148,7 +148,8 @@ def test_emit_build_plan_happy(tmp_path: Path) -> None:
 
     assert plan["schemaVersion"] == 1
     assert plan["sku"] == "E1M-V2N101"
-    assert plan["boardYaml"] == path.as_posix()
+    # #3223: anchored on the project, never on the emitter's CWD.
+    assert plan["boardYaml"] == "${PROJECT_ROOT}/" + path.name
     assert plan["buildRoot"] == "build"
     assert isinstance(plan["warnings"], list)
 
@@ -166,14 +167,20 @@ def test_emit_build_plan_happy(tmp_path: Path) -> None:
     assert m33["buildDir"] == "build/m33_sm-zephyr"
     assert m33["command"]["tool"] == "west"
     assert m33["command"]["args"][:2] == ["build", "-b"]
-    assert m33["command"]["args"][-3] == "--"
+    # #3217: every Zephyr slice passes the board.yaml PSA key-slot count
+    # (empty when unset) for the configure guard; checked, then dropped.
+    assert m33["command"]["args"][-1] == "-DALP_PSA_KEY_SLOTS="
+    m33_args = m33["command"]["args"][:-1]
+    assert m33_args[-4] == "--"
     # Issue #865: a literal ${PYTHON} token, not a baked-in sys.executable --
     # tan-cli substitutes its own interpreter at materialise time.
-    assert m33["command"]["args"][-2] == "-DPython3_EXECUTABLE=${PYTHON}"
+    assert m33_args[-3] == "-DPython3_EXECUTABLE=${PYTHON}"
     # Option A (#871): non-sysbuild Zephyr slices wire the per-core
-    # alp.conf via -DEXTRA_CONF_FILE (${PROJECT_ROOT}-tokened, #865).
-    assert m33["command"]["args"][-1].startswith("-DEXTRA_CONF_FILE=")
-    assert m33["command"]["args"][-1].endswith(f"/{m33['buildDir']}/alp.conf")
+    # alp.conf via -DEXTRA_CONF_FILE (${BUILD_ROOT}-tokened, #3223).
+    assert m33_args[-2] == \
+        "-DEXTRA_CONF_FILE=${BUILD_ROOT}/m33_sm-zephyr/alp.conf"
+    # #3200: every Zephyr slice names its compiler for the configure guard.
+    assert m33_args[-1] == "-DALP_REQUESTED_COMPILER=gnu"
     assert m33["command"]["cwd"] == m33["buildDir"]
     assert m33["env"]["ALP_SDK_ROOT"]
     confs = {a["path"]: a["contents"] for a in m33["configArtefacts"]}
@@ -406,7 +413,7 @@ def test_emit_build_plan_matches_materialiser(tmp_path: Path) -> None:
                                            _slice_west_libs_artefact)
 
     path = _write_board(tmp_path, V2N_HAPPY)
-    build_root = tmp_path / "build"
+    build_root = Path("build")
     project = load_board_yaml(path)
 
     plan = _json.loads(emit_build_plan(
@@ -640,7 +647,7 @@ def test_emit_build_plan_carries_boot_sysbuild_conf(
     from alp_orchestrate import emit_build_plan
 
     path = _write_boot_board(tmp_path)
-    build_root = tmp_path / "build"
+    build_root = Path("build")
     plan = _json.loads(emit_build_plan(
         load_board_yaml(path), board_yaml=path, build_root=build_root))
 
@@ -678,16 +685,18 @@ def test_zephyr_slice_command_wires_sysbuild_overlay(tmp_path: Path) -> None:
                 if a.startswith("-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=")]
     assert len(key_args) == 1
     assert "${PROJECT_ROOT}/keys/dev_rsa.pem" in key_args[0]
-    args = [a for a in args if a not in key_args]
+    # #3217 / #3200: the PSA key-slot count and the compiler request trail
+    # the command; checked, then dropped.
+    assert args[-1] == "-DALP_PSA_KEY_SLOTS="
+    assert args[-2] == "-DALP_REQUESTED_COMPILER=gnu"
+    args = [a for a in args[:-2] if a not in key_args]
 
-    # Anchored on the board.yaml's own directory (`base_dir`, #596), never
-    # the test-runner's CWD -- `_write_board` drops board.yaml straight
-    # into `tmp_path`, so that IS base_dir here. ${PROJECT_ROOT}-tokened
-    # (#865), not an absolute path.
+    # A generated file at the build root: ${BUILD_ROOT}-tokened (#3223),
+    # never an absolute path or one relative to the test-runner's CWD.
     assert args[-4:-1] == [
         "--",
         "-DPython3_EXECUTABLE=${PYTHON}",
-        "-DSB_CONF_FILE=${PROJECT_ROOT}/build/alp_sysbuild.conf",
+        "-DSB_CONF_FILE=${BUILD_ROOT}/alp_sysbuild.conf",
     ]
     # The overlay define is a CMake define, never a west flag: it has to
     # land AFTER `--`, and (#849-class bug) forward-slashed even on
@@ -701,7 +710,7 @@ def test_zephyr_slice_command_wires_sysbuild_overlay(tmp_path: Path) -> None:
     assert not any(a.startswith("-DEXTRA_CONF_FILE=") for a in args)
     # `app: ./m33` -> sysbuild's app image is named `m33`.
     assert args[-1] == (
-        f"-Dm33_EXTRA_CONF_FILE=${{PROJECT_ROOT}}/{z['buildDir']}/alp.conf")
+        f"-Dm33_EXTRA_CONF_FILE=${{BUILD_ROOT}}/{z['coreId']}-zephyr/alp.conf")
 
     # Without boot: -> no sysbuild overlay -> no flag, bare command.
     path2 = _write_board(tmp_path, V2N_HAPPY, name="board-noboot.yaml")
@@ -712,10 +721,13 @@ def test_zephyr_slice_command_wires_sysbuild_overlay(tmp_path: Path) -> None:
     assert "--sysbuild" not in z2["command"]["args"]
     assert not any(a.startswith("-DSB_CONF_FILE=")
                    for a in z2["command"]["args"])
-    assert z2["command"]["args"][-3] == "--"
-    assert z2["command"]["args"][-2] == "-DPython3_EXECUTABLE=${PYTHON}"
-    assert z2["command"]["args"][-1].startswith("-DEXTRA_CONF_FILE=")
-    assert z2["command"]["args"][-1].endswith(f"/{z2['buildDir']}/alp.conf")
+    assert z2["command"]["args"][-1] == "-DALP_PSA_KEY_SLOTS="
+    z2_args = z2["command"]["args"][:-1]
+    assert z2_args[-4] == "--"
+    assert z2_args[-3] == "-DPython3_EXECUTABLE=${PYTHON}"
+    assert z2_args[-2] == (
+        f"-DEXTRA_CONF_FILE=${{BUILD_ROOT}}/{z2['coreId']}-zephyr/alp.conf")
+    assert z2_args[-1] == "-DALP_REQUESTED_COMPILER=gnu"
 
 
 # Every option the emitter is allowed to hand to `west build`: the exact set
@@ -1328,7 +1340,7 @@ cores:
   delta_off:
     os: 'off'
   alpha_zephyr:
-    toolchain: llvm
+    toolchain: arm-none-eabi
 """
 
 
@@ -1354,10 +1366,10 @@ def test_emit_build_plan_toolchain_override_flows_to_slice(
 
     alpha = next(s for s in plan["slices"] if s["coreId"] == "alpha_zephyr")
     assert alpha["toolchain"] == {
-        "targetTriple": "llvm",
-        "compiler":     "llvm-gcc",
+        "targetTriple": "arm-none-eabi",
+        "compiler":     "arm-none-eabi-gcc",
         "sysroot":      None,
-        "id":           "llvm",
+        "id":           "arm-none-eabi",
     }
 
     bravo = next(s for s in plan["slices"] if s["coreId"] == "bravo_zephyr")

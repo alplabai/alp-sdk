@@ -204,7 +204,7 @@ from .kconfig import (  # noqa: E402
 # The sysbuild / TF-M secure-boot config emitters now live in secure.py (the
 # #285 secure emit seam). Re-exported so cli.py + tests + the build-plan artefact
 # table / slice-command helpers (still inline) keep importing them unchanged.
-from .secure import emit_sysbuild_conf, emit_tfm_sysbuild_conf  # noqa: E402,F401  (re-export: cli + tests)
+from .secure import emit_sysbuild_conf, emit_tfm_conf  # noqa: E402,F401  (re-export: cli + tests)
 
 
 # ---------------------------------------------------------------------

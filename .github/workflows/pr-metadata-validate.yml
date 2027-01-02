@@ -96,8 +96,10 @@ jobs:
         # either way. scripts/alp_model/ stays in alp-sdk for now --
         # docs/adr/0028-tan-owns-the-model-engine.md (Status: Proposed) is
         # the relocation decision to python/tan/model/; it is not enacted,
-        # so this extra stays installed.
-        run: pip install -e ".[dev,model-compile]"
+        # so this extra stays installed. The mcp extra lets
+        # test_alp_mcp.py build the real alp-mcp server instead of skipping,
+        # so an mcp API rename fails here (#3198).
+        run: pip install -e ".[dev,model-compile,mcp]"
 
       - name: Validate every SoC file against the v1 schema
         run: python3 scripts/validate_metadata.py
@@ -497,8 +499,11 @@ jobs:
       - name: "Gate — apt-get update/install goes through scripts/ci/apt-bounded.sh (#1575)"
         run: python3 scripts/check_apt_bounded.py
 
-      - name: "Gate — no fixed-literal alp_delay_us(N>=1000) under chips/ (#1621)"
+      - name: "Gate — no unreviewed alp_delay_us() wait of 1 ms or more under chips/ (#1621, #3252)"
         run: python3 scripts/check_delay_us_literal.py
+
+      - name: "Gate — every CONFIG_ALP_SDK_* named in the C sources has a Kconfig definition (#3266)"
+        run: python3 scripts/check_kconfig_symbols_defined.py
 
       - name: alp.lock generator self-check
         # alp.lock is generated on demand, not committed (#1576): its
@@ -524,6 +529,17 @@ jobs:
                   python3 tests/hil/run_smoke.py --validate "${board_dir}"
               fi
           done
+
+      # test_altium_export.py compiles the Altium export script with Free
+      # Pascal and skips without it, so a DNP regression would stay green (#3239).
+      - name: Install Free Pascal
+        # 20min: generous for a slow package mirror, finite so a
+        # HUNG fetch fails here and names this step (#1549).
+        timeout-minutes: 20
+        run: |
+          scripts/ci/apt-bounded.sh update
+          scripts/ci/apt-bounded.sh install -y --no-install-recommends fp-compiler
+          fpc -iV
 
       # Pytest sweep -- the whole tests/scripts/ suite (~4,400 tests), not
       # only the doc-yaml linter, silicon-determined-field rejection
@@ -574,6 +590,12 @@ jobs:
       - name: Example portability classification + hard-error lint
         run: |
           python3 scripts/check_example_portability.py
+
+      # Issue #3256: 69 of 180 example apps had no scenario for a real board,
+      # so no CI job ever cross-compiled them.
+      - name: Every example has a real-board CI build
+        run: |
+          python3 scripts/check_example_board_coverage.py
 
       # Issue #1390: drone-autopilot reached scripts/alp_project.py through an
       # unconditional ${CMAKE_CURRENT_SOURCE_DIR}/../../../ hop, which is the

@@ -48,26 +48,37 @@ ALP_BACKEND_ANCHOR(wdt);
 #define CONFIG_ALP_SDK_MAX_WDT_HANDLES 2
 #endif
 
-static struct alp_wdt _pool[CONFIG_ALP_SDK_MAX_WDT_HANDLES];
+/* One claim flag per instance, but two handles that take turns.  on_expire can
+ * close and reopen while the interrupted thread is about to enter a call with
+ * the old pointer.  That pointer then names the handle that is not open, so the
+ * call cannot disable or close the new one.  A second reopen before that thread
+ * goes on would bring the old pointer back to life (#3285). */
+static struct {
+	struct alp_wdt handle[2];
+	uint8_t        turn; /* the handle for the next open; only the claimer touches it */
+	bool           in_use;
+} _pool[CONFIG_ALP_SDK_MAX_WDT_HANDLES];
 
 /* Claim the slot belonging to @p wdt_id.  Caller has already bounded
  * wdt_id against the pool.  NULL means the instance is already open. */
 static struct alp_wdt *_alloc(uint32_t wdt_id)
 {
 	/* Atomic claim: only the winner of the flag flip may touch the
-	 * slot's other fields (in_use is the struct's last member, so
-	 * zero everything before it -- incl. lifecycle/active_ops,
-	 * parking a fresh slot at LC_UNOPENED). Issue #629. */
+	 * slot's other fields.  Issue #629. */
 	if (!alp_slot_try_claim(&_pool[wdt_id].in_use)) {
 		return NULL;
 	}
-	memset(&_pool[wdt_id], 0, offsetof(struct alp_wdt, in_use));
-	return &_pool[wdt_id];
+	struct alp_wdt *h = &_pool[wdt_id].handle[_pool[wdt_id].turn];
+
+	/* Not lifecycle, which is LC_UNOPENED already, and not active_ops. */
+	memset(h, 0, offsetof(struct alp_wdt, lifecycle));
+	h->state.wdt_id = wdt_id;
+	return h;
 }
 
 static void _free(struct alp_wdt *h)
 {
-	alp_slot_release(&h->in_use);
+	alp_slot_release(&_pool[h->state.wdt_id].in_use);
 }
 
 alp_wdt_t *alp_wdt_open(const alp_wdt_config_t *cfg)
@@ -118,13 +129,52 @@ alp_wdt_t *alp_wdt_open(const alp_wdt_config_t *cfg)
 		return NULL;
 	}
 	h->cached_caps = caps;
+	/* Only here: a failed open has given nobody a pointer that works. */
+	_pool[cfg->wdt_id].turn ^= 1u;
 	alp_lifecycle_set(&h->lifecycle, ALP_HANDLE_LC_OPEN);
 	return h;
 }
 
+static void _teardown(struct alp_wdt *h)
+{
+	if (h->state.ops != NULL && h->state.ops->close != NULL) {
+		h->state.ops->close(&h->state);
+	}
+	alp_lifecycle_set(&h->lifecycle, ALP_HANDLE_LC_UNOPENED);
+	_free(h);
+}
+
+/* on_expire may close the handle, and its interrupt may have hit a call on that
+ * handle.  The close then waits for nobody; the last call to leave finishes it
+ * here.  A refused call counts too: the closer may have seen its count (#3285). */
+static void _finish_marked_close(struct alp_wdt *h)
+{
+	if (alp_handle_take_marked_close(&h->active_ops)) {
+		_teardown(h);
+	}
+}
+
+static bool _enter(struct alp_wdt *h)
+{
+	if (h == NULL) {
+		return false;
+	}
+	if (alp_handle_op_enter(&h->lifecycle, &h->active_ops)) {
+		return true;
+	}
+	_finish_marked_close(h);
+	return false;
+}
+
+static void _leave(struct alp_wdt *h)
+{
+	alp_handle_op_leave(&h->active_ops);
+	_finish_marked_close(h);
+}
+
 alp_status_t alp_wdt_feed(alp_wdt_t *h)
 {
-	if (h == NULL || !alp_handle_op_enter(&h->lifecycle, &h->active_ops)) {
+	if (!_enter(h)) {
 		return ALP_ERR_NOT_READY;
 	}
 	alp_status_t rc;
@@ -133,13 +183,13 @@ alp_status_t alp_wdt_feed(alp_wdt_t *h)
 	} else {
 		rc = h->state.ops->feed(&h->state);
 	}
-	alp_handle_op_leave(&h->active_ops);
+	_leave(h);
 	return rc;
 }
 
 alp_status_t alp_wdt_disable(alp_wdt_t *h)
 {
-	if (h == NULL || !alp_handle_op_enter(&h->lifecycle, &h->active_ops)) {
+	if (!_enter(h)) {
 		return ALP_ERR_NOT_READY;
 	}
 	alp_status_t rc;
@@ -148,7 +198,7 @@ alp_status_t alp_wdt_disable(alp_wdt_t *h)
 	} else {
 		rc = h->state.ops->disable(&h->state);
 	}
-	alp_handle_op_leave(&h->active_ops);
+	_leave(h);
 	return rc;
 }
 
@@ -157,17 +207,14 @@ void alp_wdt_close(alp_wdt_t *h)
 	if (h == NULL) {
 		return;
 	}
-	/* begin_close CAS OPEN->CLOSING then spins until every op that
-	 * entered before the CAS has left -- so teardown never races an
-	 * in-flight op. Idempotent: a second/never-opened close no-ops. #629 */
-	if (!alp_handle_begin_close_blocking(&h->lifecycle, &h->active_ops)) {
-		return;
+	/* CAS OPEN->CLOSING, then in a thread wait until every op that entered
+	 * before the CAS has left -- so teardown never races an in-flight op
+	 * (#629).  In an interrupt it does not wait: the last such op calls
+	 * _finish_marked_close() (#3285).  Idempotent: a second/never-opened
+	 * close no-ops. */
+	if (alp_handle_begin_close_any_context(&h->lifecycle, &h->active_ops)) {
+		_teardown(h);
 	}
-	if (h->state.ops != NULL && h->state.ops->close != NULL) {
-		h->state.ops->close(&h->state);
-	}
-	alp_lifecycle_set(&h->lifecycle, ALP_HANDLE_LC_UNOPENED);
-	_free(h);
 }
 
 const alp_capabilities_t *alp_wdt_capabilities(const alp_wdt_t *h)

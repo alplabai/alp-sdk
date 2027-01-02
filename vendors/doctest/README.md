@@ -14,9 +14,11 @@ source-of-truth, but the actual build resolves
 
 ## What's here
 
-`include/doctest/doctest.h` is the complete, unmodified upstream
-single header. `LICENSE.txt` is the upstream MIT license text,
-unmodified.
+`include/doctest/doctest.h` is the complete upstream single header with one
+local change, marked `Alp SDK change`: the file streams (`--out=<file>` and
+the Linux debugger check) are left out where libc++ has no file system, as in
+the Zephyr SDK's Clang toolchain (alp-sdk#3270). `LICENSE.txt` is the
+upstream MIT license text, unmodified.
 
 ## Compile-time configuration
 
@@ -29,6 +31,8 @@ so the defines take effect (`metadata/library-profiles/doctest` is
 wired alongside `vendors/doctest/include` in `zephyr/CMakeLists.txt`).
 
 ## Updating
+
+Carry the `Alp SDK change` places over to the new version.
 
 Bump the `revision:` in `west.yml`'s `extras-cpp` group entry, then
 re-copy `doctest.h` from the matching upstream tag and refresh

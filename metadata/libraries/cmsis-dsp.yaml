@@ -22,6 +22,11 @@
 # (it also builds for Cortex-A with Neon), so it is not constrained to a core
 # class here.  Optimised paths engage automatically when Helium (M55) / Neon
 # (A-class) is present.
+#
+# On any core with an FPU (E1M-AEN Cortex-M55, E1M-X V2N Cortex-M33)
+# CONFIG_CMSIS_DSP=y also defaults CONFIG_FPU=y (zephyr/Kconfig.alp-libraries),
+# so selecting this library gives a hard-float build and CMSIS-DSP's Helium
+# or DSP-extension kernels rather than its soft-float scalar fallback.  The emitted lines below are unchanged by that.
 schema_version: 1
 name: cmsis-dsp
 description: "Arm CMSIS-DSP -- fixed/floating-point DSP kernels (FFT, filters, matrix, statistics)."

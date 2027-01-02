@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# TR_SND_REWORKED_U46=ON only satisfies the build's hardware confirmation:
+# nothing here is flashed.  Never flash these images on a carrier with the
+# stock U46 (see ../docs/2026-09-23-sound.md).
+sample:
+  name: trace-runner-sound
+  description: |
+    aen-trace-runner game sound on the M55-HP: the GAME image (reads the
+    M55-HE audio ring) and the TEST image (standalone, with the PDM mics).
+common:
+  platform_allow:
+    - alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+  tags:
+    - alp-sdk
+    - example
+    - aen
+    - audio
+    - game
+  build_only: true
+tests:
+  alp_sdk.examples.aen.trace_runner_sound.game:
+    extra_args:
+      - TR_SND_REWORKED_U46=ON
+  alp_sdk.examples.aen.trace_runner_sound.test:
+    extra_args:
+      - TR_SND_REWORKED_U46=ON
+      - TR_SND_MODE=TEST

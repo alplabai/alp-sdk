@@ -176,6 +176,17 @@ typedef struct {
  * them to the channel before returning the handle.  For DMA-backed
  * continuous acquisition use @ref alp_adc_stream_open.
  *
+ * On the Alif backends the call waits while another thread reads an input of
+ * the same ADC.  At the devicetree defaults that is up to 10 ms (ADC12) or
+ * 2 s (ADC24) when that read does not finish, and longer if more readers
+ * are waiting.  This holds for reads through this API: a Zephyr adc_read()
+ * with intervals or a repeating callback keeps the ADC until its whole
+ * sequence ends.
+ *
+ * On the Alif ADC12, values after a change between single-ended and
+ * differential inputs are not verified on a board; discard the first sample
+ * if accuracy matters.
+ *
  * @param[in] cfg  Configuration.  Must be non-NULL; @c channel_id must
  *                 be less than the selected form factor's ADC count
  *                 (@ref ALP_E1M_ADC_COUNT or @ref ALP_E1M_X_ADC_COUNT).
@@ -197,7 +208,13 @@ alp_adc_t *alp_adc_open(const alp_adc_config_t *cfg);
  * @param[in]  adc      Handle from @ref alp_adc_open.
  * @param[out] raw_out  Receives the raw code.  Sign-extended on
  *                      ADCs with differential inputs.
- * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
+ * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_IO / ALP_ERR_NOSUPPORT /
+ *         ALP_ERR_TIMEOUT: the converter did not finish.  The handle stays
+ *         usable.  The Alif backends report it after 10 ms or more for an ADC12
+ *         input and after about 2 s for an ADC24 input at the devicetree
+ *         defaults; the limit follows averaging and output rate.  The next
+ *         read of that ADC first waits for the time of one conversion: about
+ *         1 ms (ADC12) or 256 ms (ADC24) more.
  */
 alp_status_t alp_adc_read_raw(alp_adc_t *adc, int32_t *raw_out);
 
@@ -216,7 +233,9 @@ alp_status_t alp_adc_read_raw(alp_adc_t *adc, int32_t *raw_out);
  * @param[out] raw_out  Receives @p n raw codes (array of @p n entries).
  * @param[in]  n        Number of samples, >= 1.
  * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL (NULL, n == 0) /
- *         ALP_ERR_IO / ALP_ERR_NOSUPPORT.
+ *         ALP_ERR_IO / ALP_ERR_NOSUPPORT /
+ *         ALP_ERR_TIMEOUT: a conversion did not finish; the samples before
+ *         it may be stored already.  The handle stays usable.
  */
 alp_status_t alp_adc_read_raw_n(alp_adc_t *adc, int32_t *raw_out, size_t n);
 
@@ -233,7 +252,9 @@ alp_status_t alp_adc_read_raw_n(alp_adc_t *adc, int32_t *raw_out, size_t n);
  * @param[in]  adc     Handle from @ref alp_adc_open.
  * @param[out] uv_out  Receives the signed microvolt (µV) reading as
  *                     @c int32_t.
- * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_IO / ALP_ERR_NOSUPPORT.
+ * @return ALP_OK / ALP_ERR_NOT_READY / ALP_ERR_INVAL / ALP_ERR_IO / ALP_ERR_NOSUPPORT /
+ *         ALP_ERR_TIMEOUT: the converter did not finish.  The handle stays
+ *         usable.  See @ref alp_adc_read_raw for the limits.
  */
 alp_status_t alp_adc_read_uv(alp_adc_t *adc, int32_t *uv_out);
 

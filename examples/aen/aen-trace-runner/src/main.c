@@ -185,14 +185,11 @@ static tr_pslot_t g_pslot_last;
  * linked into a TR_INPUT_NPU build) -- track.c's duck (and its TR_CAM_FLIP_Y
  * mirror) still needs the frame's height: the HP's fixed OV9281 mode turned
  * UPRIGHT (src/vision/cam_rot.h -- 400x640 with the sensor on its side,
- * 640x400 when it is not), the frame the pose keypoints come in. Kept as same-named
- * functions rather than replacing every call site below, so the
- * mode-selection/calibration code reads identically on both paths. */
-static inline int16_t tr_camera_width(void)
-{
-	return TR_CAM_UP_W(TR_CAM_ROTATE);
-}
-
+ * 640x400 when it is not), the frame the pose keypoints come in. Kept as a
+ * same-named function rather than replacing every call site below, so the
+ * calibration code reads identically on both paths.  Only the height has a
+ * caller on this path: the width feeds tr_detect_init(), which a
+ * TR_INPUT_NPU build never calls (Clang rejects an unused static function). */
 static inline int16_t tr_camera_height(void)
 {
 	return TR_CAM_UP_H(TR_CAM_ROTATE);

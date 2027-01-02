@@ -49,6 +49,8 @@ struct alp_wdt_ops {
 	                     alp_capabilities_t      *caps_out);
 	alp_status_t (*feed)(alp_wdt_backend_state_t *state);
 	alp_status_t (*disable)(alp_wdt_backend_state_t *state);
+	/* Must stop on_expire.  On Zephyr it can run in an interrupt, on E1M-AEN
+	 * in an NMI: no lock and no kernel call there (#3285). */
 	void (*close)(alp_wdt_backend_state_t *state);
 };
 
@@ -58,12 +60,12 @@ struct alp_wdt {
 	alp_capabilities_t      cached_caps;
 	/* lifecycle/active_ops drive the generic open/op/close guard in
 	 * src/common/alp_slot_claim.h (alp_handle_op_enter/leave/
-	 * begin_close, issue #629) -- placed before in_use so the atomic-
-	 * claim zeroing in the dispatcher (memset up to
-	 * offsetof(..., in_use)) resets both on every fresh claim. */
+	 * begin_close, issue #629).  The top bit of active_ops marks a close
+	 * from an interrupt (issue #3285).  An open zeroes only what comes
+	 * before lifecycle: a call with an old pointer may still have its
+	 * count in active_ops, and it takes that count back itself. */
 	uint8_t  lifecycle;
 	uint32_t active_ops;
-	bool     in_use;
 };
 
 #endif /* ALP_BACKENDS_WDT_OPS_H */

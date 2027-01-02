@@ -22,8 +22,12 @@ cores:
     os: "off"
   m55_he:
     app: ./src
-    inference:
-      default_arena_kib: 64
+    memory:
+      # The M55-HE has 256 KiB of DTCM, and the backend's tensor arena alone
+      # takes 128 KiB.  The generated 64 KiB kernel heap does not fit next to
+      # it.  The only users of that heap in this image are the few mutexes and
+      # semaphores (tens of bytes each) the Ethos-U driver creates.
+      heap_kib: 16
     peripherals:
       - gpio                 # tacho pulse input (rotor speed).
 

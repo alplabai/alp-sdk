@@ -25,7 +25,7 @@ defaults / type-shim value.
 
 | Library      | Scope                                       | Status        | Why                                                                                |
 |--------------|---------------------------------------------|---------------|------------------------------------------------------------------------------------|
-| [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) | DSP, FFT, filters, matrix math (Cortex-M / Cortex-A) | recommended (build opt-in via `ALP_HAS_CMSIS_DSP`) | Application code includes `arm_math.h` directly per the policy documented in `docs/architecture.md` (the SDK does not re-export CMSIS-DSP).   |
+| [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) | DSP, FFT, filters, matrix math (Cortex-M / Cortex-A) | recommended (build opt-in via `ALP_HAS_CMSIS_DSP`; a Linux build also needs `ALP_CMSIS_DSP_DIR` and `ALP_SDK_BUILD_SHARED=ON`; its Neon build adds Ne10, BSD-3-Clause, and Compute Library parts, MIT, beside the Apache-2.0 library) | Application code includes `arm_math.h` directly per the policy documented in `docs/architecture.md` (the SDK does not re-export CMSIS-DSP).   |
 | [ETLCPP / etl](https://github.com/ETLCPP/etl) | C++ STL alternative, no heap, fixed sizes | recommended | Best-in-class for C++ firmware on M-class targets.  Gives you `etl::vector`, `etl::map`, `etl::queue` with compile-time capacities. |
 | [fmt](https://github.com/fmtlib/fmt) / `std::format` | Modern C++ formatting | recommended | Type-safe replacement for printf.  Pairs naturally with logging in C++ user apps. |
 | [nlohmann/json](https://github.com/nlohmann/json) | JSON parsing/serialization (C++) | recommended | For `<alp/iot.h>` MQTT JSON payloads + studio codegen output.  Header-only.       |
@@ -64,10 +64,14 @@ arm_fir_init_f32(&fir, 32, coeffs, state, 256);
 arm_fir_f32(&fir, in, out, 256);
 ```
 
-Enable: `CONFIG_CMSIS_DSP=y` in board.yaml-generated alp.conf
-(triggered automatically when the SoM's `capabilities:` block
-declares a backend that needs CMSIS-DSP, or when you explicitly
-add `cmsis-dsp` to the `libraries:` list).
+Enable: add `cmsis-dsp` to the board.yaml `libraries:` list, which
+emits `CONFIG_CMSIS_DSP=y` into the generated alp.conf (or set
+`CONFIG_CMSIS_DSP=y` in a `prj.conf`).  On any core with an FPU that
+also turns the FPU on (`zephyr/Kconfig.alp-libraries`), so the build is
+hard-float and CMSIS-DSP uses its fastest kernels for the core: Helium
+on the E1M-AEN Cortex-M55, the DSP extension with hardware float on the
+E1M-X V2N Cortex-M33.  An app that needs soft-float keeps it with
+`CONFIG_FPU=n`.
 
 ### ETLCPP
 

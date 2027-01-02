@@ -11,6 +11,27 @@
 # without it.
 include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_patch_guard.cmake)
 
+# Clang on Cortex-M (alp-sdk#3200): use GCC's enum size (-fshort-enums).  No
+# effect on a GCC build.  Before the CONFIG_ALP_SDK early return because the
+# GCC-built prebuilts it matches are linked whether or not CONFIG_ALP_SDK is
+# set; alp_clang.cmake has the details.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_clang.cmake)
+
+# board.yaml `compiler:` guard (alp-sdk#3200): fail when an image's compiler is
+# not the one requested (stale cache, inherited variant) or MCUboot ended up on
+# Clang.  Before the CONFIG_ALP_SDK early return: MCUboot does not set it.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_compiler_guard.cmake)
+
+# Post-link enum-size check (alp-sdk#3215): fail when a linked object's enums
+# are not packed (a Clang object built without -fshort-enums), GCC or Clang
+# image alike (opt-out -DALP_SKIP_ENUM_SIZE_CHECK=ON).  Before the
+# CONFIG_ALP_SDK early return, like alp_clang.cmake.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_enum_size_guard.cmake)
+# board.yaml `security.psa:` guard (alp-sdk#3217): fail when a requested
+# CONFIG_BUILD_WITH_TFM / CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT did not survive
+# Kconfig.  Before the CONFIG_ALP_SDK early return: alp.conf applies either way.
+include(${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/cmake/alp_psa_guard.cmake)
+
 # Alif Ensemble build-bridge -- applied BEFORE the CONFIG_ALP_SDK early-return
 # because it is needed for *any* Ensemble Zephyr build, not just alp-feature
 # builds.  Upstream Zephyr v4.4's (minimal) Alif SoC layer omits
@@ -189,6 +210,31 @@ zephyr_library_sources_ifdef(CONFIG_ALP_SDK_FAST_MEMCPY
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memcpy.c
 )
 
+# Doubleword memset() override for -O2 Cortex-M55 images with the FPU on,
+# hard-float or softfp ABI (issue #3205).
+if(CONFIG_ALP_SDK_FAST_MEMSET)
+    set(_alp_fast_memset_source ${ZEPHYR_CURRENT_MODULE_DIR}/src/zephyr/fast_memset.c)
+    zephyr_library_sources(${_alp_fast_memset_source})
+    # memset() runs before the FPU/MVE, the stack canary and thread-local
+    # storage are set up, so it may use none of them, and it must never store
+    # to an unaligned address.  No LTO: the compiler creates memset() calls
+    # after LTO has already decided which symbols to keep.
+    # tests/scripts/test_fast_memset_build_guard.py compiles with the same
+    # flags; change them together.
+    if(COMPILER STREQUAL "clang")
+        set(_alp_fast_memset_no_fp -mno-implicit-float)
+    else()
+        set(_alp_fast_memset_no_fp -mgeneral-regs-only)
+    endif()
+    set_property(SOURCE ${_alp_fast_memset_source} APPEND PROPERTY COMPILE_OPTIONS
+        ${_alp_fast_memset_no_fp}
+        -mno-unaligned-access
+        -fomit-frame-pointer
+        -fno-stack-protector
+        -fno-lto
+    )
+endif()
+
 # JPEG software baseline fallback (Task 2): portable TooJpeg-derived
 # encoder, silicon_ref="*" priority 50 -- outranks the NOT_IMPLEMENTED
 # stub above on every board.  Default y (see zephyr/kconfigs/jpeg.kconfig)
@@ -311,6 +357,19 @@ if(CONFIG_USE_RZ_FSP_SCI_B_SPI)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi)
+    # hal_renesas's R_BSP_MODULE_START/STOP wrap a `{ ... }` block macro in
+    # parentheses, a GNU statement expression split across two macro
+    # expansions.  Clang rejects that under -Werror
+    # (-Wcompound-token-split-by-macro); GCC has no such warning.  The macros
+    # are vendor headers and expand to the same code either way, so silence
+    # the warning for the two FSP files built here, r_sci_b_spi.c and
+    # r_dmac_b.c below, only (alp-sdk#3200).
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/spi/r_sci_b_spi/r_sci_b_spi.c
+            ${ZEPHYR_HAL_RENESAS_MODULE_DIR}/drivers/rz/fsp/src/rzv/r_dmac_b/r_dmac_b.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
     # SCI7 DMA fast path: the rzv FSP DMAC-B transfer driver.  hal_renesas
     # ships it for rzv2n (src/rzv/r_dmac_b + the SCI7 RXI/TXI trigger events in
     # bsp/mcu/rzv2n/bsp_dmac.h) and does compile it under
@@ -348,6 +407,12 @@ if(CONFIG_USE_RZ_FSP_MHU_B)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/mbox/r_mhu_b_ns/r_mhu_b_ns.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # ipc_service backend for the V2N/V2M CM33 <-> A55 rpmsg link, so <alp/rpc.h>
@@ -376,6 +441,12 @@ if(CONFIG_USE_RZ_FSP_WDT_RZV)
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c)
     zephyr_library_include_directories(
         ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt)
+    # R_BSP_MODULE_START: same Clang-only warning as r_sci_b_spi.c above.
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        set_source_files_properties(
+            ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/watchdog/r_wdt/r_wdt.c
+            PROPERTIES COMPILE_OPTIONS -Wno-compound-token-split-by-macro)
+    endif()
 endif()
 
 # Alif Ensemble ARM MHUv2 inter-core mailbox driver -- vendor-ext,
@@ -393,6 +464,28 @@ zephyr_library_sources_ifdef(CONFIG_MBOX_ALIF_MHUV2
 # zephyr/dts/bindings/entropy/alif,se-trng.yaml.
 zephyr_library_sources_ifdef(CONFIG_ENTROPY_ALIF_SE
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/entropy/entropy_alif_se.c)
+
+# Alif Ensemble whole-chip restart request to the Secure Enclave, usable in an
+# NMI (#3273) -- Tier 1.5 glue over hal_alif's protocol headers + ipm_arm_mhuv2.c.
+# The watchdog and sys_reboot() use it, each with its own option.
+if(CONFIG_ALP_SDK_ALIF_SE_SOC_RESET OR CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    zephyr_library_sources(
+        ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_soc_reset.c)
+endif()
+zephyr_library_sources_ifdef(CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/soc-bridge/alif/se_sys_reboot.c)
+# The reason of the last restart, for Zephyr's hwinfo API; writes and reads the mark.
+zephyr_library_sources_ifdef(CONFIG_HWINFO_ALIF_ENSEMBLE
+    ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/hwinfo/hwinfo_alif_ensemble.c)
+if((CONFIG_SOC_FAMILY_ENSEMBLE OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS)
+   AND CONFIG_REBOOT AND NOT CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT)
+    message(WARNING "sys_reboot() hangs the core in this build, because "
+        "CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT is off. It needs the Secure Enclave "
+        "services (CONFIG_HAS_ALIF_SE_SERVICES) and the main RAM in DTCM (chosen "
+        "zephyr,sram). Ignore this if the program never calls sys_reboot() or has "
+        "its own sys_arch_reboot(). CONFIG_RUNTIME_NMI, which the watchdog needs, "
+        "also switches CONFIG_REBOOT on. See alp-sdk#3273.")
+endif()
 
 # GD32G553 supervisor TRNG entropy driver (#2951), chosen as zephyr,entropy on
 # the V2N/V2M CM33 boards. Binding: zephyr/dts/bindings/entropy/alp,gd32-trng.yaml.
@@ -752,7 +845,8 @@ endif()
 # "verisilicon,hantro-vc9000e-jpeg"), vendored from the Apache-2.0 zephyr_alif
 # fork (drivers/video/jpeg_hantro_vc9000e.c) @ d8eed1926407087dff150a1c4d25ba586d775746
 # (branch main) and PORTED to the v4.4 video API by Alp Lab AB.  Links the
-# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB.
+# hal_alif libjpeg_hantro_sw_gcc.a SW helper lib under CONFIG_USE_ALIF_JPEG_SW_LIB
+# (libjpeg_hantro_sw_llvm.a in a Clang build, zephyr/patches/hal_alif/0018).
 # ADR 0017 Tier-2 (INTERIM).
 zephyr_library_sources_ifdef(CONFIG_VIDEO_JPEG_HANTRO_VC9000E
     ${ZEPHYR_CURRENT_MODULE_DIR}/zephyr/drivers/video/jpeg_hantro_vc9000e.c)
@@ -1226,7 +1320,7 @@ endif()
 # Dispatcher + sw_fallback ship unconditionally -- they ARE the
 # production code on every SoC.  CONFIG_ALP_SDK_DSP is the opt-in
 # feature gate; when off, neither file is linked so the static
-# cost (~17 KB pool slot) is paid only by apps that use the chain
+# cost (~19 KB per pool slot) is paid only by apps that use the chain
 # API.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_DSP
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/dsp_dispatch.c
@@ -1744,6 +1838,12 @@ zephyr_include_directories_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_CATCH2_VENDORED
     ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
 )
+# Clang also warns where a float is passed to a double parameter, which GCC
+# does not, and twister builds with -Werror (#3270).
+set_source_files_properties(
+    ${ZEPHYR_CURRENT_MODULE_DIR}/vendors/catch2/src/catch_amalgamated.cpp
+    PROPERTIES COMPILE_OPTIONS -Wno-double-promotion
+)
 # Mirrors examples/testing/catch2-selftest/CMakeLists.txt's
 # target_compile_definitions(app ...) -- both catch_amalgamated.cpp
 # (compiled here, into the alp-sdk module library) and the app's own
@@ -1857,8 +1957,9 @@ endif()
 # into its own TU so cc3501e_proxy.c never sees a same-TU `const` definition
 # to constant-fold a board's strong override away at -Os (issue #1860).
 # cc3501e_rev_dependent_pins.c is the SDK-owned (never board-overridden)
-# generated revision-dependent pin list (scripts/gen_cc3501e_gpio_routes.py,
-# issue #2144) -- identical on every AEN board, so unlike the weak file
+# generated revision-dependent pin list with its route table per hw_rev
+# (scripts/gen_cc3501e_gpio_routes.py, issues #2144 and #3162) -- identical
+# on every AEN board, so unlike the weak file
 # above it compiles whenever the proxy is compiled, not per board.
 zephyr_library_sources_ifdef(CONFIG_ALP_SDK_GPIO_CC3501E_PROXY
     ${ZEPHYR_CURRENT_MODULE_DIR}/src/backends/gpio/cc3501e_proxy.c

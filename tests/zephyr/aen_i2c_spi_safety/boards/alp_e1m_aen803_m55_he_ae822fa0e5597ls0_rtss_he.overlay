@@ -1,0 +1,64 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * RAM run: code in ITCM, data in DTCM (the board default).  Path-reference
+ * form (&itcm), because <&itcm> leaves FLASH_SIZE at 0.
+ */
+
+/ {
+	chosen {
+		zephyr,flash = &itcm;
+		/delete-property/ zephyr,code-partition;
+		/delete-property/ zephyr,console;
+		/delete-property/ zephyr,shell-uart;
+	};
+
+	aliases {
+		/* The bus of the manifest EEPROM: not for this program. */
+		/delete-property/ alp-i2c0;
+	};
+};
+
+/*
+ * I2C0 (alias alp-i2c2) stays as the board sets it up: BRD_I2C, on the module.
+ *
+ * SPI0 gets NO pads.  It runs in internal loopback only, so nothing leaves the
+ * chip.  200 MHz is the functional clock that the CC3501E examples use for SPI1.
+ */
+&spi0 {
+	status = "okay";
+	clock-frequency = <200000000>;
+};
+
+/*
+ * SAFETY: a driver for an okay node sets up its pads and registers at boot.
+ * UART5 is the console of the board, I2C2 has the manifest EEPROM.
+ */
+&uart5 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&ethosu85 {
+	status = "disabled";
+};
+
+&som_power {
+	status = "disabled";
+};
+
+&lpgpio {
+	status = "disabled";
+};
+
+&gpio5 {
+	status = "disabled";
+};
+
+&gpio11 {
+	status = "disabled";
+};

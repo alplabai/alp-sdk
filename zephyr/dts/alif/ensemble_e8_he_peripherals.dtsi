@@ -68,13 +68,17 @@
 	 * end the note below excludes).  Reachable with the SAME upstream
 	 * "snps,designware-i2c" driver as i2c0/i2c1/i2c2 above -- Tier-1
 	 * upstream-native.  reg 0x4300_5000/0x1000 (Table 10-5); IRQ 51
-	 * (M55HE_IRQS[51] LPI2C1_IRQ).  No `clocks`: i2c_dw, like
-	 * i2c0/i2c1/i2c2 above, consumes no clocks phandle -- even though a
-	 * real software gate exists for this one (HE_CLK_ENA bit 13
-	 * I2C_CKEN, reset 0, same register ALIF_LPSPI_CLK/ALIF_LPI3C_CLK use),
-	 * left unmodelled/unwired for the same reason the main-domain i2c0/1/2
-	 * gates are: the driver never asks for one.  Left undone, same class
-	 * as the LPSPI0/LPSPI1 `HE_CLK_ENA[SPI_MODE]` gap noted below.
+	 * (M55HE_IRQS[51] LPI2C1_IRQ).  No `clocks` yet:
+	 * i2c_dw uses `clocks` only to switch the gate on and off, and this
+	 * block has a gate (HE_CLK_ENA bit 13 I2C_CKEN, reset 0, same register
+	 * ALIF_LPSPI_CLK/ALIF_LPI3C_CLK use) that is not modelled here.  Turn
+	 * it on before you enable this node, or the block has no clock.  Same
+	 * class as the LPSPI0/LPSPI1 `HE_CLK_ENA[SPI_MODE]` gap noted below.
+	 *
+	 * SCL RATE UNCONFIRMED (#3274): i2c_dw uses one input clock for every
+	 * instance, CONFIG_I2C_DW_CLOCK_SPEED = 100 (SYST_PCLK, for i2c0..i2c3).
+	 * No source here gives the input clock of LPI2C1.  Measure SCL before
+	 * connecting a device; a faster input clock makes the bus too fast.
 	 */
 	lpi2c1: i2c@43005000 {
 		compatible = "snps,designware-i2c";

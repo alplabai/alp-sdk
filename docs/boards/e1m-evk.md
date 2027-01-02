@@ -38,6 +38,34 @@ not share a board.
 E1M-X SoMs (`E1M-V2N101/102`, `E1M-V2M101/102`) target the separate
 [E1M-X Development Board](e1m-x-evk.md), not this one.
 
+## Board revisions
+
+This page describes the 2626-R2 board (`hw_rev: r2`, the default). For the
+2641-R3 board, set the top-level `hw_rev: r3` in `board.yaml`. `r3` is a
+preview: no R3 board has been tested. The build then changes these things:
+
+| Item | r3 |
+|------|----|
+| BMI323, ICM-42670-P, BMP581, TCAL9538 | Not on the board. The build turns their drivers off. If you connect one yourself, list it in `chips:`. |
+| `EVK_PIN_BMI323_INT1`, `BOARD_PIN_BMI323_INT1` | Not defined. |
+| `EVK_PIN_ENCODER_SW`, `BOARD_PIN_ENCODER_SW` | Not defined. The board has no encoder push switch. |
+| RGB LED | Red, green and blue are on other PWM pads. |
+
+`tan build` follows this table only from the tan version that knows the
+preset key `populated_overrides`. An older tan still enables the four
+drivers. Examples that use one of these parts, such as
+`examples/aen/aen-bmi323-regcheck`, are for r2.
+
+Everything else is assumed to be the same as on r2. These parts of the SDK
+are not correct or not known for r3 yet:
+
+- On r2 the TCAL9538 drives the LCD power enable, the LCD reset, the touch
+  reset and the camera enable. How r3 connects these signals is unknown. Do
+  not use `EVK_IOEXP_*`, `EVK_PIN_IO_EXP_INT` or `EVK_PIN_IO_EXP_RST` on
+  r3, and do not expect displays or cameras that need them to work.
+- The header still defines the I2C addresses of the four absent parts.
+- The wiring of the SD card mux on r3 is not described.
+
 ## Power and rails
 
 - **Primary power input:** barrel jack `+V_BRL`, 7 V – 15 V.
@@ -191,10 +219,13 @@ responder to 0 and back with `CAM_EN`.
   hardware-strapped on r2 (not software-drivable — the default is the
   microSD slot); r1 can drive it from firmware over the CC3501E GPIO
   proxy, but doing so while header P18's jumper is fitted is a
-  hardware hazard. **Disabled on 2626-R2 (#2051):** `sdhc0` stays
-  `status = "disabled"` in the shared SoC dtsi rather than fight the
-  mux's held-low/contending pads with the SoC's own drivers; see
-  `examples/aen/aen-sdhc-probe`'s README.
+  hardware hazard. **Off by default (#2051):** on a stock 2626-R2,
+  `sdhc0` stays `status = "disabled"` in the shared SoC dtsi rather than
+  fight the mux's held-low/contending pads with the SoC's own drivers;
+  see `examples/aen/aen-sdhc-probe`'s README. On a board whose U38/U39
+  are the reworked 74LV3257 switches the slot works: build with the
+  `e1m_evk_microsd` shield, and see `examples/aen/aen-sdcard-file`.
+  Reset and error notes are in "Troubleshooting: microSD" below.
 - **Camera:** three options — Raspberry-Pi-compatible 15-pin CSI,
   standard MIPI B2B 34-pin, parallel DVP 24-pin — multiplexed via
   the **PI3WVR626XEBEX** 2:1 MIPI CSI mux.  Camera rails
@@ -331,6 +362,13 @@ responder to 0 and back with `CAM_EN`.
   #2809; build line in the example README); the E1M-AEN401 (E4) HP build is
   compile-only.
 
+  The same app also builds for Zephyr's upstream
+  `raspberry_pi_camera_module_2` shield (IMX219, issue #3245). That one is not
+  among the four above: it **builds only and has not been tested on
+  hardware**. Its driver needs three upstream fixes carried as one patch. See
+  [`docs/camera-shields.md`](../camera-shields.md)'s IMX219 section, also for
+  the adapter and the unknown pin-11 behaviour.
+
   > **Important.**  E1M `IO2` was previously documented as the RGB
   > LED-blue channel.  That was a placeholder guess; the EVK
   > schematic confirms `IO2` is the camera mux SEL line.  The
@@ -449,6 +487,37 @@ responder to 0 and back with `CAM_EN`.
 lacks alp-sdk's `zephyr/patches.yml` patches. Run `bash scripts/bootstrap.sh`
 (or `west patch --dst-module zephyr apply`) and rebuild; full write-up in
 [`docs/camera-shields.md`](../camera-shields.md).
+
+## Troubleshooting: microSD
+
+These notes apply to a board with the reworked 74LV3257 mux and the
+`e1m_evk_microsd` shield.
+
+- **Do not pulse `SD_RST` (`P14_2`) to reset the card.** The signal does
+  not reach the microSD socket, and an SD card has no reset pin. With the
+  mux select low (header P18 open, microSD selected), U39 channel 2
+  connects it to `M2E_SDIO_RSTn`, the reset of the M.2 E-key connector. A
+  pulse would reset a fitted M.2 module.
+- **`disk_access_init()` returning `-134` (`-ENOTSUP`) does not say whether
+  a card answered.** When CMD8 gets no valid answer, Zephyr goes on as if a
+  legacy card were fitted, and a later failure ends in the same `-ENOTSUP`.
+  The log decides. Build with `CONFIG_LOG=y` and
+  `CONFIG_SD_LOG_LEVEL_DBG=y`:
+  - `Found SDHC with CMD8 support`: a card answered, so look for the fault
+    after CMD8.
+  - `SD CMD8 failed with error ...` on every try: no valid answer to CMD8.
+    The error number does not say why, because the SD host driver returns
+    `-EIO` for every error the controller reports. Look at the driver's own
+    line, `CMD error event: 0x...`:
+    - Bit 16 (`0x00010000`) is a command timeout: nothing answered. Check
+      the card, the mux enable (`IO20` low) and P18. An old SD 1.x card
+      gives the same result, because it does not know CMD8.
+    - Bit 17 (`0x00020000`) is a CRC error: an answer arrived but was
+      corrupted. Check the signal quality.
+- **A failing `DISK_IOCTL_GET_CARD_CID` does not prove a broken bus.** On a
+  native SD host (as here), Zephyr sends CMD2 (`SD_ALL_SEND_CID`) again for
+  this call. A card only answers CMD2 during identification, and after
+  initialisation it has left that state. Read a sector to test the bus.
 
 ## Known design notes (to track)
 

@@ -78,4 +78,18 @@ ZTEST(ipm_mhuv2_send, test_poll_out_busy_when_previous_word_unconsumed)
 	zassert_equal(g_regs.CHANNEL[1].CH_SET, 0x11111111u, "pending word must not be overwritten");
 	zassert_equal(g_regs.ACCESS_REQUEST, MHU_ACC_REQ, "access request untouched on -EBUSY");
 }
+
+/* alp-sdk#3273: a call that timed out leaves ACCESS_REQUEST raised for its
+ * unread word. In this model every word counts as read at once. */
+ZTEST(ipm_mhuv2_send, test_poll_out_drops_access_when_word_read)
+{
+	uint32_t word = 0xA5A5A5A5u;
+
+	g_cfg.irq_type        = 1;
+	g_regs.ACCESS_REQUEST = MHU_ACC_REQ; /* left over from the call before */
+
+	zassert_equal(mhuv2_poll_out(&g_dev, 1, &word, sizeof(word), K_NO_WAIT), 0);
+	zassert_equal(g_regs.CHANNEL[1].CH_SET, word);
+	zassert_equal(g_regs.ACCESS_REQUEST, 0, "must not stay raised after a success");
+}
 #endif /* ALP_TEST_IPM_POLL_API_MISSING */

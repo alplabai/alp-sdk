@@ -255,8 +255,9 @@ static int bringup(bool with_mic)
 	s.mux_en  = alp_gpio_open(EVK_PIN_I2S_MUX_EN);
 #endif
 	if (s.mux_sel == NULL || s.mux_en == NULL) {
-		printk("[snd] mux open failed (IO8 needs a CRC-valid manifest with hw_rev %s) err=%d\n",
-		       CONFIG_ALP_SDK_SOM_HW_REV,
+		/* IO8 is on the CC3501E only on an r2 module; the proxy takes the
+		 * hw_rev from the module's EEPROM, not from the build. */
+		printk("[snd] mux open failed (IO8 needs an r2 module with a CRC-valid manifest) err=%d\n",
 		       (int)alp_last_error());
 		return 2;
 	}

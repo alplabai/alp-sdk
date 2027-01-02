@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Each scenario checks the SDK against the same reference model of the
+# portable C.  .portable proves the model matches the portable path; the
+# .cmsis scenarios prove each CMSIS-DSP build of the kernels matches it:
+#   .cmsis          native_sim: CMSIS-DSP's plain-C kernels
+#   .cmsis.m33      mps2/an521/cpu1 (QEMU Cortex-M33 with the DSP
+#                   extension and single-precision FPU, run hard-float;
+#                   cpu0 is built +nodsp): DSP-extension (SMLALD)
+#                   kernels, loop-unrolled (the default)
+#   .cmsis.m33.nounroll  same, CONFIG_CMSIS_DSP_LOOPUNROLL=n: the
+#                   decimator must fall back to the portable loop
+#   .cmsis.m55      mps3/corstone300/an547 (QEMU Cortex-M55, FPU on):
+#                   Helium (MVE) kernels
+# The `arm` tag is there because mps2/an521/cpu1 only runs tests tagged
+# arm, fpu or integration.
+tests:
+  alp.unit.dsp_cmsis_parity.portable:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags: [alp, dsp, audio, unit]
+  alp.unit.dsp_cmsis_parity.cmsis:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags: [alp, dsp, audio, unit]
+  alp.unit.dsp_cmsis_parity.cmsis.m33:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_FPU=y
+    platform_allow:
+      - mps2/an521/cpu1
+    integration_platforms:
+      - mps2/an521/cpu1
+    timeout: 900
+    tags: [alp, dsp, audio, unit, arm]
+  alp.unit.dsp_cmsis_parity.cmsis.m33.nounroll:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_CMSIS_DSP_LOOPUNROLL=n
+      - CONFIG_FPU=y
+    platform_allow:
+      - mps2/an521/cpu1
+    integration_platforms:
+      - mps2/an521/cpu1
+    timeout: 900
+    tags: [alp, dsp, audio, unit, arm]
+  alp.unit.dsp_cmsis_parity.cmsis.m55:
+    extra_configs:
+      - CONFIG_CMSIS_DSP=y
+      - CONFIG_FPU=y
+    platform_allow:
+      - mps3/corstone300/an547
+    integration_platforms:
+      - mps3/corstone300/an547
+    timeout: 900
+    tags: [alp, dsp, audio, unit]

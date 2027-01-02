@@ -16,7 +16,12 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "aen_a32" / "gen_atoc.py"
 BUILD = REPO / "scripts" / "aen_a32" / "build.sh"
 PINS = REPO / "firmware" / "aen-a32-linux" / "pins.env"
+MAP = REPO / "scripts" / "aen_a32" / "mram_map.py"
 IMAGES = ("bl32-hr.bin", "aen-evk-hr-dtb.bin", "xipImage.bin", "aen-rootfs.bin")
+
+sys.path.insert(0, str(SCRIPT.parent))
+import gen_atoc  # noqa: E402
+import mram_map  # noqa: E402
 
 
 def _run(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
@@ -93,3 +98,74 @@ def test_oversized_kernel_rejected(images):
     (images / "xipImage.bin").write_bytes(b"\0" * 0x360001)
     r = _run(images, "--hw", "aen803-r3")
     assert r.returncode != 0 and "overruns" in r.stderr
+
+
+# --- flash window and boot package (#3275) ---------------------------------
+
+def _config(length: str = "0x100000", extra: str = "") -> str:
+    return ("CONFIG_MTD_ROM=y\nCONFIG_MTD_PHYSMAP_START=0x80380000\n"
+            f"CONFIG_MTD_PHYSMAP_LEN={length}\n{extra}")
+
+
+def test_kernel_window_is_the_rootfs_slot():
+    fragment = mram_map.kernel_fragment(mram_map.load_pins())
+    assert fragment == ("CONFIG_MTD_PHYSMAP_START=0x80380000\n"
+                        "CONFIG_MTD_PHYSMAP_LEN=0x100000\n")
+    mram_map.check_config(_config(), mram_map.load_pins())
+
+
+def test_window_is_not_written_down_twice():
+    """The static fragment must not set the window, and build.sh must use the
+    generated one and check the result."""
+    static = (PINS.parent / "linux" / "alp-aen-a32.cfg").read_text(encoding="utf-8")
+    assert not re.search(r"^CONFIG_MTD_PHYSMAP_", static, re.MULTILINE)
+    build = BUILD.read_text(encoding="utf-8")
+    order = [build.index(s) for s in (
+        "mram_map.py\" fragment", "alp-aen-a32.cfg\" alp-mram-window.cfg",
+        "\" olddefconfig", "mram_map.py\" check", "xipImage dtbs")]
+    assert order == sorted(order)
+
+
+@pytest.mark.parametrize("length", ["0x1FA000", "0x200000"])
+def test_window_past_the_rootfs_rejected(length):
+    """0x1FA000 is the window that reached into the boot package; 0x200000 is
+    what the vendor defconfig sets when the fragment is not applied."""
+    with pytest.raises(mram_map.MapError, match="CONFIG_MTD_PHYSMAP_LEN"):
+        mram_map.check_config(_config(length), mram_map.load_pins())
+
+
+@pytest.mark.parametrize("probe", ["CONFIG_MTD_CFI", "CONFIG_MTD_JEDECPROBE",
+                                   "CONFIG_MTD_QINFO_PROBE"])
+def test_probe_that_writes_mram_rejected(probe):
+    with pytest.raises(mram_map.MapError, match=probe):
+        mram_map.check_config(_config(extra=f"{probe}=y\n"), mram_map.load_pins())
+
+
+def test_window_needs_the_rom_driver():
+    text = _config().replace("CONFIG_MTD_ROM=y", "# CONFIG_MTD_ROM is not set")
+    with pytest.raises(mram_map.MapError, match="CONFIG_MTD_ROM"):
+        mram_map.check_config(text, mram_map.load_pins())
+
+
+def test_slot_may_touch_but_not_enter_the_boot_package_area(images):
+    assert mram_map.BOOT_PACKAGE_FLOOR == 0x80578000
+    pins = {**mram_map.load_pins(), "MRAM_ROOTFS": 0x80478000}
+    gen_atoc.build_config(images, pins)
+    pins["MRAM_ROOTFS"] += 0x1000
+    with pytest.raises(SystemExit, match="boot package"):
+        gen_atoc.build_config(images, pins)
+
+
+def test_rootfs_size_must_be_a_power_of_two():
+    with pytest.raises(mram_map.MapError, match="power of two"):
+        mram_map.kernel_fragment({**mram_map.load_pins(), "ROOTFS_SIZE": 0x180000})
+
+
+def test_check_command_reports_and_fails(tmp_path):
+    cfg = tmp_path / ".config"
+    cfg.write_text(_config("0x1FA000"), encoding="utf-8")
+    cmd = [sys.executable, str(MAP), "check", "--config", str(cfg)]
+    r = subprocess.run(cmd, capture_output=True, encoding="utf-8", check=False)
+    assert r.returncode == 1 and "0x1FA000" in r.stderr
+    cfg.write_text(_config(), encoding="utf-8")
+    assert subprocess.run(cmd, check=False).returncode == 0

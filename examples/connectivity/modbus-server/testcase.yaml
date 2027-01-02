@@ -24,3 +24,13 @@ tests:
       type: one_line
       regex:
         - "\\[modbus\\] done"
+
+  alp_sdk.examples.modbus_server.v2n:
+    extra_args: EXTRA_CONF_FILE=generated/alp.conf
+    platform_allow:
+      - alp_e1m_v2n101_m33_sm/r9a09g056n48gbg/cm33
+    tags:
+      - alp-sdk
+      - example
+      - v2n
+    build_only: true

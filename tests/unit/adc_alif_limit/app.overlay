@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Three ADC blocks with the register addresses of the E8.  The addresses are
+ * never accessed: the test replaces sys_read32() and sys_write32().
+ */
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+	test_intc: test-intc {
+		compatible = "alp,test-intc";
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+
+	input0: input0 {
+		compatible  = "alp,adc-input";
+		io-channels = <&adc12_0 0>;
+	};
+
+	input6: input6 {
+		compatible  = "alp,adc-input";
+		io-channels = <&adc12_0 6>;
+	};
+
+	input1: input1 {
+		compatible  = "alp,adc-input";
+		io-channels = <&adc12_0 1>;
+	};
+
+	aliases {
+		alp-adc0 = &input0;
+		alp-adc1 = &input6;
+		alp-adc2 = &input1;
+	};
+
+	adc12_0: adc@49020000 {
+		compatible             = "alif,adc";
+		#address-cells         = <1>;
+		#size-cells            = <0>;
+		#io-channel-cells      = <1>;
+		reg                    = <0x49020000 0x1000>,
+		                         <0x49020000 0x100>,
+		                         <0x49023000 0x100>,
+		                         <0x1a604000 0x100>;
+		reg-names              = "adc_reg", "analog_reg", "comp_reg", "aon_regs";
+		interrupt-parent       = <&test_intc>;
+		interrupts             = <10 1>, <11 1>, <12 1>, <13 1>;
+		interrupt-names        = "done0", "done1", "comp_a", "comp_b";
+		interrupt_en           = <3>;
+		comparator_threshold_comparison = "ABOVE_THRESHOLD_A_AND_B";
+		clock_div              = <16>;
+		avg_sample_num         = <256>;
+		shift_n_bits           = <8>;
+		shift_direction        = "RIGHT_SHIFT";
+		comparator_bias        = "2.5_MS/s";
+		driver_instance        = "ADC_INSTANCE_ADC12_0";
+		adc_channel_scan       = "SINGLE_CHANNEL_SCAN";
+		adc_conversion_mode    = "SINGLE_SHOT_CONVERSION";
+
+		channel@0 {
+			reg                     = <0>;
+			zephyr,gain             = "ADC_GAIN_1";
+			zephyr,reference        = "ADC_REF_INTERNAL";
+			zephyr,vref-mv          = <1800>;
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution       = <12>;
+		};
+
+		channel@1 {
+			reg                     = <1>;
+			zephyr,gain             = "ADC_GAIN_1";
+			zephyr,reference        = "ADC_REF_INTERNAL";
+			zephyr,vref-mv          = <1800>;
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution       = <12>;
+			zephyr,differential;
+		};
+
+		channel@6 {
+			reg                     = <6>;
+			zephyr,gain             = "ADC_GAIN_1";
+			zephyr,reference        = "ADC_REF_INTERNAL";
+			zephyr,vref-mv          = <1800>;
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution       = <12>;
+		};
+	};
+
+	adc12_1: adc@49021000 {
+		compatible             = "alif,adc";
+		#address-cells         = <1>;
+		#size-cells            = <0>;
+		#io-channel-cells      = <1>;
+		reg                    = <0x49021000 0x1000>,
+		                         <0x49020000 0x100>,
+		                         <0x49023000 0x100>,
+		                         <0x1a604000 0x100>;
+		reg-names              = "adc_reg", "analog_reg", "comp_reg", "aon_regs";
+		interrupt-parent       = <&test_intc>;
+		interrupts             = <14 1>, <15 1>, <16 1>, <17 1>;
+		interrupt-names        = "done0", "done1", "comp_a", "comp_b";
+		interrupt_en           = <3>;
+		comparator_threshold_comparison = "ABOVE_THRESHOLD_A_AND_B";
+		clock_div              = <16>;
+		avg_sample_num         = <256>;
+		shift_n_bits           = <8>;
+		shift_direction        = "RIGHT_SHIFT";
+		comparator_bias        = "2.5_MS/s";
+		driver_instance        = "ADC_INSTANCE_ADC12_1";
+		adc_channel_scan       = "MULTIPLE_CHANNEL_SCAN";
+		adc_conversion_mode    = "SINGLE_SHOT_CONVERSION";
+	};
+
+	adc24_0: adc@49027000 {
+		compatible             = "alif,adc";
+		#address-cells         = <1>;
+		#size-cells            = <0>;
+		#io-channel-cells      = <1>;
+		reg                    = <0x49027000 0x1000>,
+		                         <0x49020000 0x100>,
+		                         <0x49023000 0x100>,
+		                         <0x1a604000 0x100>;
+		reg-names              = "adc_reg", "analog_reg", "comp_reg", "aon_regs";
+		interrupt-parent       = <&test_intc>;
+		interrupts             = <18 1>, <19 1>, <20 1>, <21 1>;
+		interrupt-names        = "done0", "done1", "comp_a", "comp_b";
+		interrupt_en           = <3>;
+		comparator_threshold_comparison = "ABOVE_THRESHOLD_A_AND_B";
+		clock_div              = <16>;
+		avg_sample_num         = <256>;
+		shift_n_bits           = <8>;
+		shift_direction        = "RIGHT_SHIFT";
+		adc24_output_rate      = "1KS/s";
+		adc24_bias             = "8.75uA";
+		driver_instance        = "ADC_INSTANCE_ADC24_0";
+		adc_channel_scan       = "SINGLE_CHANNEL_SCAN";
+		adc_conversion_mode    = "SINGLE_SHOT_CONVERSION";
+	};
+
+};

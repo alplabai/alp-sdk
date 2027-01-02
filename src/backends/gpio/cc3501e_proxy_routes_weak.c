@@ -10,9 +10,11 @@
  * <alp/chips/cc3501e/gpio.h>).  A weak `const` object defined in the same
  * TU that reads it gives the compiler a definition of the object it can
  * see at the read site; at -Os (CONFIG_SIZE_OPTIMIZATIONS=y, the AEN
- * default) the compiler folded cc3501e_gpio_route_count's zero initializer
- * straight into cc3501e_proxy.c's route_lookup() loop bound and eliminated
- * the loop entirely -- so a board's STRONG override in a third TU (e.g.
+ * default then; the -O2 default since #3205 is assumed no safer, not
+ * measured) the compiler
+ * folded cc3501e_gpio_route_count's zero initializer straight into
+ * cc3501e_proxy.c's route_lookup() loop bound and eliminated the loop
+ * entirely -- so a board's STRONG override in a third TU (e.g.
  * examples/aen/aen-cc3501e-gpio/src/cc3501e_gpio_routes.c) was linked but
  * never read (issue #1860, measured on the real target build: the proxy
  * object carried the weak symbol with zero relocations against it, and

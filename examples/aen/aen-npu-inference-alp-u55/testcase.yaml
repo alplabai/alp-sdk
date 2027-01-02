@@ -2,10 +2,10 @@
 #
 # aen-npu-inference-alp-u55 -- real person_detect through <alp/inference.h>
 # on the E1M-AEN801/803 (Ensemble E8) core-local Ethos-U55, on either the
-# M55-HE (128-MAC) or the M55-HP (256-MAC).  build_only: the Vela-compiled
-# model needs Alif's PROPRIETARY ensemble_vela.ini (AEN_NPU_VELA_CONFIG) to
-# match the bench runtime, and this app boots via MRAM slot0/Flow D -- a
-# bench flash, not a twister run.
+# M55-HE (128-MAC) or the M55-HP (256-MAC).  build_only: CI
+# compiles the model without Alif's ensemble_vela.ini (AEN_NPU_VELA_CONFIG, see
+# ../README.md), and this app boots via MRAM slot0/Flow D -- a bench flash, not
+# a twister run.
 
 sample:
   name: aen-npu-inference-alp-u55

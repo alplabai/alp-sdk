@@ -26,6 +26,11 @@ typedef struct alp_mqtt_backend_state {
 	alp_mqtt_config_t     cfg; /* cached customer config */
 	void                 *be_data;
 	const alp_mqtt_ops_t *ops;
+	/* Full payload size of the message whose callback is running.  Every
+	 * backend that delivers messages sets it just before it calls the
+	 * callback and clears it right after; alp_mqtt_message_size() returns
+	 * it (issue #3253). */
+	size_t msg_size;
 } alp_mqtt_backend_state_t;
 
 struct alp_mqtt_ops {

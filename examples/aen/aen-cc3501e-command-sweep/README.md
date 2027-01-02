@@ -184,13 +184,19 @@ For E1M-AEN803 use `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` and the matc
 
 ## Build
 
-Standalone Zephyr app (no `board.yaml`, so not buildable with `tan build`); run from an alp-sdk checkout:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml):
+
+```sh
+tan build --project examples/aen/aen-cc3501e-command-sweep \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`:
 
 ```
 ZEPHYR_BASE=<zephyr-base> west build \
   -b alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he examples/aen/aen-cc3501e-command-sweep -- \
-  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>;<fatfs>" \
-  -DEXTRA_DTC_OVERLAY_FILE=examples/aen/aen-cc3501e-command-sweep/boards/alp_e1m_aen801_m55_he_ae822fa0e5597ls0_rtss_he.overlay
+  "-DEXTRA_ZEPHYR_MODULES=<alp-sdk>;<hal_alif>;<fatfs>"
 ```
 
 `<fatfs>` is only needed because `west list` in some worktree checkouts has

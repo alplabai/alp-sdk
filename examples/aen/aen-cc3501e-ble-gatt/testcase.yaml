@@ -27,3 +27,14 @@ tests:
     # ram). native_sim has no RAM console -> picolibc __stdout_hook_install
     # link failure without this. See native_sim.conf.
     extra_args: EXTRA_CONF_FILE=generated/alp.conf;native_sim.conf
+
+  alp_sdk.examples.aen.cc3501e_ble_gatt.aen:
+    extra_args: EXTRA_CONF_FILE=generated/alp.conf
+    platform_allow:
+      - alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+      - alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+    tags:
+      - alp-sdk
+      - example
+      - aen
+    build_only: true

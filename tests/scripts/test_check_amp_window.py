@@ -141,3 +141,15 @@ def test_hil_yaml_may_quote_the_beacon_but_only_correctly(tmp_path):
     msgs = "\n".join(gate.find_problems(root))
     assert "devmem 0x4f700fe0 is not a beacon word" in msgs
     assert "magic 0xa10d0684" in msgs
+
+
+def test_hil_yaml_rd32_reader_addresses_are_checked(tmp_path):
+    """The lifecycle specs read through their own `rd32` helper (the image has
+    no devmem); its addresses stay under the same check."""
+    root = _tree(tmp_path)
+    spec = root / "tests" / "hil" / "board" / "spec.yaml"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("ssh_command: |-\n  HB='rd32 0x4f700ff8'\n  rd32 0x4f700ff0\n", encoding="utf-8")
+    assert gate.find_problems(root) == []
+    spec.write_text("ssh_command: |-\n  HB='rd32 0x4f700fe8'\n", encoding="utf-8")
+    assert "rd32 0x4f700fe8 is not a beacon word" in "\n".join(gate.find_problems(root))

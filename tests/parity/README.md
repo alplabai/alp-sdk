@@ -125,11 +125,13 @@ value is tokenized, so the shape check survives).
 ## Issue #865: this checks the token-COLLAPSED shape, not token choice
 
 A live plan is now `planPathMode: tokened` (`${SDK_ROOT}`/`${PROJECT_ROOT}`/
-`${PYTHON}` literal tokens, not baked-in absolute paths — see
+`${BUILD_ROOT}`/`${PYTHON}` literal tokens, not baked-in absolute paths — see
 `docs/adr/0020-sdk-owns-build-execution.md`'s Amendment item 5). Every
 harness fixture board.yaml nests under the SDK checkout, so `normalize_plan`
-maps `${PROJECT_ROOT}` to `__SDKROOT__/<boardYaml's own directory>` — the
-**same** collapsed string `${SDK_ROOT}` maps to. This seam therefore proves
+maps `${PROJECT_ROOT}` to `__SDKROOT__/<the board.yaml's own directory>` — the
+**same** collapsed string `${SDK_ROOT}` maps to. `${BUILD_ROOT}` (#3223) maps
+to that directory plus `/<buildRoot>`, and a live `boardYaml` back to the
+repo-relative path the oracle records. This seam therefore proves
 the plan *shape* is unchanged; it cannot distinguish a bug that swapped
 `${SDK_ROOT}` and `${PROJECT_ROOT}` at some call site from a correct emit.
 Token *choice* is guarded elsewhere: the emit-snapshot goldens

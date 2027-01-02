@@ -29,6 +29,11 @@
 #include <alp/dsp.h>
 #include <alp/peripheral.h>
 
+/* Zephyr takes this from Kconfig; the plain-CMake builds have none. */
+#if !defined(__ZEPHYR__) && !defined(CONFIG_ALP_SDK_MAX_DSP_HANDLES)
+#define CONFIG_ALP_SDK_MAX_DSP_HANDLES 2
+#endif
+
 typedef struct alp_dsp_ops alp_dsp_ops_t;
 
 /* ------------------------------------------------------------------ */

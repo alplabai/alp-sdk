@@ -13,15 +13,17 @@ SDK reference plan to parity tooling, Alp Studio, or Python Tan's explicit
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Optional
 
 import yaml
 
 from . import cameras as _cameras
+from .compiler import zephyr_compiler_defines
 from .models import BoardProject, OrchestratorError, Slice
 from .paths import REPO
-from .secure import (emit_sysbuild_conf, emit_tfm_sysbuild_conf,
+from .secure import (emit_sysbuild_conf, psa_key_slot_count,
                       sysbuild_default_signing_key, sysbuild_family_base_conf)
 
 
@@ -339,6 +341,39 @@ def _tokenize(path: Path, base_dir: Path, repo: Path) -> str:
     raise UnrootedPathError(path.as_posix())
 
 
+def project_build_root(build_root: Path, base_dir: Path) -> Optional[Path]:
+    """`build_root` as a normalised path relative to `base_dir`, or None when
+    it is outside the project.
+
+    `${BUILD_ROOT}` (#3223) stands for the plan's `buildRoot` under the
+    directory the consumer builds in, so it only has a value for a `buildRoot`
+    that is relative and does not climb out with `..`; tan refuses the token
+    with any other (`build.plan-invalid`).
+    """
+    base = Path(os.path.normpath(base_dir))
+    try:
+        return Path(os.path.normpath(base / build_root)).relative_to(base)
+    except ValueError:
+        return None
+
+
+def _tokenize_generated(path: Path, slice_: Slice, base_dir: Path) -> str:
+    """Render a planner-generated file or directory under the build root as
+    `${BUILD_ROOT}/...` (#3223).
+
+    `path` is `slice_.build_dir`'s parent (the build root) or below, relative
+    to `base_dir` unless the build root is absolute. Only generated paths come
+    here: a source path that happens to sit under the build root stays a
+    `_tokenize` path, because it does not move with the consumer's build root.
+    A build root outside the project has no `${BUILD_ROOT}` value and falls
+    back to `_tokenize` (`${SDK_ROOT}/...`, or `UnrootedPathError`).
+    """
+    build_root = Path(slice_.build_dir).parent
+    if project_build_root(build_root, base_dir) is None:
+        return _tokenize((Path(base_dir) / path).resolve(), base_dir, REPO)
+    return f"${{BUILD_ROOT}}/{path.relative_to(build_root).as_posix()}"
+
+
 def _slice_command(
     project: BoardProject,
     slice_: Slice,
@@ -402,13 +437,12 @@ def _slice_command(
         ]
         # ADR 0014 Phase-3 conf->build: wire the generated sysbuild
         # overlays into the build command itself.  `_shared_artefacts`
-        # emits the top-level overlay at build_root/alp_sysbuild.conf and
-        # the TF-M child overlay at build_root/sysbuild/tfm/tfm.conf.
-        # Pass --sysbuild whenever a sysbuild child image is configured (a
-        # `boot:` or `security.psa:` block), and point sysbuild at the
-        # top-level overlay only when it is non-empty (the TF-M overlay is
-        # picked up by sysbuild convention from its sysbuild/tfm/ path).
-        # Absent both, the stock per-family sysbuild defaults apply.
+        # emits the top-level overlay at build_root/alp_sysbuild.conf.
+        # Pass --sysbuild whenever a `boot:` block configures a sysbuild
+        # image, and point sysbuild at that overlay.  TF-M is not a
+        # sysbuild image on Zephyr v4.5.0: a `/ns` app image builds it
+        # from CONFIG_BUILD_WITH_TFM in its alp.conf (#3217).  Absent a
+        # `boot:` block, the stock per-family sysbuild defaults apply.
         #
         # Zephyr normally derives Python3_EXECUTABLE from the interpreter
         # that launched west (WEST_PYTHON). A pre-existing CMake cache can
@@ -426,95 +460,89 @@ def _slice_command(
         # `\U`/`\N` etc. in a Windows path as an invalid character escape)
         # at materialise time; the SDK never emits a bare fallback here.
         defines = ["-DPython3_EXECUTABLE=${PYTHON}"]
-        is_sysbuild = emit_sysbuild_conf(project) or emit_tfm_sysbuild_conf(project)
+        is_sysbuild = bool(emit_sysbuild_conf(project))
         if is_sysbuild:
             cmd.append("--sysbuild")
-            if emit_sysbuild_conf(project):
-                # SB_CONF_FILE is the only supported way to name a
-                # non-default top-level sysbuild overlay: `west build` is a
-                # ZEPHYR extension command, and no Zephyr has ever had a
-                # `--sysbuild-config` flag -- west forwarded the unknown
-                # argument to CMake, which failed the configure step with
-                # `Unknown argument --sysbuild-config` (issue #805).
-                #
-                # The path must be ABSOLUTE.  sysbuild resolves a relative
-                # SB_CONF_FILE against APP_DIR, not the command's cwd
-                # (share/sysbuild/cmake/modules/sysbuild_kconfig.cmake),
-                # so the cwd-relative form this used to emit would silently
-                # look for the overlay under the application's source dir.
-                #
-                # Anchor on `base_dir` (the board.yaml directory), never the
-                # emitting process's CWD: `slice_.build_dir`'s parent is the
-                # build root, which may itself be a relative path, and
-                # resolving a relative path bare falls back to
-                # `Path.cwd()` -- the same #596 CWD-dependence bug class
-                # `_resolve_app_path` guards against for `app:`.
-                build_root_dir = Path(slice_.build_dir).parent
-                if not build_root_dir.is_absolute():
-                    build_root_dir = base_dir / build_root_dir
-                sb_conf = (build_root_dir.resolve() / "alp_sysbuild.conf")
-                # LAYER, don't replace: SB_CONF_FILE accepts a `;`-joined
-                # list, and sysbuild merges every listed file in order
-                # (later files win on a repeated symbol).  When the SoM
-                # family ships a curated zephyr/sysbuild/<family>/
-                # sysbuild.conf, put it FIRST so the customer's `boot:`
-                # overlay lands as deltas on top of the curated base
-                # instead of forking family boot policy into two
-                # divergent places (issue #807).
-                family_base = sysbuild_family_base_conf(project)
-                # Forward slashes: CMake's `cmake_path()` (which
-                # sysbuild_kconfig.cmake uses to split the `;`-joined
-                # SB_CONF_FILE list) only recognises `/` -- a native
-                # Windows backslash path here dies the configure step
-                # with "File ... not found", the same class of bug
-                # #849 fixed for -DPython3_EXECUTABLE. `_tokenize` (#865)
-                # already emits posix-form tokens, so this holds for both:
-                # `sb_conf` is project-anchored (`${PROJECT_ROOT}/...`),
-                # `family_base` is SDK-anchored (`${SDK_ROOT}/...`) -- the
-                # `;`-joined list correctly carries both roots.
-                sb_conf_files = (
-                    [_tokenize(family_base, base_dir, REPO),
-                     _tokenize(sb_conf, base_dir, REPO)]
-                    if family_base else [_tokenize(sb_conf, base_dir, REPO)]
-                )
-                defines.append(f"-DSB_CONF_FILE={';'.join(sb_conf_files)}")
-                # The curated base carries no signing key (a conf file
-                # cannot hold an absolute path; a relative one resolves
-                # against MCUBOOT_DIR / WEST_TOPDIR, #2950), so pass the
-                # shared dev key as an absolute, SDK-anchored -D.
-                user_key = ((project.boot or {}).get("signing") or {}).get(
-                    "key_file")
-                default_key = sysbuild_default_signing_key(project)
-                if user_key:
-                    # board.schema.json: key_file is relative to the project
-                    # root.  Resolve it against the board.yaml directory and
-                    # pass an anchored absolute -D (never a bare-relative
-                    # path, which MCUboot/the signer resolve elsewhere).
-                    key_path = Path(user_key)
-                    if not key_path.is_absolute():
-                        key_path = base_dir / key_path
-                    if not key_path.is_file():
-                        raise OrchestratorError(
-                            "boot.signing.key_file resolves to "
-                            f"{key_path.as_posix()}, which is not a file; "
-                            "key_file is relative to the board.yaml "
-                            "directory (or give an absolute path)")
-                    try:
-                        key_val = _tokenize(key_path, base_dir, REPO)
-                    except UnrootedPathError:
-                        key_val = key_path.as_posix()
-                    defines.append(
-                        f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key_val}"')
-                elif default_key is not None:
-                    defines.append(
-                        "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="
-                        f'"{_tokenize(default_key, base_dir, REPO)}"')
+            # SB_CONF_FILE is the only supported way to name a
+            # non-default top-level sysbuild overlay: `west build` is a
+            # ZEPHYR extension command, and no Zephyr has ever had a
+            # `--sysbuild-config` flag -- west forwarded the unknown
+            # argument to CMake, which failed the configure step with
+            # `Unknown argument --sysbuild-config` (issue #805).
+            #
+            # The path must be ABSOLUTE.  sysbuild resolves a relative
+            # SB_CONF_FILE against APP_DIR, not the command's cwd
+            # (share/sysbuild/cmake/modules/sysbuild_kconfig.cmake),
+            # so the cwd-relative form this used to emit would silently
+            # look for the overlay under the application's source dir.
+            #
+            # `${BUILD_ROOT}` (#3223), which the consumer resolves to an
+            # absolute path: the overlay is a generated file at the root of
+            # its build root, wherever that is.
+            sb_conf = _tokenize_generated(
+                Path(slice_.build_dir).parent / "alp_sysbuild.conf",
+                slice_, base_dir)
+            # LAYER, don't replace: SB_CONF_FILE accepts a `;`-joined
+            # list, and sysbuild merges every listed file in order
+            # (later files win on a repeated symbol).  When the SoM
+            # family ships a curated zephyr/sysbuild/<family>/
+            # sysbuild.conf, put it FIRST so the customer's `boot:`
+            # overlay lands as deltas on top of the curated base
+            # instead of forking family boot policy into two
+            # divergent places (issue #807).
+            family_base = sysbuild_family_base_conf(project)
+            # Forward slashes: CMake's `cmake_path()` (which
+            # sysbuild_kconfig.cmake uses to split the `;`-joined
+            # SB_CONF_FILE list) only recognises `/` -- a native
+            # Windows backslash path here dies the configure step
+            # with "File ... not found", the same class of bug
+            # #849 fixed for -DPython3_EXECUTABLE. `_tokenize` (#865)
+            # already emits posix-form tokens, so this holds for both:
+            # `sb_conf` is under the build root (`${BUILD_ROOT}/...`),
+            # `family_base` is SDK-anchored (`${SDK_ROOT}/...`) -- the
+            # `;`-joined list correctly carries both roots.
+            sb_conf_files = (
+                [_tokenize(family_base, base_dir, REPO), sb_conf]
+                if family_base else [sb_conf]
+            )
+            defines.append(f"-DSB_CONF_FILE={';'.join(sb_conf_files)}")
+            # The curated base carries no signing key (a conf file
+            # cannot hold an absolute path; a relative one resolves
+            # against MCUBOOT_DIR / WEST_TOPDIR, #2950), so pass the
+            # shared dev key as an absolute, SDK-anchored -D.
+            user_key = ((project.boot or {}).get("signing") or {}).get(
+                "key_file")
+            default_key = sysbuild_default_signing_key(project)
+            if user_key:
+                # board.schema.json: key_file is relative to the project
+                # root.  Resolve it against the board.yaml directory and
+                # pass an anchored absolute -D (never a bare-relative
+                # path, which MCUboot/the signer resolve elsewhere).
+                key_path = Path(user_key)
+                if not key_path.is_absolute():
+                    key_path = base_dir / key_path
+                if not key_path.is_file():
+                    raise OrchestratorError(
+                        "boot.signing.key_file resolves to "
+                        f"{key_path.as_posix()}, which is not a file; "
+                        "key_file is relative to the board.yaml "
+                        "directory (or give an absolute path)")
+                try:
+                    key_val = _tokenize(key_path, base_dir, REPO)
+                except UnrootedPathError:
+                    key_val = key_path.as_posix()
+                defines.append(
+                    f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key_val}"')
+            elif default_key is not None:
+                defines.append(
+                    "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="
+                    f'"{_tokenize(default_key, base_dir, REPO)}"')
         # Wire the slice's materialised per-core Kconfig fragment
         # (`_slice_config_artefact` -> build_dir/alp.conf, carried in the
         # plan's `configArtefacts`) into the build command via
         # EXTRA_CONF_FILE -- Zephyr's supported extra-fragment merge point
-        # (layered on prj.conf). The path is ABSOLUTE and anchored on
-        # `base_dir` (issue #596), never Path.cwd(), so the plan is
+        # (layered on prj.conf). The path is `${BUILD_ROOT}`-anchored
+        # (#3223), never Path.cwd() (issue #596), so the plan is
         # byte-identical wherever it is emitted.
         #
         # A --sysbuild build scopes per-image variables as
@@ -536,16 +564,33 @@ def _slice_command(
         # stale image and Zephyr silently ignores the arg. A consumer that
         # relocates the project root must re-derive the prefix from the
         # substituted app dir (documented in docs/heterogeneous-builds.md).
-        alp_conf = Path(slice_.build_dir) / "alp.conf"
-        if not alp_conf.is_absolute():
-            alp_conf = Path(base_dir) / alp_conf
-        alp_conf = alp_conf.resolve()
+        alp_conf = _tokenize_generated(
+            Path(slice_.build_dir) / "alp.conf", slice_, base_dir)
         extra_var = "EXTRA_CONF_FILE"
+        image = None
         if is_sysbuild:
             image = _zephyr_app_dir(slice_.app, base_dir).name
             extra_var = f"{image}_EXTRA_CONF_FILE"
+        defines.append(f"-D{extra_var}={alp_conf}")
+        # build.compiler (#3200): Clang for the application image only;
+        # the same image-prefix CAVEAT as EXTRA_CONF_FILE above applies.
+        defines.extend(zephyr_compiler_defines(slice_, image))
+        # security.psa.persistent_slots (#3217): every Zephyr image gets
+        # the requested count, and zephyr/cmake/alp_psa_guard.cmake fails
+        # the configure of any image that resolves MBEDTLS_PSA_CRYPTO_C
+        # with a different MBEDTLS_PSA_KEY_SLOT_COUNT -- including one the
+        # planner could not predict builds PSA Crypto.  Unprefixed even
+        # under sysbuild: the guard reads it with zephyr_get(... SYSBUILD
+        # LOCAL), which hands it to the main image only (the
+        # ALP_REQUESTED_COMPILER pattern); an image-prefixed form would
+        # never reach the guard.  Always emitted, empty when the field is
+        # unset: CMake caches a -D (in the image cache, or the sysbuild
+        # cache copied into <image>_sysbuild_cache.txt on every rebuild),
+        # so dropping `persistent_slots` and rebuilding in the same dir
+        # would otherwise keep checking the stale count.
+        slots = psa_key_slot_count(project)
         defines.append(
-            f"-D{extra_var}={_tokenize(alp_conf, base_dir, REPO)}")
+            f"-DALP_PSA_KEY_SLOTS={'' if slots is None else slots}")
         # `cameras:` -> ONE -DSHIELD (carrier + module shields), shared with
         # the cmake-args listing via cameras.zephyr_shield_define.
         # Sysbuild: `-D<image>_SHIELD` so MCUboot does not get the shields.
@@ -630,7 +675,7 @@ def _slice_command(
             # multi-config generator -- measured on Ninja Multi-Config, and
             # the default generator on Windows (Visual Studio) is one.
             f"-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$<1:"
-            f"{_tokenize(_baremetal_output_dir(slice_, base_dir), base_dir, REPO)}>",
+            f"{_tokenize_generated(Path(slice_.build_dir) / 'output', slice_, base_dir)}>",
             # tan-cli#551: the slice's `-DALP_SOM_SKU` / `-DALP_SOM_FAMILY`
             # / `-DALP_CORE_ID` / `-DALP_TOOLCHAIN` / NPU-dispatch cache
             # entries. They used to be rendered ONLY into a `cmake-args.txt`
@@ -644,20 +689,6 @@ def _slice_command(
             *_baremetal_project_include_arg(project, slice_, base_dir),
         ]
     return None
-
-
-def _baremetal_output_dir(slice_: Slice, base_dir: Path) -> Path:
-    """Absolute directory a baremetal slice's linked executables land in.
-
-    Anchored on `base_dir` (the board.yaml's own directory), never
-    `Path.cwd()`, so the emitted plan is byte-identical wherever it is
-    emitted from -- the same rule `_resolve_app_path` and the zephyr
-    branch's `-DEXTRA_CONF_FILE` follow (issue #596).
-    """
-    out = Path(slice_.build_dir)
-    if not out.is_absolute():
-        out = Path(base_dir) / out
-    return (out / "output").resolve()
 
 
 #: Filename of the generated CMake include a baremetal slice's configure
@@ -765,19 +796,16 @@ def _baremetal_project_include_arg(
     slice has no guards to carry (absence-emits-nothing: no dangling
     reference to a file `_slice_config_artefact` would not have written).
 
-    ABSOLUTE and `base_dir`-anchored, never cwd-relative: CMake resolves a
+    ABSOLUTE once the token is resolved, never cwd-relative: CMake resolves a
     relative `CMAKE_PROJECT_INCLUDE` against the SOURCE dir of the
     `project()` that pulls it in, which is the app's tree, not the slice's
-    build dir. Same anchoring rule as the zephyr branch's
-    `-DEXTRA_CONF_FILE` (issue #596) and tokened the same way (#865).
+    build dir. Tokened like the zephyr branch's `-DEXTRA_CONF_FILE` (#3223).
     """
     if _baremetal_project_include(project, slice_) is None:
         return []
-    inc = Path(slice_.build_dir)
-    if not inc.is_absolute():
-        inc = Path(base_dir) / inc
-    inc = (inc / BAREMETAL_PROJECT_INCLUDE).resolve()
-    return [f"-DCMAKE_PROJECT_INCLUDE={_tokenize(inc, base_dir, REPO)}"]
+    inc = _tokenize_generated(
+        Path(slice_.build_dir) / BAREMETAL_PROJECT_INCLUDE, slice_, base_dir)
+    return [f"-DCMAKE_PROJECT_INCLUDE={inc}"]
 
 
 def _slice_post_commands(slice_: Slice) -> list[list[str]]:

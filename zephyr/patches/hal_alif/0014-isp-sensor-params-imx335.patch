@@ -13,10 +13,10 @@ index 4577f41..b65add0 100644
 +  endif()
  endif()
 diff --git a/drivers/isp/Kconfig b/drivers/isp/Kconfig
-index 808ca1b..61cc432 100644
+index 808ca1b..90a8a83 100644
 --- a/drivers/isp/Kconfig
 +++ b/drivers/isp/Kconfig
-@@ -86,9 +86,11 @@
+@@ -86,6 +86,7 @@ choice ISP_SENSOR_PARAMS
  	prompt "ISP sensor parameter set"
  	default ISP_SENSOR_OV5647 if VIDEO_ISP_VSI_CALIB_OV5647
  	default ISP_SENSOR_IMX296 if VIDEO_ISP_VSI_CALIB_IMX296
@@ -24,27 +24,7 @@ index 808ca1b..61cc432 100644
  	default ISP_SENSOR_OV5675 if VIDEO_OV5675
  	default ISP_SENSOR_ARX3A0 if VIDEO_ARX3A0
  	default ISP_SENSOR_MT9M114 if VIDEO_MT9M114
-+	default ISP_SENSOR_ARX3A0 if VIDEO_ISP_VSI
- 	help
- 	  Select exactly one sensor whose ISP calibration parameters
- 	  (isp_calib_param) and AE sensor attributes (sensor_attributes)
-@@ -107,11 +109,13 @@
- 
- config ISP_SENSOR_ARX3A0
- 	bool "ARX3A0"
--	depends on VIDEO_ARX3A0
-+	depends on VIDEO_ARX3A0 || VIDEO_ISP_VSI
- 	help
- 	  Compile ARX3A0-specific ISP calibration parameters and sensor
- 	  attributes (arx3a0_isp_param_conf.c, arx3a0_sensor_attributes.c)
--	  when the ARX3A0 sensor is connected to the ISP pipeline.
-+	  when the ARX3A0 sensor is connected to the ISP pipeline. Also the
-+	  fallback (alp-sdk addition) for a VIDEO_ISP_VSI build that selects no
-+	  sensor calibration, e.g. one driven by the ISP test-pattern generator.
- 
- config ISP_SENSOR_MT9M114
- 	bool "MT9M114"
-@@ -141,6 +145,16 @@
+@@ -141,6 +142,16 @@ config ISP_SENSOR_IMX296
  	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
  	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX296.
  
@@ -180,7 +160,7 @@ index 0000000..a5f454d
 +#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_IMX335_AE_ENVELOPE_H */
 diff --git a/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c b/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c
 new file mode 100644
-index 0000000..0ba2fd6
+index 0000000..eb35a01
 --- /dev/null
 +++ b/drivers/isp/isp_wrapper/src/imx335_isp_param_conf.c
 @@ -0,0 +1,378 @@
@@ -256,11 +236,11 @@ index 0000000..0ba2fd6
 +		.ae = {
 +			.opType = OP_TYPE_AUTO,
 +			/*
-+			 * alp-sdk fix (Alp Lab AB, #2327 Stage B): same mechanism as the
-+			 * IMX296 arm above, IMX335's own envelope instead
++			 * alp-sdk fix (Alp Lab AB, #2327 Stage B): same mechanism as
++			 * imx296_isp_param_conf.c, IMX335's own envelope instead
 +			 * (imx335_ae_envelope.h's IMX335_AE_* macros -- see that header's
-+			 * comment). AWB/CCM stay on the ARX3A0 #else arm for IMX335 below
-+			 * (this #elif only replaces the .ae block) -- there is no
++			 * comment). The AWB/CCM blocks below are the ARX3A0 values
++			 * (only the .ae block is IMX335's own) -- there is no
 +			 * IMX335-fitted colour calibration; BUILD-ONLY, no bench run
 +			 * backs any figure this arm uses.
 +			 */

@@ -189,9 +189,9 @@ EMIT_MODE_DESCRIPTIONS: dict[str, str] = {
         "layout.",
     "storage-mounts-c":
         "C source registering the project's storage mount points.",
-    "tfm-sysbuild-conf":
-        "TF-M sysbuild Kconfig fragment for the secure-processing-environment "
-        "build.",
+    "tfm-conf":
+        "App-image Kconfig lines that build TF-M from a non-secure (/ns) "
+        "board target.",
     "build-plan":
         "Per-core build plan (board target, app dir, toolchain) the "
         "orchestrator fans out.",

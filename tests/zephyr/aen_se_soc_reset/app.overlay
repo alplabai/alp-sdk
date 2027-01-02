@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Alp Lab AB
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * One overlay for all boards: link the image into ITCM so that it runs from
+ * RAM, and enable this core's own CMSDK watchdog.
+ */
+/ {
+	chosen {
+		zephyr,flash = &itcm; /* path-reference form, see aen-se-service-info */
+		/delete-property/ zephyr,code-partition;
+	};
+
+	aliases {
+		alp-wdt0 = &wdog0; /* for alp_wdt_open() in R7 */
+	};
+};
+
+&wdog0 {
+	status = "okay";
+};

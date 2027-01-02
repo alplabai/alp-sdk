@@ -32,7 +32,9 @@ a plausible "simplification" of either re-opens a destructive path:
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -76,26 +78,6 @@ _NEEDS_BASH = pytest.mark.skipif(
     reason="no working `bash` on this host (Windows CI resolves the WSL "
            "launcher with no distribution installed); flash-all-flowd.sh is "
            "a shell script and cannot be exercised here",
-)
-
-
-def _has_timeout_binary() -> bool:
-    """`flash-all-flowd.sh` wraps each child in `timeout 120`. macOS ships no
-    `timeout(1)` by default, so say which host cannot run this rather than
-    reporting a phantom batch-runner defect."""
-    try:
-        probe = subprocess.run(
-            ["bash", "-c", "command -v timeout >/dev/null 2>&1"], timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return probe.returncode == 0
-
-
-_NEEDS_TIMEOUT = pytest.mark.skipif(
-    not _has_timeout_binary(),
-    reason="no `timeout(1)` on this host; flash-all-flowd.sh wraps every "
-           "flash-jlink.sh call in it",
 )
 
 
@@ -184,14 +166,13 @@ def _run_batch(
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_atoc_unqueryable_before_the_app_list_is_forwarded_to_every_child(tmp_path):
     """The ordinary invocation. Every child must receive the flag -- not just
     the first -- because the acknowledgement is about the bench slot, and the
     slot does not change between apps."""
     proc, calls = _run_batch(
         tmp_path, ["--atoc-unqueryable", "app-one", "app-two"],
-        ["app-one", "app-two"], [3],
+        ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, f"expected one child per app, got {calls}\n{proc.stdout}"
     for call in calls:
@@ -201,7 +182,6 @@ def test_atoc_unqueryable_before_the_app_list_is_forwarded_to_every_child(tmp_pa
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
     """The parser shape is load-bearing (alp-sdk#2189).
 
@@ -215,7 +195,7 @@ def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
     """
     proc, calls = _run_batch(
         tmp_path, ["app-one", "app-two", "--atoc-unqueryable"],
-        ["app-one", "app-two"], [3],
+        ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, f"expected one child per app, got {calls}\n{proc.stdout}"
     for call in calls:
@@ -226,7 +206,6 @@ def test_atoc_unqueryable_after_the_app_list_is_still_honoured(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_the_flag_never_becomes_an_app_name(tmp_path):
     """The flag must be consumed by the scan, not left in the positional app
     list -- otherwise the batch looks for `$BENCH_ROOT/build/--atoc-unqueryable`
@@ -244,7 +223,6 @@ def test_the_flag_never_becomes_an_app_name(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_the_flag_is_opt_in_and_never_hardcoded(tmp_path):
     """Without the flag on argv, no child may receive it.
 
@@ -262,7 +240,6 @@ def test_the_flag_is_opt_in_and_never_hardcoded(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_replace_atoc_is_not_forwarded(tmp_path):
     """`--replace-atoc` is the "I checked and still want to replace it"
     override. It is deliberately not a batch-runner argument, and must not
@@ -281,7 +258,6 @@ def test_replace_atoc_is_not_forwarded(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_exit_8_is_labelled_stops_the_batch_and_still_summarises(tmp_path):
     """Exit 8 is `bench_flowd_atoc_guard`'s refusal: no `SE_UART` and no
     `--atoc-unqueryable`.
@@ -325,17 +301,16 @@ def test_exit_8_is_labelled_stops_the_batch_and_still_summarises(tmp_path):
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
 def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_path):
     """The early stop must not rewrite what already happened: an app that
-    genuinely failed its verify before the refusal keeps its own label."""
+    failed on its own before the refusal keeps its own label."""
     proc, calls = _run_batch(
         tmp_path, ["app-one", "app-two", "app-three"],
-        ["app-one", "app-two", "app-three"], [3, 8],
+        ["app-one", "app-two", "app-three"], [9, 8],
     )
     assert len(calls) == 2, f"expected two children, got {calls}\n{proc.stdout}"
     summary = proc.stdout.split("BATCH SUMMARY")[-1]
-    assert "app-one : FLASH-UNVERIFIED" in summary, (
+    assert "app-one : FLASH-ABORTED (sector-pad" in summary, (
         f"the first app's real verdict was lost:\n{summary}"
     )
     assert "app-two : FLASH-REFUSED" in summary, (
@@ -344,17 +319,150 @@ def test_earlier_entries_keep_their_own_verdicts_when_the_batch_is_refused(tmp_p
 
 
 @_NEEDS_BASH
-@_NEEDS_TIMEOUT
-def test_a_per_app_failure_still_continues_the_batch(tmp_path):
-    """The early stop is scoped to exit 8 alone.
+def test_exit_14_stops_the_batch(tmp_path):
+    """alp-sdk#3293: the next app would be written to the same board."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [14, 0])
+    assert len(calls) == 1, f"a further write to the same board: {calls}\n{proc.stdout}"
+    assert "ABORTING BATCH" in proc.stdout, proc.stdout
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert "app-one : FLASH-WATCHDOG-NOT-OFF" in summary and "app-two" not in summary, summary
 
-    `flash-all-flowd.sh` is deliberately resilient -- "a failed app is logged
-    and the batch continues" -- and exit 8 is the single documented departure
-    from that. A fix that stopped on any non-zero status would quietly turn a
-    one-app verify failure into a dead batch, so pin the other direction too.
-    """
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("code,label", [(2, "FAILED"), (3, "UNVERIFIED"), (11, "RACE-DETECTED"), (15, "STATE-UNKNOWN"), (137, "STOPPED"),
+                                        (143, "STOPPED"), (1, "ERROR"), (5, "ERROR"), (13, "ERROR")])
+def test_a_failed_or_unknown_write_stops_the_batch(tmp_path, code, label):
+    """alp-sdk#3331: the next app would be written to the same board, maybe with a halted core."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [code, 0])
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert len(calls) == 1 and "ABORTING BATCH" in proc.stdout, proc.stdout
+    assert f"app-one : FLASH-{label}" in summary and "app-two" not in summary, summary
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("name,close", [("SIGINT", False), ("SIGTERM", False), ("SIGHUP", False), ("", False),
+                                        ("SIGINT", True), ("SIGTERM", True), ("SIGHUP", True)])
+def test_a_stopped_batch_lets_j_link_end_and_shows_the_last_words(tmp_path, name, close):
+    """alp-sdk#3331: a signal, or without one the time limit, must not cut J-Link in a write."""
+    workdir, log = _make_bench(tmp_path, ["app-one", "app-two"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo THE LAST WORDS; echo ended >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nbash -c 'sleep 2; echo J-Link-done >>\"$FLASH_STUB_LOG\"'\nsleep 30\n",
+        encoding="utf-8")
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="60" if name else "1",
+               COLUMNS="40")  # `ps` cuts its lines there
+    proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one", "app-two"], cwd=workdir, env=env, text=True,
+                            encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    end = time.monotonic() + 30
+    while not log.read_text(encoding="utf-8") and time.monotonic() < end:
+        time.sleep(0.02)
+    if close:  # nobody reads the output any more, as when the terminal is gone
+        proc.stdout.close()
+        proc.stdout = None
+    if name:
+        os.killpg(proc.pid, getattr(signal, name))  # as Ctrl-C in a terminal
+    out = proc.communicate(timeout=25)[0]
+    assert log.read_text(encoding="utf-8").split() == ["started", "J-Link-done", "ended"], "no second app"
+    if close:
+        assert proc.returncode == -getattr(signal, name)
+        return
+    assert "THE LAST WORDS" in out and "Do not unplug the probe, do not reset the board" in out, out
+    if name:
+        assert proc.returncode == -getattr(signal, name), out
+        assert "BATCH STOPPED while it flashed app-one" in out, out
+    else:
+        assert "app-one : FLASH-TIMEOUT" in out.split("BATCH SUMMARY")[-1], out
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("case", ["the batch is gone", "another program"])
+def test_the_time_limit_stops_only_its_own_script(tmp_path, case):
+    """alp-sdk#3331: the number of the process can belong to somebody else by then."""
+    workdir, log = _make_bench(tmp_path, ["app-one"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo TERM >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nfor i in $(seq 30); do sleep 0.1; done\necho end >>\"$FLASH_STUB_LOG\"\n",
+        encoding="utf-8")
+    if case == "another program":
+        ps = tmp_path / "bin" / "ps"
+        ps.write_text("#!/bin/sh\ncase \"$*\" in *args=*) echo vim notes ;; *) exec /usr/bin/env -i PATH=/usr/bin:/bin ps \"$@\" ;; esac\n",
+                      encoding="utf-8")
+        ps.chmod(0o755)
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="1")
+    proc = subprocess.Popen(["bash", "flash-all-flowd.sh", "app-one"], cwd=workdir, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.monotonic() + 30
+    while not log.read_text(encoding="utf-8") and time.monotonic() < end:
+        time.sleep(0.02)
+    if case == "the batch is gone":
+        proc.kill()
+    proc.wait(timeout=60)
+    while len(log.read_text(encoding="utf-8").split()) < 2 and time.monotonic() < end:
+        time.sleep(0.05)
+    assert log.read_text(encoding="utf-8").split() == ["started", "end"]
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("question", ["ppid=", "args="])
+def test_one_missing_answer_does_not_switch_the_time_limit_off(tmp_path, question):
+    """alp-sdk#3331: without the limit, a script that hangs would hold the batch forever."""
+    workdir, log = _make_bench(tmp_path, ["app-one"], [0])
+    (workdir / "flash-jlink.sh").write_text(
+        "#!/usr/bin/env bash\ntrap 'echo TERM >>\"$FLASH_STUB_LOG\"; exit 143' TERM\n"
+        "echo started >>\"$FLASH_STUB_LOG\"\nfor i in $(seq 200); do sleep 0.1; done\necho end >>\"$FLASH_STUB_LOG\"\n",
+        encoding="utf-8")
+    ps = tmp_path / "bin" / "ps"
+    ps.write_text(f"#!/bin/sh\ncase \"$*\" in *{question}*) [ -e '{tmp_path}/asked' ] || {{ : >'{tmp_path}/asked'; exit 1; }} ;; esac\n"
+                  "exec /usr/bin/env -i PATH=/usr/bin:/bin ps \"$@\"\n", encoding="utf-8")
+    ps.chmod(0o755)
+    env = _sanitized_env()
+    env.update(PATH=f"{tmp_path / 'bin'}{os.pathsep}{env.get('PATH', '')}", BENCH_ROOT=str(tmp_path / "bench-root"),
+               FLASH_STUB_LOG=str(log), FLOWD_BATCH_LIMIT="1")
+    proc = subprocess.run(["bash", "flash-all-flowd.sh", "app-one"], cwd=workdir, env=env, text=True, encoding="utf-8",
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    assert (tmp_path / "asked").exists()
+    assert log.read_text(encoding="utf-8").split() == ["started", "TERM"], proc.stdout
+    assert "app-one : FLASH-TIMEOUT" in proc.stdout.split("BATCH SUMMARY")[-1], proc.stdout
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("limit", ["abc", "5 m", "0", "-1", "1.5"])
+def test_a_wrong_time_limit_is_refused_before_the_first_write(tmp_path, monkeypatch, limit):
+    monkeypatch.setenv("FLOWD_BATCH_LIMIT", limit)
+    proc, calls = _run_batch(tmp_path, ["app-one"], ["app-one"], [0])
+    assert proc.returncode == 1 and not calls, proc.stdout
+    assert f"FLOWD_BATCH_LIMIT={limit} is not a whole number" in proc.stdout + (proc.stderr or "")
+
+
+@_NEEDS_BASH
+@pytest.mark.parametrize("code,kept", [(0, 0), (9, 1)])
+def test_the_output_file_goes_after_a_good_batch(tmp_path, monkeypatch, code, kept):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    proc, _calls = _run_batch(tmp_path, [] if code else ["not-built"], ["app-one"], [code])
+    assert len(list(tmp_path.glob("flowd-batch-app.*"))) == kept, proc.stdout
+
+
+@_NEEDS_BASH
+def test_a_timeout_stops_the_batch(tmp_path):
+    """alp-sdk#3331: nobody knows what was written, and the other core may be halted."""
+    proc, calls = _run_batch(tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [124, 0])
+    assert len(calls) == 1 and "flash app-one again" in proc.stdout, proc.stdout
+    summary = proc.stdout.split("BATCH SUMMARY")[-1]
+    assert "app-one : FLASH-TIMEOUT" in summary and "app-two" not in summary, summary
+
+
+@_NEEDS_BASH
+def test_a_per_app_failure_still_continues_the_batch(tmp_path):
+    """`flash-all-flowd.sh` is resilient: an app that fails before its write is
+    logged and the batch continues. A fix that stopped on any non-zero status
+    would turn one bad app into a dead batch, so pin this direction too."""
     proc, calls = _run_batch(
-        tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [3],
+        tmp_path, ["app-one", "app-two"], ["app-one", "app-two"], [9],
     )
     assert len(calls) == 2, (
         f"a per-app failure stopped the batch: {calls}\n{proc.stdout}"
@@ -363,5 +471,5 @@ def test_a_per_app_failure_still_continues_the_batch(tmp_path):
         f"a per-app failure was treated as a run-level refusal:\n{proc.stdout}"
     )
     summary = proc.stdout.split("BATCH SUMMARY")[-1]
-    assert "app-one : FLASH-UNVERIFIED" in summary, summary
-    assert "app-two : FLASH-UNVERIFIED" in summary, summary
+    assert "app-one : FLASH-ABORTED (sector-pad" in summary, summary
+    assert "app-two : FLASH-ABORTED (sector-pad" in summary, summary

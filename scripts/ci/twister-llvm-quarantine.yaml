@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Known failures of the Clang CI job (.github/workflows/pr-twister-llvm.yml),
+# passed to twister with --quarantine-list.  Twister skips each entry and
+# gives the comment as the reason, so any other failure turns a shard red.
+# Each one builds with GCC.  docs/ci/README.md ("Known failures in the Clang
+# job") describes the same builds; change both together, and remove an entry once
+# its issue is fixed.
+
+# No known failures.
+[]

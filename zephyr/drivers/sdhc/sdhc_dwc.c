@@ -40,8 +40,18 @@
 #endif
 
 /*
+ * ALP-SDK DELTA, not upstream: place a buffer in the linker section named by
+ * a Kconfig string.  The Kconfig value is already a quoted C string, so it is
+ * used as the section name directly.  Z_GENERIC_SECTION() would quote it a
+ * second time: GNU as strips the extra quotes, but Clang keeps them, the
+ * section is then called "SRAM0" with the quotes, no linker script rule
+ * matches it, and lld places the DMA buffer as an orphan outside SRAM0.
+ */
+#define SDHC_DWC_KCONFIG_SECTION(name) __attribute__((section(name)))
+
+/*
  * ALP-SDK DELTA (#1097), not upstream: CONFIG_SDHC_DESCRIPTOR_SECTION ships
- * `default ""`, and Z_GENERIC_SECTION("") is a hard link error under
+ * `default ""`, and an empty section name is a hard link error under
  * -Wl,--fatal-warnings -- `orphan section ''` -- not a silent fallback.  Any
  * board enabling CONFIG_SDHC_DWC without naming a section hit it, so apply
  * the attribute only when a board has explicitly opted in; otherwise the
@@ -61,7 +71,7 @@
 BUILD_ASSERT(sizeof(CONFIG_SDHC_DESCRIPTOR_SECTION) > 1,
 	     "CONFIG_SDHC_DESCRIPTOR_USE_SECTION=y requires a non-empty "
 	     "CONFIG_SDHC_DESCRIPTOR_SECTION naming a real linker section");
-#define SDHC_DWC_ADMA_DESC_SECTION Z_GENERIC_SECTION(CONFIG_SDHC_DESCRIPTOR_SECTION)
+#define SDHC_DWC_ADMA_DESC_SECTION SDHC_DWC_KCONFIG_SECTION(CONFIG_SDHC_DESCRIPTOR_SECTION)
 #else
 #define SDHC_DWC_ADMA_DESC_SECTION
 #endif
@@ -1742,8 +1752,9 @@ static void sdhc_dwc_wakeup_isr(const struct device *dev)
 	             __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);)) \
 	IF_ENABLED( \
 	    CONFIG_SDHC_DWC_BOUNCE_BUFFER, \
-	    (static uint8_t sdhc_bounce_##n[CONFIG_SDHC_DWC_BOUNCE_BUFFER_SIZE] Z_GENERIC_SECTION( \
-	         CONFIG_SDHC_DWC_BOUNCE_BUFFER_SECTION) __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);)) \
+	    (static uint8_t sdhc_bounce_##n[CONFIG_SDHC_DWC_BOUNCE_BUFFER_SIZE] \
+	         SDHC_DWC_KCONFIG_SECTION(CONFIG_SDHC_DWC_BOUNCE_BUFFER_SECTION) \
+	         __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);)) \
 	static struct sdhc_dwc_data sdhc_dwc_data_##n = { \
 		IF_ENABLED(CONFIG_SDHC_DWC_ADMA, (.adma_desc = sdhc_adma_desc_tbl_##n, )) \
 		    IF_ENABLED(CONFIG_SDHC_DWC_BOUNCE_BUFFER, (.bounce = sdhc_bounce_##n, )) \

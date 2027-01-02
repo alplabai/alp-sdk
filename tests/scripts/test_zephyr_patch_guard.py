@@ -142,8 +142,9 @@ def test_every_silent_patch_is_covered():
     covered = {e["id"] for e in _entries()}
     no_guard_needed = {
         "mcuboot/0003", "mcuboot/0005",  # sim regression tests only
-        "zephyr/0002", "zephyr/0003",  # fail at build time when absent
+        "zephyr/0002", "zephyr/0003", "zephyr/0008",  # fail at build time when absent
         "hal_alif/0002", "hal_alif/0015", "hal_alif/0017",  # se-service, link/build, include path
+        "hal_alif/0021",  # no parameter set: undefined isp_calib_param at link time
     }
     listed = set(re.findall(r"path: (\w+/\d{4})-", PATCHES_YML))
     assert listed - covered - no_guard_needed == set()
@@ -178,6 +179,7 @@ def test_unpatched_isp_build_fails(tmp_path):
     z, a = _tree(tmp_path, patched=False)
     r = _run(z, a, "CONFIG_VIDEO_ISP_VSI=y")
     assert r.returncode != 0
-    for pid in ("hal_alif/0003", "hal_alif/0005", "hal_alif/0010", "hal_alif/0012"):
+    for pid in ("hal_alif/0003", "hal_alif/0005", "hal_alif/0010", "hal_alif/0012",
+                "hal_alif/0020"):
         assert pid in r.stderr
     assert "hal_alif/0006" not in r.stderr  # OV5647 calib not selected

@@ -10,6 +10,13 @@ if BOARD_ALP_E1M_AEN601_M55_HP
 config ROM_START_OFFSET
 	default 0x800 if BOOTLOADER_MCUBOOT
 
+# Input clock of i2c0..i2c3 in MHz: SYST_PCLK, 100 MHz on the Ensemble
+# E4 / E6 / E8.  i2c_dw calculates SCL from this number and not from the
+# devicetree clock; its own default of 32 made SCL three times too fast
+# (#3274).  Same value as Zephyr's boards/alif/ensemble_e8_dk.
+configdefault I2C_DW_CLOCK_SPEED
+	default 100
+
 # Logging: default to LOG_MODE_MINIMAL, not Zephyr's inherited
 # LOG_MODE_DEFERRED.  Deferred mode needs CONFIG_LOG_PROCESS_THREAD to run,
 # and the AEN bench procedure runs apps whose main() never yields (a

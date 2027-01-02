@@ -203,6 +203,12 @@ stop), accepted only when the spec sets `serial.runs_until_killed: true` -- use
 it for examples that loop forever by design (`v2n-power-monitor`).  Anywhere
 else 143 means the example hung and was killed, and fails.
 
+A spec that needs a fixture the bench may not have sets `serial.skip_on: <marker>`
+and prints that marker when the fixture is missing (`v2m103-can-two-node`).
+The runner then reports `SKIP`, never `PASS`: a skipped spec is not counted as
+passed, and a run in which nothing passed exits 1.  A non-zero exit or a
+forbidden string still fails the spec.
+
 #### Passing argv and extra files (`ssh_args:` / `ssh_files:`)
 
 An `ssh-run` example that takes filename argv besides its own binary --

@@ -121,11 +121,15 @@ bench check (see the backend header + `aen-rtc-regcheck/README.md`).
 
 ## Build
 
-Standalone Zephyr app (no `alp_project.py` board.yaml flow); alp-sdk is
-added as an EXTRA module so the `alp_rtc_*` dispatcher + the E8 calendar
-shim backend link in:
+No `board.yaml`: build as described in [Build without a `board.yaml`](../README.md#build-without-a-boardyaml). For E1M-AEN803 use `--board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
 
-Standalone Zephyr bench app (no `board.yaml`, so not buildable with `tan build`); the commands below only work from an alp-sdk checkout. For E1M-AEN803 use `-b alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he`.
+```sh
+tan build --project examples/aen/aen-rtc-calendar \
+  --board alp_e1m_aen801_m55_he/ae822fa0e5597ls0/rtss_he
+```
+
+Or with `west build`, where alp-sdk is added as an EXTRA module so the `alp_rtc_*`
+dispatcher + the E8 calendar shim backend link in (tan adds it for you):
 
 ```sh
 export ZEPHYR_BASE=<zephyr-base>
@@ -139,7 +143,8 @@ The overlay is named for the fully-qualified board
 
 ## Bench run (human-operated; not done by the SDK)
 
-1. Build (above) -> `build/aen-rtc-calendar/zephyr/zephyr.bin`.
+1. Build (above) -> `examples/aen/aen-rtc-calendar/build/m55_he-zephyr/build/zephyr/zephyr.bin`
+   (`tan build`) or `build/aen-rtc-calendar/zephyr/zephyr.bin` (`west build`).
 2. J-Link (generic `Cortex-M55`): `loadbin` the image to ITCM, set PC,
    run. The overlay retargets `zephyr,flash = &itcm` for the RAM-run.
 3. Read the RESULT line from the `ram_console_buf` symbol over SWD

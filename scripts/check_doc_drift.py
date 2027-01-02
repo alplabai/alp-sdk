@@ -37,6 +37,9 @@ Seven independent checks:
       Harvesting from the real sources (rather than a hand-kept
       allowlist) keeps the gate low-maintenance and free of
       build-identifier false positives.
+      In a full checkout every one of these source layers must match at
+      least one file.  A layer that moved or emptied fails the check
+      (#3246); before, the check just knew fewer names and said nothing.
 
       Scanned surfaces (customer-facing only):
         README.md, docs/*.md (top-level), docs/tutorials/**,
@@ -134,8 +137,10 @@ _ALLOWLIST: set[str] = {
     # in headers, Kconfig or generators.
     "ALP_GATE_STAGE_JOBS",
     # scripts/aen_a32/build.sh environment knobs documented in
-    # docs/aen-a32-linux.md (#1972): shell-only, never in headers, Kconfig
-    # or generators.
+    # docs/aen-a32-linux.md (#1972, #3275, #3289): shell-only, never in
+    # headers, Kconfig or generators.
+    "ALP_A32_LINUX_SRAM",
+    "ALP_A32_REBOOT",
     "ALP_AEN_A32_HW",
     "ALP_SDK_INTERNAL",
     # TF-A make variables defined by the A32 TF-A patch carried in
@@ -202,19 +207,6 @@ _ALLOWLIST: set[str] = {
     # OLD per-file config looked like before board.yaml replaced it.
     "ALP_SDK_USE_LWRB",
     "ALP_SDK_USE_NANOPB",
-    # docs/board-config-features.md's PSA-attestation section names the
-    # exact Kconfig line and driver-path comment
-    # scripts/alp_orchestrate/secure.py emits for `attestation_root:
-    # optiga_trust_m` -- the doc accurately describes the generator's
-    # output, but no zephyr/kconfigs/*.kconfig defines a bare `config
-    # ALP_SDK_PSA_ATTESTATION_OPTIGA`, and the
-    # `src/security/optiga_trust_m_bridge.c` the emitted comment cites
-    # does not exist (only the probe-only `chips/optiga_trust_m/
-    # optiga_trust_m.c` chip driver is real, see #1164). A real, separate
-    # gap from #1228 -- allowlisted rather than silently
-    # re-widening the harvest, pending a maintainer decision to finish
-    # the PSA<->OPTIGA wiring or mark it not-yet-implemented in the doc.
-    "ALP_SDK_PSA_ATTESTATION_OPTIGA",
     # docs/gd32-bridge.md's recovery-runbook narration names this env var
     # read by tan-cli's flash_cmd.py (a different repo,
     # python/tan/commands/flash_cmd.py's REQUIRE_DPIDR_ENV, tan-cli#589),
@@ -432,7 +424,17 @@ _EXAMPLE_PRESET_COUNT_RE = re.compile(
 )
 
 
-def collect_known_symbols(root: pathlib.Path) -> set[str]:
+def is_sdk_checkout(root: pathlib.Path) -> bool:
+    """True for a full alp-sdk tree, False for a partial one.
+
+    The unit tests build small trees that hold only the layers they need,
+    so an absent layer means something only in a full tree.  This gate's
+    own checkout always counts, whatever files are missing from it."""
+    return root == ROOT or (root / "metadata" / "sdk_version.yaml").is_file()
+
+
+def collect_known_symbols(root: pathlib.Path,
+                          empty_layers: Optional[list[str]] = None) -> set[str]:
     """Return every ALP_*/alp_* token that appears in ANY of the SDK's
     authoritative source layers.  An identifier is real (not drift) if it
     exists in any of these -- a doc reference present in NO source layer
@@ -459,31 +461,52 @@ def collect_known_symbols(root: pathlib.Path) -> set[str]:
                                  (collect_real_board_names() only returns
                                  the bare board name)
       * release-signing keys      keys/*.pem
+
+    Every layer above is required: one that yields no file at all is
+    appended to @p empty_layers (when given) as "<dir>/**/<pattern>", so
+    main() can fail instead of silently knowing fewer names (#3246).
     """
     symbols: set[str] = set()
 
-    def harvest(path: pathlib.Path) -> None:
+    def note_empty(base: pathlib.Path, pattern: str = "") -> None:
+        if empty_layers is not None:
+            rel = base.relative_to(root).as_posix()
+            empty_layers.append(f"{rel}/**/{pattern}" if pattern else rel)
+
+    def harvest(path: pathlib.Path) -> bool:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return
+            return False
         symbols.update(m.group(1) for m in _BARE_SYMBOL_RE.finditer(text))
+        return True
+
+    def harvest_file(path: pathlib.Path) -> None:
+        if not harvest(path):
+            note_empty(path)
 
     def harvest_tree(base: pathlib.Path, pattern: str, *, exclude=None) -> None:
+        found = False
         if base.is_dir():
             for path in base.rglob(pattern):
                 if exclude is not None and exclude(path):
                     continue
-                harvest(path)
+                found = harvest(path) or found
+        if not found:
+            note_empty(base, pattern)
 
     def harvest_filenames(base: pathlib.Path, pattern: str) -> None:
         # Some real identifiers are proven by a filename's EXISTENCE on
         # disk, not by a declaration inside a source file -- same
         # principle as collect_real_board_names().  Match the symbol
         # shape against the filename text itself.
+        found = False
         if base.is_dir():
             for path in base.rglob(pattern):
+                found = True
                 symbols.update(m.group(1) for m in _BARE_SYMBOL_RE.finditer(path.name))
+        if not found:
+            note_empty(base, pattern)
 
     # C-API: public + internal headers, plus .c/.cpp sources -- some
     # symbols (e.g. the per-variant inference backend entry points) are
@@ -496,16 +519,20 @@ def collect_known_symbols(root: pathlib.Path) -> set[str]:
     # per-subsystem fragments under zephyr/kconfigs/ (issue #458 split) plus a
     # couple of driver-tree Kconfig files, so harvest those directly too.
     for kconfig in ("zephyr/Kconfig", "zephyr/Kconfig.alp-libraries"):
-        harvest(root / kconfig)
+        harvest_file(root / kconfig)
     harvest_tree(root / "zephyr" / "kconfigs", "*.kconfig")
     # CMake options / helper functions (ALP_OS, ALP_SDK*, alp_hw_info_build).
     # vendors/**/CMakeLists.txt is its own layer: a vendor integration
     # anchor (e.g. vendors/renesas-rzv2n/CMakeLists.txt's
     # option(ALP_HAS_RENESAS_FSP ...)) can be the ONLY place a symbol its
     # own vendors/<lib>/README.md documents is declared.
-    harvest(root / "CMakeLists.txt")
+    harvest_file(root / "CMakeLists.txt")
     harvest_tree(root / "src", "CMakeLists.txt")
     harvest_tree(root / "cmake", "*.cmake")
+    # The Zephyr module's CMake guards (zephyr/cmake/*.cmake) read cache
+    # options a user passes with -D (ALP_SKIP_ENUM_SIZE_CHECK,
+    # ALP_ENUM_SIZE_ALLOW_EXTRA, ...); docs/getting-started.md names them.
+    harvest_tree(root / "zephyr" / "cmake", "*.cmake")
     harvest_tree(root / "vendors", "CMakeLists.txt")
     # Generators / orchestrator / project tooling -- emit board target
     # names, ALP_HW_BUILD_* / ALP_SOC_* macros, board.yaml field identifiers.
@@ -914,7 +941,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     root = pathlib.Path(args.root).resolve()
     allow = _ALLOWLIST | set(args.allow)
 
-    known = collect_known_symbols(root) | collect_real_board_names(root)
+    empty_layers: list[str] = []
+    board_names = collect_real_board_names(root)
+    known = collect_known_symbols(root, empty_layers) | board_names
+    if not board_names:
+        empty_layers.append("zephyr/boards/alp/*/board.yml")
+    if not is_sdk_checkout(root):
+        empty_layers = []
     dead = find_dead_symbols(root, known, allow)
     removed_symbols = load_removed_symbols(root / _REMOVED_SYMBOLS_JSON)
     declared_header_symbols = collect_declared_header_symbols(root)
@@ -929,6 +962,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     matrix_total_drift = find_matrix_total_drift(root)
     example_preset_count_drift = find_example_preset_count_drift(root)
 
+    if empty_layers:
+        print("Source layers with no matching file (this check takes the "
+              "known SDK names from them; point the layer in "
+              "collect_known_symbols() at the new location, or remove it "
+              "there if it is really gone):", file=sys.stderr)
+        for layer in empty_layers:
+            print(f"  {layer}", file=sys.stderr)
     if dead:
         print("Dead SDK-symbol references "
               "(token not found in headers / Kconfig / generators):",
@@ -980,7 +1020,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"  {rel}:{line_no}  \"{matched}\" -- tree says {expected}",
                   file=sys.stderr)
 
-    if (dead or gaps or stale_cc3501e or e1m_x_pinout_gaps
+    if (empty_layers or dead or gaps or stale_cc3501e or e1m_x_pinout_gaps
             or matrix_total_drift or example_preset_count_drift
             or removed_symbol_refs or unknown_board_macros):
         print(f"\ndoc-drift: {len(dead)} dead ref(s), {len(gaps)} index "
@@ -990,7 +1030,8 @@ def main(argv: Optional[list[str]] = None) -> int:
               f"total(s), {len(example_preset_count_drift)} stale example "
               f"preset count(s), {len(removed_symbol_refs)} removed-symbol "
               f"ref(s), {len(unknown_board_macros)} unknown board "
-              f"macro(s) -- failing.", file=sys.stderr)
+              f"macro(s), {len(empty_layers)} empty source layer(s) "
+              f"-- failing.", file=sys.stderr)
         return 1
 
     print("doc-drift: OK (no dead symbol refs, docs index complete, "

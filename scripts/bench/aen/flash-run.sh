@@ -17,6 +17,9 @@
 #   - the app must keep CONFIG_RAM_CONSOLE so the result is observable over SWD
 #     (the app UART is not on USB on this bench).
 #
+# It halts no core. Do not restart the board while it writes (alp-sdk#3331, see
+# docs/debugging-aen.md).
+#
 # SETOOLS is license-gated and is NOT redistributed by alp-sdk: export SETOOLS_DIR
 # (and obtain SETOOLS from Alif) before running this. Export SE_UART to the SE-UART
 # serial device (host-specific). See README.md.
@@ -151,7 +154,7 @@ else
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
-connect
+$(bench_read_connect_lines)
 exit
 EOF
 	"${JLINK_ARGS[@]}" -nogui 1 -CommanderScript /tmp/flash-run-preflight.jlink \
@@ -160,7 +163,7 @@ EOF
 	bench_jlink_assert_aen_dpidr /tmp/flash-run-preflight.out "Flow A preflight" || exit 4
 
 	cat > /tmp/flash-read.jlink <<EOF
-connect
+$(bench_read_connect_lines)
 halt
 mem8 $BUF, $SIZE
 qc

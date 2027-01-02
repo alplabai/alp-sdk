@@ -224,7 +224,7 @@ Bench tool: [`examples/v2n/v2n-pmic-inspect/`](../../examples/v2n/v2n-pmic-inspe
 **Fixed** rows (`core_ownership:`) never change per product (GD32 SPI on the
 CM33, RIIC8/BRD_I2C on the A55). **Assignable** resources (`assignable:`) are
 a per-product choice with a Linux/A55 default: `e1m_uart0`, `e1m_uart1`,
-`e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
+`e1m_i2c2`, `e1m_spi0`, `e1m_spi1`, `e1m_spi2`, `e1m_i3c0`, `e1m_can0`, `e1m_can1`. Override one in `board.yaml`:
 
 ```yaml
 ownership:
@@ -235,7 +235,8 @@ A core outside `candidates` is rejected at load time, and the resolved map
 appears as `ownership:` in `--emit system-manifest`. No instance
 accepts `m33` today (an `m33:` block needs the CM33 node data). UART0 stays
 `a55` until the P51 RX pull-up is bench-proven, UART1 has no CM33 node,
-CAN-FD has no CM33 driver, and SPI0 / I3C / SCI-B SPI have no CM33 block yet.
+CAN-FD has no CM33 driver, and I2C2 (the CAM0 sensor bus) / SPI0 / I3C /
+SCI-B SPI have no CM33 block yet.
 
 **CAN netdev numbering.** On Linux, `rcar_canfd` names netdevs `can0..` in probe
 order of the enabled channels, so the E1M bus ids are swapped: `E1M_X_CAN0`
@@ -243,15 +244,16 @@ order of the enabled channels, so the E1M bus ids are swapped: `E1M_X_CAN0`
 not readable at runtime (`dev_id`/`dev_port` read 0), so the generated ownership
 dtsi publishes the map as the root property (index = E1M bus id; the rank of each
 CAN instance's SoC channel in `metadata/socs/renesas/rzv2n/*.json` `linux_dt`, among
-the channels the metadata enables with `linux_enable`). With both enabled it is
-`alp,e1m-can-netdev = "can1", "can0";`; with only CANFD3 enabled `"can0", "";`. An
-instance without `linux_enable` gets an empty entry (no netdev, the open fails), which
-is the shipped default today. `alp_can_open()` on Yocto
+the channels the metadata enables with `linux_enable`). The shipped default enables both:
+`alp,e1m-can-netdev = "can1", "can0";`. With only CANFD3 enabled it is `"can0", "";`: an
+instance without `linux_enable` gets an empty entry (no netdev, the open fails).
+`alp_can_open()` on Yocto
 reads `/proc/device-tree/alp,e1m-can-netdev`, falling back to `can<bus_id>` only when
 the property is absent (a present property with no entry for the bus fails the open).
 The same dtsi disables every CANFD channel that is not enabled so the rank equals the enabled order.
-The CAN0 = channel 3 / CAN1 = channel 2 mapping is not bench-verified: no CAN netdev
-exists on any current image.
+On an E1M-V2M103, `can0` was SoC channel 2 and `can1` channel 3 (2026-09-30). Which connector
+each one reaches follows from the metadata; no frame has been exchanged between two nodes yet.
+Set-up, bridge firmware requirement and limits: [CAN-FD](../build-yocto-v2n.md#can-fd).
 
 A `board.yaml` `ownership:` entry may differ from the SoM default only where
 both cores' trees can follow it: the instance lists `m33` in `candidates` and

@@ -3,8 +3,10 @@
 
 These exercise the tool *logic* directly against the real
 ``metadata/catalog.json`` (no live MCP client required).  The optional ``mcp``
-runtime is not assumed: the registration test skips cleanly when it is absent,
-but the import-safety + tool-surface assertions always run.
+runtime is not assumed: the registration test skips when the ``mcp``
+distribution is absent, and fails when it is installed but alp-mcp cannot
+import its server class.  The import-safety + tool-surface assertions always
+run.
 
 Run locally:
 
@@ -13,7 +15,9 @@ Run locally:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -62,22 +66,60 @@ def test_catalog_path_resolves_to_real_catalog():
 
 
 def test_build_server_registers_all_tools_when_mcp_available():
-    if not server._HAVE_MCP:
+    # Skip only when the mcp distribution is absent. An installed mcp whose
+    # server class cannot be imported (the mcp 2.x FastMCP -> MCPServer
+    # rename, #3198) must FAIL here, not skip.
+    if server._installed_mcp_version() is None:
         pytest.skip("mcp runtime not installed in this environment")
+    assert server._HAVE_MCP, (
+        f"mcp {server._installed_mcp_version()} is installed but alp-mcp "
+        f"cannot import its server class: {server._MCP_IMPORT_ERROR}"
+    )
     mcp_server = server.build_server()
-    # FastMCP exposes registered tools; resolve across plausible APIs.
-    names: set[str] = set()
-    tm = getattr(mcp_server, "_tool_manager", None)
-    if tm is not None and hasattr(tm, "list_tools"):
-        names = {t.name for t in tm.list_tools()}
-    assert EXPECTED_TOOLS.issubset(names) or names == set()
+    tools = asyncio.run(mcp_server.list_tools())
+    assert {t.name for t in tools} == EXPECTED_TOOLS
+
+
+def test_mcp_extra_pin_matches_server_minimum():
+    # pyproject.toml's `mcp` extra and MCP_MIN_VERSION must name the same
+    # floor, so the "needs mcp>=X" message matches what the extra installs.
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^\s*"mcp>=([0-9.]+)",\s*$', text, re.MULTILINE)
+    assert match, "pyproject.toml has no `mcp>=` requirement in the mcp extra"
+    assert match.group(1) == server.MCP_MIN_VERSION
 
 
 def test_build_server_raises_clear_error_without_mcp(monkeypatch):
     monkeypatch.setattr(server, "_HAVE_MCP", False)
+    monkeypatch.setattr(server, "_installed_mcp_version", lambda: None)
     with pytest.raises(RuntimeError) as exc:
         server.build_server()
-    assert "mcp" in str(exc.value).lower()
+    assert "not installed" in str(exc.value)
+
+
+def test_build_server_names_old_mcp_instead_of_not_installed(monkeypatch):
+    # An installed mcp without MCPServer (1.x) must not be reported as
+    # "not installed": the message names the version and the floor.
+    monkeypatch.setattr(server, "_HAVE_MCP", False)
+    monkeypatch.setattr(
+        server, "_MCP_IMPORT_ERROR", ImportError("No module named 'mcp.server.mcpserver'")
+    )
+    monkeypatch.setattr(server, "_installed_mcp_version", lambda: "1.27.0")
+    with pytest.raises(RuntimeError) as exc:
+        server.build_server()
+    msg = str(exc.value)
+    assert "mcp 1.27.0 is installed" in msg
+    assert f"mcp>={server.MCP_MIN_VERSION}" in msg
+    assert "not installed" not in msg
+
+
+def test_main_exits_nonzero_with_message_when_server_unavailable(monkeypatch, capsys):
+    monkeypatch.setattr(server, "_HAVE_MCP", False)
+    monkeypatch.setattr(server, "_installed_mcp_version", lambda: None)
+    with pytest.raises(SystemExit) as exc:
+        server.main()
+    assert exc.value.code == 1
+    assert "alp-mcp:" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

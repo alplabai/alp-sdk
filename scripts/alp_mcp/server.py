@@ -13,7 +13,8 @@ The server exposes the Alp SDK's single-source surface to an MCP-capable agent
     return their real output.  They return a clear, structured error when the
     underlying tool or input file is missing -- they never silently succeed.
 
-The MCP runtime (the ``mcp`` / FastMCP package) is an *optional* dependency:
+The MCP runtime (the ``mcp`` package, 2.3 or later, for its ``MCPServer``
+class) is an *optional* dependency:
 install the SDK with the ``mcp`` extra (``pip install 'alp-sdk-cli[mcp]'``) to
 run the live stdio server.  When it is absent, this module still imports
 cleanly and every tool function remains directly callable -- so the tool logic
@@ -522,39 +523,73 @@ TOOL_FUNCTIONS = [
 
 TOOL_NAMES = [fn.__name__ for fn in TOOL_FUNCTIONS]
 
-try:  # The MCP runtime is an optional extra; keep import-safe without it.
-    from mcp.server.fastmcp import FastMCP
+# Minimum mcp release; keep in step with the ``mcp`` extra in pyproject.toml.
+MCP_MIN_VERSION = "2.3"
 
-    _HAVE_MCP = True
-except Exception:  # pragma: no cover - exercised only when mcp is absent
-    FastMCP = None  # type: ignore[assignment,misc]
-    _HAVE_MCP = False
+# The MCP runtime is an optional extra, so a missing package must not break
+# this import.  Only ImportError is caught; the error is kept so that an
+# installed mcp lacking ``MCPServer`` (mcp 1.x) is reported as such.
+try:
+    from mcp.server.mcpserver import MCPServer
+
+    _MCP_IMPORT_ERROR: Optional[ImportError] = None
+except ImportError as exc:
+    MCPServer = None  # type: ignore[assignment,misc]
+    _MCP_IMPORT_ERROR = exc
+
+_HAVE_MCP = _MCP_IMPORT_ERROR is None
 
 
-def build_server() -> "FastMCP":
-    """Construct the FastMCP server with every tool registered.
+def _installed_mcp_version() -> Optional[str]:
+    """Return the installed ``mcp`` distribution version, or None."""
+    from importlib import metadata
 
-    Raises a clear :class:`RuntimeError` when the optional ``mcp`` runtime is
-    not installed (install it with ``pip install 'alp-sdk-cli[mcp]'``).
+    try:
+        return metadata.version("mcp")
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def build_server() -> "MCPServer":
+    """Construct the MCPServer with every tool registered.
+
+    Raises a :class:`RuntimeError` naming the cause when the ``mcp`` runtime
+    is missing, or installed but too old to provide ``MCPServer``.
     """
     if not _HAVE_MCP:
+        installed = _installed_mcp_version()
+        if installed is None:
+            raise RuntimeError(
+                "alp-mcp: the 'mcp' package is not installed. Install the "
+                "SDK's MCP extra:  pip install 'alp-sdk-cli[mcp]'  (or run "
+                "via 'uvx --from alp-sdk-cli alp-mcp')."
+            )
         raise RuntimeError(
-            "alp-mcp: the 'mcp' package is not installed. Install the SDK's "
-            "MCP extra:  pip install 'alp-sdk-cli[mcp]'  (or run via "
-            "'uvx --from alp-sdk-cli alp-mcp')."
+            f"alp-mcp: mcp {installed} is installed but "
+            f"'mcp.server.mcpserver.MCPServer' cannot be imported "
+            f"({_MCP_IMPORT_ERROR}). alp-mcp needs mcp>={MCP_MIN_VERSION}:  "
+            f"pip install 'mcp>={MCP_MIN_VERSION}'"
         )
-    server = FastMCP("alp-mcp")
+    server = MCPServer("alp-mcp")
     for fn in TOOL_FUNCTIONS:
-        # FastMCP derives the tool name, description and JSON schema from the
-        # function name, docstring and type hints.
+        # MCPServer derives the tool name, description and JSON schema from
+        # the function name, docstring and type hints.
         server.tool()(fn)
     return server
 
 
 def main() -> None:
-    """Console-script entry point: run the stdio MCP server."""
-    server = build_server()
-    server.run()  # FastMCP defaults to the stdio transport.
+    """Console-script entry point: run the stdio MCP server.
+
+    Exits with status 1 and a message on stderr when the server cannot be
+    built, instead of a traceback.
+    """
+    try:
+        server = build_server()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
+    server.run()  # MCPServer defaults to the stdio transport.
 
 
 if __name__ == "__main__":

@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] cmake: llvm: build the S19 output without --srec-len
+
+The llvm bintools set elfconvert_flag_srec_len to --srec-len=, an
+option llvm-objcopy does not have, so every Clang build with
+CONFIG_BUILD_OUTPUT_S19 (the RZ/V2N, RZ/V2L, RZ/G3S and RZ/G3E SoC
+default) failed after the link:
+
+  llvm-objcopy: error: unknown argument '--srec-len=1'
+
+Leave the llvm flag empty, and add the record length to the S19
+conversion only when the bintools has a flag for it. GNU, IAR,
+armclang and MWDT builds are unchanged.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1983,5 +1983,5 @@
+               $<$<BOOL:${CONFIG_BUILD_OUTPUT_S19_GAP_FILL}>:${gap_fill}>
+               $<TARGET_PROPERTY:bintools,elfconvert_flag_outtarget>srec
+-              $<TARGET_PROPERTY:bintools,elfconvert_flag_srec_len>1
++              $<$<BOOL:$<TARGET_PROPERTY:bintools,elfconvert_flag_srec_len>>:$<TARGET_PROPERTY:bintools,elfconvert_flag_srec_len>1>
+               $<TARGET_PROPERTY:bintools,elfconvert_flag_infile>${KERNEL_ELF_NAME}
+               $<TARGET_PROPERTY:bintools,elfconvert_flag_outfile>${KERNEL_S19_NAME}
+diff --git a/cmake/bintools/llvm/target_bintools.cmake b/cmake/bintools/llvm/target_bintools.cmake
+--- a/cmake/bintools/llvm/target_bintools.cmake
++++ b/cmake/bintools/llvm/target_bintools.cmake
+@@ -51,5 +51,7 @@
+ # llvm-objcopy doesn't support gap fill argument.
+ set_property(TARGET bintools PROPERTY elfconvert_flag_gapfill "")
+-set_property(TARGET bintools PROPERTY elfconvert_flag_srec_len "--srec-len=")
++# llvm-objcopy has no srec record length option either; an empty flag
++# leaves it out of the S19 conversion.
++set_property(TARGET bintools PROPERTY elfconvert_flag_srec_len "")
+
+ set_property(TARGET bintools PROPERTY elfconvert_flag_infile "")

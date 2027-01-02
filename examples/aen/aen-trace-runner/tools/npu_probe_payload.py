@@ -3,7 +3,7 @@
 
     .venv/bin/python tools/npu_probe_payload.py --cut /tmp/tr-npu-models/movenet_cut.tflite \\
         --frames /tmp/tr-npu-frames --out /tmp/tr-npu-probe/payload.bin \\
-        --vela-config <Alif sdk-alif>/samples/modules/executorch/ensemble_vela.ini
+        --vela-config <path>/ensemble_vela.ini
 
 Frames are the ones tools/npu_body_proto.py --vectors saved (frame_<name>.npy)
 plus an empty-booth frame. Expected results are the host's: LiteRT on the cut
@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--frames", default="/tmp/tr-npu-frames")
     ap.add_argument("--out", required=True)
     ap.add_argument("--vela", default=os.path.join(os.path.dirname(sys.executable), "vela"))
-    ap.add_argument("--vela-config", required=True, help="Alif ensemble_vela.ini (not redistributed)")
+    ap.add_argument("--vela-config", required=True, help="Alif's ensemble_vela.ini (download: examples/aen/README.md)")
     ap.add_argument("--accel", default="ethos-u55-256")
     ap.add_argument("--system-config", default="RTSS_HP_SRAM_MRAM")
     ap.add_argument("--memory-mode", default="Shared_Sram")

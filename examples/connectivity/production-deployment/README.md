@@ -72,30 +72,35 @@ ships, the device refuses any OTA claiming version < 1, even if
 it's signed correctly. `${MENDER_TENANT_TOKEN}` never lives in
 the repo; Yocto builds set it in `conf/local.conf`, Zephyr injects it at provisioning.
 
-### `security.psa:` -- TF-M with an internal attestation root
+### `security.psa:` -- PSA key slots, TF-M off on this SKU
 
 ```yaml
 security:
   psa:
     persistent_slots: 32
-    its_storage:      mram_main
-    ps_storage:       mram_main
-    tfm:              true
-    attestation_root: tfm_internal
+    tfm:              false
 ```
 
-`tfm: true` lands TF-M's secure-partition image as a sysbuild
-child build. Internal Trusted Storage (PSA persistent keys) and
-Protected Storage (encrypted-at-rest app credentials) both back
-to on-die MRAM: E1M-AEN801 has no OSPI flash fitted (`ospi0`/
-`ospi1` are both `assembled: false` in its SoM preset), so
-`ps_storage` cannot point at `ospi0` on this SKU. The attestation
-root is TF-M's internal secure storage: E1M-AEN801 lists the OPTIGA
-Trust M under `on_module:` but the part is not fitted (`assembled:
-false`), and the loader refuses `attestation_root: optiga_trust_m` on a
-SKU that does not carry it (#2316). Every E1M-AEN SKU shares one SoM
-PCB on which the OPTIGA is DNP (#2958), so `tfm_internal` is the
-attestation root on all of them.
+`persistent_slots: 32` becomes `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32`
+in `m55_hp`'s `alp.conf`. That is the core that builds `mbedtls`, and
+the value sizes the key-slot table of Mbed TLS's PSA Crypto core. A
+configure-time guard fails the build if Kconfig drops the value.
+
+TF-M is off because no E1M-AEN board target can build it yet
+(#3217). Zephyr v4.5.0 builds TF-M only from inside the app image of a
+non-secure (`/ns`) board target with a TF-M port (`TFM_BOARD`), and no
+`alp_e1m_aen*` target has a `/ns` variant. The loader therefore refuses
+`tfm: true` here instead of building firmware that has no secure image,
+and PSA Crypto runs non-secure (mbedTLS-only). Once an AEN `/ns` target
+exists, TF-M shares `m55_hp` through TrustZone-M (ADR 0013).
+
+The block sets no `its_storage`, `ps_storage` or `attestation_root`.
+Those fields are not wired to the build yet, so the loader refuses any
+value for them (#3218). On this SKU the choice is narrow anyway.
+E1M-AEN801 fits no OSPI flash (`ospi0`/`ospi1` are both
+`assembled: false`). Its OPTIGA Trust M is not fitted either, on every
+E1M-AEN SKU (#2958), so `optiga_trust_m` is refused as an attestation
+root (#2316).
 
 ### `storage:` -- explicit partition table
 

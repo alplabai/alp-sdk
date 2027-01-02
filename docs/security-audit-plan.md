@@ -43,11 +43,14 @@ inference offload.  The decision is captured in
 [`docs/adr/0013-tfm-boundary-m55-hp-trustzone.md`](adr/0013-tfm-boundary-m55-hp-trustzone.md);
 see ADR 0010 for the broader cross-core trust-boundary discussion.
 
-The auditor reviews the TF-M build flow (`board.yaml`
-`security.psa.tfm: true` -> planner emits
-`build/sysbuild/tfm/tfm.conf` -> sysbuild builds the TF-M secure
-image as a child image) and the PSA <-> OPTIGA Trust M bridge driver
-at `chips/optiga_trust_m/optiga_trust_m.c`.
+The auditor reviews the TF-M build flow and the PSA <-> OPTIGA Trust M
+bridge driver at `chips/optiga_trust_m/optiga_trust_m.c`. In the
+build flow, board.yaml `security.psa.tfm: true` makes the planner
+append `CONFIG_BUILD_WITH_TFM=y` to the `alp.conf` of a non-secure
+(`/ns`) Zephyr core, and Zephyr builds TF-M from inside that app
+image. No E1M board target has a `/ns` variant today, so the loader
+refuses the flag on every SKU and there is no TF-M image to audit yet
+(#3217, ADR 0013 amendment).
 
 ## Out of scope (separate engagements)
 

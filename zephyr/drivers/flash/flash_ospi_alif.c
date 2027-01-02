@@ -1075,6 +1075,14 @@ static const struct flash_parameters *ospi_alif_get_parameters(const struct devi
  * 1-1-1 SPI after reset, so standard format is the right one; hal_alif just
  * has no command-then-read entry for it. Fields come from hal_alif's ospi.h.
  *
+ * Two more traps in hal_alif v2.4.0's drivers/ospi/src/ospi_hal.c, for anyone
+ * who wants to use the HAL here (#3243, read from source, not tested):
+ *   - alif_hal_ospi_receive() is an empty TODO that returns OSPI_ERR_NONE, so
+ *     the caller sees success and gets no data.
+ *   - alif_hal_ospi_transfer() sets tx_total_cnt to 4 for a 24-bit address but
+ *     to 2 for a 32-bit address. That looks inconsistent; check it on silicon
+ *     before relying on an addressed transfer.
+ *
  * The TX FIFO is filled while no slave is selected, then SER starts the
  * transfer, so a multi-byte command cannot underflow the FIFO mid-command.
  * RX is drained as it arrives; one transfer is at most 65536 frames (the

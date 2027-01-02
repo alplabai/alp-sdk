@@ -219,16 +219,14 @@ below hold:
 `alp_inference_open()` returns `NULL` with `ALP_ERR_NOSUPPORT` even though
 the node and userspace payload are present. Omitting `ALP_ENABLE_DRPAI`
 also fails, not idles: with a compiled backend but no `&drpai0` node,
-`/dev/drpai0` does not exist, so `open()`'s `ENOENT` collapses to
-`ALP_ERR_IO` (`src/yocto/inference_drpai.cpp`'s `_drpai_mem_start()`,
-called first from `alp_inference_drpai_open()`, via
-`_drpai_errno_to_status()`'s default case). A driver that IS present
-but contended returns a different code from that same mapping instead
-— `ALP_ERR_TIMEOUT` for `ETIMEDOUT`, `ALP_ERR_BUSY` for `EINPROGRESS`/
-`EADDRNOTAVAIL` — so absent (`ALP_ERR_IO`) and busy
-(`ALP_ERR_TIMEOUT`/`ALP_ERR_BUSY`) are distinguishable, not the same
-code path. Neither switch silently half-works, and neither missing
-switch is silent either.
+`/dev/drpai0` does not exist, so `alp_inference_open()` also returns
+`NULL` with `ALP_ERR_NOSUPPORT`. The two are told apart on stderr: only a
+compiled backend prints `[alp_sdk][inference_drpai] missing DRP-AI
+prerequisite /dev/drpai0: No such file or directory (errno 2)` (see §7). A
+driver that IS present but contended returns `ALP_ERR_TIMEOUT` for
+`ETIMEDOUT` and `ALP_ERR_BUSY` for `EINPROGRESS`/`EADDRNOTAVAIL`, so absent
+and busy stay distinguishable. Neither switch silently half-works, and
+neither missing switch is silent either.
 
 Enable the backend through the SDK recipe's PACKAGECONFIG:
 
@@ -547,10 +545,32 @@ In order:
    branch's packaging is meant to close, once run through a `drpai`-enabled
    bake (§4).
 5. Run the model. `alp_inference_open(.backend = ALP_INFERENCE_BACKEND_DRPAI)`
-   returning `NULL` with `ALP_ERR_NOSUPPORT` means the backend was not compiled
-   in; `ALP_ERR_TIMEOUT` means the driver semaphore expired; `ALP_ERR_BUSY` means
-   the shared-memory exclusion lock is contended. **Not yet reachable: no model
-   has been compiled (§5).**
+   returning `NULL` with `ALP_ERR_NOSUPPORT` means a prerequisite is missing if
+   stderr has a line like `[alp_sdk][inference_drpai] missing DRP-AI
+   prerequisite /dev/rgnmm: No such file or directory (errno 2)`, and
+   otherwise that the backend was not compiled in or `accel_unit_mask` names a
+   unit other than bit 0. The line names what to fix:
+   `/dev/drpai0`, `/run/alp/drpai.lock` or `/dev/rgnmm`.
+   `Permission denied (errno 13)` means the user is not in the `drpai` group
+   (§4, "Access control"). `ALP_ERR_IO` after `LoadModel failed: check the
+   model bundle and the runtime message above` is usually the model: an
+   archive without a model, with a cut-off `deploy.json` or without
+   `deploy.so`. The SDK only checks that `/dev/rgnmm` exists and that the user
+   may open it, so a node without a loaded driver also ends here; the
+   runtime's own message is then the only hint. A `note:` line about
+   `/dev/rgnmmbuf` may follow; the runtime loaded a model without that node on
+   an E1M-V2M103, so it is a hint, not the cause. `ALP_ERR_NOMEM` means out of
+   memory or a full arena (§8); `ALP_ERR_TIMEOUT` means
+   the driver semaphore expired; `ALP_ERR_BUSY` means another process holds
+   DRP-AI or the shared-memory exclusion lock is contended. The runtime
+   reports its own errors by throwing; the backend catches that, prints the
+   text once (`LoadModel threw: ...`) and returns one of the statuses above.
+   **What ran on a board:** healthy inference of two models, 20 times each, on
+   an E1M-V2M103 against the board's own runtime, with the backend linked
+   statically into a test program, not from a baked image. The same way: a
+   missing `/dev/rgnmm` and three kinds of broken model bundle, each followed
+   by a good open in the same process. Exceptions during a run are covered by
+   host tests only.
 
 ## 8. Running more than one model
 
@@ -599,6 +619,30 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   result only after its checks, so the previous result reads as success).
   Whether the closed MERA2 runtime keeps its fd open during `Run()` is not
   bench-verified on V2N; if it does not, the check never runs.
+- **After an exception in the runtime, reopen the handle.** If the runtime
+  throws during `alp_inference_invoke()`, the call returns `ALP_ERR_IO` (or
+  `ALP_ERR_NOMEM` when it ran out of memory). The runtime does not say what
+  state it is left in, so `alp_inference_invoke()` and
+  `alp_inference_get_output()` on that handle then return
+  `ALP_ERR_NOT_READY`; close it and open a new one. Other handles stay
+  open and keep their own memory. If the failed job is still running, the
+  DRP-AI is busy, so their next `alp_inference_invoke()` can fail too.
+- **A job that may still run keeps its memory.** After such an exception or
+  `ALP_ERR_TIMEOUT`, `alp_inference_close()` waits up to 100 ms for the job to
+  end (up to about 3 s more if the driver does not answer). If it does not
+  end, its arena range stays reserved so that no new model is loaded over it,
+  and the SDK prints `a DRP-AI job may still be running: its memory stays
+  reserved`. Until then less of the arena is free, so a new open can return
+  `ALP_ERR_NOMEM`. The range is freed by the next open or close that finds the
+  device idle, or when the last DRP-AI handle of the process closes: the
+  driver resets the device when its last file descriptor closes. If the
+  runtime keeps its descriptor open after that, the range and the lock file
+  below stay held with no handle open. They are not freed when the job ends by
+  itself, but at the next open in this process that finds the device idle, or
+  when the process exits; until then other processes get `ALP_ERR_BUSY`.
+  Only the arena range is protected: closing the handle also frees the
+  runtime's own buffers, even if the job still runs after the wait, so the
+  chip could still write to them. Host tests only so far.
 - **DRP-AI is one process per board.** The arena placement above is per
   process, so two processes would both load at the arena base and corrupt
   each other. The first DRP-AI handle in a process therefore takes an
@@ -608,8 +652,9 @@ driver has no queue (a second `DRPAI_START` while a job runs returns
   in that process closes. A second process gets `ALP_ERR_BUSY` from
   `alp_inference_open()`. Several handles inside one process stay allowed.
   There is no fallback path: a root and a non-root process must lock the
-  same file, so if the lock file cannot be opened `alp_inference_open()`
-  fails with `ALP_ERR_IO`. The DX-M1 has no such limit: a second
+  same file, so if the lock file is missing or not accessible
+  `alp_inference_open()` fails with `ALP_ERR_NOSUPPORT` and prints the path
+  and errno on stderr. The DX-M1 has no such limit: a second
   process uses only the DX-M1, through `dxrtd`.
 
 ### One model per NPU (V2M)
@@ -673,7 +718,12 @@ this and prints per-NPU latency and combined FPS.
   and the rootfs was not reflashed, so a clean-flash boot is still unverified.
   The piecewise install returned `ALP_ERR_IO` from `alp_inference_open()` until
   the `drpai` group, `/run/alp/drpai.lock` (tmpfiles) and `mmngrbuf`
-  (`/dev/rgnmmbuf`) were present; flash the full image instead.
+  (`/dev/rgnmmbuf`) were present; flash the full image instead. Since #3179 a
+  missing or inaccessible `/dev/drpai0` or `/run/alp/drpai.lock` returns
+  `ALP_ERR_NOSUPPORT` and names the missing piece on stderr, and so does a
+  missing `/dev/rgnmm` (all run on an E1M-V2M103; an inaccessible `/dev/rgnmm`
+  is not yet run on a board). A missing `/dev/rgnmmbuf` did not stop the tested
+  model from loading.
 - **Python on the target.** RUHMI 2.8.0's aarch64 Python wheels
   (`how-to/python/*-cp312-cp312-linux_aarch64.whl`) are CPython 3.12, which is
   what Scarthgap ships. This recipe does not install them.

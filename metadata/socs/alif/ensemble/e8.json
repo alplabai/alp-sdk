@@ -88,6 +88,12 @@
       "vector_extension": "Helium",
       "fpu": "double-precision",
       "zephyr_cpucluster": "rtss_hp",
+      "watchdog": {
+        "type": "arm-cmsdk-apb",
+        "base": "0x40100000",
+        "size": "0x1000",
+        "counting_clock_hz": 400000000
+      },
       "itcm_global_base": 1342177280,
       "dtcm_global_base": 1350565888
     },
@@ -103,6 +109,12 @@
       "vector_extension": "Helium",
       "fpu": "double-precision",
       "zephyr_cpucluster": "rtss_he",
+      "watchdog": {
+        "type": "arm-cmsdk-apb",
+        "base": "0x40100000",
+        "size": "0x1000",
+        "counting_clock_hz": 160000000
+      },
       "itcm_global_base": 1476395008,
       "dtcm_global_base": 1484783616
     }
@@ -143,6 +155,7 @@
       "source": "examples/aen/aen-npu-inference-alp/CMakeLists.txt:43; examples/aen/aen-npu-inference-alp-u55/CMakeLists.txt:52"
     }
   },
+  "linux_phys_addr_bits": 32,
   "soc_ram_kb": 9984,
   "inference_arena_sram_kib": 0,
   "soc_flash_mb": 5.5,
@@ -254,6 +267,7 @@
     }
   ],
   "notes": [
+    "cores[].watchdog of m55_hp and m55_he (tan-cli#1754) is taken from the wdog0 node and its fixed clock in zephyr/dts/alif/ensemble_rtss_hp_wdog.dtsi and ensemble_rtss_he_wdog.dtsi.  `base` is the address as that core sees it, so both cores name the same one.",
     "2026-07-25 DFP audit (Device/soc/AE822FA0E5597/include/), partially discharging the 'reconcile against v1.0' note above: spi_lp 1->2 (LPSPI0_BASE + LPSPI1_BASE -- the old 1 was wrong on the part we bench), and dma_general_32ch added as 3 (DMA0/DMA1/DMA2, each with _NS and _SEC views) -- the key was simply missing here while E4/E6 already carried it.  Every other count in this block was re-verified against the DFP base symbols and soc_features.h and is correct.",
     "Datasheet re-pointed to ADTS0013 v1.2 (June 2026) on 2026-08-30, from v1.0 (#1811).  active_ua_per_mhz corrected 29 -> 27: 29 traced to the pre-1.0 Alif E8 Datasheet 0.51 draft, while v1.2 Features reads 'As Low as 27 uA/MHz Dynamic Consumption for High-Efficiency Cortex-M55'.  vin_v added as 1.75-4.8 V (Features, '1.75 V to 4.8 V Primary Supply Range'; Table 5-4 note 5 requires VDD_MAIN and VDD_BUCK tied together).  Peripheral counts were re-verified against the DFP in the 2026-07-25 audit above and are not re-derived here.",
     "I2C ceiling is 1.0 Mbps, not 3.4 Mbps: v1.2 Features reads '4x I2C Channels up to 1.0 Mbps Throughput', and Table 9-1 records 'Updated I2C throughput from 3.4 Mbps to 1.0 Mbps in Section Features, Section 3.17.4 I2C Overview, and Table 5-3' plus 'Removed HS mode column ... in Table 5-30 I2C Timing Characteristics'.  I2C High-Speed mode is therefore no longer a specified capability on this part.  Not encoded as a field because soc-spec-v1 has no per-bus throughput ceiling, so a board.yaml asking for a faster clock-frequency still passes validation (#1811).",

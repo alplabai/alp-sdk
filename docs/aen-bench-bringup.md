@@ -28,14 +28,14 @@ the flows here apply to both SKUs unchanged.
 | **UART3** (`ns16550`, Tier-1) | ✅ PASS | Internal loopback. |
 | **Counter** (`utimer0`, Tier-1.5) | ✅ PASS | UTIMER0 counter advances. |
 | **Counter alarm** (`utimer0` COMPARE-A, Tier-1.5) | ✅ PASS *after a fix* (RAM-run, 2026-06-17) | The COMPARE-A one-shot **alarm** fires + re-arms (`fired=2`). Two bring-up bugs fixed in `counter_alif_utimer.c`: (1) the match interrupt compares the `COMPARE_A_BUF1` **shadow** register (`0xD4`), not the `COMPARE_A` reg (`0xD0`) the driver wrote — so the shadow stayed 0 and bit2 only matched at the start `CNTR==0` tick; (2) the alarm's NVIC line is `comp_a_buf1` (the bit2 event), not `comp_capt_a` (bit0/CAPTURE_A) — so even once bit2 latched its line was never enabled. Regression: `examples/aen/aen-counter-alarm-regcheck`. |
-| **WDT** (CMSDK, Tier-1) | ✅ PASS | CMSDK watchdog. |
+| **WDT** (CMSDK, Tier-1) | ✅ feed / ⚠️ reset only with an option | Install, feed and disable work. The hardware does not reset the chip at a missed deadline: on an E1M-AEN803 M55-HE the core stops in the watchdog's interrupt handler and stays there (alp-sdk#3273). With `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`, `ALP_WDT_RESET_SOC` asks the Secure Enclave to restart the chip instead; that works on both M55 cores of an E1M-AEN803, see [aen-wdt-expiry.md](bench/aen-wdt-expiry.md). |
 | **ADC** (`adc_alif`, Tier-2) | ✅ PASS | Single-shot read. |
 | **DAC** (`dac_alif`, Tier-2) | ✅ PASS | Write path holds (code-side; analog output bench-unverified). |
 | **Camera stack** (`cam`/`csi`/`dphy`/`arx3a0`) | ✅ PASS *(bind)* | All four nodes BIND + the v4.4-ported drivers load. **Update (2026-09-21, an E1M-AEN803 on the E1M-EVK): the `innomaker_cam_ov9281` shield's live capture is bench-verified in all three modes** -- real GREY8 frames (640x400, 1280x720, 1280x800), each at its configured frame rate, with the sensor test pattern also verified in all three, once a P/N-crossing camera-connector adapter is fitted (see `docs/boards/e1m-evk.md`'s Camera section) and `CONFIG_VIDEO_ALIF_CAM_EXTENDED=y` is set (now default on for the E8). The `raspberry_pi_camera_module_1` (OV5647) shield's live capture is also bench-verified (2026-09-22, an E1M-AEN803 on the E1M-EVK, RAW10 640x480, issue #2248) -- see `docs/camera-shields.md`'s OV5647 driver section. Both the OV9281 and OV5647 benches above predate issue #2287 Stage B's shared CPI driver change (buffer-starvation-pause behaviour) -- re-bench on these two sensors is pending. The `raspberry_pi_global_shutter_camera` (IMX296) shield is Stage A + Stage B bench-verified (issue #2287, E1M-AEN803 2026W36-0001 on the E1M-EVK) -- see `docs/camera-shields.md`'s IMX296 driver section. The `innomaker_cam_imx335` (IMX335) shield's raw capture is bench-verified (issue #2327, same unit/EVK, runs 316-330: 6/6 clean 1296x972 RAW10 frames, 0 CSI/IPI errors) -- see `docs/camera-shields.md`'s IMX335 driver section. |
 | **Ethos-U85** (NPU) | ✅ PASS | ID `0x20007001`. |
 | **Ethos-U55-HE** (NPU) | ✅ PASS | ID `0x10104201`. |
 | **NPU inference** (TFLM + Ethos-U85) | ✅ PASS | Tiny fixture runs to completion. Real models from MRAM slot0: **person_detect** (100% NPU) + **keyword_scrambled** (mixed 6-NPU/9-CPU, via the `<6>` op-resolver) both `runJob=OK` (2026-06-17). See `examples/aen/aen-npu-inference-person-mram`. |
-| **PDM mics** | 🟡 PARTIAL *(mic ch0/ch1 only; full-scale headroom unmeasured)* | Register-level configuration and 48 kHz mode 7 rate verified exact (`measured_rate_hz=48000`, `slab_missed=0`, `overrun=0`, commit `68a169977`), via `examples/aen/aen-pdm-mic-alif`. Acoustic capture at 48 kHz on mic ch0/ch1 (PDM controller 0) ONLY is separately VERIFIED, not by that example, but by a speaker-to-mic loopback -- the `PROBE_LOOPBACK` mode of `examples/aen/aen-i2s-tas2563-probe` on branch `test/u46-i2s-tas2563-on-reworked-mux` (commit `56631094d`, issue #2143), E1M-AEN803 serial 2026W36-0002, 2026-09-15 14:49Z, TAS2563 speakers, gain `0x200` readback-confirmed: the 1 kHz Goertzel bin went from 9.3/0.1 dB (ch0/ch1) in silence to 43.4/48.8 dB at volume 16 and 57.8/57.6 dB at volume 48, a 500 Hz bin at 54.7/56.6 dB lit up only during the 500 Hz stimulus, peak-to-peak (per channel, 960 ms window, after `zephyr_drv.c`'s `dc_block_s16()` high-pass, hence not a multiple of 32) went from 128/128 in silence to 266/292 at 1 kHz/volume 16 and 651/652 at 1 kHz/volume 48. The D2 pair (HW 4/5) is register-level verified only, never acoustically tested. Gain was `0x0D` (0.8125x, -1.8 dB vs unity, 31.9 dB below the provisional `0x200`); `0x800` clipped on silicon; now a provisional `0x200` default (issue #2143) -- full-scale headroom is unmeasured. |
+| **PDM mics** | 🟡 PARTIAL *(mic ch0/ch1 only; full-scale headroom unmeasured)* | Register-level configuration and 48 kHz mode 7 rate verified exact (`measured_rate_hz=48000`, `slab_missed=0`, `overrun=0`, commit `68a169977`), via `examples/aen/aen-pdm-mic-alif`. Acoustic capture at 48 kHz on mic ch0/ch1 (PDM controller 0) ONLY is separately VERIFIED, not by that example, but by a speaker-to-mic loopback -- the `PROBE_LOOPBACK` mode of `examples/aen/aen-i2s-tas2563-probe` at tag `evidence/i2s-tas2563-probe` (commit `56631094d`, issue #2143), E1M-AEN803 serial 2026W36-0002, 2026-09-15 14:49Z, TAS2563 speakers, gain `0x200` readback-confirmed: the 1 kHz Goertzel bin went from 9.3/0.1 dB (ch0/ch1) in silence to 43.4/48.8 dB at volume 16 and 57.8/57.6 dB at volume 48, a 500 Hz bin at 54.7/56.6 dB lit up only during the 500 Hz stimulus, peak-to-peak (per channel, 960 ms window, after `zephyr_drv.c`'s `dc_block_s16()` high-pass, hence not a multiple of 32) went from 128/128 in silence to 266/292 at 1 kHz/volume 16 and 651/652 at 1 kHz/volume 48. The D2 pair (HW 4/5) is register-level verified only, never acoustically tested. Gain was `0x0D` (0.8125x, -1.8 dB vs unity, 31.9 dB below the provisional `0x200`); `0x800` clipped on silicon; now a provisional `0x200` default (issue #2143) -- full-scale headroom is unmeasured. |
 | **I2S TX** (`i2s3`) | ✅ PASS | Clocks the tone out with the 76.8 MHz audio clock. **Update (2026-09-15, E1M-AEN803 serial 2026W36-0002): audible amp output** verified 🟡 PARTIAL with U46 replaced by a 3257-type bus switch powered from `+3V3` (the as-built 74LVC157 is a one-way mux, never passes SoC→amp I2S at any VCC) + TAS2563 config; an open TDM clock-error latch and open issue #2146 (amp auto-shutdown after I2S stop) remain. |
 | **Quadrature encoder** (`qenc`) | 🟡 PARTIAL *(HW-gated)* | Driver reads clean; count is static until the encoder is physically spun. Not a code/Flow-D bug. |
 | **SD card** (DWC SDHC) | 🟡 PARTIAL | **Update (2026-09-15, E1M-AEN803 serial 2026W36-0002, at 25 MHz, after a U38 solder fix):** 4-bit SD read proven with U38/U39/U46 hand-reworked to 3257-type, but only with the unmerged enable path (#2122, clock gate) plus the unmerged `test/2051-sdhc-enable-on-reworked-mux` branch (ADMA address translation, system RAM in SRAM0) -- dev's SD path is unverified until that lands. EN=IO20, CC3501E-side on both hw revisions; SEL=IO21, CC3501E-side on r1 only -- unrouted/hardware-strapped on r2. |
@@ -404,11 +404,12 @@ settings, each a committed artifact under `scripts/bench/aen/`:
 The conf half alone still links into MRAM (`CONFIG_FLASH_BASE_ADDRESS` stays
 `0x80000000`) — it only stops Zephyr *deriving* the offset from the DT
 code-partition; the overlay half is what moves the code-partition itself.
-Pass both together:
+Pass both together, from the root of the checkout. The paths have to be absolute (`$PWD/`):
+Zephyr looks for a relative path in the directory of the application.
 ```
 scripts/bench/aen/build.sh <app-dir> \
-    -DEXTRA_CONF_FILE="scripts/bench/aen/aen-bench-shared.conf;scripts/bench/aen/aen-flowc-itcm.conf" \
-    -DEXTRA_DTC_OVERLAY_FILE="scripts/bench/aen/aen-flowc-itcm.overlay"
+    -DEXTRA_CONF_FILE="$PWD/scripts/bench/aen/aen-bench-shared.conf;$PWD/scripts/bench/aen/aen-flowc-itcm.conf" \
+    -DEXTRA_DTC_OVERLAY_FILE="$PWD/scripts/bench/aen/aen-flowc-itcm.overlay"
 ```
 
 **Building through `tan` (board.yaml knob).** A project built with `tan build`
@@ -476,10 +477,12 @@ refuses (exit 6) any derived base that isn't `0x0`, the ITCM global alias
 (`0x50000000`/`0x58000000`), or SRAM (`0x02xxxxxx`) — a DTCM address slipping
 through is exactly the failure mode this whole section warns about.
 
-> **Reset caveat:** a J-Link reset asserts **SYSRESETREQ**, which reboots the
-> **SES** (not just the M55). Prefer `loadbin`/`go`; don't `reset` mid-loop.
-> **FIXME:** this contradicts the SYSRESETREQ scope claimed below (§Flow D,
-> "only resets the M55, not the SE") — unresolved, needs a silicon check.
+> **Reset caveat:** J-Link `r` / `RSetType 2` reboots the whole device, the
+> **SES** included, not just the M55 (mechanism unverified). Prefer
+> `loadbin`/`go`; don't `reset` mid-loop. An `AIRCR.SYSRESETREQ` write over
+> OpenOCD is ignored on both M55 cores, halted or running (E1M-AEN803, OpenOCD
+> 0.12.0, 2026-12-20, alp-sdk#3201: AIRCR reads `0xFA050000` right after the
+> write), so it is not how a J-Link reset reboots the device.
 
 ### Flow D — J-Link MRAM flash (built-in Alif loader, no SE-UART)
 
@@ -545,6 +548,13 @@ exit
 > at minimum confirm with a fresh-session `savebin`/cold-cycle read as the "Confirm
 > with a cold-cycle read, never with `verifybin` alone" guidance elsewhere in this
 > doc set already says.
+>
+> The raw session also does not stop the watchdog of the program that is on the board, which
+> can restart the chip in the middle of the write. The scripts in `scripts/bench/aen/` halt
+> the core, switch its watchdog off and check that before they write (alp-sdk#3293; exit 14
+> if it is not proven). They also hold the other M55 core, whose program can restart the
+> chip too; the raw session does not. That hold was tested in
+> only one real write with a script, on an E1M-AEN803 (alp-sdk#3331).
 
 Invoke: `JLinkExe -CommanderScript <script>` (Linux) / `JLink.exe -CommandFile <script>`
 (Windows). On success J-Link prints `Program & Verify` + `Verify successful.` for both blobs and
@@ -554,10 +564,10 @@ can't re-halt the secure core. Read back a witness with a second `mem32` connect
 reads work while the CPU runs; register reads error out harmlessly).
 
 **Why `RSetType 2` (nRESET pin) is mandatory.** It re-runs the **SE boot ROM**
-(full-chip), which is what loads/verifies/boots the app from MRAM. A plain J-Link reset
-(`AIRCR.SYSRESETREQ`) only resets the M55, not the SE, so the new image wouldn't boot.
-**FIXME:** this contradicts the reset caveat above (Flow C, "reboots the SES, not just
-the M55") — unresolved, needs a silicon check.
+(full-chip), which is what loads/verifies/boots the app from MRAM. What a plain J-Link
+`r` without `RSetType 2` does to the SE is unverified (see the Flow C reset caveat).
+`AIRCR.SYSRESETREQ` is not a substitute: written over OpenOCD it is ignored on both M55
+cores, halted or running (alp-sdk#3201).
 The pin reset also re-enumerates the FT232R SE-UART (shared reset domain) — which is why
 you can't hold `app-write-mram` open across a reset, and why flow D sidesteps the SE-UART
 ISP-window race entirely.

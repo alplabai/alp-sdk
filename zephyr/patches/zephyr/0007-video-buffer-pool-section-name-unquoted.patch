@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] video: buffer: name the pool section without extra quotes
+
+CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME is a Kconfig string, so it
+already reaches C as a quoted literal ("SRAM0"). Z_GENERIC_SECTION()
+stringifies its argument again, which gives the section the name
+"\"SRAM0\"". The GNU assembler strips the inner quotes, so GCC builds
+work. Clang's integrated assembler keeps them, the object gets a
+section literally called "SRAM0" with the quotes, no linker script
+rule matches it, and lld places the video buffer pool as an orphan:
+either the link fails (the pool does not fit the region lld picks) or
+the buffers land in memory the camera DMA cannot reach.
+
+Use the string as the section name directly. GCC sees the same name as
+before.
+
+Signed-off-by: Alp Lab AB <contact@alplab.ai>
+---
+diff --git a/subsys/video/buffer.c b/subsys/video/buffer.c
+--- a/subsys/video/buffer.c
++++ b/subsys/video/buffer.c
+@@ -22,7 +22,8 @@
+ #if !defined(CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION)
+ #define VIDEO_BUFFER_POOL_REGION_NAME __noinit_named(kheap_buf_video_buffer_pool)
+ #else
+-#define VIDEO_BUFFER_POOL_REGION_NAME Z_GENERIC_SECTION(CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME)
++/* The Kconfig string is already quoted; Z_GENERIC_SECTION() would quote it twice. */
++#define VIDEO_BUFFER_POOL_REGION_NAME __attribute__((section(CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME)))
+ #endif
+
+ /*

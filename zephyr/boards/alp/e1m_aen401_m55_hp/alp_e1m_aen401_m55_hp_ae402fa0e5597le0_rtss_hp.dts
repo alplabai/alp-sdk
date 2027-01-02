@@ -37,6 +37,7 @@
 #include <alif/ensemble_e4_e6_power.dtsi>
 #include <alif/ensemble_e4_camera.dtsi>
 #include <alif/ensemble_e4_peripherals.dtsi>
+#include <alif/ensemble_i2c_timing.dtsi>
 #include "alp_e1m_aen401_m55_hp-pinctrl.dtsi"
 
 / {

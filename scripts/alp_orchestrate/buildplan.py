@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .carveout import resolve_carve_outs
+from .compiler import LLVM_VARIANT, is_llvm, toolchain_components
 from .headers import (
     emit_dts_partitions,
     emit_dts_reservations,
@@ -39,7 +40,7 @@ from .kconfig import (
 from .models import BoardProject, OrchestratorError, Slice
 from .ownership import project_m33_overlay
 from .paths import REPO
-from .secure import emit_sysbuild_conf, emit_tfm_sysbuild_conf
+from .secure import emit_sysbuild_conf
 
 # The skip-vs-fail policy a slice dispatcher MUST apply, published verbatim
 # in the plan envelope so a consumer (tan-cli) stops hand-porting it: an
@@ -51,10 +52,22 @@ _EXECUTION_POLICY = {
     "nullCommand":    "skip",
 }
 
+
+def _execution_policy(slices_out: list[dict[str, Any]]) -> dict[str, str]:
+    """`_EXECUTION_POLICY`, plus `missingToolchainComponent: fail` when a
+    slice lists `toolchain.components` (#3200).  An llvm slice must not
+    build with a missing LLVM toolchain, and must not be skipped like a
+    missing tool either: the user asked for Clang.  Absent otherwise, so a
+    plan with no llvm core is byte-identical to before."""
+    if any("components" in s["toolchain"] for s in slices_out):
+        return {**_EXECUTION_POLICY, "missingToolchainComponent": "fail"}
+    return _EXECUTION_POLICY
+
 # The `${NAME}` tokens a plan consumer substitutes in a `planPathMode:
-# tokened` plan.  This emitter writes the first three; tan-cli also resolves
+# tokened` plan.  This emitter writes the first four; tan-cli also resolves
 # TOOLCHAIN_ROOT, so a board.yaml placeholder must not reuse that name either.
-PLAN_PATH_TOKENS = frozenset({"SDK_ROOT", "PROJECT_ROOT", "PYTHON", "TOOLCHAIN_ROOT"})
+PLAN_PATH_TOKENS = frozenset(
+    {"SDK_ROOT", "PROJECT_ROOT", "PYTHON", "BUILD_ROOT", "TOOLCHAIN_ROOT"})
 
 # Any `${...}` in a plan field, and the names `deferredPlaceholders` may carry
 # (the schema's pattern; tan-cli matches the same).
@@ -439,7 +452,7 @@ def _shared_artefacts(
 
     Single source for `_materialise_shared` and `emit_build_plan`
     (same byte-parity contract as `_slice_config_artefact`).
-    Conditional artefacts (sysbuild / TF-M) follow absence-emits-
+    Conditional artefacts (sysbuild / storage mounts) follow absence-emits-
     nothing: they only appear when their emit is non-empty.
     """
     build_root = Path(build_root)
@@ -458,10 +471,6 @@ def _shared_artefacts(
     sysbuild_conf = emit_sysbuild_conf(project)
     if sysbuild_conf:
         out.append((build_root / "alp_sysbuild.conf", sysbuild_conf))
-    tfm_conf = emit_tfm_sysbuild_conf(project)
-    if tfm_conf:
-        out.append((build_root / "sysbuild" / "tfm" / "tfm.conf",
-                    tfm_conf))
     # Opt-in C mount table: only when board.yaml `storage:` declares a
     # mountable partition (the standalone emit otherwise prints an empty
     # table, which a consumer has no reason to compile).
@@ -495,12 +504,19 @@ def _slice_toolchain(slice_: Slice) -> dict[str, Optional[str]]:
     if slice_.os == "zephyr" and slice_.toolchain:
         target_triple = slice_.toolchain
         compiler = f"{slice_.toolchain}-gcc"
-    return {
+    out: dict[str, Any] = {
         "targetTriple": target_triple,
         "compiler":     compiler,
         "sysroot":      None,
         "id":           slice_.toolchain,
     }
+    # `build.compiler: llvm` (#3200) only: a gnu slice keeps exactly the
+    # four keys above.
+    if is_llvm(slice_):
+        out["compiler"] = "clang"
+        out["variant"] = LLVM_VARIANT
+        out["components"] = toolchain_components(slice_)
+    return out
 
 
 #: An artifact block that claims nothing.  Shared by the runtimes with
@@ -753,6 +769,10 @@ def emit_build_plan(
         GCC triple) is null, never guessed.  (These three sub-objects'
         keys were corrected from an accidental snake_case to camelCase
         to match the rest of this contract -- see the CHANGELOG.)
+      * `build.compiler: llvm` (#3200, additive to schemaVersion 1,
+        emitted only for an llvm slice):
+        `toolchain.variant`/`toolchain.components` on the slice and
+        `executionPolicy.missingToolchainComponent` on the envelope.
       * Envelope provenance, additive to schemaVersion 1: `sdkVersion`
         (`metadata/sdk_version.yaml`'s `version:`, via `_sdk_version`)
         and `sdkCommit` (`git rev-parse --short HEAD` of this checkout,
@@ -774,6 +794,7 @@ def emit_build_plan(
         _slice_post_commands,
         _tokenize,
         iter_buildable_slices,
+        project_build_root,
     )
     build_root = Path(build_root)
     # Anchor every slice's relative `app:` on the board.yaml's own
@@ -781,19 +802,24 @@ def emit_build_plan(
     # byte-identical no matter where `--emit build-plan` is invoked from
     # (issue #596).
     base_dir = Path(board_yaml).resolve().parent
-    # An absolute build root under neither the project nor the SDK cannot
-    # be tokenised, so every slice command would null and a consumer
-    # honouring `nullCommand: skip` would report a green build that built
-    # nothing (issue #2953).  Refuse it up front.
-    # `.root`, not is_absolute(): on Windows a drive-less '\build' has a
-    # root but no drive, so is_absolute() is False although it is not
-    # relative to the project either.
-    if build_root.root and not any(
-            build_root.is_relative_to(r) for r in (base_dir, REPO)):
+    # A build root inside the project is written relative to it, however it
+    # was given: `${BUILD_ROOT}` is the plan's `buildRoot` under the
+    # consumer's own base directory, so an absolute one has no value (#3223).
+    # The resolved form is tried too: the given one can reach the project
+    # through a symlink.
+    anchored = (base_dir / build_root).resolve()
+    in_project = (project_build_root(build_root, base_dir)
+                  or project_build_root(anchored, base_dir))
+    # A build root under neither the project nor the SDK, absolute or
+    # relative (`../out`), cannot be tokenised, so every slice command would
+    # null and a consumer honouring `nullCommand: skip` would report a green
+    # build that built nothing (issue #2953).  Refuse it up front.
+    if in_project is None and not anchored.is_relative_to(REPO):
         raise OrchestratorError(
             f"--build-root '{build_root}' is outside both the project "
             f"({base_dir}) and the SDK checkout ({REPO}); use a path "
-            f"under one of them (or a relative path)")
+            f"under one of them (a relative path starts at the project)")
+    build_root = in_project or build_root
     slices_out: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
 
@@ -1080,13 +1106,11 @@ def emit_build_plan(
     plan: dict[str, Any] = {
         "schemaVersion":   1,
         # Additive to schemaVersion 1 (issue #865): every path in this plan
-        # that anchors on THIS checkout or THIS project is now emitted as
-        # a `${SDK_ROOT}`/`${PROJECT_ROOT}`/`${PYTHON}` token rather than a
-        # baked-in absolute path -- tan-cli's plan reader requires this literal
-        # value before it will substitute them. `boardYaml` is deliberately
-        # NOT tokenized (kept repo-relative as-passed) -- it is the anchor
-        # both this plan's own comparator and a plan consumer use to locate
-        # PROJECT_ROOT in the first place.
+        # that anchors on THIS checkout, THIS project or its build root is
+        # emitted as a `${SDK_ROOT}`/`${PROJECT_ROOT}`/`${BUILD_ROOT}`/
+        # `${PYTHON}` token rather than a baked-in absolute path -- tan-cli's
+        # plan reader requires this literal value before it will substitute
+        # them.
         "planPathMode":    "tokened",
         # Additive (issue #2696): the `${NAME}` values left unresolved on
         # purpose, so a consumer never mistakes one for a plan path token
@@ -1101,10 +1125,12 @@ def emit_build_plan(
         # isn't available (e.g. a wheel-installed CLI with no checkout).
         "sdkVersion":      _sdk_version(),
         "sdkCommit":       _sdk_commit(),
-        "boardYaml":       Path(board_yaml).as_posix(),
+        # `${PROJECT_ROOT}` IS this file's directory, so the value does not
+        # depend on the emitter's CWD or on how `--input` was spelled (#3223).
+        "boardYaml":       f"${{PROJECT_ROOT}}/{Path(board_yaml).resolve().name}",
         "sku":             project.sku,
         "buildRoot":       build_root.as_posix(),
-        "executionPolicy": _EXECUTION_POLICY,
+        "executionPolicy": _execution_policy(slices_out),
         "slices":          slices_out,
         "sharedArtefacts": shared_out,
         "warnings":        warnings,

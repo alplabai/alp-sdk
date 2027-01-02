@@ -76,10 +76,6 @@
 
 LOG_MODULE_REGISTER(alp_jpeg_alif_hantro, CONFIG_LOG_DEFAULT_LEVEL);
 
-#ifndef CONFIG_ALP_SDK_MAX_JPEG_HANDLES
-#define CONFIG_ALP_SDK_MAX_JPEG_HANDLES 1
-#endif
-
 /*
  * dev-review addition (Alp Lab AB): bound on the pre-stop SW_ENC_E quiesce
  * poll in hantro_encode()'s -EAGAIN path below, run BEFORE video_stream_
@@ -144,11 +140,19 @@ static bool _is_dma_reachable(const void *p, size_t len)
 /** Per-handle backend state, held via alp_jpeg_backend_state_t::be_data. */
 typedef struct {
 	const struct device *dev;
-	bool                 streaming;
 	bool                 in_use;
 } alif_hantro_jpeg_state_t;
 
 static alif_hantro_jpeg_state_t _state_pool[CONFIG_ALP_SDK_MAX_JPEG_HANDLES];
+
+/* All handles drive the one jpeg0 device, and one encode is a sequence of
+ * driver calls (format, controls, enqueue, dequeue) that must not mix with
+ * another handle's.  The stream state belongs to the device as well: a second
+ * video_stream_start() on a running stream returns -EALREADY.  So the lock,
+ * the stream flag and the open count are shared, not per handle. */
+static K_MUTEX_DEFINE(_dev_lock);
+static bool     _dev_streaming;  /* guarded by _dev_lock */
+static uint32_t _dev_open_count; /* guarded by _dev_lock */
 
 /* issue #1115 round-2 dev review: claim atomically (in_use is the LAST
  * member; memset only the bytes ahead of it) instead of the previous
@@ -245,20 +249,21 @@ static alp_status_t hantro_open(const alp_jpeg_config_t  *cfg,
 		.pixfmt_mask = (1u << ALP_PIXFMT_NV12),
 	};
 
+	k_mutex_lock(&_dev_lock, K_FOREVER);
+	_dev_open_count++;
+	k_mutex_unlock(&_dev_lock);
+
 	state->be_data = st;
 	return ALP_OK;
 }
 
-static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
-                                  const alp_jpeg_encode_req_t *req,
-                                  void                        *out_buf,
-                                  size_t                       out_cap,
-                                  size_t                      *out_len)
+/* The body of hantro_encode().  Caller holds _dev_lock. */
+static alp_status_t _encode_locked(alif_hantro_jpeg_state_t    *st,
+                                   const alp_jpeg_encode_req_t *req,
+                                   void                        *out_buf,
+                                   size_t                       out_cap,
+                                   size_t                      *out_len)
 {
-	alif_hantro_jpeg_state_t *st = (alif_hantro_jpeg_state_t *)state->be_data;
-	if (st == NULL) {
-		return ALP_ERR_NOT_READY;
-	}
 	/*
 	 * This block programs a fixed VIDEO_PIX_FMT_NV12 (4:2:0) encode, so both
 	 * the buffer layout (format) AND the chroma sampling (subsample) must be
@@ -393,7 +398,7 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 		return _errno_to_alp(err);
 	}
 
-	if (!st->streaming) {
+	if (!_dev_streaming) {
 		err = video_stream_start(st->dev, VIDEO_BUF_TYPE_OUTPUT);
 		if (err != 0) {
 			/* The imported slot is already latched into the driver's
@@ -403,7 +408,7 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 			 * repeat-encode caveat below hantro_encode(). */
 			return _errno_to_alp(err);
 		}
-		st->streaming = true;
+		_dev_streaming = true;
 	}
 
 	/* ponytail: timeout is a wide-margin heuristic scaled off frame area,
@@ -486,7 +491,7 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 			}
 
 			(void)video_stream_stop(st->dev, VIDEO_BUF_TYPE_OUTPUT);
-			st->streaming = false;
+			_dev_streaming = false;
 		}
 		(void)video_buffer_release(&vbuf);
 		/* -ENOSPC (JPEG_BUFFER_FULL): required size unknown; *out_len left
@@ -508,17 +513,35 @@ static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
 	return ALP_OK;
 }
 
+static alp_status_t hantro_encode(alp_jpeg_backend_state_t    *state,
+                                  const alp_jpeg_encode_req_t *req,
+                                  void                        *out_buf,
+                                  size_t                       out_cap,
+                                  size_t                      *out_len)
+{
+	alif_hantro_jpeg_state_t *st = (alif_hantro_jpeg_state_t *)state->be_data;
+	if (st == NULL) {
+		return ALP_ERR_NOT_READY;
+	}
+
+	/* The wait is bounded: every encode ahead of this one has a timeout. */
+	k_mutex_lock(&_dev_lock, K_FOREVER);
+	alp_status_t rc = _encode_locked(st, req, out_buf, out_cap, out_len);
+	k_mutex_unlock(&_dev_lock);
+	return rc;
+}
+
 /*
- * ponytail: repeat-encode caveat.  st->streaming is latched true on the
+ * ponytail: repeat-encode caveat.  _dev_streaming is latched true on the
  * FIRST successful call, and (issue #2268) is now actively set back to
  * false on the -EAGAIN timeout path, which stops the encoder itself --
- * but a CLEAN success leaves it true, so a second alp_jpeg_encode() on an
- * otherwise-idle handle skips video_stream_start() and goes straight to
- * video_enqueue() -- untested (this backend is single-encode-validated on
- * real silicon so far).  If the driver ever rejects a mid-stream
- * video_set_format() with
- * -EBUSY (format change between two encodes on an already-streaming
- * device), that surfaces as ALP_ERR_BUSY from this function rather than a
+ * but a CLEAN success leaves it true, so a second alp_jpeg_encode() on the
+ * same handle, or the first one on a second handle, skips
+ * video_stream_start() and goes straight to video_enqueue() -- untested
+ * (this backend is single-encode-validated on real silicon so far).  If
+ * the driver ever rejects a mid-stream video_set_format() with -EBUSY
+ * (format change between two encodes on an already-streaming device),
+ * that surfaces as ALP_ERR_BUSY from this function rather than a
  * silent misencode -- a caller doing repeat encodes at a FIXED
  * width/height/format is unaffected.  Upgrade path: stop+restart
  * streaming per encode (or per format change) if a real
@@ -532,10 +555,14 @@ static void hantro_close(alp_jpeg_backend_state_t *state)
 	if (st == NULL) {
 		return;
 	}
-	if (st->streaming) {
+	/* Only the last handle stops the stream; the others still use it. */
+	k_mutex_lock(&_dev_lock, K_FOREVER);
+	_dev_open_count--;
+	if (_dev_open_count == 0u && _dev_streaming) {
 		(void)video_stream_stop(st->dev, VIDEO_BUF_TYPE_OUTPUT);
-		st->streaming = false;
+		_dev_streaming = false;
 	}
+	k_mutex_unlock(&_dev_lock);
 	_free_state(st);
 	state->be_data = NULL;
 }

@@ -49,7 +49,8 @@
  *          beyond the deadline): a real port keeps listening until
  *          the deadline instead of returning the moment its queue
  *          empties, so the clock advances by the FULL @p timeout_ms
- *          and returns @ref ALP_OK with the partial bytes in @p data.
+ *          and returns @ref ALP_ERR_TIMEOUT.  The partial bytes are
+ *          consumed and the contents of @p data are unspecified.
  *        - Nothing collected: the clock likewise advances by the FULL
  *          @p timeout_ms and returns @ref ALP_ERR_TIMEOUT -- exactly
  *          as if a real port had waited out the deadline.
@@ -59,6 +60,16 @@
  *      short read waiting out the deadline: it returns immediately
  *      with the injected status and advances the clock only to that
  *      entry's own ready_ts.
+ *
+ * @par A stuck transmitter -- @ref alp_uart_write_timeout:
+ *      The TX capture buffer holds 256 bytes, and here a full buffer stands
+ *      for a transmitter that is held off by flow control.  A timed write
+ *      that does not fit takes what fits, advances the virtual clock by the
+ *      FULL @p timeout_ms and returns @ref ALP_ERR_TIMEOUT with the count;
+ *      with @c UINT32_MAX it does the same, because nothing could empty the
+ *      buffer meanwhile.  @ref alp_testing_uart_tx_drain releases the
+ *      transmitter.  A plain @ref alp_uart_write still drops what does not
+ *      fit and returns @ref ALP_OK.
  *
  * @note `alp_uart_open()` on this double ALWAYS succeeds (a deliberate
  *       ergonomic choice, mirroring the GPIO double's `open()` --
@@ -150,9 +161,9 @@ alp_testing_uart_rx_feed_at(uint32_t port_id, uint64_t at_ms, const uint8_t *d, 
  * the still-unconsumed queue (i.e. with nothing collected yet on that
  * call) returns @p err directly instead of ALP_OK/ALP_ERR_TIMEOUT, and
  * dequeues it.  A read that has already collected bytes from earlier
- * entries in the same call stops short of the error and returns
- * ALP_OK with the partial data -- the error stays queued for the NEXT
- * @ref alp_uart_read to surface.
+ * entries in the same call stops short of the error, waits out its
+ * deadline and returns ALP_ERR_TIMEOUT -- the error stays queued for the
+ * NEXT @ref alp_uart_read to surface.
  *
  * @param[in] port_id  The same id the app passes to @ref alp_uart_open.
  * @param[in] err      Status @ref alp_uart_read returns once this

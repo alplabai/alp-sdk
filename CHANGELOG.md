@@ -7,6 +7,576 @@ See [`VERSIONS.md`](VERSIONS.md) for the forward roadmap.
 
 ## [Unreleased] - v0.19.0 candidate
 
+### Added — the SoC specs name the watchdog of the Ensemble M55 cores (tan-cli#1754)
+
+`cores[].watchdog` in `metadata/socs/alif/ensemble/` now describes the watchdog of `m55_he` and `m55_hp` on the E8, and of `m55_hp` on the E4, so that `tan flash` can stop the old program's watchdog before it writes the MRAM without an address of its own. The block has a new optional field `type`; `"arm-cmsdk-apb"` is the Arm CMSDK APB watchdog. `base` is the address as that core sees it. A core without the block is not a core without a watchdog: it means the SDK does not state one. The E3, E5, E6 and E7 specs and the E4 `m55_he` core state none.
+
+### Fixed — a DEEPX runtime error during `alp_deepx_inference_bind_cores()` no longer aborts the application (#3179)
+
+**If reading the new engine's outputs throws, `alp_deepx_inference_bind_cores()` now returns `ALP_ERR_IO` and the handle keeps running on its old cores.** Before, the C++ exception left the C function. `alp_inference_get_input()` and `alp_inference_get_output()` on a DEEPX handle now return `ALP_ERR_IO` in the same way. Covered by a host test, not run on a board.
+
+### Fixed — `alp_inference_open()` names a missing DRP-AI prerequisite instead of returning a bare `ALP_ERR_IO` (#3179)
+
+**On the Yocto DRP-AI3 backend, a device node or lock file that is missing or not accessible to the calling user now fails the open with `ALP_ERR_NOSUPPORT`.** The SDK prints the path and `errno` on stderr, for example `[alp_sdk][inference_drpai] missing DRP-AI prerequisite /run/alp/drpai.lock: No such file or directory (errno 2)`. It covers `/dev/drpai0`, `/run/alp/drpai.lock`, and, when the model load fails, `/dev/rgnmm`. A missing `/dev/rgnmmbuf` is only noted in the log, because the runtime can load a model without it.
+
+**A DRP-AI runtime error no longer aborts the application.** The Renesas runtime throws a C++ exception for a missing `/dev/rgnmm` and for a broken model bundle; the backend now catches it, prints its text once and returns `ALP_ERR_NOSUPPORT`, `ALP_ERR_IO` or `ALP_ERR_NOMEM`. If `alp_inference_invoke()` fails this way, that handle returns `ALP_ERR_NOT_READY` until you close it and open a new one. A failed open also removes its unpacked model folder from `/tmp`, and that folder is set back to mode 0700 before the runtime reads it. If a job may still be running when you close its handle (after a runtime error or `ALP_ERR_TIMEOUT`), its DRP-AI memory stays reserved until the job has ended or the last handle is closed, so a new model cannot be loaded over it. A missing `/dev/rgnmm` and broken model bundles were tested on an E1M-V2M103; errors during a run are covered by host tests only.
+
+`ALP_ERR_IO` now means that the model itself did not load, or another device or file error. If your application treats `ALP_ERR_IO` as "no DRP-AI on this board", check for `ALP_ERR_NOSUPPORT` instead. `ALP_ERR_BUSY` and `ALP_ERR_TIMEOUT` for a contended driver are unchanged.
+
+### Fixed — the quickstart starts from an empty folder, and its weekly CI job runs again (#3189, #3191)
+
+**The quickstart in `README.md` and `docs/getting-started.md` now clones `alp-sdk` into a new `alp-workspace/` folder.** `tan bootstrap` builds the west workspace in the folder that holds the checkout. If anything else is in that folder, it first moves the checkout into `alp-workspace/`, and the commands after it in the quickstart then pointed at the old location. The weekly `onramp-clean-container` job failed the same way and now uses the same layout. The comments after `tan bootstrap` and `tan doctor` are now on their own lines, because zsh passes them to the command when you paste the block.
+
+`west sdk install` in `pr-twister.yml` now passes the job's token, so it no longer fails when other jobs on the same runner address have used up the anonymous GitHub API limit.
+
+### Docs — LTO measured on the AEN M55-HE (#3205)
+
+**`docs/bench/cpu-benchmarks.md` has a new table for link-time optimisation.** It changed 3 of 54 results by more than 2 % with GCC and 1 of 54 with Clang, so LTO stays an option and not a default. The `aen-core-microbench` README now names `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y`, which Zephyr needs for LTO.
+
+### Added — `CONFIG_ALP_SDK_FAST_MEMSET`: a doubleword `memset()` for Cortex-M55 images with the FPU on (#3205)
+
+**A Cortex-M55 image with `CONFIG_ALP_SDK=y`, `CONFIG_FPU=y` and `-O2` now links the SDK's own `memset()` instead of picolibc's, with GCC and with Clang.** With the FPU on, the toolchain's picolibc supplies a word-at-a-time assembly routine (`memset-thumb2.S`), or a byte loop with Clang and the softfp ABI. The assembly routine takes 28733 cycles for 64 KiB where the C one of an FPU-off image takes 20549 (GCC, hard-float, `docs/bench/cpu-benchmarks.md` table 3). The new code stores eight bytes at a time and has a separate path for short fills.
+- **Speed.** Timed on an E1M-AEN803 M55-HE at commit `24f678c8`, option off against on, in cycles (`docs/bench/cpu-benchmarks.md` table 4). 64 KiB aligned: 28733 → 9273 with GCC and 28737 → 9284 with Clang. 1 KiB aligned: 509 → 201 and 513 → 212. The measured sizes from 1 to 48 bytes, at offsets 0, 1 and 3, are 2 to 33 cycles per call faster, except 8 bytes at offset 3, which ties.
+- **What it replaces.** `memset()`, `__aeabi_memset{,4,8}()` and `__aeabi_memclr{,4,8}()`. Clang calls the `__aeabi_` names directly; GCC calls `memset()`.
+- **When it applies.** Default `y`, and available only with `CPU_CORTEX_M55`, `FPU`, `SPEED_OPTIMIZATIONS` and `PICOLIBC_USE_TOOLCHAIN`; `CONFIG_ALP_SDK_FAST_MEMSET=n` brings picolibc's back. Images at `-Os`, with the FPU off, or that build picolibc from its Zephyr module (`PICOLIBC_USE_MODULE`) are unchanged.
+- **Safe in early boot and in interrupt handlers.** It uses no FP or MVE register, stack protector, function instrumentation, coverage counter or LTO, and every store is naturally aligned. `tests/scripts/test_fast_memset_build_guard.py` checks the GCC and Clang objects, at `-O2` and `-O3`, for FP/MVE instructions, merged stores, instrumentation and a loop rewritten into a recursive `memset()` call.
+- **The build guards now run in CI.** A new advisory workflow, `pr-fast-mem-guards.yml`, runs this guard and the `memcpy()` one with `ALP_REQUIRE_ZEPHYR_SDK=1`, which turns a missing toolchain into a failure. Before, the `memcpy()` guard skipped in every CI job.
+- **Size.** `aen-core-microbench` for the AEN803 M55-HE, `CONFIG_ALP_SDK=y CONFIG_FPU=y` at `-O2`, commit `24f678c8`: +220 B of text with GCC (111916 → 112136), +160 B with Clang (144908 → 145068).
+- **`aen-core-microbench` times short fills.** 36 new `memset_<n>_off<k>` lines give cycles per call for 12 sizes from 1 to 256 B at offsets 0, 1 and 3, and `BENCH-CFG` reports `fast_memset=`. The format stays `fmt=2`. The `kmin` cross-check now scales its fixed slack to lines that divide a sample by its calls or round trips.
+
+### Changed — the build plan names generated files with `${BUILD_ROOT}` and anchors `boardYaml` (#3223)
+
+**A plan from `alp_orchestrate --emit build-plan` now builds correctly in any build root, but a plan with a Zephyr or baremetal core needs tan 0.9.0-rc4 or later.** An older tan, including the stable v0.8.0, refuses such a plan before it writes or builds anything: `tan build --plan-from` stops with `build.plan-token-unresolved`, or in v0.8.0 and older with `build.project-root-mismatch` when `--build-root` is not the project directory. Update tan, or emit the plan with the alp-sdk release you used before. A plan with only Yocto cores still builds with an older tan, as long as you do not set `--build-root`. `tan build` and `tan run` without `--plan-from` are not affected from tan 0.5.0 on, which plans in process.
+
+- Generated files under the build root (`alp_sysbuild.conf`, each core's `alp.conf`, a baremetal slice's `alp-baremetal.cmake` and output directory) are written `${BUILD_ROOT}/...` in the slice commands, no longer `${PROJECT_ROOT}/build/...`. `${BUILD_ROOT}` is the plan's `buildRoot` under the directory you build in, for example `tan build --build-root`.
+- `boardYaml` is always `${PROJECT_ROOT}/<file name>`. It used to be the path as you typed it, so a relative one depended on where you ran the emitter.
+- `buildRoot` is relative for every build root inside the project, also when you pass `--build-root` an absolute path. The paths under it (`buildDir`, `cwd`, artefact paths) follow.
+- A relative `--build-root` outside both the project and the SDK, such as `../out`, is now an error. It used to produce a plan without build commands.
+- Keep sources and signing keys out of the build root when you build elsewhere: tan refuses such a plan with `build.plan-mixed-build-root`.
+- A `board.yaml` value written as `${BUILD_ROOT}` is refused, like the other plan tokens.
+- `schemaVersion` stays 1. `metadata/schemas/build-plan-v1.schema.json` defines each token and both anchors.
+
+### Fixed — three audio examples fit the E1M-AEN801 M55-HE RAM, and CI fails on a RAM overflow (#3229)
+
+**`audio-wake-word`, `acoustic-safety-events` and `acoustic-anomaly-wind-turbine` link again for the E1M-AEN801 M55-HE.** They overflowed the core's 256 KiB DTCM by 34376, 26536 and 25152 bytes. No model arena got smaller:
+
+- `audio-wake-word` passes its own 64 KiB tensor arena, and the TFLM backend's 128 KiB default arena was linked in next to it, unused. The example now leaves the default arena out.
+- The two acoustic examples use the 128 KiB default arena. Their kernel heap goes from the generated 64 KiB to 16 KiB (`memory.heap_kib` in `board.yaml`). In these images only the Ethos-U driver allocates from it, a few mutexes and semaphores. Their `inference.default_arena_kib: 64` line is gone, because that key sizes no buffer.
+
+**New option `CONFIG_ALP_SDK_INFERENCE_TFLM_DEFAULT_ARENA_SIZE` sets the size of the TFLM backend's default arena.** The default is 131072 bytes, as before. With `0` the arena is not linked in, and `alp_inference_open()` without an arena of its own fails with `ALP_ERR_NOMEM` in the TFLM backend.
+
+**A RAM or flash overflow now fails the GCC example job.** `pr-twister-aen.yml` runs twister with `--overflow-as-errors`. Without that option twister reports an image that does not fit as skipped, and the job stayed green for all three examples.
+
+### Fixed — the micro-ROS V2N example builds with warnings as errors and on Zephyr 4.5 (#3230)
+
+**`examples/multicore/microros-ros2-v2n` builds again for the V2N CM33.** Two more patches for the pinned micro-ROS module, applied to the per-build copy:
+
+- `0005-microros-no-warnings-as-errors.patch` keeps the application's bare `-Werror` out of the ROS packages. Twister sets `CONFIG_COMPILER_WARNINGS_AS_ERRORS`, and a warning in the third-party `rcutils` sources stopped the build. The application and Zephyr keep the option.
+- `0006-microros-zephyr-4.5-version-header.patch` forwards `<version.h>` to `<zephyr/version.h>`. Zephyr 4.5 no longer has the old path on the include path, so the build also failed without warnings as errors: `rcutils/src/time_unix.c` could not find `version.h`.
+
+**CI builds the example with GCC.** `pr-twister-aen.yml` now covers the V2N101 CM33 and installs the colcon packages the micro-ROS build needs.
+
+### Documented — V2N / V2M PWM: a period the GD32 cannot generate is refused, not shortened (#3232)
+
+**GD32 bridge firmware v0.3.0 and later answers `STATUS_OUT_OF_RANGE` (`ALP_ERR_OUT_OF_RANGE` on the host) for a PWM period longer than 65.536 ms edge-aligned or 131.070 ms center-aligned.** `docs/gd32-bridge-protocol.md`, `metadata/chips/gd32g553.yaml`, the PWM backend and the Linux PWM provider patch still said the period is shortened and reported as success; that is only true for older firmware. `tests/unit/pwm_gd32_bridge_period` now checks that a refused period is returned to the caller, that a later duty change still uses the last accepted period, and that a refused open does not use up a handle.
+
+### Documented — the V2N audio section describes the TAS2563 sound card that is in the tree (#3233)
+
+`docs/e1m-x-v2n-sdk-integration.md` no longer calls the codec nodes and the sound card pending. It states the clock and data routing, what was verified on hardware (playback at the right rate) and what was not (a listening test), and that this carrier has no capture and no second I2S group. `docs/os-support-matrix.md` now says why I2S is a stub on the V2N and V2N-M1 CM33 (#2894).
+
+### Fixed — ONNX Runtime backend no longer leaks when an allocation fails while reading tensor info (#3234)
+
+**On the Yocto ONNX Runtime backend, `alp_inference_open()` now releases the tensor's type info and name string when it runs out of memory while reading them.** The open already failed with `ALP_ERR_NOMEM`; only the two small ONNX Runtime allocations were lost.
+
+### Added — a GPIO that is high while an inference runs (#3235)
+
+**`CONFIG_ALP_INFERENCE_MARKER` drives the GPIO behind the `alp-inference-marker` devicetree alias high while `alp_inference_invoke()` runs, so an external probe can measure the energy per inference.** It is for Zephyr builds and is off by default. The pin changes are not part of the reported latency. When two handles run at the same time, the pin stays high until the last one ends. If the pin cannot be configured, the app logs a warning at boot and inference works as usual. See "Inference marker GPIO" in `docs/measuring-inference-energy.md`.
+
+### Fixed — three leftover errors in the threat model, the v0.6 assumptions list and the v1.0 readiness tracker (#3236)
+
+`docs/threat-model.md` shows its section signs correctly again. `docs/v0.6-tbd-and-assumptions.md` no longer lists the signed CC3501E firmware as pending in four places while another section calls it resolved. `docs/v1.0-readiness.md` lists the `extras-tier1` west group as done, with the libraries `west.yml` pins today.
+
+### Documented — the design records of the `tan` Python port are in the repository (#3237)
+
+`docs/superpowers/specs/2026-07-29-tan-port-invariants.md`, which comments in `alplabai/tan-cli` cite for rule numbers such as `I-32`, is now in this repository at the path they name, together with the executor design and the executor plan. All three carry a status note that marks them as history. The links in the master plan resolve, and it no longer refers to a design branch.
+
+### Fixed — The Altium export marks DNP parts by unique id, not by designator (#3239)
+
+**`tools/altium/export_e1m_pinmap.pas` no longer marks a replaced part as DNP because of a leftover "Not Fitted" entry.** Variant entries are matched to parts by unique id, including the sheet path, so parts on repeated sheets stay separate when Altium supplies that path. The closing message counts entries that match no part or several. The variant prompt defaults to the current variant, an unknown variant name stops the run before any file is written, and quotes and commas inside CSV fields are escaped; pin map rows without them keep their format. `<base>_components.csv` gains a last column, `UniqueId`, and a third file, `<base>_variants.csv`, lists every variation of every variant. The logic is tested in CI against a stand-in for the Altium API; it has not been run in Altium Designer.
+
+### Fixed — `dts-reservations` uses one address and size cell for the 32-bit Cortex-A32 (#3240)
+
+**`--emit dts-reservations` now writes `#address-cells = <1>; #size-cells = <1>;` and a two-word `reg` for Alif Ensemble E5, E6, E7 and E8, to match the base device tree of their 32-bit Linux.** It always wrote two cells, and Linux ignores a `reserved-memory` node whose cell counts differ from the root node's. The new SoC metadata field `linux_phys_addr_bits` (32 or 64) selects the form. RZ/V2N output does not change. A carve-out above 4 GiB on a 32-bit SoC is an error.
+
+### Documented — what was measured and ruled out for the RK055HDMIPI4MA0 start-up stall (#3242)
+
+The header comment of `src/zephyr/panel_init_retry.c` now holds the measured rates and the list of causes that were tried and ruled out for the first-command stall (#2199). The changelog, `docs/display-support-matrix.md`, the panel shield and `examples/aen/aen-dsi-display` pointed to a note that no longer exists; they point there now. The message `aen-dsi-display` prints after a failed panel init names that file too, and no longer suggests a retry, because the SDK has already retried.
+
+### Documented — microSD troubleshooting on the E1M-EVK, and two traps in the Alif OSPI HAL (#3243)
+
+`docs/boards/e1m-evk.md` has a new "Troubleshooting: microSD" section: `SD_RST` (`P14_2`) resets the M.2 E-key connector and not the card, how to tell from the log whether a card answered when `disk_access_init()` returns `-134`, and why a failing `DISK_IOCTL_GET_CARD_CID` does not prove a broken bus. The page also says that the slot works with the `e1m_evk_microsd` shield on a board with the reworked mux. A comment in `flash_ospi_alif.c` records that hal_alif's `alif_hal_ospi_receive()` is an empty stub that reports success, and that the transmit count of `alif_hal_ospi_transfer()` looks inconsistent for 32-bit addresses.
+
+### Fixed — the AEN bench `build.sh` accepts an explicit overlay, `.conf` or config directory when the app's board files do not match (#3244)
+
+`scripts/bench/aen/build.sh` exits 2 when an app ships board files for other AEN
+targets but not for the selected one. It did this even when the caller named the
+files on purpose, and the only way out was a different `AEN_BOARD`. Each argument
+now skips only the check it really covers, and the script prints one line saying
+which check was skipped and why:
+
+- `-DDTC_OVERLAY_FILE=<file>` skips the overlay check. The `.conf` check still
+  runs, because Zephyr still looks for a `.conf` by board name.
+- `-DCONF_FILE=<files>` skips the `.conf` check. The overlay check still runs.
+- `-DAPPLICATION_CONFIG_DIR=<dir>` makes Zephyr read `<dir>/boards` instead of
+  the app's own `boards/`, so the check runs on that directory. The script exits
+  2 when `<dir>` does not exist.
+
+An empty value skips nothing. Without these arguments the script refuses as
+before, and the message now also names the argument to use.
+
+### Changed — three metadata and docs checks no longer pass silently when they lose their input (#3246)
+
+- **`scripts/check_i2c_address_uniqueness.py` shows and polices its `ALLOWLIST`.** Each allowlisted address collision is printed as a `NOTE:` line with its reason, and an entry that matches no collision any more fails the check. The list is empty today.
+- **`scripts/check_doc_drift.py` fails when a source layer matches no file.** The check collects the known SDK names from headers, sources, Kconfig, CMake, generators, schemas, overlays, keys, board definitions and the Yocto layer. In a full checkout each of these must now match at least one file, also when the whole directory is gone.
+- **A test compares every shipped hardware revision range with `metadata/sdk_version.yaml`.** It covers `metadata/e1m_modules/*/hw-revisions.yaml` and `metadata/boards/*.yaml`, uses the same version comparison as the build, and rejects a bound that cannot be parsed. Before, one example board was loaded and the other revisions were not checked.
+
+### Changed — The Alif Secure Enclave backends share one result mapping (#3248)
+
+Six backends had a private copy of `se_rc_to_alp()`, which turns a Secure Enclave service result into an `alp_status_t`: storage key provisioning, peer-core boot, power, power profiles, security and SoC identity. They now use one function in `src/common/alif_se_rc.h`. No status code changes: `0` is `ALP_OK`, `-EINVAL` is `ALP_ERR_INVAL`, `-EAGAIN` and `-EBUSY` are `ALP_ERR_NOT_READY`, and anything else, including a positive Secure Enclave error code, is `ALP_ERR_IO`.
+
+The header explains why this mapping differs from `alp_status_from_zephyr_errno()`. `tests/unit/errno_mapping` covers every case, and `tests/scripts/test_aen_se_backend_scope.py` fails if a backend gets its own copy again.
+
+### Fixed — A failed `wdt_setup()` no longer uses up the watchdog's timeout channels on Zephyr (#3250)
+
+**`alp_wdt_open()` keeps the timeout that a failed start leaves installed and starts that same one on the next open.** Before, every retry installed another timeout until the driver had none left. Zephyr has no way to remove a single timeout, and `wdt_disable()` before a successful start does nothing on some drivers and switches the watchdog off until reset on others, so the SDK does not call it there. While a timeout is kept, an open of the same `wdt_id` with a different `timeout_ms`, `window_min_ms` or `on_timeout` fails with `ALP_ERR_BUSY`; `flags`, `on_expire` and `user` may change. Pause flags that Zephyr's counter watchdog and the RZ/V2N driver never support are now refused with `ALP_ERR_NOSUPPORT` before a timeout is installed.
+
+### Added — `alp_gui_lvgl_detach()` releases what `alp_gui_lvgl_attach()` allocated (#3251)
+
+**`<alp/gui.h>` has a new call, `alp_gui_lvgl_detach(alp_display_t *display)`.** It deletes the LVGL display, then frees the draw buffer and the binding. Before this, every close, open and attach cycle leaked all three.
+
+Detach first, then call `alp_display_close()`. Closing first is also safe, as long as you detach before the next `alp_display_open()`. A call from inside LVGL's refresh of the same display returns `ALP_ERR_BUSY` and changes nothing; a display that is not attached returns `ALP_ERR_NOT_READY`. Like every LVGL call, it must run on the LVGL thread or while holding the LVGL lock. Deleting the LVGL display also deletes the screens and widgets on it.
+
+### Fixed — the DEEPX DX-M1 boot wait no longer keeps the CPU busy for 50 ms (#3252)
+
+**`deepx_dxm1_bring_up()` now sleeps for the whole milliseconds of `boot_us`.** It used to pass the full value to `alp_delay_us()`, which is `k_busy_wait()` on Zephyr, so with `DEEPX_DXM1_DEFAULT_BOOT_US` (50000 us) no lower-priority thread ran for 50 ms. Only the remainder below 1 ms is still a busy-wait. Call the function from a thread, never from an interrupt handler or with the scheduler locked; the header now says so. Not run on hardware.
+
+**The 24C128 EEPROM driver sleeps between its write polls.** `eeprom_24c128_write()` and `eeprom_24c128_secure_page_write()` waited 1 ms per poll, up to 20 times, with the same busy-wait. On a coarse system tick each poll can now take longer than 1 ms.
+
+**`scripts/check_delay_us_literal.py` sees named constants.** It works out the value of `#define` and `const` integers, simple arithmetic, `c ? a : b` and `x % N`, and rejects 1000 us or more. A call whose argument it cannot evaluate, such as a parameter or a struct field, now fails unless the script's `REVIEWED` list gives a reason. Four existing calls are listed. One of them, the GD32 bridge wake wait in `gd32g553_power_wake()`, is still a busy-wait of 2000 us by default. The script's docstring lists what the check cannot see.
+
+### Added — `alp_mqtt_message_size()` lets an MQTT subscriber detect a truncated payload (#3253)
+
+**`size_t alp_mqtt_message_size(const alp_mqtt_t *m)` in `<alp/iot.h>` returns the full payload size of the message being delivered.** Call it from inside the message callback: the payload was cut short exactly when `len` is smaller. The Zephyr backend still delivers at most `CONFIG_ALP_SDK_MQTT_BUF_SIZE` bytes (256 by default) and now reports the size the publisher sent; the Linux backend always delivers the whole message, so there the two values are equal. The callback signature and `alp_mqtt_config_t` are unchanged, and existing callbacks behave as before.
+
+### Fixed — the number of JPEG handles can be set in `prj.conf` (#3255)
+
+**`CONFIG_ALP_SDK_MAX_JPEG_HANDLES` is now a real Kconfig symbol, with a default of 1.** The code already used the name, but no Kconfig file defined it, so setting it stopped the build.
+
+With more than one handle on the Alif Hantro encoder, the handles now share the engine correctly: encodes run one after the other, a second handle can encode while the first is open, and closing one handle leaves the others working. This part is built for the E1M-AEN803 but not yet run on a board.
+
+`src/common/alp_slot_claim.h` now also states the handle lifetime rule: an object that keeps a pointer to another handle must also keep that handle's generation, or be told when it closes.
+
+### Added — every example is built for a real board in CI (#3256)
+
+**69 of the 180 example applications had no twister scenario for a real board, so no CI job cross-compiled them.** 68 now have a `build_only` scenario for the board their `board.yaml` describes, on the E1M-AEN801, E1M-AEN803, E1M-AEN401, E1M-V2N101 or E1M-V2M101. `power-managed-sensor` is the exception: it targets the E1M-AEN301, which has no Zephyr board in the SDK yet.
+
+**`pr-twister-aen.yml` (GCC) builds the whole `examples/` tree** instead of a hand-kept list of directories, and also covers the E1M-AEN401 M55-HP and the E1M-V2N101 and E1M-V2M101 CM33. The Clang job `pr-twister-llvm.yml` builds the same scenarios, now in 20 shards. Its four earlier known failures are fixed (#3229, #3230). Four of the new scenarios do not build with Clang yet and are skipped: `catch2-selftest`, `doctest-selftest` and `fmt-formatting` need C++ library parts the Zephyr SDK's Clang does not have, and the Clang image of `edgeai-vision-aen` does not fit its memory (`docs/ci/README.md`).
+
+**New gate `scripts/check_example_board_coverage.py`** fails when an example has no scenario for a board CI builds. An exemption needs a reason, and one that is no longer needed is an error.
+
+**Six examples did not build for their board and do now:**
+
+- `catch2-selftest` and `doctest-selftest`: the C++ streams they pull in need the POSIX file calls, which are now enabled on real boards. The doctest profile turns off ANSI colours, because `isatty()` is not declared there.
+- `usb-host-storage`: `peripherals: [usb]` also turned on Zephyr's old USB device stack, which has no driver for the E1M-AEN401. The example turns on only the host stack now.
+- `iot-connected-camera` on the E1M-V2N101: its overlay listed made-up GPIO pins on a disabled port. They are gone, so the app reports `skip (no GPIOs)` for the trigger and the status LED.
+- `aen-trace-runner/probe/fillrate` turns on the FPU that its Helium code needs, and `probe/camera` no longer has a `/*` inside a comment.
+
+### Fixed — the quickstart installs the toolchain once and can be pasted into zsh (#3261)
+
+**`tan bootstrap` is now the only installer in the quickstart.** It already installed the Zephyr SDK and the `arm-zephyr-eabi` toolchain, but `README.md` and `docs/getting-started.md` told you to run `west sdk install` as well. That step stays documented for hosts set up with `scripts/bootstrap.sh`, and it now activates the workspace virtual environment first, because `west` is installed there. The closing notes of the bootstrap scripts say the same.
+
+To run `west build` yourself after `tan bootstrap`, set `ZEPHYR_SDK_INSTALL_DIR` as `docs/getting-started.md` now shows. Zephyr does not search the folder `tan` installs into.
+
+The shell blocks in those two files, `docs/cross-platform-setup.md` and `docs/firmware-quickstart.md` no longer contain comments. zsh runs a pasted comment as a command, so an apostrophe or a semicolon in one broke the paste.
+
+### Fixed — handle pool sizes that could not be set (#3266)
+
+**Options that the SDK code used but no Kconfig file defined are now real Kconfig options, with the same defaults as before.** Setting one of them in `prj.conf` used to stop the build. They are:
+
+- `CONFIG_ALP_SDK_MAX_DISPLAY_HANDLES`, `CONFIG_ALP_SDK_MAX_CAMERA_HANDLES` and `CONFIG_ALP_SDK_MAX_DSP_HANDLES`;
+- `CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES`, `CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS` and `CONFIG_ALP_SDK_BLE_GATT_MAX_VALUE_LEN`;
+- `CONFIG_ALP_SDK_CAMERA_V2N_N44_ISP_VBUF_COUNT`, `CONFIG_ALP_SDK_DISPLAY_CLEAR_CHUNK_BYTES`, `CONFIG_ALP_SDK_SECURITY_SE_HASH_BUF` and `CONFIG_ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL`.
+
+`CONFIG_ALP_SDK_MAX_ADC_HANDLES` existed but had no effect; it now sets the size of the ADC handle pool. The DSP software backend now follows `CONFIG_ALP_SDK_MAX_DSP_HANDLES` instead of stopping at two chains.
+
+The names `CONFIG_ALP_SDK_MAX_GPU2D_HANDLES` and `CONFIG_ALP_SDK_MAX_POWER_HANDLES` are gone from the code. Both classes have one handle, because there is one 2D engine and one power controller, and a second handle would share its state with the first. A build that passed either name as a compiler define now gets one handle.
+
+Two more names are gone. `CONFIG_ALP_SDK_ADC_HANDLE_POOL` is replaced by `CONFIG_ALP_SDK_MAX_ADC_HANDLES`. The number of BLE GATT procedures is always twice `CONFIG_ALP_SDK_BLE_MAX_CONNS`, and `CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS` no longer changes it.
+
+A new check, `scripts/check_kconfig_symbols_defined.py`, fails when code under `src/`, `include/` or `chips/` names a `CONFIG_ALP_SDK_*` option that no Kconfig file defines.
+
+### Fixed — `alp_mqtt_connect()` on Linux waits for the broker (#3267)
+
+**`alp_mqtt_connect()` now returns `ALP_OK` only after the broker has accepted the connection, and `ALP_ERR_TIMEOUT` when no answer arrives within `timeout_ms`.** Before, the Linux backend looked at the connection once and could return `ALP_ERR_NOT_READY` although the connection was about to succeed.
+
+`timeout_ms` does not limit the name lookup and the TCP connect on Linux, and the wait ends after `keepalive_s` if that is shorter.
+
+`ALP_ERR_NOT_READY` now means that the broker refused or dropped the connection. Code that ignored `ALP_ERR_NOT_READY` and carried on with `alp_mqtt_loop()` no longer needs to.
+
+### Fixed — E1M-X V2N Linux: bridge PWM works at the longest period with 100 % duty (#3269)
+
+**The Linux PWM provider for the GD32 bridge now limits the period to 65535000 ns instead of 65536000 ns.** At 65536000 ns the firmware cannot make 100 % duty, because the compare value 65536 does not fit its 16-bit register, so a period of 65536000 ns or more with 100 % duty failed with `-ERANGE`. The limit is the same at every duty, because the four channels of a timer share one period.
+
+On Zephyr nothing changes: `alp_pwm_set_duty()` still returns `ALP_ERR_OUT_OF_RANGE` for 100 % duty at a period of 65.536 ms. Use 65.535 ms or less there.
+
+### Fixed — E1M-AEN: watchdog pause options and feed window are refused, not ignored (#3271)
+
+**On the E1M-AEN modules, `alp_wdt_open()` now returns `ALP_ERR_NOSUPPORT` for `ALP_WDT_PAUSE_IN_SLEEP`, `ALP_WDT_PAUSE_HALTED_BY_DEBUG` and a non-zero `window_min_ms`, as `<alp/wdt.h>` documents.** The Zephyr driver for their watchdog (`arm,cmsdk-watchdog`) accepts these settings and ignores them, so the open used to succeed and the watchdog kept counting while the CPU slept.
+
+An application that sets one of them on E1M-AEN must now leave it out.
+
+The same driver also ignores the reset mode; see the entry for #3273.
+
+### Fixed — E1M-AEN: the watchdog refuses what it cannot do, and `ALP_WDT_INTERRUPT_ONLY` no longer hangs the core (#3273)
+
+**The watchdog hardware of the E1M-AEN modules did not reset anything on the M55-HE, and a reset by it is not confirmed on the M55-HP, so do not rely on it for recovery without `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y`.** Without that option, with `ALP_WDT_RESET_SOC` a missed deadline stops the core in the watchdog's interrupt handler until the board is reset or power-cycled. This was measured on the M55-HE of an E1M-AEN803 with the program in RAM. The v0.18.0 entry for #2877 says that a 10 s timeout resets the M55-HP; that is not confirmed. The mode is still accepted. `sys_reboot()` has an entry of its own.
+
+`alp_wdt_open()` behaves differently on E1M-AEN:
+
+- **`ALP_WDT_INTERRUPT_ONLY` calls `on_expire` once per period.** Before, the interrupt was never cleared, so the core never left the handler unless the callback fed the watchdog. After `alp_wdt_close()` the core keeps running too. The callback must finish well within `timeout_ms`, and a feed inside it does nothing. `alp_wdt_disable()` works inside it, also when it is late. Checked over 5100 periods on the M55-HE of an E1M-AEN803.
+- **`ALP_WDT_RESET_CPU` returns `ALP_ERR_NOSUPPORT`.** A core that is reset alone does not start again.
+- **A timeout that is too long returns `ALP_ERR_INVAL`.** The limit is 26843 ms on the M55-HE and 10737 ms on the M55-HP. Before, a longer timeout wrapped around: 30000 ms became about 3.2 s on the M55-HE.
+- **Any open that gets the watchdog replaces the application's NMI handler.** This holds for every mode. The SDK's handler stays after `alp_wdt_close()`, so do not set one with `z_arm_nmi_set_handler()`.
+- **The image does not build without `CONFIG_RUNTIME_NMI=y` if it uses this watchdog.** The error names the option.
+
+Two more faults were found on the M55-HE of an E1M-AEN803 and are fixed:
+
+- **A very long callback no longer stops the watchdog.** When `on_expire` ran past two deadlines, the watchdog stood still without any error, and the application ran on without one. The fix was checked on the same core.
+- **A feed or a disable at the moment of the deadline no longer hangs the core.** It could happen in every mode when the call came within a few clock cycles of the deadline. The fix was checked on the same core, in six runs with 1200 such calls or more each.
+
+On every SoC `on_expire` can now be called before `alp_wdt_open()` has returned, if the deadline passes during the open. Before, that expiry was lost. The build also stops if `alp-wdt0` and `alp-wdt1` point to the same device.
+
+The test plan, the support matrix and the other docs no longer say that this watchdog resets the chip.
+
+### Added — E1M-AEN: `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET`, a restart request that works from an NMI (#3273)
+
+**The new option builds `alp_se_soc_reset_try()`, which asks the Secure Enclave to restart the whole chip.** It takes no mutex, uses no kernel time and every wait has a limit, so it can be called from the watchdog's NMI, a fault handler or `sys_arch_reboot()`. The restart includes the other M55 core and Linux on the A32.
+
+The option is off by default. With it the watchdog uses the request (see the entry for `ALP_WDT_RESET_SOC`); `sys_reboot()` has its own option and entry. On both M55 cores of an E1M-AEN803 the request restarted the chip in every run: from a thread, from the watchdog's NMI, from an NMI that interrupts another Secure Enclave call, and from a `sys_arch_reboot()` of the test program. `tests/zephyr/aen_se_soc_reset` is the board program.
+
+The mailbox driver behind it changes in one point, with or without the option: when `ipm_poll_out()` times out and the word is still unread, `ACCESS_REQUEST` now stays raised, so the Secure Enclave can still read the word. The next call that succeeds clears it.
+
+`scripts/bench/aen/openocd-ram-run.sh` has a new option, `--debug-off`, that switches debug off on both M55 cores once the image runs. Without it nothing changes.
+
+`docs/aen-se-services.md` no longer says that `se_service_*` calls never hang. If the Secure Enclave reads requests but does not answer, `se_service_boot_reset_soc()`, `se_service_boot_reset_cpu()` and `se_service_clock_set_divider()` can block for about 17 minutes.
+
+### Changed — E1M-AEN: `sys_reboot()` restarts the whole chip instead of hanging the core (#3273)
+
+**With `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT`, `sys_reboot()` asks the Secure Enclave to restart the chip, and repeats that until it does.** The other M55 core and Linux on the A32 restart too, without a clean shutdown, so Linux can lose data it has not written yet. Before, `sys_reboot()` hung the core without a message.
+
+The option is on by default if `CONFIG_REBOOT` is on, the Secure Enclave services are built and the main RAM (`zephyr,sram`) is in DTCM. Otherwise `sys_reboot()` still hangs, and the build now prints a warning. `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n` turns the restart off; the core then hangs as before. The watchdog does not use this option: a restart by the watchdog is off by default.
+
+- **Everything that calls `sys_reboot()` now restarts the chip:** the console command `alp reboot`, the reset command of MCUmgr, and Zephyr's fault handler with `CONFIG_RESET_ON_FATAL_ERROR=y`. With that last option, a program that crashes at every start restarts the chip again and again, and Linux may never come up.
+- **If Linux runs on the A32, shut it down first,** and call `sys_reboot()` as the last step. The SDK does not do this.
+- **`SYS_REBOOT_WARM` and `SYS_REBOOT_COLD` do the same.** The Secure Enclave has one kind of restart.
+- **An application with its own `sys_arch_reboot()` must set `CONFIG_ALP_SDK_ALIF_SE_SYS_REBOOT=n`.** The link fails with a duplicate symbol otherwise.
+- **The restart can cut a flash or MRAM write** by Linux, the other M55 or a debugger. A crash loop with `CONFIG_RESET_ON_FATAL_ERROR=y` can make single attempts to flash a repaired program fail; the bench scripts (#3293) and `tan flash` (from tan v0.9.0-rc5) first check in a session of its own that the core halts, and start no write if it does not. Flashing in such a loop is not measured.
+- **If the chip does not restart,** the core prints one message after about 15 s and goes on trying. Only a reset or a power cycle helps then.
+- **With a running watchdog, set `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` too.** Without it `sys_reboot()` stops the core's watchdog before the first attempt. A deadline before that, for example while the fault handler still prints, keeps the core in the watchdog's handler, and nothing restarts. The option covers only a watchdog opened with `alp_wdt_open()` and `ALP_WDT_RESET_SOC`.
+
+Tested on both M55 cores of an E1M-AEN803 with the program in RAM (`tests/zephyr/aen_se_soc_reset`, mode R6): all 46 runs that asked for a restart restarted the whole chip, Linux included, and the boot messages of Linux began 0.16 to 0.21 s after the request. With a simulated Secure Enclave that does not answer, the message came after 15 s and the core went on trying (8 runs). With the option off the core hung (2 runs). Not tested: a Secure Enclave that has really stopped, a program that runs from MRAM, and other modules. It is not measured whether a newly flashed program starts after this restart.
+
+### Added — E1M-AEN: a missed watchdog deadline restarts the chip with `CONFIG_ALP_SDK_ALIF_SE_SOC_RESET=y` (#3273)
+
+**With this option, `ALP_WDT_RESET_SOC` asks the Secure Enclave to restart the whole chip at a missed deadline.** The request comes from the watchdog's NMI, so locked interrupts or an endless loop do not stop it, and it is repeated until the chip restarts. The other M55 core and Linux on the A32 restart too, without a clean shutdown.
+
+- **It is not a hardware reset.** If the Secure Enclave does not answer, the chip does not restart, and the core stays in the handler until the board is reset or power-cycled.
+- **`alp_wdt_open()` returns `ALP_ERR_NOT_READY`** in this mode if the mailboxes to the Secure Enclave are not ready.
+- **A feed or a disable at the moment of the deadline counts as in time.** It does not restart the chip.
+- **Flashing a module whose program has this watchdog running may be cut by the restart.** The watchdog stands still while a debugger halts the core, but it counts while J-Link writes the MRAM. The bench scripts in `scripts/bench/aen/` (#3293) and `tan flash` from tan v0.9.0-rc5 switch off the watchdog of the core that they halt before they write; the watchdogs of the other cores can still restart the chip.
+
+The option is off by default, and without it nothing changes: the core stops in the handler. `ALP_WDT_INTERRUPT_ONLY` is the same with and without it, and `ALP_WDT_RESET_CPU` is still refused.
+
+Tested on both M55 cores of an E1M-AEN803 with the program in RAM: all 68 missed deadlines restarted the whole chip, also over locked interrupts, in a fault handler, during another Secure Enclave call and with an idle core (all threads blocked). No feed in time did. Not tested: a chip on which every core is idle, a boot from flash without a debug probe, and another module. `docs/bench/aen-wdt-expiry.md` has the results.
+
+### Fixed — E1M-AEN: I2C no longer runs about three times too fast (#3274)
+
+**The I2C buses of the E1M-AEN401, AEN601, AEN801 and AEN803 boards now stay at or below the speed you ask for.** The Zephyr driver calculated the SCL times for a 32 MHz input clock, but the I2C blocks run from the 100 MHz peripheral clock. The boards now set `CONFIG_I2C_DW_CLOCK_SPEED=100`, as the Alif development kit does, and `hcnt-offset` / `lcnt-offset` correct the rest, because the driver's own times give 110 kHz for 100 kHz.
+
+| Requested | Before | Now |
+|---|---|---|
+| 100 kHz | 303 to 305 kHz | 96 to 97 kHz |
+| 400 kHz | 1.67 MHz (calculated) | 338 to 341 kHz |
+| 1 MHz | 4.17 MHz (calculated) | 667 kHz (calculated) |
+
+The measured rates come from reading 16 KiB from the EEPROM of an E1M-AEN803 on I2C2.
+
+Transfers take longer than before. One message of more than about 5 KiB at 100 kHz now passes the 500 ms limit of the driver and fails: split the transfer, or raise `CONFIG_I2C_TRANSFER_TIMEOUT_MS`.
+
+The low-power I2C block (`lpi2c1`) also gets the 100 MHz value, because the driver has one value for all blocks, but not the offsets. Its input clock is not confirmed, so measure SCL before you use it.
+
+### Fixed — the A32 Linux flash window reached into the boot package (#3275)
+
+**Linux on the E1M-AEN803 now maps only its root file system as flash, `0x80380000` to `0x8047ffff`.** The old window was `0x1FA000` bytes long and ended at `0x8057a000`, inside the area of the boot package. A crashing kernel could damage the package through it. On one board the package was damaged after such a crash and no M55 core started any more; that the window was the way is likely, not proven.
+
+- The window comes from `MRAM_ROOTFS` and `ROOTFS_SIZE` in `firmware/aen-a32-linux/pins.env`, so it always matches the root file system.
+- `scripts/aen_a32/build.sh` stops when the window or an image reaches `0x80578000`, where the reserved area of the boot package starts.
+- The build also stops when a kernel option is enabled that would write flash commands to the MRAM.
+
+**Tested on one E1M-AEN803:** three warm restarts and three cold power cycles gave one clean boot each, and after shutdown the whole MRAM was as written, the boot package included. A crash of the new kernel was not tested.
+
+`docs/aen-a32-linux.md` now states the limits that remain. A crashing kernel can still damage the root file system. Linux uses the on-chip SRAM from `0x02000000`, so the 3 MiB camera buffer in the device tree is not reserved. `os: "off"` for `a32_cluster` in `board.yaml` does not stop a Linux that is already in MRAM.
+
+### Fixed — `minimp3-decode` no longer overflows its stack on hardware (#3279)
+
+**The example now sets `CONFIG_MAIN_STACK_SIZE=32768`.** It used Zephyr's default of 1024 bytes and stopped with a usage fault before it printed a line, because `main()` alone needs 11 KB and the decoder about 17 KB more. It also turns on the FPU, so the decoder no longer computes in software floating point. Checked on an E1M-AEN803 M55-HE with GCC and with Clang.
+
+### Fixed — E1M-AEN: reading the backup RAM no longer depends on the compiler (#3287)
+
+**The code that keeps the SoM power record in the backup RAM now waits until the clock of this memory is really on.** After a restart of the whole chip through the Secure Enclave this clock is off. On an E1M-AEN803, a read that directly followed switching it on returned zero every time, without a fault; one instruction in between was enough. The compiled code had such a gap by chance, so no lost record is known. A clock that is already on costs nothing extra.
+
+### Documented — examples without a `board.yaml` build with `tan build --board` (#3291)
+
+**The READMEs of the examples without a `board.yaml` now show the `tan build --board` command first.** They said that `tan build` cannot build these examples, which stopped being true with tan 0.7.0. Options go in with `-D NAME=VALUE`, for example `-D EXTRA_CONF_FILE=<file>`, and the `west build` or bench-script command stays as the second way.
+
+The common rules (build directory, options, paths) are in `examples/aen/README.md` under "Build without a `board.yaml`", and the flash and RAM-run steps name the build directory of both ways. One example still needs `west build`: `aen-mcuboot-smoke` is a sysbuild project, and `tan build --board` builds the application without MCUboot.
+
+**Fourteen `west build` commands in 13 of these READMEs no longer fail at configure time.** They passed the board overlay with a path that does not exist from the application's directory. The overlay is applied without that option, so it is gone.
+
+### Fixed — the AEN bench scripts switch off the old program's watchdog before they write (#3293)
+
+**The scripts in `scripts/bench/aen/` that write the MRAM or load RAM over the debug port now halt the core, switch its watchdog off and check that before the first write.** The watchdog counts while J-Link programs the MRAM, so it could restart the chip in the middle of a write. This covers `flash-jlink.sh`, `flash-jlink-hp.sh`, `flash-jlink-mramxip.sh`, `flash-update-log-dual.sh`, `flash-update-log-firewall-probe.sh`, `erase-storage.sh`, `ram-run.sh` and `openocd-ram-run.sh`.
+
+- **Exit code 14** means that the halt or the stop of the watchdog is not proven, or that the core was reset during an MRAM write. The message says whether anything was written and what to do next. After such a reset, the three `flash-jlink*.sh` scripts stop before they send the reset that boots the new image. `flash-jlink-mramxip.sh` keeps exit code 5 for a failed halt. `flash-all-flowd.sh` ends the batch at exit code 14.
+- **The MRAM writers prove the halt in a read-only session first**, because J-Link V9.74 goes on to `loadbin` after a failed halt. If the halt fails only in the write session, V9.74 still writes, and the script reports it afterwards.
+- **The MRAM writers now all use `loadbin ..., noreset`**, as `flash-jlink-mramxip.sh` already did, because the reset of a plain `loadbin` would start the old program and its watchdog again. They also stop at the first J-Link error (`-ExitOnError 1`), and a write session that ended early never counts as good.
+- **`erase-storage.sh` leaves the core halted and tells you to cut the power as the last step.** The old program still has its old storage data in RAM and could write it back into the erased window. The read-back attaches to the core that wrote; if J-Link does not show that core, the script ends with exit code 14.
+
+Only the watchdog of the halted core is covered: the other M55 and the A32 keep running. `ram-run.sh` still resets the core with its `loadbin`, so the old program runs briefly there; the script stops the watchdog again after the load and checks it before it starts the image. `ram-run.sh` now also accepts the line `OK` that J-Link V10.16 prints after `go`; before, it ended every good run with that version with exit code 11.
+
+### Fixed — the AEN NPU examples name a public source for `ensemble_vela.ini` (#3295)
+
+**You can now get the Alif Vela config yourself.** The E1M-AEN NPU examples told you to take `ensemble_vela.ini` from a repository that customers cannot open. Alif publishes the file in [`alifsemi/sdk-alif`](https://github.com/alifsemi/sdk-alif). `examples/aen/README.md` now has the download command for a fixed version, and the table of the sections each example uses. The READMEs, CMake messages and help texts point there.
+
+**Two claims about the file are gone.** The texts no longer make a statement about its licence; its terms are in Alif's repository. They also no longer say that a build with the file matches the bench results, because it is not recorded which version was used for them.
+
+### Fixed — absolute paths in the ITCM build options for E1M-AEN (#3296, #3297)
+
+**The printed options that link an E1M-AEN program into ITCM now work from the root of the checkout.** `docs/aen-bench-bringup.md`, `scripts/bench/aen/build.sh`, the headers of two `.conf` files and `aen-i3c-regcheck` gave relative paths. Zephyr looks for those in the directory of the application and did not find them.
+
+The tests of the overlapping gate stages no longer hang when `ALP_GATE_STAGE_JOBS=1` is set in the environment.
+
+### Fixed — the dev-kit feed finds the SDK packages again (#2854)
+
+**The `alp-sdk` recipe keeps its package names `alp-sdk` and `alp-sdk-dev` instead of the soname-based `libalp-sdk0.18` / `libalp-sdk-dev`.** debian.bbclass renamed them after the library soname, so `scripts/package_devkit_feed.sh`, which allowlists `alp-sdk` and `alp-sdk-dev`, stopped with "allowlisted package missing from the index", and the name would have changed with every minor release. An image built before this change has `libalp-sdk0.18` installed; reflash it to switch to the `alp-sdk` package name before upgrading from the feed.
+
+### Fixed — E1M-V2N101 and E1M-V2M101 build the 4 GB DDR parameters, not the 8 GB ones (#2991)
+
+**`e1m-v2n101-a55` and `e1m-v2m101-a55` (and their N48 twins `e1m-v2n104-a55` / `e1m-v2m104-a55`) now select the 4 GB BL2 DDR parameter set `ddr_param_def_lpddr4-alp-d8s32.c` and the 4 GB U-Boot SDRAM-size patch, the same as the x103 SKUs.** The V2x101 modules ship the same 4 GB LPDDR4 part as the x103s, but their BL2 was built with the 8 GB `D16S32` parameters. The TF-A and U-Boot bbappends choose by exact `MACHINE`, not by override, because the `e1m-v2n101-a55` / `e1m-v2m101-a55` overrides also sit in the 8 GB x102/x105 machines' override chains; the TF-A build now asserts the resolved file for every V2x10x machine. The V2x101 kernel dts memory node and the example-product templates carry the 4 GB range, and the OPEN "DRAM part undecided" notes are gone from the machine confs and `docs/build-yocto-v2n.md`. A V2x101 module flashed with an older image trains its DDR as 8 GB, so it must be reflashed (BL2 + FIP) to pick this up. This is not yet boot-tested on a V2x101 module.
+
+### Changed — CC3501E GATT read/write take a cancel flag and wake on `alp_ble_disconnect()` (#3103)
+
+**Breaking: `cc3501e_ble_gatt_read()` and `cc3501e_ble_gatt_write()` in `<alp/chips/cc3501e/ble.h>` gain a trailing `const bool *cancel` parameter (pass `NULL` for none).** A `alp_ble_gatt_read()`/`alp_ble_gatt_write()` blocked on the CC3501E bridge now returns `ALP_ERR_NOT_READY` within one bridge attempt plus one poll gap (<= 50 ms) of another thread calling `alp_ble_disconnect()`, instead of polling until its timeout. The retry loop behind every bridge op (`poll_by_repeat_seq()`) reads the flag with an acquire load before each attempt, and the BLE backend points it at the connection's closing flag. The v0.19 ABI snapshot is regenerated for the two new signatures. This lifts the CC3501E exception that the v0.19.0-rc1 notes give for #2977.
+
+### Added — `alpcamerasrc` GStreamer source for the V2N CRU (CR10)
+
+**`tools/gst-alpcamerasrc/` adds a GStreamer element on `<alp/camera.h>` that outputs `GRAY8`, `GRAY16_LE` and `NV12` (mono: Y = pixel, UV = 128) from the CRU's `CR10` capture, so `alpcamerasrc ! video/x-raw,format=NV12 ! omxh264enc ! h264parse ! rtph264pay` is a valid camera-to-H.264 pipeline.** `v4l2src` and `videoconvert` cannot read `CR10`. The new `gst-plugin-alp-camera` recipe is part of `packagegroup-alp-camera` on V2N/V2M machines; the conversions have a host test, `tests/yocto/gst_alpcamerasrc_convert.c`. It has not been run on silicon yet. Plugin licence string is `Apache 2.0` (GStreamer rejects others). See `docs/v2n-camera-csi.md`.
+
+**`alpcamerasrc` also takes colour Bayer sensors with no ISP: it opens `ALP_PIXFMT_RAW10` and debayers on the CPU with a 2x2 superpixel into half-size `NV12` (1456x1088 sensor, `NV12` 728x544).** The colour IMX296 offers only `SBGGR10` and failed `alp_camera_open` with `ALP_ERR_NOSUPPORT` on the mono path. Property `bayer-order` (default `bggr`) names the order because `<alp/camera.h>` does not report it, and `r-gain` / `b-gain` set a fixed white balance; there is no AWB or AE. The debayer has a host test for all four orders; not run on silicon yet.
+
+**`alpcamerasrc` now negotiates a size the sensor can deliver when downstream leaves `width` / `height` open.** A bare `alpcamerasrc ! video/x-raw,format=NV12 ! fakesink` fixated to 1456x1088, which the OV5647 (native `SBGGR10` 1296x972) cannot do, and ended in `not-negotiated`. `<alp/camera.h>` cannot list a sensor's sizes, so `fixate` opens the camera once at each known native size (1456x1088, 1296x972, 2592x1944, 1920x1080, 1280x720, 640x480; mono first, then Bayer for `NV12`) and offers the first that opens: the full size for mono, half for Bayer (OV5647: `NV12` 648x486). Explicit `width` / `height` caps are used as given; a sensor outside the table still needs them spelled out. The size rule has a host test in `tests/yocto/gst_alpcamerasrc_convert.c`.
+
+### Changed — V2N/V2M target Renesas RZ/V2N AI SDK v8.00: DRP-AI driver V1.50 and RUHMI v2.8.0-hotfix2 (#3153)
+
+**`meta-alp-sdk` now builds the DRP-AI runtime against AI SDK v8.00 pieces: the DRP-AI driver V1.50 module (`kernel-module-drpai`) and RUHMI `rzv_drp-ai_tvm` `v2.8.0-hotfix2`.** The kernel stays `6.1.141-cip43`. The recipe `mera2-drpai-tvm_2.7.0.bb` becomes `mera2-drpai-tvm_2.8.0+hotfix2.bb`; point `RUHMI_DRPAI_TVM_DIR` at a checkout of that branch (`MeraDrpRuntimeWrapper` and the runtime headers the SDK backend uses are unchanged; only comments in `src/yocto/inference_drpai.cpp` changed). In V1.50 the driver is an out-of-tree module (`drpai.ko`, autoloaded) instead of a kernel patch, and the header-only `drpai` recipe is replaced by the module recipe's `-dev` package, so `PACKAGECONFIG[drpai]` now depends on `kernel-module-drpai`, `alp-image-*` install it with the other DRP-AI runtime packages, and `mera2-drpai-tvm` runtime-depends on it. The two Alp driver fixes (`CAP_SYS_RAWIO` on the register ioctls, the s2idle resume guard) moved from `linux-renesas` kernel patches to patches on the module sources, loaded through a new `dynamic-layers/rz-drpai/` bbappend. Renesas retires the RUHMI R2026-06-30 line on 2026-11-27 and names RUHMI MPU DRP-AI3 as the successor (no public release yet); `docs/bring-up-drpai-v2n.md` carries the note. Builds that still use the AI SDK v6.30 `meta-rz-drpai` layer no longer resolve the `kernel-module-drpai` dependency.
+
+Upgrading from a v7.x or v6.30 build: fetch the v8.00 Source Code package, rebuild your RUHMI checkout at `v2.8.0-hotfix2`, and reflash the full image rather than installing pieces onto an old rootfs, because the `drpai` group, `/run/alp/drpai.lock` and `mmngrbuf` (`/dev/rgnmmbuf`) must exist or `alp_inference_open()` returns `ALP_ERR_IO`. Models compiled with the previous RUHMI run unchanged (bench-proven on E1M-V2M103: YOLOX-S/VOC at about 41 ms per frame).
+
+The bench run also showed that a missing DRP-AI prerequisite surfaces as a bare `ALP_ERR_IO`; that is tracked in #3179.
+
+### Fixed — `tan-docs-drift` reads Typer 0.29's `<bool>` flags as switches (#3176)
+
+**`scripts/check_tan_docs_surface.py` treats a `<bool>` metavar as an on/off switch that takes no value, in both a verb's `--help` and the global `tan --help`.** Typer 0.29 prints `<bool>` after every flag, so the gate took `--offline` as value-taking and false-failed four `tan validate --offline ...` lines in `docs/cli.md`. `PATH`, `<a|b|c>`, `[...]` and uppercase metavars still take a value, and tests pin both the Typer 0.29 render and the older render that prints no metavar.
+
+### Fixed — CSI-2 lane polarity is now a camera-module property, not a connector one (#3178)
+
+**The generated CAM0 devicetree fragments no longer apply the connector's `lane-polarities = <1 1 1>` to every module.** The P/N swap comes from the module and its FFC: on the same E1M-X EVK J5 with E1M-V2M103, the Raspberry Pi Camera Module 1 (OV5647) gave no frames with `<1 1 1>` and streams 30 fps at 1296x972 `SBGGR10_1X10` with `<0 0 0>`. `lane_polarity` moves from `camera_connectors` (removed from both board schemas and the validator) to `metadata/camera_modules/<module>.yaml`, defaulting to no swap; `innomaker_cam_ov9281` (`[1, 1, 1]`) and `raspberry_pi_global_shutter_camera` (`[1, 1]`) keep their bench-proven values, and `raspberry_pi_camera_module_1` is now `linux_bench: verified`. The IMX335 and IMX219 fragments lose the swap they had no bench evidence for. Re-run `scripts/gen_camera_dt.py`; a custom `board.yaml` that sets `camera_connectors.<id>.lane_polarity` must drop it.
+
+### Fixed — twister and distro-install run for real on PRs into `dev` (#3184)
+
+**`twister · native_sim/native/64` and `distro install · all` no longer pass on a PR into `dev` without testing anything.** Both deferred their work to the merge queue's `merge_group` run, and the `dev merge queue` ruleset has been disabled since 2026-12-17, so that run never came. On a PR into `dev`, `pr-twister.yml` now runs `select` and the shards with the same change-aware selection as a PR into `main`, and `pr-bootstrap-distro-install.yml` runs its container matrix when the bootstrap manifest or its inputs changed. The twister aggregator now also fails when `select` did not succeed. Expect up to 9 more jobs on a PR into `dev` that touches native_sim build inputs (2 when it provably does not), and 1 to 4 more for the distro install.
+
+Two path filters behind required contexts were too narrow and are now wider. `metadata-validate · all` runs when any file under `.github/workflows/` changes, because it hosts `check_workflow_expressions.py` and `check_apt_bounded.py`, which scan every workflow, and when any `scripts/check_*.py` changes. `generated-files · all` runs when any module its generators import changes, such as `alp_project_loader.py` or the `alp_project_emit/` package.
+
+`python-smoke · all` no longer blocks a PR when GitHub never gives its macOS leg a runner. #3156 was meant to do this, but GitHub reports the matrix as `abandoned` in that case, which the check did not recognise. A macOS leg that ran and failed, or any problem on Linux or Windows, still fails it.
+
+The two workflows that only served the queue are removed: `merge-queue-ejection-alarm.yml` and `merge-queue-changelog-citations.yml`. The `merge_group:` triggers stay so the queue can be re-enabled, and `pr-metadata-validate.yml` now grades changelog citations on that event itself, against the event's `base_sha`. The branching, release and CI docs describe the current rules for `dev`: squash merge, no queue, nine required contexts, and no requirement to be up to date with `dev`.
+
+### Fixed — `metadata-validate · all` runs its checks on every PR (#3186)
+
+**The required check `metadata-validate · all` no longer passes without running.** Its `validate` job skipped when none of the changed files matched a path list, but its checks read files across the whole repository, so a PR that changed only an unlisted input passed unchecked. Examples are `zephyr/drivers/**`, `keys/*.pub.pem`, most of `tests/**` and several shared modules under `scripts/`. `.github/workflows/pr-metadata-validate.yml` now has no path filter: `validate` runs on every PR into and push to `dev` and `main`, and the context passes only when `validate` succeeded. Expect the full job, including the `tests/scripts` pytest suite, on PRs that used to skip it.
+
+`docs/branching-and-merge-policy.md` and `CODEOWNERS` now state the branch protection settings that are live. The policy doc listed settings for `main` that are off, including one required approval, code-owner review, dismissal of stale approvals and conversation resolution. The `CODEOWNERS` header said code-owner review was turned on for `main` and `release/*`; it is off on `main`, and no `release/*` branch or rule exists. No repository setting was changed.
+
+### Fixed — bootstrap no longer needs a C compiler on Linux and macOS (#3188)
+
+**`tan bootstrap`, `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` install only the Zephyr Python packages you need to build, sign, flash and run `twister`.** Zephyr v4.5.0's full `requirements.txt` also installs its contributor checks. One of those, `tree-sitter-cmake`, has no Linux or macOS wheel, so bootstrap failed with `Failed building wheel for tree-sitter-cmake` on a machine without a C compiler and the Python headers. `zephyr.requirementsPath` in `metadata/bootstrap.json` now names `requirements-base.txt`, and `pip.sdkExtras` adds the packages `twister` imports (`ply`, `natsort`, `junitparser`, `pytest`). `tan` v0.8.0 reads both, so it installs the new set without an update.
+
+A new workspace therefore no longer contains Zephyr's optional tools. Install the ones you use into the workspace venv, for example `pip install pyocd`:
+
+- Flashing, debugging and device tools: `pyocd`, `spsdk`, `lpc_checksum`.
+- Coverage and reports: `gcovr`, `coverage`, `junit2html`, `plotly`, `graphviz`.
+- Libraries: `numpy`, `opencv-python`, `Pillow`, `cbor` (`cbor2` is still installed), `zeroconf`, `spdx-tools`, `GitPython`, `PyGithub`.
+- Linters and contributor checks: `clang-format`, `gitlint-core`, `mypy`, `pylint`, `ruff`, `sphinx-lint`, `tree-sitter`, `unidiff`, `vermin`, `yamllint`.
+
+Existing workspaces keep what they have.
+
+The bootstrap scripts now run `west zephyr-export` after the Python packages are installed, and warn if it fails. Since Zephyr v4.5.0 the command needs `jsonschema`, so on a new workspace it failed and the scripts carried on.
+
+`tan bootstrap` in v0.8.0 still runs that command too early and ignores the failure (tan-cli#1616). `tan build` is not affected. If you run CMake or `west build` yourself without `ZEPHYR_BASE` set, activate the workspace venv and run `west zephyr-export` once from the workspace directory after bootstrap.
+
+The manual setup steps in `docs/getting-started.md`, `docs/cross-platform-setup.md` and `docs/troubleshooting.md` install `jsonschema` first too, and the Linux and macOS steps now use a virtual environment, because Ubuntu 24.04 and Homebrew refuse a system-wide `pip3 install`.
+
+### Security — `uv.lock` pins patched PyJWT, mcp and opentelemetry-api (#3196)
+
+**The lockfile now resolves PyJWT 2.15.1, mcp 2.3.0 (Python 3.10) or 2.4.0 (Python 3.11 and later), and opentelemetry-api 1.46.2.** These packages come in through the optional `mcp` extra of `alp-sdk-cli`. The previous pins, PyJWT 2.13.0, mcp 2.1.1 and opentelemetry-api 1.44.0, had 22 open Dependabot advisories between them, one of them critical. Apart from these three, only `mcp-types` follows mcp, and `pydantic` 2.14.4 with `pydantic-core` 2.50.5 is added for Python 3.15 and later. The lock's own `alp-sdk-cli` entry now reads 0.19.0, the version in `pyproject.toml`; `pyproject.toml` itself is unchanged.
+
+### Added — nightly Clang build of the example scenarios for the Cortex-M targets (#3200)
+
+**`.github/workflows/pr-twister-llvm.yml` builds every example twister scenario that targets one of seven Cortex-M targets, with the Zephyr SDK's LLVM toolchain.** The targets are the M55-HE and M55-HP of the E1M-AEN801 and E1M-AEN803, the M55-HP of the E1M-AEN401, and the CM33 of the E1M-V2N101 and E1M-V2M101. 69 of the 180 example apps have no such scenario and are not built; `docs/ci/README.md` lists the AEN and V2N ones, which need a scenario before Clang becomes the default. The job is split into 16 shards. It runs every night, on manual dispatch and on pull requests that change the Clang build files, the Zephyr patches, the Clang-specific example files or `metadata/toolchains.json`. It is advisory: a failure does not block a merge. It downloads the Zephyr SDK and its arm-zephyr-eabi and LLVM toolchains from `metadata/toolchains.json` and checks each against its sha256. MCUboot images are still built with GCC. Twister runs with `--overflow-as-errors`, so a GNU ld or imgtool size overflow fails the shard instead of being skipped, and a shard that built nothing fails.
+
+**Examples that Clang refused to compile now build.** Under Clang, warnings are errors. The first sweep failed 154 of 282 example builds. Most of those failures came from code shared by many examples:
+
+- `gpio_pad_alif.c`: the port index cast to `uint8_t`, and a build-time check that each GPIO instance is an LPGPIO or `gpio0`-`gpio14`.
+- `alp_console_companion.c`: a variable that is unused when the CC3501E event IRQ is off now sits inside that `#if`.
+- `dac_alif.c`: `dac_clear_config()`, `dac_hp_mode_enable()` and `dac_lp_mode_enable()` have no caller in any configuration and are marked `__maybe_unused`.
+- `aen-trace-runner`, `aen-rpc-pingpong` and `aen-alp-rpc` no longer define variables or functions that a configuration does not use.
+- The Renesas FSP `r_sci_b_spi.c`, `r_dmac_b.c`, `r_mhu_b_ns.c` and `r_wdt.c` files build with `-Wno-compound-token-split-by-macro` under Clang, because the HAL's `R_BSP_MODULE_START`/`STOP` macros wrap a `{}` block in parentheses.
+
+**hal_alif patch `0019-isp-check-pixel-format-before-narrowing.patch` fixes an error check that never ran.** `isp_vsi_update_cfg()` stored the pixel-format lookup in a `PIXEL_FORMAT_E` field before comparing it with `-1`. With `-fshort-enums` that field is unsigned, so an unsupported format was never rejected, with GCC as well as Clang. The result is now checked as an `int` and `-ENOTSUP` returned before the narrowing. The patch guard checks it on `CONFIG_VIDEO_ISP_VSI` builds.
+
+**`-fshort-enums` is now passed as two single-language options.** The combined `$<COMPILE_LANGUAGE:C,CXX>` generator expression reached the micro-ROS external build as raw text and broke its CMake configure.
+
+**Zephyr patch `0008-llvm-bintools-s19-without-srec-len.patch` lets Clang produce the S19 image.** The RZ/V2N SoC turns on `CONFIG_BUILD_OUTPUT_S19`, so every V2N and V2M CM33 image built with Clang failed after the link with `llvm-objcopy: error: unknown argument '--srec-len=1'`. With the patch, the S19 conversion passes a record length only when the toolchain's objcopy has an option for it. GCC builds are unchanged.
+
+**micro-ROS on the V2N CM33 gets further with Clang.** Two patches fix the colcon build of the micro-ROS libraries and change nothing with GCC:
+
+- `examples/multicore/microros-ros2-v2n/m33_sm/patches/0003-microros-clang-target.patch` passes `--target`. Without it the build rejected `-mcpu=cortex-m33` and `-mtp=soft`.
+- `0004-microros-clang-sysroot.patch` compiles against Clang's own sysroot. Without it `string.h` was not found.
+
+**`aen-evk-demo`, `aen-trace-runner` and `aen-trace-runner/hp_vision` build at `-Oz` under Clang, so their ITCM images fit.** At their GCC levels (`-Os`, `-O2` and `-Os`), the Clang images overflowed the 256 KB ITCM by 10216 to 30900 bytes. Each example's `Kconfig` now defaults to `CONFIG_SIZE_OPTIMIZATIONS_AGGRESSIVE` when the toolchain is LLVM, except in a `CONFIG_DEBUG` or `CONFIG_COVERAGE` build, and to the GCC level its `prj.conf` set before otherwise. `build.optimization` in `board.yaml` still overrides it. Frame timing of `aen-trace-runner` built with Clang has not been measured on hardware yet. It must be measured before Clang becomes the default compiler. `ai-object-detection-realtime` does the same on the RZ/V2N CM33 only: its Clang image at `-O2` was 37509 bytes too large for the CM33's RAM, and it uses 963524 B (93 %) at `-Oz`.
+
+**The Clang CI job has four known failures, in `scripts/ci/twister-llvm-quarantine.yaml` and `docs/ci/README.md`.** Twister skips them with the open issue as the reason, so any other failure turns a shard red. All four also fail with GCC. `audio-wake-word`, `acoustic-anomaly-wind-turbine` and `acoustic-safety-events` overflow `RAM` on the E1M-AEN801 M55-HE (#3229). The micro-ROS V2N CM33 build stops in micro-ROS's `rcutils`, because the application's warnings-as-errors reach it: on `-Werror=unused-parameter` with GCC and on `-Wstrict-prototypes` with Clang (#3230).
+
+### Added — docs: published CPU benchmarks for the AEN M55-HE (#3200, #3205)
+
+**New `docs/bench/cpu-benchmarks.md` publishes the cycle counts behind the Clang, `-O2` and hand-kernel decisions, measured on the E1M-AEN803 M55-HE.** It carries three dated tables with their method and toolchain versions: the #3200 same-image Clang vs GCC trial (Q15 FIR 162901 vs 54360 cycles, Clang/GCC 0.334 with Helium; CRC-16 0.740; CRC-32 1.000), the #3205 `-O2` vs `-Os` gains, and picolibc's 64 KiB `memset` with the FPU on and off (20549 cycles generic C vs 28733 for `memset-thumb2.S` on GCC 14.3.0, reported as picolibc/picolibc#1520). The page says how to choose `build.compiler`, when `llvm` becomes the default, and how to reproduce with `aen-core-microbench`; it notes that the #3200 harness was a one-off image not in the repository, and that every figure is ITCM/TCM-resident code on one core, not XIP. Linked from the docs index, the Clang section of `docs/getting-started.md`, the `build` row of `docs/board-config-schema.md` and the `aen-core-microbench` README.
+
+### Changed — Zephyr app images build at `-O2` by default; one line opts back to `-Os` (#3205)
+
+**Every Zephyr image that sets `CONFIG_ALP_SDK=y` now defaults to `CONFIG_SPEED_OPTIMIZATIONS=y` (`-O2`) instead of Zephyr's `CONFIG_SIZE_OPTIMIZATIONS=y` (`-Os`, or `-Oz` on Clang), on every SoM and with either compiler.** Measured with `aen-core-microbench` on an E1M-AEN803 M55-HE (GCC, FPU off): memcpy and memset 5 to 19 times faster, because `-O2` links picolibc's speed build instead of its byte-loop size build; table CRC-32 36 % faster, q15 MAC 33 %, `k_sem` round trip 16 % (that bare benchmark grew by 3972 B; an SDK image grows far more, see the size cost below).
+- **Where it lives.** `zephyr/Kconfig` adds a `choice COMPILER_OPTIMIZATIONS` default of `SPEED_OPTIMIZATIONS if ALP_SDK && !COVERAGE && !DEBUG`. Zephyr sources module Kconfig before `Kconfig.zephyr` defines the choice, so this default comes first and wins; the `!COVERAGE` / `!DEBUG` terms leave Zephyr's own `NO_OPTIMIZATIONS` / `DEBUG_OPTIMIZATIONS` defaults for those builds in force. It applies to `tan build`, a bare `west build` and twister alike, with or without a `board.yaml`; the generated `alp.conf` and every emit snapshot are unchanged. A native_sim unit test (`tests/unit/speed_default`) fails to build if a Zephyr Kconfig reorder ever drops the default, and `tests/scripts/test_board_build_choices.py` evaluates the default with Zephyr's kconfiglib for the plain, `DEBUG`, `COVERAGE`, size-pinned and no-SDK cases (a new `pr-twister.yml` shard-1 step runs it against the pinned Zephyr with `ALP_REQUIRE_ZEPHYR_ORACLE=1`, so it cannot silently skip).
+- **Not affected.** MCUboot and the other sysbuild images do not set `CONFIG_ALP_SDK` and keep Zephyr's `-Os` (checked: the `iot-fleet-ota` and `production-deployment` MCUboot images build with `CONFIG_SIZE_OPTIMIZATIONS=y`). Bench apps that leave `CONFIG_ALP_SDK` off also stay at `-Os` in their own build (`aen-core-microbench`, `aen-gpio-bench`, and `aen-dma-regcheck`, `aen-i2c2-eeprom-regcheck` and `aen-npu-ethosu55-regcheck`, the only three of the 21 `examples/aen/*-regcheck` apps without it); the other 18 regcheck apps set `CONFIG_ALP_SDK=y` and now build at `-O2`. `scripts/bench/aen/aen-bench-shared.conf` sets `CONFIG_ALP_SDK=y`, so a bench build that layers it moves even those apps to `-O2`. An app that already pins a level in its own conf files keeps it.
+- **Opt-out, one line.** `CONFIG_SIZE_OPTIMIZATIONS=y` in the app's `prj.conf`, or `optimization: size` under `cores.<id>.build:` in `board.yaml`. `tan build` ignores the `board.yaml` field until tan-cli#1633, so the `prj.conf` line is the one that works with every build tool today.
+- **Size cost, measured by building every example with a `board.yaml` and every AEN/V2N/V2M twister example (first allowed target each) with `tan build`.** About +25.5 KB of text on an SDK image with little app code (the AEN801 M55-HP stock app: 133100 → 158812 B), +25 to +33 KB on the AEN M55-HE apps, and +84 to +87 KB on the Ethos-U inference apps' M55-HP image (for example `rail-predictive-maintenance`: 284820 → 372012 B), all inside the MRAM partition.
+- **ITCM-linked images, all checked at `-O2`.** Every app overlay that sets `zephyr,flash = &itcm` (about 170 overlays: most `examples/aen/*` HE and HP bench apps, `aen-trace-runner` and its probes, `connectivity/firmware-update-log`, `tests/hil/aen801-evk/eth_mac_init`) was built on each AEN801/AEN803/AEN401 target it has, plus every twister scenario of those apps that adds build arguments, plus a Flow C retarget (`aen-bench-shared.conf` + `aen-flowc-itcm.conf` + `aen-flowc-itcm.overlay`) of `aen-temp-sensor` and of the bench apps that leave `CONFIG_ALP_SDK` off. Three images overflow at `-O2` and three more fit with under 6 KB to spare; all six are kept at `-Os`. The tightest left at `-O2` is `aen-trace-runner`'s `m55_render` scenario, 98.3 % (twister and the app's `itcm_check.py` cover it). `tests/hil/aen801-evk/eth_mac_init` fails at both levels on its own (a static assertion asks for `CONFIG_DCACHE=n`); measured with `aen-bench-shared.conf`, as the bench builds it, it fits at `-O2` (134984 B, 51.49 %). Not measurable on `dev` at either level: the board-overlay-only builds of `aen-camera-firstlight`, `aen-isp-capture` and `aen-isp-ov5647-viewfinder` (devicetree error on `port@2`'s `reg`; their shield scenarios build and fit), `camera-mjpeg-stream`'s M55-HE image (same devicetree error), and `aen-trace-runner/probe/fillrate` (`MVE feature not supported`).
+- **Examples kept at `-Os`, each with a comment.** `edgeai-vision-aen` (`prj.conf`): its M55-HP image links into the 256 KB ITCM, where `-O2` overflows `FLASH` by 61016 B (241916 B, 92 %, at `-Os`). `aen-evk-demo` (`prj.conf`): its M55-HE bench image links into ITCM, where `-O2` overflows `FLASH` by 9540 B (229224 B, 87 %, at `-Os`). `aen-trace-runner/hp_vision` (`prj.conf`): its AEN803 M55-HP ITCM image overflows `FLASH` by 3796 B at `-O2` (191640 B, 73 %, at `-Os`). Kept for headroom (the ITCM space left at `-O2`; no CI job builds these targets, so growth would first show on the bench): `aen-trace-runner/probe/npu` AEN803 M55-HP, 564 B (261580 B); `aen-npu-inference-alif` M55-HE, 3380 B (258764 B); `aen-npu-inference` M55-HE, 5376 B (256768 B), each in its `prj.conf`. `camera-mjpeg-stream`'s AEN801/AEN803 board confs: `CONFIG_ALP_SDK_FAST_MEMCPY` depends on `CONFIG_SIZE_OPTIMIZATIONS`, and #2285 recorded an `-O2` build of that app overflowing its ITCM budget by about 41 KB in the RAM-run bench flow; not re-measured here (see above). Any app that uses `CONFIG_ALP_SDK_FAST_MEMCPY` needs the size line.
+
+### Added — the build fails when a linked object's enums are not packed (#3215)
+
+**After the final link of every Zephyr Arm image, GCC or Clang, the alp-sdk Zephyr module reads the Arm build attribute `Tag_ABI_enum_size` of every object and archive member the link map names, and fails the build naming each one that is not "Packed".** Such an object is typically a library prebuilt with Clang, or out-of-tree code, compiled without `-fshort-enums`: its enums are 4 bytes while the rest of the image uses GCC's packed layout, lld links it silently and GNU ld only warns, and a struct holding an enum then has a different layout on each side. The new `zephyr/cmake/alp_enum_size_guard.cmake` hooks the check in through Zephyr's `extra_post_build_commands`, for MCUboot too, and `alp_enum_size_check.cmake` parses GNU ld and lld maps and `arm-zephyr-eabi-readelf` and `llvm-readelf` output. Paths with spaces and parentheses are read whole; a map input that does not exist, a map with no inputs, or a readelf error fails the build instead of being skipped, except a readelf error on an archive member the linker did not pull in, which warns. Under LTO (`build.lto: true`) the map's input sections name the linker's deleted LTO object, so with GNU ld the check reads the inputs from the map's `LOAD` lines and archive-member list instead, and with lld, whose map does not name the bitcode that went into LTO, it warns that those were not checked; linked LLVM bitcode, which carries no Arm build attributes, also warns. Objects with no tag (assembly) are ignored. Every failure deletes `zephyr.elf`, `.hex`, `.bin` and the other flashable files, so nothing is left to flash from a rejected image and the next build checks again. The Clang toolchain's runtime libraries and hal_alif's `libjpeg_hantro_sw_llvm.a`, reviewed in `alp_clang.cmake`, are allowed. `tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"` allows more file names (a CMake regex), and `-D ALP_SKIP_ENUM_SIZE_CHECK=ON` skips the check. `system-manifest.yaml` now records `enum_size: packed`, the enum layout the image is built for, on each `arm-zephyr-eabi` Zephyr slice. It is an optional field added under `schema_version` 1 and a plan-time value, not a measurement; four system-manifest emit snapshots gain that line. Measured on Zephyr v4.5.0 with Zephyr SDK 1.0.1: a Clang `aen-mcuboot-smoke` sysbuild build and GCC `aen-core-microbench` and `edgeai-vision-aen` builds pass. An application linking an archive under `odd dir (x)/` with one object compiled by Clang without `-fshort-enums` fails naming it, and leaves no image files. The check takes 0.20 s on `edgeai-vision-aen`, which links TensorFlow Lite Micro (1977468-byte map, 548 objects).
+
+### Added — `aen-core-microbench`: core micro-benchmarks for the AEN803 M55-HE and M55-HP (#3205)
+
+**New `examples/aen/aen-core-microbench` times memcpy and memset (64 B, 1 KiB, 64 KiB, aligned and misaligned), CRC-32 over 64 KiB (table vs bitwise), a 1024-element f32 multiply-add and its q15 twin, and `k_sem` ping-pong round trips with the DWT cycle counter, and prints a `BENCH name=… min=… med=… kmin=… sum=0x… ok=… kok=…` line per result, with `ok` for a correct answer and `kok` for a usable DWT cycle count.** A sample that finds the DWT counter disabled (a J-Link detach clears `DEMCR.TRCENA`) is re-armed and redone, and counted in `dwt_rearm`. It builds with `tan build --board` for `alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he` (ITCM RAM-run, RAM console) and `alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp` (HP ATOC, UART5 console); both targets were built locally with the Zephyr SDK 1.0.1 GCC, and the HE target also with its LLVM toolchain (Clang 19.1.7). `BENCH-CFG` and `BENCH-HW` header lines record the compiler, optimisation level, LTO, D-cache, FPU, memcpy override, code and buffer placement, so each capture describes its own build. The buffers stay in the DTCM by default; the opt-in `AEN_MICROBENCH_BUF_SRAM0=1` used for the D-cache rows overwrites 128 KiB of the global SRAM0 bank, which the A32 and HP images also use on the reference bench, so the README limits it to a bench image where nothing else uses SRAM0, or a power cycle afterwards. The app is the fixed baseline for the #3205 configuration matrix; the matrix runs and their results are not part of this change. CRC-32 runs over 64 KiB rather than 512 KiB so the input fits in RAM for the ITCM RAM-run.
+
+### Added — project-wide `build.compiler: gnu | llvm` selects Clang for every Zephyr core (#3200)
+
+**board.yaml picks the compiler with one top-level field, `build.compiler: gnu | llvm`; absent means `gnu`, and `llvm` moves every Zephyr core in the project to the Zephyr SDK's Clang.** Yocto and bare-metal cores ignore it. The compiler is one setting per project, with no per-core or SoM-level choice, so every core of a multi-core system compiles shared IPC structures with the same C ABI (enum size, struct layout). `toolchain` keeps meaning the target identity (`arm-zephyr-eabi`). `toolchain: llvm` (or `clang`, `zephyr/llvm`) is now refused with a hint to use `build.compiler: llvm`: it used to be accepted and the build still ran GCC.
+- **Only the application image switches.** For an `llvm` core the build plan passes `-D<app_image>_ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` under sysbuild (plain `-DZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` otherwise), never a slice environment variable, so MCUboot and any other sysbuild image stay on GCC. Measured on `examples/aen/aen-mcuboot-smoke` for `alp_e1m_aen801_m55_he` with Zephyr SDK 1.0.1: the app links with LLD 19.1.7 / clang 19.1.7 and MCUboot with GCC 14.3.0. No AEN, V2N or V2M board target in this repo builds TF-M: Zephyr v4.5.0 builds TF-M only for a non-secure (`/ns`) board target that has a `TFM_BOARD`, and none of these boards has one, so board.yaml `security.psa.tfm: true` is refused on them (#3217); when TF-M is built, it follows `build.compiler`.
+- **The configure checks the result.** Every Zephyr slice now passes `-DALP_REQUESTED_COMPILER=gnu` or `=llvm`, and the new `zephyr/cmake/alp_compiler_guard.cmake` fails with `FATAL_ERROR` when the image configured the other compiler: a stale `CMakeCache.txt` in either direction (a build dir configured for llvm and re-run as gnu now fails instead of quietly building with Clang), `ZEPHYR_TOOLCHAIN_VARIANT` in the environment, or an image prefix naming the wrong image. It also fails a non-main sysbuild image such as MCUboot that configured Clang unrequested; `-DALP_SKIP_COMPILER_CHECK=ON` opts out of that check. With a `gnu` request or none, host toolchains (native_sim) are not checked, and any compiler other than GCC or Clang (armclang, IAR) gets a CMake warning instead of an error; an `llvm` request is always checked. A sysbuild build run with `ZEPHYR_TOOLCHAIN_VARIANT=zephyr/llvm` in the environment now fails on MCUboot.
+- **Build-plan changes.** Every Zephyr slice's command gains `-DALP_REQUESTED_COMPILER=<gnu|llvm>`; 8 build-plan emit snapshots change by that one arg and the seam-1 parity comparator strips the exact `=gnu` form. An `llvm` slice's `toolchain` also gains `variant: "zephyr/llvm"` and `components: ["minimal-sdk", "arm-zephyr-eabi-toolchain", "llvm-toolchain"]`, its `compiler` becomes `clang`, and the plan's `executionPolicy` gains `missingToolchainComponent: "fail"`, all additive under `schemaVersion` 1. New snapshots `compiler-llvm.build-plan` (sysbuild with MCUboot) and `compiler-llvm-dual.build-plan` (AEN801 M55-HP and M55-HE, both on Clang) pin the llvm shapes. tan reads `build.compiler` in a later release (#3200 step 4); until then `tan build --plan-from <plan> --execute` runs an SDK-emitted plan.
+
+### Added — the Zephyr SDK LLVM toolchain is pinned beside the GNU one (#3200)
+
+**`metadata/toolchains.json` gains an `llvm-toolchain` row per host for the Zephyr SDK 1.0.1 Clang toolchain, with upstream's URL, size and sha256: `toolchain_llvm_linux-x86_64.tar.xz` (263061912 B), `toolchain_llvm_windows-x86_64.7z` (300884587 B) and `toolchain_llvm_macos-aarch64.tar.xz` (284398880 B).** GCC stays the default compiler and nothing switches to Clang in this change. ADR 0021 gets a 2026-12-20 Amendment: GNU stays installed for `gdb`, MCUboot and the `zephyr/gnu` escape hatch, the archives are pinned at origin and never rehosted, and once a core defaults to `zephyr/llvm` tan must install the LLVM toolchain and fail, not skip, when it is missing. The toolchains schema accepts the new `llvm-toolchain` component. `tan bootstrap` does not download these rows yet; that comes with a tan release, and `docs/getting-started.md` gives the manual install steps until then. **Use tan 0.9.0-rc2 or later with this SDK.** From tan 0.9.0-rc2 the toolchain stamp covers only the rows tan installs for the running host, so the new `llvm-toolchain` rows leave existing installs valid (tan-cli#1634, #1635). An older tan hashes the whole of `metadata/toolchains.json`, so it reports its `tan bootstrap` stamp stale: `tan doctor` fails the toolchain check and `tan build` stops injecting `ZEPHYR_SDK_INSTALL_DIR` until you re-run `tan bootstrap`, which downloads the minimal bundle and the GNU toolchain again.
+
+### Added — measured extracted size of the pinned LLVM toolchain (#3200)
+
+**`metadata/toolchains.json` records `measuredFootprint.extractedBytes.llvmToolchain`, the `du -sb llvm/` size of each pinned LLVM archive once extracted: linux-x86_64 1735066632 B, windows-x86_64 2586074070 B and macos-aarch64 2187223758 B (the macOS figure was measured on Linux ext4, not APFS).** These are the bytes an LLVM install adds to an existing Zephyr SDK store, which tan's disk-space preflight needs before it ships the install. `check_toolchain_lock.py` now fails when a host has an `llvm-toolchain` row but no positive figure. Like any byte change to `metadata/toolchains.json`, this makes a tan older than 0.9.0-rc2 report its `tan bootstrap` stamp stale.
+
+### Fixed — `scripts/ws6c_emit_parity.py --check` failed on `dev` with 38 example cores drifted; the harness is retired (#3207)
+
+**`scripts/ws6c_emit_parity.py` and its 38 goldens under `tests/fixtures/ws6c-emit-parity/` are deleted.** It was the one-off harness for the WS6-c library-resolution rewrite (#610 §6), which landed in #771; no workflow and no `scripts/test-all.sh` stage ran it, so its goldens went stale. Every drift traced to a merged, intended change outside library resolution: the SoC/SoM description symbols from #1964 (`CONFIG_ALP_SDK_SOC_NAME`, `CONFIG_ALP_SDK_SOC_MRAM_KB`, `CONFIG_ALP_SDK_SOM_HW_REV`, …), `CONFIG_ALP_SDK_CHIP_OPTIGA_TRUST_M` no longer emitted now that the AEN OPTIGA is marked DNP (#3029), the `CONFIG_ALP_COAP_NO_TLS` project-wide hw-backend (#1359), and `production-deployment`'s LittleFS storage now blocked on E1M-AEN801's full MRAM map (#1422). The emit surface it covered stays gated: `check_emit_snapshots.py` pins `--emit zephyr-conf` and the per-slice `alp.conf` inside each pinned build plan byte for byte, `check_zephyr_conf_parity.py` checks every example core's `alp.conf` producers agree, and `pr-tier-a-libraries.yml` builds the Tier-A library Kconfig.
+
+### Fixed — `alp-mcp` did not start on the mcp 2.x that `uv.lock` pins (#3198)
+
+**`alp-mcp` now builds its server from `mcp.server.mcpserver.MCPServer`, the mcp 2.x name for `FastMCP`, and the `mcp` extra requires `mcp>=2.3`, the oldest version `uv.lock` pins (2.3.0 on Python 3.10, 2.4.0 on 3.11 and later).** It imported `mcp.server.fastmcp.FastMCP`, which mcp 2.x removed. The import error was caught and treated as "mcp not installed", so the server refused to start and said mcp was missing although it was installed. It now catches only `ImportError`, and an installed mcp without `MCPServer` gets its own message naming the installed version and the required minimum. `alp-mcp` prints either message to stderr and exits with status 1 instead of raising a traceback. The registration test in `tests/scripts/test_alp_mcp.py` used to skip whenever the import failed. It now skips only when the `mcp` distribution is absent, and checks that all nine tools are registered through the public `list_tools()`. `pr-metadata-validate.yml` installs the `mcp` extra so that test runs in CI. A new test fails when the extra's minimum and the server's `MCP_MIN_VERSION` disagree. Checked locally on Python 3.12: the server answers an MCP `initialize` request on mcp 2.4.0, and on mcp 1.30.0 the registration test fails and `alp-mcp` exits 1 naming the installed version.
+
+### Fixed — `check_tan_docs_surface.py` refused `tan build -D NAME=VALUE` and `--define NAME=VALUE` (#3221)
+
+**The `tan-docs-drift` invocation check now parses short options and reads the arity of an option whose `--help` row carries a short alias.** It treated only `--` tokens as options, so `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` was refused with "`tan build` takes no positional argument, but this invocation has one ('-D')". tan 0.9.0-rc2's Rich help prints the row as `--define  -D  NAME=VALUE`, with the short alias in its own column, which the row parser did not expect, so `--define` read as a switch and its value as a positional; `--core-define`'s `CORE:NAME=VALUE` metavar was misread the same way. A short alias now maps to its long name's arity, and `-D VALUE`, `-DVALUE`, `--define VALUE` and `--define=VALUE` all pass; an unknown short flag and a stray positional are still reported. The check also now reports a value-taking flag with no value at the end of the line (`tan build -D` gives "`-D` needs a value") and an unknown global flag before the verb (`tan --bogus build`), which it used to skip silently. `docs/getting-started.md` goes back to the `tan build -D "ALP_ENUM_SIZE_ALLOW_EXTRA=^libfoo[.]a$"` and `tan build -D ALP_SKIP_ENUM_SIZE_CHECK=ON` spelling that #3220 had replaced with `--define=`.
+
+### Fixed — `security.psa.tfm: true` built no TF-M; it is now refused on every E1M board target (#3217)
+
+**board.yaml `security.psa.tfm: true` is now refused at load time unless a Zephyr core sits on a non-secure (`/ns`) board target. No E1M-AEN, V2N or V2M target has a `/ns` variant, so the flag is refused on every SKU.** Before this change it built firmware with no secure image and gave no error. The planner wrote `build/sysbuild/tfm/tfm.conf` with `SB_CONFIG_TFM=y`, `SB_CONFIG_TFM_BUILD_TYPE`, `CONFIG_PSA_CRYPTO_PERSISTENT_SLOT_COUNT`, `CONFIG_PSA_CRYPTO_{ITS,PS}_BACKING_STORE` and `CONFIG_ALP_SDK_PSA_ATTESTATION_*`. Sysbuild never reads that file, because there is no `tfm` sysbuild image, and Zephyr v4.5.0 defines none of those symbols. A `tan build` of `examples/connectivity/production-deployment` for `alp_e1m_aen801_m55_hp/ae822fa0e5597ls0/rtss_hp` built only `mcuboot` and the app: neither `.config` had any `TFM` line, and no TF-M artefact was produced. On v4.5.0 the non-secure app image builds TF-M itself when `CONFIG_BUILD_WITH_TFM=y`, which depends on `TRUSTED_EXECUTION_NONSECURE` (a `/ns` board variant), a `TFM_BOARD` port and `ARM_TRUSTZONE_M`.
+- **BREAKING (emit surface):** `--emit tfm-sysbuild-conf` → `--emit tfm-conf`, and `emit_tfm_sysbuild_conf` → `emit_tfm_conf`, in `alp_orchestrate`, `west alp-emit` and `metadata/emit-registry-v1.json`. It prints `CONFIG_BUILD_WITH_TFM=y`, plus `CONFIG_TFM_CMAKE_BUILD_TYPE_<RELEASE|DEBUG|MINSIZEREL>=y` when `boot.build_type` is set. The same lines are appended to the `alp.conf` of each `/ns` Zephyr core. The build plan no longer has a `sysbuild/tfm/tfm.conf` shared artefact, and TF-M no longer adds `--sysbuild` by itself. tan's relocated planner still carries the old emitter and has to follow (tan-cli#1650).
+- **Every `security.psa` field is now wired or refused.** None is silently ignored any more.
+  - `persistent_slots` emits `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=<n>` (Zephyr v4.5.0 `modules/mbedtls/Kconfig.tf-psa-crypto`, default 16, inside `if MBEDTLS_PSA_CRYPTO_C`) into the `alp.conf` of every Zephyr core that builds PSA Crypto: `libraries: [mbedtls]`, or `CONFIG_PSA_CRYPTO=y` / `CONFIG_MBEDTLS_PSA_CRYPTO_C=y` in the app conf, TF-M hosts excluded. Every Zephyr slice command also carries `-DALP_PSA_KEY_SLOTS=<n>` (empty when the field is unset, so a cached count cannot outlive it; the value must be 1–65535), so an image that pulls in PSA Crypto in a way the planner cannot see (a Kconfig `select`, a snippet, an extra conf file) fails its configure unless its count matches. A value other than 16 is refused when no core visibly builds PSA Crypto.
+  - `its_storage`, `ps_storage` and an `attestation_root` other than `none` have no clean v4.5.0 mapping, so any value is now refused, citing #3218. That refusal comes after the existing reference checks. A non-`none` `attestation_root` with `tfm: false` is refused outright.
+  - The loader's OPTIGA refusals no longer suggest `tfm_internal`.
+- **The TF-M and key-slot lines go through the app `prj.conf` contradiction check** that `build:` / `cache:` / `runtime:` use. `TFM_CMAKE_BUILD_TYPE` joins the checked Kconfig choices.
+- **New configure-time guard `zephyr/cmake/alp_psa_guard.cmake`**, included from `zephyr/CMakeLists.txt`. It fails the configure when the last `CONFIG_BUILD_WITH_TFM` assignment in merge order is `y` but the resolved configuration has no `BUILD_WITH_TFM`, as on a `/ns` target with no `TFM_BOARD` port, where Kconfig only warns. It also fails when the resolved `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` differs numerically from the requested value or from `ALP_PSA_KEY_SLOTS`. The error names board.yaml only when the line came from `alp.conf`.
+- **`examples/connectivity/production-deployment`** now sets `persistent_slots: 32` (wired, `m55_hp` builds mbedtls) and `tfm: false`, and drops `its_storage`, `ps_storage` and `attestation_root`. A `[STATUS]` note explains why. ADR 0013 gains a 2026-12-20 amendment. `docs/board-config-features.md`, `docs/security-audit-plan.md`, the board.yaml template and the schema descriptions now describe the real mechanism. The doc-drift allowlist entry for `ALP_SDK_PSA_ATTESTATION_OPTIGA` is gone, because no doc names it any more.
+
+### Fixed — `openocd-ram-run.sh` loaded images onto a core it had not reset, assuming a reset that never happens (#3201)
+
+**`scripts/bench/aen/openocd-ram-run.sh` no longer claims to reset the core, and now loads only onto a core it has observed in a clean state. A core that is not clean is refused with exit 6, and nothing is loaded.** The script relied on a DEMCR `VC_CORERESET` + AIRCR `SYSRESETREQ` reset-catch (#2422). Measured on an E1M-AEN803 bench unit, DPIDR `0x4c013477`, OpenOCD 0.12.0, 2026-12-20: `AIRCR.SYSRESETREQ` is ignored on both M55 cores (HE AP `0x00300000` and HP AP `0x00200000`), halted or running. AIRCR reads `0xFA050000` right after the write (bit 2 never latches), DHCSR (`0x00130003` on the halted HE) and PC (`0x00000ED2`) are unchanged, and OpenOCD logs no reset. #2422 arm G (0/3) is unexplained. So an M55-HE left in HardFault by an earlier run (xPSR `0x21000003`, PC `0xeffffffe`, SHCSR `0x000f000c`) got the next image loaded on top of it. That image ran in Handler mode and hit a false MPU assert (Zephyr's `Marking %u areas for dynamic regions failed`), a false `!arch_is_in_isr()` assert in the Zephyr kernel's events code, or printed nothing. The reset-catch is removed; one `mww 0xE000EDFC 0x01000000` remains to clear a stale `VC_CORERESET`.
+- **The gate.** `alp_core_check`, an in-session Tcl proc generated by `bench_openocd_core_check_tcl` in `bench-env.sh`, runs before `load_image`. It halts the core and reads it, up to 8 attempts, and requires all of the following:
+  - DHCSR (`0xE000EDF0`): `S_HALT` (bit 17) set, `S_LOCKUP` (bit 19) clear and `S_SDE` (bit 20) set.
+  - DSCSR (`0xE000EE08`): `CDS` (bit 16) set. A clean parked HE reads `0x00030000`.
+  - IPSR (`reg xPSR force` & `0x1FF`) and ICSR (`0xE000ED04`) `VECTACTIVE[8:0]` both 0.
+  - SHCSR (`0xE000ED24`) `& 0x00000DBF` equal to 0. The fault-enable bits 16-19 are not checked, because the SES park stub sets them (`0x000f0000`).
+  - NVIC IABR0..15 (`0xE000E300..0xE000E33C`) all 0.
+- **Sticky failures refuse at once:** `S_LOCKUP`, SHCSR HARDFAULTACT (bit 2) or NMIACT (bit 5), IPSR 2 or 3. Any other failure resumes the core, waits 30 ms and tries again.
+- **Fail-closed:** eight failed attempts, or a register that cannot be read, also refuse. A refusal clears `VC_CORERESET` and runs `shutdown error` before `load_image`.
+- **Only SCS registers (`0xE000xxxx`) and core registers are read or written.** Nothing in `0x50000000..0x57FFFFFF`.
+- **Clears after a pass**, in the same session and before resume: SysTick off (`mww 0xE000E010 0`), every NVIC ICER/ICPR, `ICSR = 0x0A000000` (PENDSVCLR|PENDSTCLR), the Secure MPU enable (`mww 0xE000ED94 0`) and VTOR (`mww 0xE000ED08 0`). Then `load_image` and the existing `msplim`/`psplim` clears, plus zero writes to `primask_s`, `basepri_s`, `faultmask_s`, `primask_ns`, `basepri_ns` and `faultmask_ns` (OpenOCD 0.12.0 names, listed on the bench). Then `xPSR`/`control`/`msp`/`pc`.
+- **What it does NOT reset:** peripherals, DMA, clocks or caches. A display controller still raising IRQ 333, for example, storms the new image as soon as it enables that IRQ.
+- **Post-load re-check:** `alp_core_postload_check` re-reads VECTACTIVE/SHCSR/IABR before `resume`. A mismatch stops with the image loaded but not resumed, and the script exits 7.
+- **Exit 7 after a clean OpenOCD exit:** if OpenOCD exits 0 but `bench_openocd_core_check_verdict` finds the transcript's readback missing or inconsistent, the image was loaded and resumed. The script says not to trust the run and exits 7.
+- **Remedy on exit 6:** pulse nRESET with J-Link `r0` / `Sleep 200` / `r1` under the held reservation, then run again. The pulse reboots the whole SoC (SE, HP and HE); afterwards the HE is in whatever state the resident ATOC leaves it (today the SES park stub, which passes). `RSetType 2` / `r` / `g` is not verified for this.
+- **Grep-safe tokens:** the `PASS`/`REFUSE`/`UNSTABLE` tokens are built at run time, so the `-c` text OpenOCD echoes at `debug_level 3` cannot match the script's grep.
+- **Docs:** `docs/aen-bench-bringup.md`, `docs/_aen-runbook-section.md` and `docs/debugging-aen.md` no longer say a J-Link reset asserts `SYSRESETREQ`. They now say J-Link `r` / `RSetType 2` reboots the whole device (mechanism unverified).
+- **Tests:** `tests/scripts/test_bench_openocd_reset_check.py` covers the bash verdict, the Tcl procs (run under `tclsh` with OpenOCD's command output stubbed; the OpenOCD 0.12.0 Jim primitives were checked once on the bench host) and the whole script against a fake `openocd`.
+
+### Fixed — AEN apps build with Clang, with GCC's enum layout and the right buffer sections (#3200)
+
+**A Clang 19.1.7 build (Zephyr SDK 1.0.1, `-DTOOLCHAIN_VARIANT_COMPILER=llvm`) of `aen-isp-regcheck`, `aen-npu-inference-alif` and `aen-npu-inference-person-mram` now links, and GCC output is unchanged: `zephyr.bin` is byte-identical before and after for `aen-isp-regcheck` (compiles the patched `buffer.c`; `video_buffer_pool_mem` stays at `0x021c2000` in `SRAM0`) and for the `aen-sdcard-file` image that compiles `sdhc_dwc.c` (`sdhc_bounce_0` at `0x02000000`, `sdhc_adma_desc_tbl_0` at `0x02002000`).** Zephyr patch `0007` names the video buffer pool's section with the Kconfig string itself: `Z_GENERIC_SECTION()` quoted it a second time, GNU as strips that but Clang keeps it, so the pool landed in an orphan section `"SRAM0"` (`section '"SRAM0"' will not fit in region 'FLASH'`) instead of `SRAM0`. The alp-sdk `sdhc_dwc.c` ADMA descriptor table and bounce buffer had the same pattern and get the same fix: a Clang build of `aen-sdcard-file` linked them at `0x8003fc00` (MRAM) with only an lld warning, and now places them at `0x02000000` in SRAM0. hal_alif patch `0018` links `libjpeg_hantro_sw_llvm.a` whenever the compiler is Clang; it tested `ZEPHYR_TOOLCHAIN_VARIANT == "llvm"`, which never matches on Zephyr v4.5.0 (there is no `cmake/toolchain/llvm`), so a Clang build silently linked the GCC library. The new `zephyr/cmake/alp_clang.cmake` adds `-fshort-enums` to every Clang Cortex-M image, so objects carry `Tag_ABI_enum_size` "Packed" like GCC's and match the GCC-only prebuilts (`libisp_gcc.a`, the nema_gfx libraries). lld does not check that tag. The LLVM runtime (picolibc, `libc++`, `libc++abi`) and `libjpeg_hantro_sw_llvm.a` stay 4-byte-enum builds: the C headers this SDK includes declare no enum, the `libc++` objects an NPU image links pass none, and the JPEG library's API has none, so nothing at those boundaries depends on enum size. The file records the table and the audit. `docs/getting-started.md` gains a "Building with Clang/LLVM (AEN)" section: how to select Clang, the caveats, and the status (experimental, not the default). The two NPU examples qualify `::InferenceProcess::InferenceProcess`, which Clang rejected as ambiguous next to `using namespace InferenceProcess;`. `aen-trace-runner` still overflows FLASH by 20440 B under Clang and is not fixed here. Integer printf needed no change: Zephyr v4.5.0 already passes `--defsym=vfprintf=__l_vfprintf` (the `CONFIG_PICOLIBC_IO_*` choice) to lld.
+
+### Changed — `libraries: [cmsis-dsp]` turns the FPU on, so CMSIS-DSP uses Helium and the DSP extension (#3202)
+
+**Behaviour change for projects that select CMSIS-DSP: on any Cortex-M core with an FPU (E1M-AEN Cortex-M55, E1M-X V2N Cortex-M33) `CONFIG_CMSIS_DSP=y` now also defaults `CONFIG_FPU=y`, so the build is hard-float with `CONFIG_FPU_SHARING=y` and CMSIS-DSP compiles its Helium or DSP-extension kernels.** Before, `libraries: [cmsis-dsp]` linked CMSIS-DSP's soft-float scalar fallback, because no Alp board turned the FPU on. On E1M-AEN803 RTSS-HE at 160 MHz a Q15 FIR, 32 taps x 1024 samples, took 162892 cycles as portable C (GCC 14.3, -O2) and 23322 through `arm_fir_q15` (16920 with Clang 19.1.7), with bit-identical output. Projects that do not select CMSIS-DSP are unchanged and stay soft-float; an app that selects it but needs soft-float sets `CONFIG_FPU=n`.
+
+### Changed — the DSP and audio internals call CMSIS-DSP when the build links it (#3203)
+
+**With `ALP_HAS_CMSIS_DSP=1` (`CONFIG_CMSIS_DSP=y` on Zephyr), five more SDK paths run CMSIS-DSP kernels, Helium on a Cortex-M55; the portable C stays as the fallback for native_sim, the Cortex-A55 Yocto/plain-CMake builds and any build without the library.** No public API changes.
+- `alp_dsp_decimator_process()` runs `arm_fir_decimate_q15` (not the `_fast_` variant) on the CMSIS-DSP builds where it is bit-identical to the portable loop: plain C, Helium, and the DSP extension with `CONFIG_CMSIS_DSP_LOOPUNROLL=y` (the default; this includes Helium cores built with `CONFIG_CMSIS_DSP_AUTOVECTORIZE=y`, which run the DSP-extension code). It keeps the portable loop only on a DSP-extension build with `CONFIG_CMSIS_DSP_LOOPUNROLL=n` (or a non-Zephyr DSP-extension build, whose library flags it cannot see), whose leftover-tap code adds 1 to a product of two negative values. The coefficient tables gain a leading zero tap (136 taps) so the unrolled kernels never reach that leftover-tap code. The history ring and phase carry across calls exactly as before, in-place calls (`out == in`) work as on the portable path, and the call uses about 0.7 KB of stack on this path.
+- The `<alp/dsp.h>` chain's IIR stage runs `arm_biquad_cascade_df1_f32`; a1/a2 are negated once at open, because CMSIS adds them where `<alp/dsp.h>` subtracts them. Helium builds also keep the kernel's 1 KB rearranged-coefficient table per stage slot (`arm_biquad_cascade_df1_mve_init_f32`), about +5.4 KB across the two-slot pool. The Helium kernel stores a wrong x[n-2] after a 1-sample call (it reads a vector lane only a 4-sample step fills), so the SDK restores x[n-2] after such a call.
+- FFT magnitude outputs come from `arm_cmplx_mag_f32` on the packed `arm_rfft_fast_f32` output, Q31 FIR taps convert with `arm_q31_to_float`, and the rfft is initialised with the length-specific `arm_rfft_fast_init_<N>_f32` for N = 32..1024, so the 2048- and 4096-point twiddle tables are no longer linked.
+- The Zephyr audio-out software volume runs `arm_scale_q15(src, volume_q8, 7, ...)`, bit-identical to `sat16((x * volume_q8) >> 8)` for every `volume_q8` in 0..`INT16_MAX` (`src/backends/audio/audio_volume_scale.h` carries the proof). A tail shorter than 8 samples goes through a local copy, because the Helium kernel reads up to 7 samples past the end of its input.
+- The int16 clamps in the decimator, the volume scale and `dc_block_s16()` go through a private `alp_sat_s16()` (`src/common/alp_sat.h`): CMSIS-Core `__SSAT` on Zephyr Cortex-M, the plain clamp elsewhere.
+
+### Fixed — a CMSIS-DSP FIR stage applied its taps in reverse order (#3203)
+
+**Behaviour change on CMSIS-DSP builds: an `ALP_DSP_STAGE_FIR` with asymmetric taps now filters with `taps[0]` on the newest sample, as `<alp/dsp.h>` and the portable path always did.** `arm_fir_f32` expects time-reversed coefficients and the SDK passed them in the caller's order, so any non-symmetric FIR (a delay, a differentiator, a minimum-phase design) produced the mirrored impulse response when `ALP_HAS_CMSIS_DSP=1`. Symmetric (linear-phase) taps were unaffected. The taps are now reversed once at open.
+
+### Fixed — a CMSIS-DSP FIR stage on Helium overran its state and filtered with a misplaced delay line (#3203)
+
+**On a Cortex-M55 build with CMSIS-DSP and the FPU on, an `ALP_DSP_STAGE_FIR` now filters correctly for any sequence of `alp_dsp_chain_apply_*` lengths.** Helium `arm_fir_f32` uses `n_taps + 2 * block - 1` state floats, one block more than the stage reserved, and keeps its delay line at `pState + blockSize`, so a call shorter than 32 samples read the delay line from the wrong place: a 64-tap FIR streamed in uneven blocks was off by 0.42 of its tap sum under QEMU. The state buffer now holds the extra block on Helium builds (it fits in the existing stage union, so RAM is unchanged), each call shifts `pState` so the delay line stays put, the unused taps are zeroed because the kernel reads taps in groups of 4, and a final chunk whose length is not a multiple of 4 runs from a local copy because the kernel reads its input 4 floats at a time, up to 3 past the end.
+
+`tests/unit/dsp_cmsis_parity` checks each switched path against a reference model of the portable C: decimator (streamed and in place), volume, `alp_sat_s16` and Q31 taps exactly, FFT magnitudes for every length within 1e-4 of peak, a 64-tap FIR within 1e-5 of its tap sum, and the IIR within 1e-5 of peak on a well-conditioned section. On a cascade with poles within 0.002 of the unit circle, the CMSIS error against a double-precision run must stay within 4x the portable loop's own error and under 1e-3 of peak (worst measured: 4.5e-4 vs 4.2e-4 on Helium), because CMSIS-DSP evaluates in a different order (`-Ofast`; fused multiply-add on Helium). It runs as `.portable` and `.cmsis` on native_sim (CMSIS-DSP's plain-C kernels), `.cmsis.m33` and `.cmsis.m33.nounroll` on `mps2/an521/cpu1` under QEMU (DSP-extension kernels), and `.cmsis.m55` on `mps3/corstone300/an547` under QEMU (Helium kernels). `tests/unit/dsp_decimator` and `tests/zephyr/dsp` gain `.cmsis`, `.cmsis.m33` and `.cmsis.m55` scenarios that rerun their existing tests on the same kernels.
+
 ### Fixed — blink drives its LED on the E1M-AEN803 M55-HE core (#3172)
 
 `examples/peripheral-io/blink` shipped an `alp,pin-array` overlay for E1M-AEN801 M55-HE and for both SKUs' M55-HP core, but none for E1M-AEN803 M55-HE. A blink build with the app moved to `cores.m55_he` on `som.sku: E1M-AEN803` got no `alp-pins` node, so `ALP_PIN_AVAILABLE` was 0 and `alp_gpio_open()` on `EVK_PIN_LED_RED` (canonical pin 26, `E1M_GPIO_PWM0`) returned NULL. The new `boards/alp_e1m_aen803_m55_he_ae822fa0e5597ls0_rtss_he.overlay` carries the same DT body as the other three AEN overlays: E1M-AEN803 shares the E1M-AEN801 PCB, silicon and E1M pad table, and none of the LED pads sit on the OSPI bus that differs between the two SKUs. The example README and the AEN803 M55-HP overlay no longer say there is no HE twin.
@@ -1082,6 +1652,10 @@ A `hw_revisions.<rN>` entry in `metadata/e1m_modules/<family>/hw-revisions.yaml`
 ### Fixed — macOS CI legs GitHub never runs no longer block merges (#3156)
 
 **A `python-smoke (macos-latest)` leg that GitHub cancels before assigning it a runner no longer fails the required `python-smoke · all` check.** The verdict now lists the run's legs and waives only that case, with a warning; a leg that ran and failed, a leg cancelled after it started, or any Ubuntu or Windows leg that did not succeed still fails it.
+
+### Added — `board.yaml` fields for per-core build choices (#3204)
+
+**Build choices that apps set by hand in `prj.conf` now have typed `board.yaml` fields, emitted per core into `alp.conf`.** New per-core blocks `build:` (`optimization: size|speed|debug|none`, `lto`), `cache:` (`dcache`, `icache`) and `runtime:` (`cpp: off|c++17|c++20`, `full_libcpp`, `printf_float`, `shell`, `assert`), plus `memory.workqueue_stack_kib` and `diagnostics.log_mode: minimal|immediate|deferred`. Every field is optional and emits nothing when absent, so the `alp.conf` of every existing example and fixture is byte-identical. A field that contradicts the app's own `prj.conf` / `prj_*.conf` / `boards/*.conf`, or the generated fragment (the forced `CONFIG_DCACHE=n` on a shared-memory or Ethos-U core, `CONFIG_STD_CPP17=y` for TFLM), is refused rather than silently overriding it; another member of the same Kconfig choice counts. The loader also refuses the cases it can see would not take effect (#874): the blocks on a Yocto or bare-metal core, `cache.<x>: true` on a core without that cache, `lto: true` with USERSPACE, CODE_DATA_RELOCATION or NATIVE_LIBRARY, on a native_sim board or on an Alif slice with networking, `printf_float: true` with CBPRINTF_NANO, and `shell: false` with the `alp` console on or with hawkBit OTA. `lto: true` adds `CONFIG_ISR_TABLES_LOCAL_DECLARATION=y` and `shell: false` adds `CONFIG_ALP_SDK_CONSOLE=n`. Toolchain support and a `--board` chosen at build time are not checked. **`tan build` does not apply these fields until tan-cli's planner is updated (tan-cli#1633)**; the VS Code extension's schema copy needs the same update. Reference: `docs/board-config-features.md`.
 
 ## [v0.18.0] - 2026-11-05
 
@@ -26833,7 +27407,7 @@ Found while chasing an intermittent first-command stall on
 signature, it does not say which one is the root cause on this board. A
 power-up reorder and a stop-state settle poll were also tried against that
 same stall and bench-verified NOT to fix it (20 cold boots); see
-`changelog.d/2199-aen-panel-init-intermittent.md` for the numbers and what
+the header comment of `src/zephyr/panel_init_retry.c` for the numbers and what
 else was ruled out.
 
 ### Fixed — the E1M EVK HX8394 panel is brought up with retries before `main()` (#2199)

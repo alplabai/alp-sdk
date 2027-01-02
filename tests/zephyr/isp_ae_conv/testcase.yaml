@@ -3,7 +3,7 @@
 # twister coverage for zephyr/drivers/video/isp_sns_gain_conv.h's AE gain/exposure sensor-
 # register conversion helpers (issue #2287 Stage B unit 3) -- pure logic, no ISP driver, no
 # emulator, no device tree: the header has no Zephyr/hal_alif dependency by design (see its own
-# comment) so this suite runs the SAME conversion code isp_pico.c/hal_alif patch 0013's
+# comment) so this suite runs the SAME conversion code isp_pico.c/hal_alif patch 0020's
 # isp_api_wrapper.c call, standalone.
 
 common:

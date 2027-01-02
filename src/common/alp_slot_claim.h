@@ -15,6 +15,29 @@
  * portable to the yocto/baremetal trees, which have no k_mutex.  The
  * SDK already requires GCC/Clang (the backend registry rides on
  * __attribute__((section))), so the builtins are always available.
+ *
+ * Handle lifetime rule
+ * --------------------
+ * Slots are reused: after a close, the next open can return the same
+ * address for a different object.  A handle pointer alone therefore does
+ * not identify the object behind it.  Any object that keeps a pointer to
+ * another handle must do one of these two things:
+ *
+ *   1. Keep the handle's generation next to the pointer, and compare it
+ *      before every use.  The generation is a counter in the handle that
+ *      the dispatcher raises on every claim.  It must sit after `in_use`,
+ *      because a claim zeroes everything before `in_use`.
+ *   2. Be told when the handle closes, and drop the pointer then.
+ *
+ * The lifecycle check in alp_handle_op_enter() does not replace this.  It
+ * refuses a closed handle, but a reused slot is open again, so the call
+ * would succeed on somebody else's object.
+ *
+ * Example of (1): src/gui_lvgl.c.  LVGL keeps a display pointer for as
+ * long as the attachment lives, so `struct lvgl_binding` stores it together
+ * with alp_display_slot_epoch(), and _flush_cb() drops the frame when the
+ * two no longer match.  The counter is `epoch` in
+ * src/backends/display/display_ops.h, raised in src/display_dispatch.c.
  */
 
 #ifndef ALP_COMMON_SLOT_CLAIM_H
@@ -475,5 +498,67 @@ static inline bool alp_handle_take_deferred_close(bool *close_pending)
 {
 	return __atomic_exchange_n(close_pending, false, __ATOMIC_ACQ_REL);
 }
+
+/* --------------------------------------------------------------------
+ * Close from an interrupt (issue #3285).
+ *
+ * A callback that runs in an interrupt can close a handle while the
+ * interrupted thread is inside an op on it.  That op cannot leave before
+ * the interrupt returns, so the closer must not wait.  The #756 marker
+ * above does not see this case: the callback was not started by the op, and
+ * in an interrupt alp_thread_token_self() names the interrupted thread.
+ *
+ * So the closer only marks the handle, and whoever finds it marked with no
+ * op inside finishes the close.  The mark is a bit of active_ops itself: one
+ * atomic step then tells an op that leaves whether it was the last one of a
+ * marked handle, and the step that takes the mark away has one winner.
+ * Only compiler atomics are used, so this also works in an NMI.
+ *
+ * Usage (see src/wdt_dispatch.c):
+ *
+ *   close():
+ *     if (alp_handle_begin_close_any_context(&h->lifecycle, &h->active_ops))
+ *         teardown(h);
+ *   op, instead of alp_handle_op_leave(), and also after an
+ *   alp_handle_op_enter() that returned false (its count may have been the one
+ *   the closer saw):
+ *     alp_handle_op_leave(...);          (not after a refused op_enter)
+ *     if (alp_handle_take_marked_close(&h->active_ops)) teardown(h);
+ *
+ * Every op of the class has to do that, or a marked handle is never freed.
+ * teardown() then runs in whichever context finishes the close, so the
+ * backend's close() must be safe in an interrupt too, and it must stop the
+ * callbacks. */
+#define ALP_HANDLE_OPS_CLOSE_MARK (1u << 31)
+
+/** @brief Whether the caller runs in an interrupt (an NMI counts).  Always
+ *         false on Linux and bare metal, where close() may wait. */
+bool alp_in_interrupt(void);
+
+/**
+ * @brief Take over a marked close if no op is inside the handle any more.
+ *
+ * @param[in,out] active_ops  Handle's in-flight-op counter.
+ * @return true if the caller now has to tear the handle down (exactly one
+ *         caller gets this for each marked close).
+ */
+static inline bool alp_handle_take_marked_close(uint32_t *active_ops)
+{
+	uint32_t expected = ALP_HANDLE_OPS_CLOSE_MARK;
+
+	return __atomic_compare_exchange_n(
+	    active_ops, &expected, 0u, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+/**
+ * @brief alp_handle_begin_close_blocking() for a class whose handles may be
+ *        closed in an interrupt.  Waits in a thread, marks in an interrupt.
+ *
+ * @param[in,out] lifecycle   Handle lifecycle byte (ALP_HANDLE_LC_*).
+ * @param[in,out] active_ops  Handle's in-flight-op counter.
+ * @return true if the caller has to tear the handle down now; false if it was
+ *         not open, or if the last op inside finishes the close.
+ */
+bool alp_handle_begin_close_any_context(uint8_t *lifecycle, uint32_t *active_ops);
 
 #endif /* ALP_COMMON_SLOT_CLAIM_H */

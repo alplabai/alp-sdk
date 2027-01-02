@@ -74,7 +74,7 @@ _EMIT_MODES = [
     "dts-reservations",
     "dts-partitions",
     "storage-mounts-c",
-    "tfm-sysbuild-conf",
+    "tfm-conf",
     "build-plan",
     "kconfig",
 ]

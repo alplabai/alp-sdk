@@ -98,7 +98,7 @@ Two front doors, two different jobs -- pick by what you're doing:
 |---|---|
 | Scaffolding a project, validating `board.yaml`, compiling a model, checking your host, opening a serial console, explaining a template/generation target/diagnostic code, decoding a fault, or running a native_sim/single-board loop | `tan init` / `tan new-som` / `tan validate` / `tan model` / `tan doctor` / `tan monitor` / `tan explain` / `tan faultdecode` / `tan run` |
 | Inspecting a board-derived config artefact without building | `tan generate --target <mode>`; see the target table below |
-| Inspecting an orchestrator-owned artefact without building (system manifest, build plan, Kconfig menu, IPC contract header, DTS reservations/partitions, storage mounts, TF-M sysbuild overlay) | `west alp-emit <mode>` from a west workspace |
+| Inspecting an orchestrator-owned artefact without building (system manifest, build plan, Kconfig menu, IPC contract header, DTS reservations/partitions, storage mounts, TF-M Kconfig lines) | `west alp-emit <mode>` from a west workspace |
 | Building, flashing, sizing, bundling, or cleaning a project | `tan build` / `tan flash` / `tan size` / `tan image` / `tan clean` -- see [`alplabai/tan-cli`](https://github.com/alplabai/tan-cli) |
 | Scripting the surviving west-centric maintenance commands | `tan migrate` / `tan lock` / `tan quality` (forwarders), or their direct `west alp-*` forms; `west alp-emit` remains the generated-artefact subset |
 
@@ -116,7 +116,7 @@ Rules of thumb:
   authoritative split.
 * `tan sdk list` and `tan sdk current` work. `tan sdk install` and `tan sdk
   switch` currently refuse with `sdk.not-ported`; use `--sdk-root`, a project
-  `.alp/sdk-path` written by `tan init --sdk-root`, or a sibling `alp-sdk/`
+  `.alp/sdk-path` written by `tan init --sdk-root <path>`, or a sibling `alp-sdk/`
   checkout.
 
 ## Verb reference
@@ -238,11 +238,11 @@ recipe in process -- one entry per non-`off` core, with the resolved app source
 dir, exact tool command, and environment. The executor materialises the plan and
 writes its `system-manifest.yaml`. The plan is hermetic: under
 `planPathMode: tokened`, checkout-/project-anchored absolute paths
-are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` / `${PYTHON}`
-tokens instead of this run's real paths, and `tan` substitutes them
-at materialise time -- see the "Hermetic paths" paragraph in
-[heterogeneous-builds.md](heterogeneous-builds.md) for the field
-list.  It is independently versioned and
+are emitted as literal `${SDK_ROOT}` / `${PROJECT_ROOT}` /
+`${BUILD_ROOT}` / `${PYTHON}` tokens instead of this run's real paths,
+and `tan` substitutes them at materialise time -- see the "Hermetic
+paths" paragraph in [heterogeneous-builds.md](heterogeneous-builds.md)
+for the field list.  It is independently versioned and
 distributed; installing it never pulls in alp-studio or the VS Code
 extension.  See [`alplabai/tan-cli`](https://github.com/alplabai/tan-cli)
 for its own verb reference (flags, `--dry-run`, `--sim-mode`, helper-MCU
@@ -257,6 +257,12 @@ spawns:
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit build-plan
 PYTHONPATH=scripts python3 -m alp_orchestrate --input board.yaml --emit system-manifest
 ```
+
+Building a plan emitted this way with `tan build --plan-from FILE` needs tan
+0.9.0-rc4 or later when the plan uses the `${BUILD_ROOT}` token (#3223), as
+every plan with a Zephyr or baremetal build command does. An older tan refuses
+it and builds nothing; see
+[heterogeneous-builds.md](heterogeneous-builds.md) for the error codes.
 
 See [heterogeneous-builds.md](heterogeneous-builds.md) for the
 per-core fan-out the plan describes.
@@ -305,7 +311,7 @@ The full SDK emit split is:
 | `composed-route-table` | Route-composition debug JSON | SDK metadata + relocated Tan renderer | `tan generate --target composed-route-table` |
 | `ipc-contract-h` | Cross-core IPC contract header | orchestrator | `tan generate --target ipc-contract-h`, `west alp-emit ipc-contract-h` |
 | `zephyr-board` | Per-core Zephyr board tree | SDK metadata + relocated Tan renderer | `tan generate --target zephyr-board --core <id>` |
-| `system-manifest`, `dts-reservations`, `dts-partitions`, `storage-mounts-c`, `tfm-sysbuild-conf`, `build-plan` | Cross-core/system artefacts | orchestrator/reference planner | `west alp-emit <mode>` or direct SDK Python |
+| `system-manifest`, `dts-reservations`, `dts-partitions`, `storage-mounts-c`, `tfm-conf`, `build-plan` | Cross-core/system artefacts | orchestrator/reference planner | `west alp-emit <mode>` or direct SDK Python |
 | `kconfig` | Workspace-resolved Kconfig menu | orchestrator/reference planner + Zephyr | `tan kconfig`, `west alp-emit kconfig` |
 | `scaffold` | New-project `{path, contents}[]` envelope | SDK template catalog, vendored into Tan | `tan init` / `tan scaffold`; direct SDK emit for parity |
 
@@ -327,7 +333,7 @@ the fallback is never silent.
 
 `west alp-emit` exposes the orchestrator subset of the old catalog
 (`system-manifest`, `ipc-contract-h`, `dts-reservations`,
-`dts-partitions`, `storage-mounts-c`, `tfm-sysbuild-conf`,
+`dts-partitions`, `storage-mounts-c`, `tfm-conf`,
 `build-plan`, `kconfig`) for west-centric scripting.
 
 #### `--emit kconfig` -- the SDK's first workspace-dependent emit

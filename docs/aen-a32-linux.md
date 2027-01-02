@@ -33,6 +33,17 @@ Bench evidence (2026-12-15): two corrected E1M-AEN803 modules,
 `MemTotal: 55784 kB`, full 64 MiB XIP read/write test 0 errors, 16 MiB
 random-file hash stable, gzip round trip, survives a cold power cycle.
 
+That evidence is for the image before #3275, which had a larger flash window.
+The image with the window described below was tested on one E1M-AEN803
+(2026-12-24): three warm restarts with the reset pin and three cold power
+cycles gave one clean boot each, both M55 cores kept running, and more than ten
+minutes brought no new kernel warning. Linux reports the smaller window, its
+hash of the flash device equals the root file system image, and opening the
+device for writing is refused. After shutdown the whole MRAM was as written,
+the boot package included. A crash of this kernel was
+tested once, for #3289: it restarted. Whether a crash changes the MRAM was not
+checked.
+
 ## What it is
 
 | MRAM address | Image | In the ATOC | Notes |
@@ -45,23 +56,214 @@ random-file hash stable, gzip round trip, survives a cold power cycle.
 
 Console: UART5 (`P3_4`/`P3_5`, alternate function 2), 115200 8N1, `ttyS0`
 (UART2 is disabled in the DT so it cannot steal `ttyS0`).
-`init=/init`; the rootfs `/init` mounts proc/sysfs/devtmpfs and execs `sh`.
+`init=/init`; the rootfs `/init` starts BusyBox init as process 1.
+`/etc/init.d/rcS` mounts proc/sysfs/devtmpfs and prints the banner, and then a
+shell starts on `ttyS0`. After `exit`, a new shell starts.
 
-`CONFIG_MTD_PHYSMAP_LEN` is `0x1FA000`, not the defconfig's `0x200000`, so
-the cramfs window ends before the boot table the SE places at the top of MRAM.
+### The flash window
+
+Linux maps the root file system slot, `0x80380000` to `0x8047ffff`, as the
+flash device `physmap-flash.0`. `scripts/aen_a32/mram_map.py` writes
+`CONFIG_MTD_PHYSMAP_START` and `CONFIG_MTD_PHYSMAP_LEN` from `MRAM_ROOTFS` and
+`ROOTFS_SIZE` in `pins.env`, so the window is always the slot. The size must be
+a power of two, because the kernel rounds the flash size down to one.
+
+- **Boot package.** It ends at `0x80580000` and its start depends on its size.
+  The 32 KiB from `0x80578000` are reserved for it. The build stops when the
+  window or an image reaches `0x80578000`. Images before #3275 used a window of
+  `0x1FA000` bytes, which ended at `0x8057a000`, inside that area.
+- **Read-only, with a limit.** The kernel opens the window with its ROM driver
+  (`map_rom`), which refuses every write and erase. The build stops when a
+  probe that writes flash commands is enabled. But the kernel's own mapping of
+  the window is still writable, so a crashing kernel can damage the root file
+  system. It can no longer reach the boot package through this window.
+
+### On-chip SRAM belongs to the M55 cores
+
+> **Tested on one E1M-AEN803 on its EVK** (2026-12-28); the temperature was not measured.
+> Other E1M-AEN modules were not measured. The results are at the end of this
+> section. Test results in other sections are from the layout before it, in
+> which Linux also uses the on-chip SRAM.
+
+Linux uses only the 64 MiB HyperRAM, `0xa0000000` to `0xa3ffffff`. Its page
+tables and data start at the bottom of that range.
+
+| Address for the A32 | Address for the M55 cores | Who uses it |
+|---|---|---|
+| `0x02000000` to `0x023fffff` | the same | SRAM0: free for the M55 cores |
+| `0x02400000` to `0x027dcfff` | `0x08000000` to `0x083dcfff` | SRAM1: not used by Linux. Stay out, see below |
+| `0x027dd000` to `0x027ddfff` | `0x083dd000` to `0x083ddfff` | SRAM1: page for messages between the cores |
+| `0x027de000` to `0x027fdfff` | `0x083de000` to `0x083fdfff` | SRAM1: BL32. Overwriting it breaks the A32 |
+| `0x027fe000` to `0x027fefff` | `0x083fe000` to `0x083fefff` | SRAM1: page for messages to the Secure Enclave |
+
+- **Check which Linux is on the module before you load an M55 program that
+  uses SRAM0 or SRAM1.** An older image of this chain uses `0x02000000` to
+  `0x027dcfff` as its RAM. Loading a program there overwrites that kernel.
+  After such a crash on one board, saved kernel registers were found inside the
+  boot package, and no M55 core started any more. In Linux, `/proc/iomem` shows
+  the layout: the new one has no `System RAM` below `0xa0000000`.
+- **`tan flash --ram` still refuses a program that has code or data in SRAM0**
+  when the boot list of the module starts Linux
+  (`flash.ram-memory-used-by-a32`). tan cannot tell the new layout from the old
+  one. A program that you write to the flash is not checked for this.
+- **Keep M55 programs out of all of SRAM1.** This is a precaution. Linux does not
+  use the lower part any more, but nobody has measured on a board that an M55
+  program there leaves BL32 alone.
+- **`os: "off"` does not stop Linux.** `os: "off"` for `a32_cluster` in
+  `board.yaml` only leaves the A32 out of your build. A Linux that is already
+  in MRAM still starts at every reset, until a boot package that does not list
+  it replaces the current one (see the section "Flash" below).
+- **While Linux runs, no M55 program may enter STOP or STANDBY, or quiesce the
+  power domains of the module.** The HyperRAM now holds the whole kernel. By
+  default the SDK holds its reset pin P15_6 (`OSPI0_RESETn`) low in these two
+  modes on the E1M-AEN803 (domain `ext_ram`), and Linux dies. This needs no
+  access to OSPI0. `aen-power-stop` enters STOP or STANDBY, and
+  `aen-power-domains` holds the reset for 5 s.
+- **Do not use OSPI0 from an M55 program while Linux runs,** also not for the NOR
+  flash: the HyperRAM is on the same controller. `aen-ospi-regcheck` and
+  `aen-power-domains` set the controller up again when they start.
+- **The camera and the NPU have no memory in this device tree.** Both are
+  disabled in Linux. The vendor tree sets 3 MiB of SRAM0 aside for the camera,
+  and 16 MiB + 384 KiB of the HyperRAM for the Ethos-U85. Both reservations are
+  removed. Add them again, outside SRAM0, before you enable one of the two in
+  Linux.
+
+**To move a module to this layout,** build BL32 (TF-A), the kernel and the device
+tree again, together, and make a new boot package, which holds their hashes. An
+image from before #3289 also needs the new root file system. Mixing old and new
+images is not supported. The new boot package replaces the whole old one, so read
+the section "Flash" below first. When you write the images one by one:
+
+1. Keep the old BL32, kernel, device tree, root file system and boot package.
+   They are the way back, and they only work together.
+2. Stop Linux.
+3. Write BL32 and the root file system, then the kernel, then the device tree, and
+   the boot package last, in one session.
+4. Do not reset or switch off the module before all of them are written.
+
+**Never use the new device tree with an old kernel:** that kernel puts its data
+in SRAM0 and finds no memory there.
+
+**To build the old layout,** in which Linux also uses the on-chip SRAM:
+
+```sh
+ALP_A32_LINUX_SRAM=1 scripts/aen_a32/build.sh kernel
+```
+
+The kernel finds its RAM through `CONFIG_PHYS_OFFSET`, before it reads the
+device tree. `scripts/aen_a32/ram_map.py` stops the build when the two do not
+agree, when the device tree still has memory in SRAM0, or when Linux would get
+the memory of BL32.
+
+What was measured on the board:
+
+- **Memory:** `MemTotal` is 64528 kB; before it was 55784 kB. `/proc/iomem` shows
+  no `System RAM` in the on-chip SRAM.
+- **Starts:** 35 of 35 were good: 20 times `reboot -f`, 5 times `reboot` and 10
+  cold power cycles. The memory check of BL32 found 0 errors each time. The
+  prompt came 2.87 s after a reset with the reset pin.
+- **Load:** in 60 minutes Linux hashed 45 MiB of random files 926 times, with 0
+  mismatches and no kernel error or warning. For 30 of these minutes a program
+  on the M55-HE wrote and checked all 4 MiB of SRAM0: 2587 passes, 0 wrong words.
+- **Flash:** after the starts and after the load, the whole MRAM was as written.
+
+| Speed (median) | Linux also in the on-chip SRAM | Linux in the HyperRAM only |
+|---|---|---|
+| shell loop, 1000000 steps | 31.2 s | 30.93 s |
+| `sha256sum` of 8 MiB | 0.68 s | 0.68 s |
+| 200 process starts | 0.41 s | 0.43 s (1.05 times, the slowest of all tests) |
+
+The old layout probably ran user programs from the HyperRAM already. So these
+numbers mainly show what it costs to move the kernel, not how fast a program runs
+in the HyperRAM compared with the on-chip SRAM.
+
+### Restart from Linux
+
+> **Tested on one E1M-AEN803** (2026-12-28), with BL32, root file system and
+> boot package written to MRAM. `reboot` and `reboot -f` restarted the module
+> 10 out of 10 times each. Every time Linux came back and both M55 cores had
+> been reset. `halt` and `poweroff` stopped Linux without a restart, and the
+> M55 cores were not reset. A kernel panic with `kernel.panic` set to 1
+> restarted the module (one run). No other module was tested.
+>
+> From `reboot` to the prompt it takes 3.8 s, from `reboot -f` 1.8 s.
+
+Linux asks BL32 for the restart (PSCI `SYSTEM_RESET`), and BL32 asks the Secure
+Enclave to restart the chip.
+
+| In Linux | What it does with this BL32 |
+|---|---|
+| `reboot` | ends all programs, unmounts the file systems and restarts the chip after about 2 s |
+| `reboot -f` | restarts the chip at once, without ending the programs first |
+| kernel panic | restarts the chip after `N` seconds if `panic=N` is on the kernel command line, also during a `reboot` or `halt`. Without it, Linux stops, as before |
+| `echo b > /proc/sysrq-trigger` | not in this kernel (`CONFIG_MAGIC_SYSRQ` is off). With that option it restarts the chip |
+| `halt`, `halt -f` | stops Linux. The chip does not restart; press reset or switch the power off and on |
+| `poweroff`, `poweroff -f` | the same as `halt`. This module cannot switch itself off, so `/sbin/poweroff` is a small script that calls `halt` |
+
+`halt -f` was tried once on the board. `poweroff -f` was tried only on a PC, in
+an emulator, up to the request to the kernel. The SysRq row, `panic=N` on the command line and a panic
+during a `reboot` or `halt` come from the source code.
+
+**Do not ask the kernel for a real power-off,** for example with `kill -USR2 1`,
+`busybox poweroff` or a call from your own program. BL32 returns from this
+request without any effect. From the source code, this happens next:
+
+- **`kill -USR2 1` and `busybox poweroff`:** process 1 ends and the kernel
+  panics. With `panic=N` the chip then restarts.
+- **`busybox poweroff -f` and a call from another program:** Linux goes on half
+  stopped, and a later `reboot` waits for ever.
+
+Before #3289 `reboot`, `halt` and `poweroff` without `-f` did nothing, because
+process 1 was a shell.
+
+**To get this on a module that already runs this Linux,** write a new BL32, a
+new root file system and a new boot package, which holds their hashes. The new
+boot package replaces the whole old one, so read the section
+"Flash" below first.
+
+- **The M55 programs restart too, without a warning.** Bring motors and other
+  outputs to a safe state first. A program that was loaded into RAM is lost;
+  the cores start what the boot package lists.
+- **Do not restart during a flash write.** Linux does not know when an M55
+  program or a tool writes to MRAM or external flash. The restart can cut that
+  write and leave damaged data.
+- **Keep UART5 and its clock on.** BL32 prints to the console before it sends
+  the request, and it waits for the UART without a limit. A product whose Linux
+  turns UART5 or its clock off can hang there, and the chip does not restart.
+- **If the Secure Enclave does not react,** BL32 repeats the request every
+  second and prints this on the console after about 15 s. The A32 does not
+  return to Linux:
+
+  ```text
+  ERROR:   The Secure Enclave did not restart the chip. Still trying; press reset or switch the power off and on.
+  ```
+
+**To turn it off,** for a product where Linux must not restart the M55 cores,
+build BL32 with `ALP_A32_REBOOT=0`:
+
+```sh
+ALP_A32_REBOOT=0 scripts/aen_a32/build.sh tfa
+```
+
+A restart from Linux then ends with `Reboot failed -- System halted`, as before.
+This only removes the BL32 call. It does not protect the mailbox: a root user
+in Linux can still write to it.
+
+BL32 puts the request into the 4 KiB page at `0x027fe000`, which the device
+tree keeps out of the Linux RAM.
 
 ## Where each part comes from
 
 | Part | Source | Where the patch lives |
 |---|---|---|
-| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
-| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/0001-arm-dts-alif-add-alp-e1m-aen-evk.patch` (carrier DTS, GPL) and `alp-aen-a32.cfg` |
-| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`) |
+| TF-A | `alifsemi/trusted-firmware-a_alif` branch `alif_lts-v2.10.8` @ `59a39e0` | restart from Linux: this repo, `firmware/aen-a32-linux/tfa/`, applied first. Board support: **alp-sdk-internal** (`vendors/alif-ensemble/e1m-aen-a32/patches/tfa/`); BL32 cannot be built without that checkout |
+| Kernel | `alifsemi/linux_alif` branch `v6.12-dev` @ `8441e327d`, `devkit_e8_unicore_defconfig` | this repo: `firmware/aen-a32-linux/linux/`: two patches with the carrier device trees (GPL), `alp-aen-a32.cfg` and `alp-hyperram-only.cfg` |
+| Rootfs | busybox 1.36.1 (sha256 pinned in `pins.env`) | this repo: `firmware/aen-a32-linux/rootfs/` (config, `/init`, `inittab`, `rcS`, `poweroff`) |
 | ATOC config | generated | `scripts/aen_a32/gen_atoc.py` |
 
 ### TF-A HyperRAM init (#1970)
 
-The TF-A patch adds a HyperBus driver for the Infineon `S80KS5122` on OSPI0
+The internal TF-A patch adds a HyperBus driver for the Infineon `S80KS5122` on OSPI0
 SS0 (TF-A had none for it) plus the UART5 console knobs. Settings that
 matter, all bench-proven:
 
@@ -76,11 +278,14 @@ matter, all bench-proven:
   write check in the boot probe catches a regression.
 - `CR0` is written once at boot (`0x8F2D`) after the part is identified.
 - `ALP_HYPERRAM_DIAG_ONLY=0` arms XIP; the default `1` only identifies the
-  part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer.
+  part. With `ALP_HYPERRAM_EN` set, BL32 panics if the part does not answer or
+  fails its memory test.
 - BL32 maps `0xA1000000..0xA1FFFFFF` cacheable (A32 cached-access test).
 
-The M55-HE cannot drive OSPI0 (imprecise BusFault on any write to
-`0x83000000`); only the A32, BL32 and the debug AXI-AP can.
+The M55-HE can reach the OSPI0 controller at `0x83000000` too, once its clock is
+on; without the clock a write there ends in an imprecise BusFault.
+`aen-ospi-regcheck` ran this way on the E1M-AEN803. So an M55 program can disturb
+the HyperRAM while Linux runs.
 
 ## Build
 
@@ -104,12 +309,20 @@ aen-evk-hr-dtb.bin,xipImage.bin,aen-rootfs.bin}`, `e1m-aen-evk-linux-hr.json`,
 `SHA256SUMS`. `TFA_SRC` / `LINUX_SRC` point at existing clones (copied, never
 modified) instead of fetching.
 
-Reproducible against the bench-proven images (2026-12-15): the rootfs
-(sha256 `b346190a...`, cramfs ownership fixed to 1000:1000 with `fakeroot`),
-the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON; `xipImage.bin`
-is byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
-padding) when built with the proven banner identity. `bl32-hr.bin` differs in
-the `Built: <time>, <date>` banner. The kernel build identity defaults to
+The root file system has the sha256 `c69f9e43...` since #3289, with the cramfs
+ownership fixed to 1000:1000 with `fakeroot`. The bench-proven one was
+`b346190a...`; only `/init`, `/etc/init.d/rcS` and `/sbin/poweroff` differ.
+
+Reproducible against the bench-proven images (2026-12-15): the rootfs before
+#3289, the DTB (SETOOLS pads it to 36464 bytes) and the ATOC JSON. `xipImage.bin`
+was byte-identical too (the proven file is it plus 3 zero bytes of SETOOLS
+padding) when built with the proven banner identity, but it differs since
+#3275 because the flash window is smaller. The kernel and the DTB with Linux in
+the HyperRAM only are new; these comparisons are for `ALP_A32_LINUX_SRAM=1`.
+`bl32-hr.bin` differed only in
+the `Built : <time>, <date>` banner (set `SOURCE_DATE_EPOCH` to fix that), and
+differs in code since #3289. It must stay below the device tree at
+`0x80010000`; the build stops if it does not. The kernel build identity defaults to
 `alp@alp`, which only changes the banner text; export `KBUILD_BUILD_USER` and
 `KBUILD_BUILD_HOST` to change it. The proven-banner values and the exact
 hashes are in the internal repository.
@@ -134,8 +347,12 @@ cd "$SETOOLS_DIR"
 cp <out>/images/*.bin build/images/
 cp <out>/e1m-aen-evk-linux-hr.json build/config/
 ./app-gen-toc -f build/config/e1m-aen-evk-linux-hr.json
-./app-write-mram -c "$SE_UART" -p     # y at the revision prompt; ~4 min
+python3 <alp-sdk>/scripts/aen_atoc.py --package-map build/app-package-map.txt &&
+  ./app-write-mram -c "$SE_UART" -p   # y at the revision prompt; ~4 min
 ```
+
+The `aen_atoc.py` line checks that the finished boot package starts at or above
+`0x80578000`. Do not write a package that it rejects.
 
 **This replaces the whole ATOC.** `app-write-mram -p` writes one package: the
 `HP_APP`/`HE_APP` slots become Alif's M55 stubs and any application that was
@@ -162,8 +379,10 @@ Traps, all measured:
   nothing to halt and SETOOLS is the only way back.
 
 Expected boot (UART5): `Linux version 6.12.6+`, `psci: PSCIv1.1 detected in
-firmware`, `Memory: ...` with a HighMem zone to `0xa3ffffff`, a shell, and
-`MemTotal: 55784 kB` in `/proc/meminfo`. The SE boot table
+firmware`, a `Normal` zone from `0xa0000000` to `0xa3ffffff` and an empty
+HighMem zone, `physmap platform flash device: [mem 0x80380000-0x8047ffff]` and
+a shell. `MemTotal` in `/proc/meminfo` is 64528 kB. An image with `ALP_A32_LINUX_SRAM=1` has a HighMem zone to
+`0xa3ffffff` and `MemTotal: 55784 kB`. The SE boot table
 (`gettoc`) lists `BOOTLOAD` as `u VB` and `A32_APP` as `u V`.
 
 ## Not covered

@@ -1,0 +1,40 @@
+From: Alp Lab AB <contact@alplab.ai>
+Subject: libmicroros: pass Clang's --target to the colcon cross-build
+
+The ROS packages are compiled by colcon with the application's Zephyr
+compile options (X_CFLAGS / X_CXXFLAGS).  Clang does not take its target
+from those options: CMake adds --target=<triple> from
+CMAKE_C_COMPILER_TARGET on its own command lines only.  With Zephyr's Clang
+(alp-sdk board.yaml `build.compiler: llvm`) every colcon package therefore
+compiled for the host and failed on the first Arm option:
+
+  clang: error: unsupported argument 'cortex-m33' to option '-mcpu='
+  clang: error: invalid thread pointer reading mode '-mtp=soft'
+
+Prepend --target=${CMAKE_C_COMPILER_TARGET} when the compiler is Clang.  GCC
+builds are unchanged.  Applies after 0001 and 0002.
+
+Drop it once the pinned module passes --target to the colcon build itself.
+A Clang build of m33_sm that still configures without it shows when.
+
+---
+--- a/modules/libmicroros/CMakeLists.txt
++++ b/modules/libmicroros/CMakeLists.txt
+@@ -30,6 +30,17 @@
+     "${includes_cxx} ${definitions_cxx} ${options_cxx} ${system_includes_cxx}"
+     )
+ 
++# Clang takes its target from --target, which CMake adds from
++# CMAKE_<LANG>_COMPILER_TARGET and which is not among the Zephyr compile
++# options above.  Without it the colcon sub-builds compile for the host and
++# reject -mcpu=cortex-m33 / -mtp=soft.
++if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_TARGET)
++  set(external_project_cflags
++      "--target=${CMAKE_C_COMPILER_TARGET} ${external_project_cflags}")
++  set(external_project_cxxflags
++      "--target=${CMAKE_C_COMPILER_TARGET} ${external_project_cxxflags}")
++endif()
++
+ include(ExternalProject)
+ 
+ externalproject_add(libmicroros_project

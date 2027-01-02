@@ -6,9 +6,8 @@
  * surface and enumerate an attached USB mass-storage device on the
  * E1M-AEN401 M55-HP.
  *
- * Build:
- *   west build -b alp_e1m_aen401_m55_hp/ae402fa0e5597le0/rtss_hp \
- *       examples/peripheral-io/usb-host-storage -d /tmp/usb_host
+ * Build (in this folder; README.md has the west command):
+ *   tan build
  *
  * Bring-up status:
  *   The xHCI uhc driver (uhc_xhci_alif) is a SKELETON: the usbh

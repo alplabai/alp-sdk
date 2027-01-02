@@ -444,9 +444,12 @@ patches:
       choice (the default when CONFIG_VIDEO_ISP_VSI_CALIB_OV5647 is set;
       the entry depends on it) and the matching CMakeLists.txt block compile the pair, so the
       extern declarations in isp_param_conf.h / sensor_attributes.h resolve to this
-      sensor's tables. Replaces the former header edits (old patches 0006/0008/0011/0016): the AE sensor table, the AWB/CCM calibration and the AE calibration envelope. Sensor-specific by construction, so not upstreamable.
-      The bench history behind the figures is kept as comments in the files. Silicon
-      re-bench of the moved calibration is tracked by alp-sdk#3150.
+      sensor's tables. Replaces the former header edits (old patches
+      0006/0008/0011/0016): the AE sensor table, the AWB/CCM calibration and the AE
+      calibration envelope. Sensor-specific by construction, so not upstreamable.
+      The bench history behind the figures is kept as comments in the files. The
+      compiled tables are byte-identical to the former header tables; no camera
+      test was run after the move (alp-sdk#3149).
   - path: hal_alif/0007-isp-setcalib-load-once.patch
     sha256sum: 20e049003749270a98737480d26cd93f6c59c2655bf0e7717855a5776cdc333c
     # See the module-name note on the 0002 patch above.
@@ -508,8 +511,8 @@ patches:
       (isp_vsi_init()) loads isp_param_conf.h's compiled-in AE calibration
       block into the library FIRST, and that block's values (expTimeRange.max
       3000000 us -> 94470 lines) decode exactly against runs 211/212's
-      writeback. Patch 0011 brings isp_param_conf.h's OV5647 calibration arm
-      to match the sensor's real envelope; bench run 213 with 0011 applied
+      writeback. Patch 0006's OV5647 calibration matches the sensor's real
+      envelope; bench run 213 with those values (then patch 0011) applied
       held within that envelope (int_time_max=98000, again_max=65472) with 0
       rejected writes -- the exact mechanism by which the calibration block
       wins over isp_apply_ae()'s own push is not established against the
@@ -548,7 +551,7 @@ patches:
       additive, touches only the two switches' SRGGB10P case; every other
       fourcc's mapping is unchanged. Upstream to hal_alif then drop.
   - path: hal_alif/0013-isp-sensor-params-imx296.patch
-    sha256sum: 08f4b027e2905bf5bb8e7a6e9660f6aff742870912b6e64342de324c2ce931b5
+    sha256sum: 78f2d47e994ca460787a4887042a312872e6bc99005e649a9458184ccfb671d3
     # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
@@ -563,11 +566,13 @@ patches:
       choice (the default when CONFIG_VIDEO_ISP_VSI_CALIB_IMX296 is set;
       the entry depends on it) and the matching CMakeLists.txt block compile the pair, so the
       extern declarations in isp_param_conf.h / sensor_attributes.h resolve to this
-      sensor's tables. Replaces the former header edits of old patch 0013 (the isp_api_wrapper.c part is now 0018). Sensor-specific by construction, so not upstreamable.
-      The bench history behind the figures is kept as comments in the files. Silicon
-      re-bench of the moved calibration is tracked by alp-sdk#3150.
+      sensor's tables. Replaces the former header edits of old patch 0013 (the
+      isp_api_wrapper.c part is now 0020). Sensor-specific by construction, so not
+      upstreamable. The bench history behind the figures is kept as comments in the
+      files. The compiled tables are byte-identical to the former header tables; no
+      camera test was run after the move (alp-sdk#3149).
   - path: hal_alif/0014-isp-sensor-params-imx335.patch
-    sha256sum: e74c096aed2186b35499b0746f2a49f69c7d47f6a31532b4f9224e1692ddfe4b
+    sha256sum: a2f5ed31c0f034f5c3e2ea458261a203858aa72f87432e1405ef5a8a35388956
     # See the module-name note on the 0002 patch above.
     module: alif
     author: Alp Lab AB
@@ -582,9 +587,11 @@ patches:
       choice (the default when CONFIG_VIDEO_ISP_VSI_CALIB_IMX335 is set;
       the entry depends on it) and the matching CMakeLists.txt block compile the pair, so the
       extern declarations in isp_param_conf.h / sensor_attributes.h resolve to this
-      sensor's tables. Replaces the former header edits of old patch 0014. Sensor-specific by construction, so not upstreamable.
-      The bench history behind the figures is kept as comments in the files. Silicon
-      re-bench of the moved calibration is tracked by alp-sdk#3150.
+      sensor's tables. Replaces the former header edits of old patch 0014.
+      Sensor-specific by construction, so not upstreamable. The bench history behind
+      the figures is kept as comments in the files. The compiled tables are
+      byte-identical to the former header tables; no camera test was run after the
+      move (alp-sdk#3149).
   - path: hal_alif/0015-se-service-toc-entry-id-memcpy.patch
     sha256sum: e5c7bb816d8b3d7b0be86d8ebc01dd107c0f397cb6aa00360cf7843b9c73af23
     module: alif
@@ -781,9 +788,47 @@ patches:
       includes the old path in isp_wrapper/src/isp_api_wrapper.c, so the ISP
       wrapper stops compiling on 4.5. Fails at build time when absent, so it
       needs no alp_patch_guard entry. Drop when hal_alif targets Zephyr 4.5.
-  - path: hal_alif/0018-isp-wrapper-sns-gain-exposure-conv.patch
+  - path: hal_alif/0018-jpeg-pick-llvm-library-by-compiler.patch
+    sha256sum: 64a93655afd8180577d440b2bfc8356bbfd5afdc88b699617c694efcf9c74f40
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      drivers/jpeg/CMakeLists.txt links the prebuilt LLVM software-JPEG
+      library only when ZEPHYR_TOOLCHAIN_VARIANT is exactly "llvm". The
+      Zephyr SDK's Clang is selected as zephyr/llvm (or zephyr plus
+      -DTOOLCHAIN_VARIANT_COMPILER=llvm), where the variant is "zephyr", so
+      a Clang build silently linked libjpeg_hantro_sw_gcc.a. The patch tests
+      CMAKE_C_COMPILER_ID ("Clang" for every way of selecting it). Zephyr
+      v4.5.0 has no cmake/toolchain/llvm directory, so the old
+      `ZEPHYR_TOOLCHAIN_VARIANT STREQUAL "llvm"` branch can never match the
+      Zephyr SDK's Clang. Silent when absent, so alp_patch_guard.cmake
+      checks it (alp-sdk#3200). Upstream to hal_alif then drop.
+  - path: hal_alif/0019-isp-check-pixel-format-before-narrowing.patch
+    sha256sum: 5d754d4c4c205602eb9d61b351c5694ce684ce06469facee273712788c9b86ba
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-21
+    upstreamable: true
+    comments: |
+      isp_vsi_update_cfg() stored isp_pixelfmt_from_fourcc()'s -1 (an
+      unsupported fourcc) in a PIXEL_FORMAT_E field and then compared the
+      field with -1. With -fshort-enums (the arm-zephyr-eabi GCC default,
+      and alp_clang.cmake under Clang) that enum is an unsigned byte, so the
+      check never fired and the ISP library got format 255 instead of the
+      wrapper returning -ENOTSUP. Clang refuses the comparison under -Werror
+      (-Wtautological-constant-out-of-range-compare), which is how
+      alp-sdk#3200's Clang sweep found it. The patch tests the int before
+      storing it. Silent under GCC when absent, so alp_patch_guard.cmake
+      checks it. Upstream to hal_alif then drop.
+  - path: hal_alif/0020-isp-wrapper-sns-gain-exposure-conv.patch
     sha256sum: 17b2056f8e2d94a1f39460f856f78f10dc46447bc78a70b720f2ffc0292f51ba
-    # See the module-name note on the 0002 patch above.
+    # See the module-name note on the hal_alif/0002 patch above.
     module: alif
     author: Alp Lab AB
     email: contact@alplab.ai
@@ -797,4 +842,99 @@ patches:
       (0.1 dB/count) and whole-line exposure are converted correctly (alp-sdk#2287
       Stage B unit 3). OV5647 computes the same values as before. Split out of the
       old IMX296 patch (0013) when the sensor tables moved into per-sensor files
-      (alp-sdk#3149). Sensor-integration specific, not upstreamable.
+      (alp-sdk#3149); the patched wrapper is the same file as before the split.
+      Sensor-integration specific, not upstreamable.
+  - path: hal_alif/0021-isp-sensor-params-generic.patch
+    sha256sum: be3236b4e724bc6e7d74b2449948fa3b9b35649023a220e8641b57afcb8cd4d5
+    # See the module-name note on the hal_alif/0002 patch above.
+    module: alif
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2027-01-02
+    upstreamable: false
+    comments: |
+      hal_alif v2.4.0 compiles no ISP parameter set when no sensor of its
+      ISP_SENSOR_PARAMS choice is enabled, so an ISP build without a
+      CONFIG_VIDEO_ISP_VSI_CALIB_* sensor (aen-isp-regcheck uses the ISP
+      test-pattern generator) does not link. The patch adds the last default of
+      the choice, ISP_SENSOR_GENERIC. It compiles the two tables that such a
+      build already had before the sensor tables moved into per-sensor files
+      (alp-sdk#3149): generic_isp_param_conf.c holds the ARX3A0 values of
+      hal_alif v2.3.0, and the AE attributes are the OV5647 ones (patch 0006).
+      hal_alif v2.4.0's own arx3a0_*.c files have other values, so they are not
+      used here. Not for a sensor that has a CALIB_* symbol: the entry cannot
+      be selected together with one. Fails at link time when absent, so it
+      needs no alp_patch_guard entry.
+  - path: zephyr/0007-video-buffer-pool-section-name-unquoted.patch
+    sha256sum: 899a7ca4ae5e88ee04e31c002513ff867e98d926325a5ec48273602029c12c66
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-19
+    upstreamable: true
+    comments: |
+      subsys/video/buffer.c passes the Kconfig string
+      CONFIG_VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME (already a quoted literal,
+      "SRAM0" on the AEN apps) to Z_GENERIC_SECTION(), which stringifies it
+      again. GNU as strips the extra quotes; Clang keeps them, so the pool
+      lands in a section literally named "SRAM0" with quotes, which no
+      linker script rule matches. lld then places it as an orphan:
+      aen-isp-regcheck failed with `section '"SRAM0"' will not fit in
+      region 'FLASH'`, and an app whose pool fits gets its camera buffers in
+      memory the DMA may not reach. The patch uses the string as the
+      section name directly; GCC sees the same name as before. Harmless
+      under GCC and only an lld warning under Clang when the pool fits, so
+      alp_patch_guard.cmake checks it (alp-sdk#3200). The same pattern is
+      in drivers/video/video_stm32_venc.c:55 and
+      tests/drivers/display/display_read_write/src/main.c:20, which no
+      alp-sdk board builds; an upstream fix should cover all three.
+      Upstream to Zephyr then drop.
+  - path: zephyr/0008-llvm-bintools-s19-without-srec-len.patch
+    sha256sum: 36fdeb6cac726a393722d1f0c7d1f6546f94e43f9427fd9d96b8beb7b658068c
+    module: zephyr
+    author: Alp Lab AB
+    email: contact@alplab.ai
+    date: 2026-12-22
+    upstreamable: true
+    comments: |
+      cmake/bintools/llvm sets elfconvert_flag_srec_len to --srec-len=,
+      which llvm-objcopy does not accept, so every Clang build with
+      CONFIG_BUILD_OUTPUT_S19 (the RZ/V2N SoC default, so every V2N and
+      V2M CM33 image) failed after the link with `llvm-objcopy: error:
+      unknown argument '--srec-len=1'`. The patch empties the llvm flag
+      and adds the record length to the S19 conversion only when the
+      bintools has a flag for it. GCC builds are unchanged. A missing
+      patch fails the build, so alp_patch_guard.cmake needs no entry
+      (alp-sdk#3200). Upstream to Zephyr then drop.
+  - path: zephyr/0009-imx219-link-rate-and-bayer-order.patch
+    sha256sum: f00d053fa854c30fb8a99c6d5bd9cc9f5cf2a1c987767fe5c0cc14f2d4117948
+    module: zephyr
+    author: Sandeep Sheriker M
+    email: sandeep.sheriker@microchip.com
+    date: 2026-08-31
+    upstreamable: false
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/124495
+    merge-status: true
+    merge-commit: 211938ceaa939eaf8032930be620bbc7362279eb
+    merge-date: 2026-11-11
+    comments: |
+      alp-sdk#3245. Three upstream commits, all merged after v4.5.0, in one
+      patch because it rewrites lines that f4cf2bb39c11 adds (as separate
+      patches a second "west patch apply" stops). The merge-* fields above
+      describe the last one. The other two:
+        - f4cf2bb39c11bbaf5a9724e4eb288a0a73903cf3 (Sandeep Sheriker M,
+          same pull request): "correct the output PLL".
+        - ba898d8c4dd2a4876f9e01ac01c3b9af74c1112f (Alain Volmat, pull
+          request 121380, merged 2026-11-02): "correct the sensor format to
+          RGGB".
+      v4.5.0 drivers/video/imx219.c reports a 456 MHz link frequency but
+      sends 400 Mbit/s per lane (PLL_OP_MPY = 50 -> 114). At 15 fps its
+      readout, 60 Mpixel/s, is slower than that 80 Mpixel/s link; with only
+      the link fix it is slower in both frame rate settings (VTPXCK_DIV = 5,
+      PLL_VT_MPY = 57). It reports BGGR but never writes IMX219_CCI_ORIENTATION
+      (0x0172), so the sensor sends RGGB. The frame rate is now set by the
+      frame length and starts at 30 fps instead of 15. One hunk is rebased
+      because v4.5.0 lacks upstream's reset-gpios support (07facef0a917).
+      Silent when absent, so alp_patch_guard.cmake checks it. Drop once the
+      Zephyr pin contains all three commits. Built only, not tested with a
+      camera.

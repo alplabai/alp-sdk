@@ -401,11 +401,11 @@
       }
     },
     {
-      "mode": "tfm-sysbuild-conf",
+      "mode": "tfm-conf",
       "owner": {
         "cli": "alp_orchestrate",
         "module": "scripts/alp_orchestrate/secure.py",
-        "function": "emit_tfm_sysbuild_conf"
+        "function": "emit_tfm_conf"
       },
       "scope": "system",
       "options": {
@@ -418,8 +418,8 @@
       "output": {
         "media": "kconfig-conf",
         "schema_id": null,
-        "path": "build/sysbuild/tfm/tfm.conf",
-        "consumer_hint": "TF-M sysbuild child image (west build --sysbuild -- -DSB_CONF_FILE=<abs>), present only when security.psa.tfm is set"
+        "path": null,
+        "consumer_hint": "Zephyr app image of a non-secure (/ns) board target -- the same lines are appended to that core's build/<core_id>-zephyr/alp.conf; empty unless security.psa.tfm is set"
       }
     },
     {

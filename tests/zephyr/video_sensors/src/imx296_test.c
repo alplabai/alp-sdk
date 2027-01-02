@@ -203,7 +203,7 @@ ZTEST(imx296, test_shs_gain_reverse_defaults_written_at_init)
 	 * final register value, because ztest test order is not declaration order and another
 	 * test's video_set_ctrl() may have since overwritten these same registers. */
 	const struct emul *emul = imx296_emul();
-	uint8_t            val;
+	uint8_t            val  = 0;
 
 	/*
 	 * SHS is the shutter START line, not exposure lines (page 60): the register
@@ -243,7 +243,7 @@ ZTEST(imx296, test_roi_mode_explicitly_disabled_at_init)
 	 * this register" -- checked via the write LOG instead (see imx296_test_first_write()
 	 * above), which only has an entry if imx296_init() actually issued the write. */
 	const struct emul *emul = imx296_emul();
-	uint8_t            val;
+	uint8_t            val  = 0;
 
 	zassert_true(imx296_test_first_write(emul, REG_ROI_ENABLE, &val),
 	             "imx296_init() did not write REG_ROI_ENABLE to force All-pixel scan mode");

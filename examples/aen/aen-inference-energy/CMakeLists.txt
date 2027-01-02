@@ -52,13 +52,13 @@ set(AEN_NPU_MODEL  "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/fixtures/models/t
 set(AEN_NPU_MODEL_NAME "tiny_int8_fixture"
     CACHE STRING   "Embedded model identity string")
 
-# ALIF PROPRIETARY Vela config -- NOT redistributed by alp-sdk.  Obtain it from
-# alp-sdk-internal and pass -DAEN_NPU_VELA_CONFIG=<path>/ensemble_vela.ini.
+# Alif's Vela config, published in github.com/alifsemi/sdk-alif (download command:
+# ../README.md).  Pass it via -DAEN_NPU_VELA_CONFIG=<abs>/ensemble_vela.ini.
 # When unset, Vela uses its built-in system-config; the app still runs on the
 # NPU (src/main.cpp pins every region to the SRAM AXI port, which is what the
-# SRAM_Only layout needs), but the command stream is not the bench-matched one.
+# SRAM_Only layout needs), but the command stream is a different one.
 set(AEN_NPU_VELA_CONFIG ""
-    CACHE FILEPATH "Path to the Alif Vela config .ini (ALIF PROPRIETARY -- from alp-sdk-internal)")
+    CACHE FILEPATH "Absolute path to Alif's ensemble_vela.ini (download: examples/aen/README.md)")
 set(AEN_NPU_SYSTEM_CONFIG "Ethos_U85_SRAM_Only"
     CACHE STRING   "Vela --system-config (HE core, single SRAM region)")
 set(AEN_NPU_MEMORY_MODE   "Sram_Only"
@@ -75,8 +75,8 @@ set(_gen_args
 	--build-dir     ${AEN_NPU_GEN_DIR}
 	--out           ${AEN_NPU_MODEL_H}
 )
-# --system-config/--memory-mode name sections that live ONLY in the Alif
-# proprietary ensemble_vela.ini, so pass them ONLY when that config is supplied
+# --system-config/--memory-mode name sections that live ONLY in
+# Alif's ensemble_vela.ini, so pass them ONLY when that config is supplied
 # -- else Vela errors "Section ... not found" against its built-in vela.ini.
 if(AEN_NPU_VELA_CONFIG)
 	list(APPEND _gen_args --config ${AEN_NPU_VELA_CONFIG}

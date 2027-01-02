@@ -63,10 +63,6 @@ typedef struct lfs_state {
 	bool             open;
 } lfs_state_t;
 
-#ifndef CONFIG_ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL
-#define CONFIG_ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL 2
-#endif
-
 static lfs_state_t _lfs_pool[CONFIG_ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL];
 static bool        _lfs_in_use[CONFIG_ALP_SDK_STORAGE_LITTLEFS_HANDLE_POOL];
 

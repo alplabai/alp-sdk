@@ -98,13 +98,17 @@ struct msg {
  * code. */
 static struct ipc_ept    ept;
 static volatile bool     bound;
-static volatile uint32_t cnt;          /* HP: pongs received | HE: pings received */
-static volatile uint32_t echoed;       /* HE only: pongs SUCCESSFULLY sent back (a
-                                         * separate counter from `cnt` -- receiving a
-                                         * ping proves nothing about whether the echo
+static volatile uint32_t cnt; /* HP: pongs received | HE: pings received */
+#if !IS_HOST
+/* HE only, so the HP image does not carry them (Clang rejects an unused
+ * static variable under -Werror). */
+static volatile uint32_t echoed;       /* pongs SUCCESSFULLY sent back (a separate
+                                         * counter from `cnt` -- receiving a ping
+                                         * proves nothing about whether the echo
                                          * that followed actually went out). */
-static volatile int      last_send_rc; /* HE only: rc of the most recent echo send,
-                                         * for the FAIL message if every echo fails. */
+static volatile int      last_send_rc; /* rc of the most recent echo send, for the
+                                         * FAIL message if every echo fails. */
+#endif
 
 static void on_bound(void *priv)
 {

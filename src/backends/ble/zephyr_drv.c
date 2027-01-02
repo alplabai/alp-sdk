@@ -71,19 +71,6 @@
 #define CONFIG_ALP_SDK_BLE_MAX_CONNS 2
 #endif
 
-/* GATT server attribute-database pool sizing (issue #480).  Services are
- * registered once at boot and never unregistered in v0.3, so a bump
- * allocator over these fixed pools is sufficient -- no free-list needed. */
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES 4
-#endif
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS 16
-#endif
-#ifndef CONFIG_ALP_SDK_BLE_GATT_MAX_VALUE_LEN
-#define CONFIG_ALP_SDK_BLE_GATT_MAX_VALUE_LEN 64
-#endif
-
 /* Client-side GATT procedure pool sizing (issue #1620).  Zephyr has no
  * cancel for an outstanding bt_gatt_read()/bt_gatt_write(), so a procedure
  * the caller has already timed out on keeps its context -- and this slot --
@@ -92,9 +79,7 @@
  * connection in flight, so two slots per connection leaves room for one
  * live procedure plus one still owed by a slow peer before z_gatt_read()/
  * z_gatt_write() have to refuse with ALP_ERR_BUSY. */
-#ifndef CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS
-#define CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS (CONFIG_ALP_SDK_BLE_MAX_CONNS * 2)
-#endif
+#define ALP_BLE_GATT_PROCS (CONFIG_ALP_SDK_BLE_MAX_CONNS * 2)
 
 /* ------------------------------------------------------------------ */
 /* Backend-owned per-handle state                                      */
@@ -208,7 +193,9 @@ struct ble_char_be {
 	uint16_t                             value_len;
 };
 
-/* Worst case: one primary-service-decl attr per service, plus up to 3
+/* Services are never unregistered, so a bump allocator over these fixed
+ * pools is enough (issue #480).
+ * Worst case: one primary-service-decl attr per service, plus up to 3
  * attrs (chrc-decl + value + CCC) per characteristic across all services. */
 static struct bt_gatt_attr
     _gatt_attr_pool[CONFIG_ALP_SDK_BLE_GATT_MAX_SERVICES + CONFIG_ALP_SDK_BLE_GATT_MAX_CHARS * 3];
@@ -316,10 +303,10 @@ struct ble_write_ctx {
 	uint8_t payload[BLE_WRITE_PAYLOAD_MAX];
 };
 
-static struct ble_read_ctx  _read_ctx_pool[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static bool                 _read_ctx_in_use[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static struct ble_write_ctx _write_ctx_pool[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
-static bool                 _write_ctx_in_use[CONFIG_ALP_SDK_BLE_MAX_GATT_PROCS];
+static struct ble_read_ctx  _read_ctx_pool[ALP_BLE_GATT_PROCS];
+static bool                 _read_ctx_in_use[ALP_BLE_GATT_PROCS];
+static struct ble_write_ctx _write_ctx_pool[ALP_BLE_GATT_PROCS];
+static bool                 _write_ctx_in_use[ALP_BLE_GATT_PROCS];
 
 BUILD_ASSERT(BLE_PROC_LIVE == 0u, "the ctx allocators publish a slot as LIVE by zeroing it");
 

@@ -2,8 +2,9 @@
 # production-deployment flagship.
 #
 # v1.0 reference application for a field-deployable IoT product.
-# Designed against AEN801 (the security-target SoM: dual-Cortex-M55
-# silicon with on-module OPTIGA Trust M + TF-M secure-boot fabric).
+# Designed against AEN801 (dual-Cortex-M55 silicon with TrustZone-M).
+# Its OPTIGA Trust M footprint is DNP (`assembled: false`, #2958), and
+# TF-M is refused until an AEN `/ns` board target exists (#3217).
 # Demonstrates EVERY v0.6 declarative block applied at production
 # stance:
 #
@@ -12,8 +13,9 @@
 #                           board DT, not `boot:` -- see [STATUS])
 #   - `ota:`               Mender HTTPS-poll, A/B rootfs (for the
 #                           Linux-fork variant)
-#   - `security.psa:`      TF-M secure partition + OPTIGA-rooted
-#                           attestation
+#   - `security.psa:`      PSA Crypto key-slot count; TF-M off
+#                           until an AEN `/ns` board target exists
+#                           (#3217, see the Security block)
 #   - `storage:`           illustrates the declarative SHAPE only on
 #                           this SKU -- E1M-AEN801's `memory_map:`
 #                           already claims the full 5632 KiB App MRAM,
@@ -53,7 +55,7 @@ libraries:
     cores: [m55_hp]
 
 som:
-  sku: E1M-AEN801              # security-target SoM (OPTIGA + TF-M)
+  sku: E1M-AEN801              # OPTIGA DNP; TF-M refused (#3217)
   hw_rev: r2
 
 preset: e1m-evk
@@ -96,9 +98,9 @@ cores:
         - rtc                  # periodic Mender poll wake
   m55_he:
     os: "off"                  # this skeleton runs the security
-                               # workload on m55_hp; real shipping
-                               # variants put TF-M's secure partition
-                               # on m55_he and IPC over RPMsg.
+                               # workload on m55_hp; TF-M, once an
+                               # AEN `/ns` target exists, shares
+                               # m55_hp via TrustZone-M (ADR 0013).
 
 chips:
   - optiga_trust_m
@@ -164,29 +166,30 @@ ota:
     total_size_mb: 4096
 
 # ----------------------------------------------------------------
-# Security (PSA crypto + TF-M secure partition).
+# Security (PSA Crypto; TF-M refused on this SKU).
 # ----------------------------------------------------------------
-# TF-M-on-HE-core is the AEN production stance.  Persistent keys
-# live in Internal Trusted Storage backed by the secure half of
-# MRAM.  E1M-AEN801 populates NEITHER on-module OSPI part
-# (`ospi0`/`ospi1` are both `assembled: false`,
-# metadata/e1m_modules/E1M-AEN801.yaml) -- an app-tier Protected
-# Storage backing store would need a SKU that actually carries one
-# (e.g. E1M-AEN803), so this example keeps PS in the same on-die
-# MRAM as ITS rather than naming a part this SKU doesn't have (#2311).
-# Attestation root is TF-M's own secure storage: E1M-AEN801 names the
-# OPTIGA Trust M under `on_module:` but the part is DNP (`assembled:
-# false` on its i2c_devices entry), and the loader refuses an
-# `optiga_trust_m` root on a SKU that does not carry the part (#2316).
-# Every E1M-AEN SKU shares this SoM PCB with OPTIGA DNP (#2958), so
-# `tfm_internal` is the root on all of them.
+# [STATUS] `tfm: false` on this SKU (#3217).  Zephyr v4.5.0 builds
+# TF-M only from inside the app image of a non-secure (`/ns`) board
+# target with a TF-M port (TFM_BOARD); no alp_e1m_aen* target has a
+# `/ns` variant, so the loader refuses `tfm: true` here rather than
+# building firmware with no secure image.  PSA Crypto runs
+# non-secure (mbedTLS-only) on m55_hp; the TF-M boundary a future
+# `/ns` target will use is ADR 0013's TrustZone-M split on the app
+# core.
+#
+# Every field set here reaches the build: `persistent_slots` becomes
+# CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32 in m55_hp's alp.conf (the core
+# that builds mbedtls above).  `its_storage`, `ps_storage` and
+# `attestation_root` are left out on purpose: they are not wired to
+# the build yet and the loader refuses them (#3218).  The OPTIGA
+# Trust M is DNP on every E1M-AEN SKU (`assembled: false`, #2958), so
+# `optiga_trust_m` could not be the attestation root here anyway
+# (#2316); E1M-AEN801 fits no OSPI either (`ospi0`/`ospi1`
+# `assembled: false`, #2311).
 security:
   psa:
-    persistent_slots: 32
-    its_storage:      mram_main     # AEN E8: 5.5 MiB MRAM (secure half)
-    ps_storage:       mram_main     # same on-die MRAM (no OSPI on this SKU)
-    tfm:              true
-    attestation_root: tfm_internal
+    persistent_slots: 32            # -> CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT
+    tfm:              false         # true needs a /ns board target (#3217)
 
 # ----------------------------------------------------------------
 # Storage partitions.

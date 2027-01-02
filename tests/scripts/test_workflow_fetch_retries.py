@@ -107,6 +107,12 @@ _WEST_GIT_FETCH_RE = _west_invocation_re(r"init|update")
 #: `west init` is NOT in this set, on purpose -- see the module docstring.
 _WEST_RETRYABLE_RE = _west_invocation_re(r"update|sdk\s+install")
 
+#: `west sdk install` and the option that authenticates its GitHub API lookup.
+_WEST_SDK_INSTALL_RE = _west_invocation_re(r"sdk\s+install")
+_WEST_SDK_TOKEN_ARG = '--personal-access-token "$GH_TOKEN"'
+#: The step env that fills it; unset, west gets "" and sends no auth header.
+_WEST_SDK_TOKEN_ENV = "${{ github.token }}"
+
 #: git's own transport timeout, the only knob that reaches a stalled git
 #: fetch.  BOTH halves are required: a limit with no time, or a time with no
 #: limit, configures nothing.
@@ -287,6 +293,29 @@ def test_retryable_west_fetches_are_retried(wf):
 
 
 @pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
+def test_west_sdk_install_is_authenticated(wf):
+    """`west sdk install` must pass a token to its GitHub API lookup.
+
+    Hosted runners share the anonymous per-IP limit with other people's jobs,
+    and that limit resets far more slowly than the retry loop waits (#3191).
+    """
+    doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+    offenders = [
+        f"{wf.name}: job {job_id} step {step.get('name')!r}"
+        for job_id, job in (doc.get("jobs") or {}).items()
+        for step in job.get("steps") or []
+        if _WEST_SDK_INSTALL_RE.search(run := _shell_commands(step.get("run") or ""))
+        and (_WEST_SDK_TOKEN_ARG not in run
+             or (step.get("env") or {}).get("GH_TOKEN") != _WEST_SDK_TOKEN_ENV)
+    ]
+    assert not offenders, (
+        "unauthenticated `west sdk install` -- add `GH_TOKEN: ${{ github.token }}` "
+        'to the step\'s env and `--personal-access-token "$GH_TOKEN"` to the '
+        "command (#3191):\n  " + "\n  ".join(offenders)
+    )
+
+
+@pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
 def test_west_init_is_never_inside_the_retry_loop(wf):
     """`west init` must stay OUTSIDE any retry loop.
 
@@ -321,7 +350,7 @@ def test_the_west_steps_that_had_no_protection_are_covered():
     `test_the_four_steps_that_failed_on_2026_08_12_are_covered` exists above.
 
     Without this, all three rules above pass vacuously the day someone deletes
-    the last west step, and nothing records that these five ever needed it.
+    the last west step, and nothing records that these steps ever needed it.
     """
     # (workflow, the command that identifies the step, needs the git knobs?)
     expected = [
@@ -330,7 +359,6 @@ def test_the_west_steps_that_had_no_protection_are_covered():
         ("nightly-extras-tier1-pins.yml", "west init -l .", True),
         # python-requests, not git: retry required, git knobs meaningless.
         ("pr-twister.yml", "west sdk install --gnu-toolchains arm-zephyr-eabi", False),
-        ("onramp-clean-container.yml", "west sdk install --gnu-toolchains arm-zephyr-eabi", False),
     ]
     for name, needle, needs_git_knobs in expected:
         wf = next((w for w in WORKFLOWS if w.name == name), None)

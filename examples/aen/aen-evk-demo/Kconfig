@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# aen-evk-demo application Kconfig.
+
+# Optimisation level, against the SDK's -O2 default (#3205).  The AEN801/AEN803
+# M55-HE overlays link this image into the 256 KB ITCM (zephyr,flash = &itcm)
+# for the bench RAM-run.
+#
+# GCC: -Os, in every build, as the CONFIG_SIZE_OPTIMIZATIONS=y this replaces
+# in prj.conf.  It uses 229224 B (87 %); at -O2 the link fails with region
+# `FLASH' overflowed by 9540 bytes.
+#
+# Clang (#3200): -Oz.  At -Os the image is 10216 bytes too large for the ITCM;
+# at -Oz it uses 254340 B (97 %).  A Clang CONFIG_DEBUG or CONFIG_COVERAGE
+# build keeps Zephyr's level for those builds instead.
+#
+# These are defaults: CONFIG_*_OPTIMIZATIONS in a conf file, or
+# `build.optimization` in board.yaml, overrides them.
+choice COMPILER_OPTIMIZATIONS
+	default SIZE_OPTIMIZATIONS_AGGRESSIVE if "$(TOOLCHAIN_VARIANT_COMPILER)" = "llvm" && !DEBUG && !COVERAGE
+	default SIZE_OPTIMIZATIONS if "$(TOOLCHAIN_VARIANT_COMPILER)" != "llvm"
+endchoice
+
+source "Kconfig.zephyr"

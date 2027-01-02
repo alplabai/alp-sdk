@@ -7,13 +7,22 @@ its own `CMakeLists.txt` / `prj.conf` / `src/main.c`, no shared source with the 
 
 ## Build
 
-Zephyr module is this `alp-sdk` checkout -- a plain `west build` from another workspace resolves a
+No `board.yaml`: build as described in [Build without a `board.yaml`](../../../README.md#build-without-a-boardyaml), once for the HE
+(160 MHz) and once for the HP (400 MHz):
+
+```sh
+cd examples/aen/aen-trace-runner
+tan build --project probe/fillrate --board alp_e1m_aen803_m55_he/ae822fa0e5597ls0/rtss_he
+tan build --project probe/fillrate --board alp_e1m_aen803_m55_hp/ae822fa0e5597ls0/rtss_hp
+```
+
+The images land in `probe/fillrate/build/m55_he-zephyr/build` and `probe/fillrate/build/m55_hp-zephyr/build`.
+
+Or with `west build`. The Zephyr module is this `alp-sdk` checkout -- a plain `west build` from another workspace resolves a
 different Zephyr checkout that knows none of the alp-sdk shields and fails. `ZEPHYR_BASE` and `ZEPHYR_EXTRA_MODULES`
 must be passed explicitly; `-p always` forces a clean configure each time.
 
 **HE (160 MHz):**
-
-Bench probe (no `board.yaml`, so not buildable with `tan build`); alp-sdk checkout only.
 
 ```sh
 cd examples/aen/aen-trace-runner
@@ -44,13 +53,20 @@ M55 core on this bench, not just "whichever one the shared SW-DP happens to expo
 
 ```sh
 cd <alp-sdk>
-scripts/bench/aen/openocd-ram-run.sh examples/aen/aen-trace-runner/build/fillrate-he he
-scripts/bench/aen/openocd-ram-run.sh examples/aen/aen-trace-runner/build/fillrate-hp hp
+TR=examples/aen/aen-trace-runner
+# images from `tan build`:
+scripts/bench/aen/openocd-ram-run.sh $TR/probe/fillrate/build/m55_he-zephyr/build he
+scripts/bench/aen/openocd-ram-run.sh $TR/probe/fillrate/build/m55_hp-zephyr/build hp
+# images from `west build`:
+scripts/bench/aen/openocd-ram-run.sh $TR/build/fillrate-he he
+scripts/bench/aen/openocd-ram-run.sh $TR/build/fillrate-hp hp
 ```
 
 (`hp` is the script's default core if omitted -- pass it explicitly anyway so the command matches the
 image being flashed.) Resolve the board's USB path fresh from `labgrid-client -p <place> show` per the
-script's own header; do not reuse a path from a doc or a previous run. Board under test:
+script's own header; do not reuse a path from a doc or a previous run. If the script exits 6, the
+core was not in a clean state (for example an earlier crash left it in Handler mode) and nothing was
+loaded; the script cannot reset the core. Pulse nRESET as its message says, then run it again. Board under test:
 **E1M-AEN803 2026W36-0009**. Read `ram_console_buf` over SWD after each run -- this board's console FTDI
 passes zero bytes, so a UART capture will show nothing.
 

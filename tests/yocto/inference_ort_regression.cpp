@@ -23,6 +23,12 @@
  *      catch(...) handler released those three but NOT the OrtValue
  *      vectors, leaking every OrtValue created before the throw.
  *
+ *   3. OrtTypeInfo and tensor-name release when an allocation inside
+ *      _gather_tensor_info() throws (issue #3234).  The outer catch(...)
+ *      cannot reach either pointer, so each needs its own scope guard.  The
+ *      test replaces the global operator new to fail exactly that
+ *      allocation.
+ *
  * ONNX Runtime's real C API is staged onto the Yocto sysroot at build
  * time (issue #1747: no PR gate builds this backend, same as DEEPX) and
  * is not installed on this dev host or in CI.  These tests compile
@@ -41,6 +47,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <stdexcept>
 #include <vector>
 
@@ -81,13 +88,31 @@ struct FakeState {
 	int released_env_count      = 0;
 	int released_session_count  = 0;
 	int released_meminfo_count  = 0;
+
+	int acquired_type_info_count = 0;
+	int released_type_info_count = 0;
+	int allocated_name_count     = 0;
+	int freed_name_count         = 0;
+
+	/* Fail the first operator new after the N-th (0-based, inputs then
+	 * outputs) GetDimensionsCount / SessionGet*Name call: that allocation is
+	 * the dims vector / the copy of the name. */
+	int dims_call_index         = 0;
+	int name_call_index         = 0;
+	int fail_new_after_dims_at  = -1;
+	int fail_new_after_name_at  = -1;
+	int forced_new_failure_hits = 0;
 };
 
 inline FakeState g_state;
 
+/* Armed by the fakes above; the operator new below throws once and disarms. */
+inline bool g_fail_next_new = false;
+
 void reset()
 {
-	g_state = FakeState{};
+	g_state         = FakeState{};
+	g_fail_next_new = false;
 }
 
 void *encode_tag(bool is_input, size_t index)
@@ -104,6 +129,32 @@ void decode_tag(const void *tag, bool *is_input, size_t *index)
 }
 
 } /* namespace ort_test */
+
+/* Replaces the global allocator so a test can make one chosen allocation
+ * inside inference_ort.cpp throw std::bad_alloc. */
+void *operator new(std::size_t size)
+{
+	if (ort_test::g_fail_next_new) {
+		ort_test::g_fail_next_new = false;
+		++ort_test::g_state.forced_new_failure_hits;
+		throw std::bad_alloc();
+	}
+	void *p = std::malloc(size != 0 ? size : 1);
+	if (p == nullptr) {
+		throw std::bad_alloc();
+	}
+	return p;
+}
+
+void operator delete(void *p) noexcept
+{
+	std::free(p);
+}
+
+void operator delete(void *p, std::size_t) noexcept
+{
+	std::free(p);
+}
 
 namespace
 {
@@ -151,6 +202,8 @@ extern "C" void *fake_Alloc(OrtAllocator *, size_t size)
 
 extern "C" void fake_Free(OrtAllocator *, void *p)
 {
+	/* The backend only frees tensor names through this allocator. */
+	++ort_test::g_state.freed_name_count;
 	free(p);
 }
 
@@ -182,6 +235,7 @@ extern "C" OrtStatus *fake_SessionGetOutputCount(const OrtSession *, size_t *out
 extern "C" OrtStatus *
 fake_SessionGetInputTypeInfo(const OrtSession *, size_t index, OrtTypeInfo **out)
 {
+	++ort_test::g_state.acquired_type_info_count;
 	*out = reinterpret_cast<OrtTypeInfo *>(ort_test::encode_tag(true, index));
 	return nullptr;
 }
@@ -189,6 +243,7 @@ fake_SessionGetInputTypeInfo(const OrtSession *, size_t index, OrtTypeInfo **out
 extern "C" OrtStatus *
 fake_SessionGetOutputTypeInfo(const OrtSession *, size_t index, OrtTypeInfo **out)
 {
+	++ort_test::g_state.acquired_type_info_count;
 	*out = reinterpret_cast<OrtTypeInfo *>(ort_test::encode_tag(false, index));
 	return nullptr;
 }
@@ -214,6 +269,9 @@ extern "C" OrtStatus *fake_GetDimensionsCount(const OrtTensorTypeAndShapeInfo *i
 	ort_test::decode_tag(info, &is_input, &index);
 	auto &dims = is_input ? ort_test::g_state.in_dims : ort_test::g_state.out_dims;
 	*out       = dims[index].size();
+	if (ort_test::g_state.dims_call_index++ == ort_test::g_state.fail_new_after_dims_at) {
+		ort_test::g_fail_next_new = true;
+	}
 	return nullptr;
 }
 
@@ -232,23 +290,34 @@ fake_GetDimensions(const OrtTensorTypeAndShapeInfo *info, int64_t *dim_values, s
 
 extern "C" void fake_ReleaseTypeInfo(OrtTypeInfo *)
 {
+	++ort_test::g_state.released_type_info_count;
+}
+
+/* Long enough that std::string must allocate to copy it (no small-string
+ * storage), so the forced failure lands on that copy. */
+char *make_fake_name(OrtAllocator *alloc, const char *prefix, size_t index)
+{
+	constexpr size_t kNameBytes = 80;
+	char            *p          = static_cast<char *>(alloc->Alloc(alloc, kNameBytes));
+	std::snprintf(p, kNameBytes, "%s_tensor_name_longer_than_small_string_%zu", prefix, index);
+	++ort_test::g_state.allocated_name_count;
+	if (ort_test::g_state.name_call_index++ == ort_test::g_state.fail_new_after_name_at) {
+		ort_test::g_fail_next_new = true;
+	}
+	return p;
 }
 
 extern "C" OrtStatus *
 fake_SessionGetInputName(const OrtSession *, size_t index, OrtAllocator *alloc, char **value)
 {
-	char *p = static_cast<char *>(alloc->Alloc(alloc, 16));
-	std::snprintf(p, 16, "in%zu", index);
-	*value = p;
+	*value = make_fake_name(alloc, "in", index);
 	return nullptr;
 }
 
 extern "C" OrtStatus *
 fake_SessionGetOutputName(const OrtSession *, size_t index, OrtAllocator *alloc, char **value)
 {
-	char *p = static_cast<char *>(alloc->Alloc(alloc, 16));
-	std::snprintf(p, 16, "out%zu", index);
-	*value = p;
+	*value = make_fake_name(alloc, "out", index);
 	return nullptr;
 }
 
@@ -462,6 +531,67 @@ void test_open_releases_every_ortvalue_on_throw()
 	ALP_ASSERT_EQ_INT(ort_test::g_state.released_env_count, 1);
 }
 
+/* Open a model with one input and one output, both rank 2. */
+alp_status_t open_one_in_one_out(struct alp_inference *h)
+{
+	ort_test::g_state.in_dims.push_back({ 1, 4 });
+	ort_test::g_state.out_dims.push_back({ 1, 1 });
+	alp_inference_config_t cfg = base_cfg();
+	return alp_inference_ort_open(h, &cfg);
+}
+
+/* Test 4 (issue #3234): one release per type info and one free per name on
+ * the normal path. */
+void test_open_releases_type_info_and_names_on_success()
+{
+	ort_test::reset();
+	struct alp_inference h = {};
+
+	ALP_ASSERT_EQ_INT(open_one_in_one_out(&h), ALP_OK);
+	ALP_ASSERT_EQ_INT(ort_test::g_state.acquired_type_info_count, 2);
+	ALP_ASSERT_EQ_INT(ort_test::g_state.released_type_info_count, 2);
+	ALP_ASSERT_EQ_INT(ort_test::g_state.allocated_name_count, 2);
+	ALP_ASSERT_EQ_INT(ort_test::g_state.freed_name_count, 2);
+}
+
+/* Test 5 (issue #3234): allocating the dims vector throws, for the input
+ * (call 0) and for the output (call 1).  The type info is still released. */
+void test_open_releases_type_info_when_dims_alloc_throws()
+{
+	for (int call : { 0, 1 }) {
+		ort_test::reset();
+		ort_test::g_state.fail_new_after_dims_at = call;
+		struct alp_inference h                   = {};
+
+		ALP_ASSERT_EQ_INT(open_one_in_one_out(&h), ALP_ERR_NOMEM);
+		ALP_ASSERT_NULL(h.be_state);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.forced_new_failure_hits, 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.acquired_type_info_count, call + 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.released_type_info_count, call + 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.allocated_name_count, call);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.freed_name_count, call);
+	}
+}
+
+/* Test 6 (issue #3234): copying the tensor name throws, for the input
+ * (call 0) and for the output (call 1).  ORT's string is still freed. */
+void test_open_frees_name_when_name_copy_throws()
+{
+	for (int call : { 0, 1 }) {
+		ort_test::reset();
+		ort_test::g_state.fail_new_after_name_at = call;
+		struct alp_inference h                   = {};
+
+		ALP_ASSERT_EQ_INT(open_one_in_one_out(&h), ALP_ERR_NOMEM);
+		ALP_ASSERT_NULL(h.be_state);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.forced_new_failure_hits, 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.allocated_name_count, call + 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.freed_name_count, call + 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.acquired_type_info_count, call + 1);
+		ALP_ASSERT_EQ_INT(ort_test::g_state.released_type_info_count, call + 1);
+	}
+}
+
 } /* namespace */
 
 extern "C" const OrtApiBase *OrtGetApiBase(void)
@@ -489,6 +619,9 @@ int main(void)
 	test_open_rejects_hostile_rank_as_inval();
 	test_open_accepts_rank_at_4();
 	test_open_releases_every_ortvalue_on_throw();
+	test_open_releases_type_info_and_names_on_success();
+	test_open_releases_type_info_when_dims_alloc_throws();
+	test_open_frees_name_when_name_copy_throws();
 	test_open_rejects_nonzero_accel_unit_mask();
 
 	ALP_TEST_SUMMARY();
