@@ -348,9 +348,12 @@ channels and the standby line (the same nodes and values as in the snippet above
 - After a warm reboot on 2026-12-29, both channels registered after 2.0 s, with a CAN
   clock of 80 MHz. `E1M_X_CAN0` was `can1` and `E1M_X_CAN1` was `can0`.
 - P84 to P87 were at function 5, and `can-stby` was `out lo`.
-- A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
-  with ACK errors only and no BUS-OFF. **This is no proof of a working transceiver:** on
-  the measured module the receive pin simply follows the transmit pin.
+- A classic frame on a lone node, measured on both ports on 2027-01-02:
+  - At 250 kbit/s and at 500 kbit/s, with the driver's default sample point (0.875), it
+    ended in ERROR-PASSIVE with ACK errors only. **This is no proof of a working
+    transceiver:** on the measured module the receive pin simply follows the transmit pin.
+  - At 1 Mbit/s (sample points 0.750 and 0.875), and at 500 kbit/s with sample point
+    0.750 or 0.800, it went BUS-OFF.
 - **An FD frame with bit-rate switching (BRS) on a lone node goes BUS-OFF.** Measured on
   2027-01-02 at 500 kbit/s + 2 Mbit/s and at 500 kbit/s + 1 Mbit/s. An earlier devicetree
   with the same pins did the same on 2026-09-30. The cause is open.

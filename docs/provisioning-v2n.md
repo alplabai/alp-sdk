@@ -695,9 +695,7 @@ public and the private file. Every string that comes from `bench.yaml` or the ex
 into the script is shell-quoted.
 
 Transient state is put back by a trap that also runs when the check is killed: `wlan0` and
-`hci0` go down again if they were down, and each CAN link gets its previous state back (down,
-its previous bitrate if it had one, up again only if it was up). The eMMC read drops the page
-cache first, as the write steps' readbacks do. One exception to "writes nothing", off by
+`hci0` go down again if they were down. The eMMC read drops the page cache first, as the write steps' readbacks do. One exception to "writes nothing", off by
 default: with the `rtc_backup` fixture `cold_boot_test` sets the RTC's time from the host clock
 after its first cycle (see `rtc_retention`).
 
@@ -969,7 +967,7 @@ assumes and fix the fragment, the judge or the expected value:
 - `aplay` on the image, the card name, and 2 s of silence taking 1.8..2.5 s.
 - `dmesg -r` printing `<level>` prefixes and the level of each allowlisted line.
 - `systemctl --failed --no-legend --plain`: one unit per line, the unit name first, exit status 0.
-- `can0` / `can1` existing at all; the header UART's device node; camera device names.
+- The header UART's device node; camera device names.
 - The SD card's `device/type` reading `SD`.
 - The `eth1_link` ping really leaving through that port (`ping -I`, and the port's RX counter
   rising by the two replies).
