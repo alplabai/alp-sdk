@@ -46,13 +46,13 @@ def _board_hw_rev_define(project) -> str | None:
     e.g. `ALP_E1M_EVK_HW_REV_R3`, from board.yaml's resolved carrier
     `hw_rev:` (#3163).
 
-    `None` unless that revision overrides or removes routes: the default
-    revision and any revision without route changes emit nothing, so their
-    build output stays byte-identical.  A hand-added `-D` of the same macro
+    `None` unless that revision changes routes or on-board I2C devices: the
+    default revision and identical ones emit nothing, so their build output
+    stays byte-identical.  A hand-added `-D` of the same macro
     still works; this only makes declaring `hw_rev:` enough.
     """
     # Lazy: gen_board_header owns the macro spelling and the "does this
-    # revision change routes" rule; importing it keeps the two in step.
+    # revision need a selector" rule; importing it keeps the two in step.
     from gen_board_header import board_rev_selector
     return board_rev_selector(project.board_preset, project.board_hw_rev)
 

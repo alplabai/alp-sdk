@@ -142,9 +142,19 @@ def is_unsigned_bundle(bundle_version: str) -> bool:
     return bundle_version.strip().startswith(UNSIGNED_BUNDLE_PREFIXES)
 
 
-def ship_check(unit: dict[str, str], catalogue: dict[str, dict], family: str = "") -> list[str]:
+XSPI_SIZE_KEY = "xspi_size_bytes"
+
+
+def xspi_min_size(preset: dict) -> int | None:
+    """Smallest allowed xSPI NOR in bytes (``on_module.nor_flash_class``); None = no such rule."""
+    return ((preset.get("on_module") or {}).get("nor_flash_class") or {}).get("min_size_bytes")
+
+
+def ship_check(unit: dict[str, str], catalogue: dict[str, dict], family: str = "",
+               min_xspi_bytes: int | None = None) -> list[str]:
     """Why this unit cannot ship; [] = shippable. Same rules as the private
-    ledger_xlsx.py Ship check (minus its staged-manifest leg)."""
+    ledger_xlsx.py Ship check (minus its staged-manifest leg), plus the xSPI NOR
+    size rule when ``min_xspi_bytes`` is given."""
     reasons = []
     for key, spec in catalogue.items():
         # ship_required_for: manifest families (e.g. v2n-m1, whose DX-M1 must be flashed)
@@ -177,6 +187,14 @@ def ship_check(unit: dict[str, str], catalogue: dict[str, dict], family: str = "
         reasons.append("missing test_functional (functional_test has not run on this unit)")
     elif not functional.startswith("pass"):
         reasons.append(f"test_functional: {functional}")
+    # A size that was not read is not a size: it blocks, whatever the catalogue says.
+    if min_xspi_bytes is not None:
+        size = str(unit.get(XSPI_SIZE_KEY, "")).strip()
+        need = f"the smallest allowed xSPI NOR is {min_xspi_bytes} bytes"
+        if not size.isdecimal():
+            reasons.append(f"{XSPI_SIZE_KEY}: size not read ({size or 'no value'}); {need}")
+        elif int(size) < min_xspi_bytes:
+            reasons.append(f"{XSPI_SIZE_KEY}: found {size} bytes, too small; {need}")
     disposition = str(unit.get("disposition", "")).strip()
     if disposition != "ship":
         reasons.append(f"disposition is {disposition or 'unset'}, not ship")

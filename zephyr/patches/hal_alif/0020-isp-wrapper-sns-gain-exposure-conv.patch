@@ -1,0 +1,78 @@
+diff --git a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+index e28cad8..b62e9f6 100644
+--- a/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
++++ b/drivers/isp/isp_wrapper/src/isp_api_wrapper.c
+@@ -64,6 +64,23 @@
+ #include "mpi_isp_binning.h"
+ #endif
+ 
++
++/*
++ * alp-sdk fix (Alp Lab AB, #2287 Stage B unit 3): the AE gain/exposure
++ * writeback below used to hardcode OV5647's LINEAR "*16/ISP_SNS_GAIN_ACCU"
++ * and "*16" scaling directly -- wrong for IMX296's LOGARITHMIC GAIN
++ * register (0.1 dB/count). These two functions (implemented in alp-sdk's
++ * zephyr/drivers/video/isp_pico.c, a DIFFERENT translation unit in the
++ * SAME final link -- isp_pico.c is the portable, Kconfig-aware owner of
++ * this conversion, this file just calls it) pick the right conversion at
++ * runtime via CONFIG_VIDEO_ISP_VSI_SNS_GAIN_DB_TENTHS/_REG_PER_1X/
++ * _EXPOSURE_CTRL_PER_LINE (zephyr/kconfigs/vendor-alif-peripherals.kconfig).
++ * OV5647 (CONFIG_VIDEO_ISP_VSI_SNS_GAIN_DB_TENTHS=n, default REG_PER_1X=16,
++ * default EXPOSURE_CTRL_PER_LINE=16) computes the SAME values these two
++ * lines used to hardcode -- bit-identical output for that path.
++ */
++extern uint32_t isp_sns_gain_ctrl_from_lib(uint32_t total_1024);
++extern uint32_t isp_sns_exposure_ctrl_from_lines(uint32_t lines);
+ #include "vsios_log.h"
+ 
+ #include <zephyr/logging/log.h>
+@@ -822,8 +839,12 @@ void isp_vsi_bottom_half(const struct device *dev,
+ 		 * generic VIDEO_CID_GAIN (no alp-sdk sensor driver registers
+ 		 * it) to VIDEO_CID_ANALOGUE_GAIN, which ov5647.c does.
+ 		 * totalGain is in this library's own fixed-point scale
+-		 * (ISP_SNS_GAIN_ACCU = 1024 = 1x); OV5647's AGC_GAIN register
+-		 * (0x350a) uses register value 0x10 = 1x -- scale by 16/1024.
++		 * (ISP_SNS_GAIN_ACCU = 1024 = 1x); the sensor's own gain
++		 * register scale (linear, e.g. OV5647's AGC_GAIN 0x350a =
++		 * reg 0x10 = 1x, or logarithmic, e.g. IMX296's GAIN
++		 * 0x3204-0x3205 = 0.1 dB/count) is converted by
++		 * isp_sns_gain_ctrl_from_lib() (alp-sdk fix, #2287 Stage B
++		 * unit 3) -- see its own comment above.
+ 		 */
+ 		struct video_control ctrl;
+ 		struct video_ctrl_query cq = {
+@@ -836,7 +857,7 @@ void isp_vsi_bottom_half(const struct device *dev,
+ 				sns_config.dGain) / ISP_SNS_GAIN_ACCU;
+ 
+ 		ctrl.id  = VIDEO_CID_ANALOGUE_GAIN;
+-		ctrl.val = (int32_t)((vsi_u64_t)totalGain * 16 / ISP_SNS_GAIN_ACCU);
++		ctrl.val = (int32_t)isp_sns_gain_ctrl_from_lib((uint32_t)totalGain);
+ 		computed_val = ctrl.val;
+ 		/*
+ 		 * alp-sdk fix (Alp Lab AB): saturate to the sensor's registered
+@@ -875,9 +896,13 @@ void isp_vsi_bottom_half(const struct device *dev,
+ 		/*
+ 		 * alp-sdk v4.4 video-API port (Alp Lab AB): same 3-arg ->
+ 		 * struct video_control port as above. sns_config.intLine is
+-		 * in raw sensor LINES; ov5647.c's VIDEO_CID_EXPOSURE is in
+-		 * 1/16-line units (see its OV5647_EXPOSURE_DEFAULT / manual
+-		 * exposure convention) -- scale by 16.
++		 * in raw sensor LINES; the sensor's own VIDEO_CID_EXPOSURE
++		 * control scale (e.g. OV5647's, 1/16-line units, or IMX296's,
++		 * whole lines -- NOT its SHS hardware register directly,
++		 * which the sensor driver's own ctrl handler derives from
++		 * this line count) is converted by
++		 * isp_sns_exposure_ctrl_from_lines() (alp-sdk fix, #2287
++		 * Stage B unit 3) -- see its own comment above.
+ 		 */
+ 		struct video_control ctrl;
+ 		struct video_ctrl_query cq = {
+@@ -887,7 +912,7 @@ void isp_vsi_bottom_half(const struct device *dev,
+ 		int32_t computed_val;
+ 
+ 		ctrl.id  = VIDEO_CID_EXPOSURE;
+-		ctrl.val = (int32_t)(sns_config.intLine * 16);
++		ctrl.val = (int32_t)isp_sns_exposure_ctrl_from_lines(sns_config.intLine);
+ 		computed_val = ctrl.val;
+ 		/* alp-sdk fix (Alp Lab AB): same clamp as the gain writeback above. */
+ 		if (video_query_ctrl(&cq) == 0) {

@@ -1,26 +1,72 @@
-diff --git a/drivers/isp/isp_wrapper/inc/isp_param_conf.h b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-index 3d4b7b7..4adb820 100644
---- a/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-+++ b/drivers/isp/isp_wrapper/inc/isp_param_conf.h
-@@ -2,18 +2,370 @@
-  * Copyright (C) 2025 Alif Semiconductor.
-  * SPDX-License-Identifier: Apache-2.0
-  */
--#ifndef DRIVERS_ISP_ISP_WRAPPER_INC_ISP_PARAM_CONF_H
--#define DRIVERS_ISP_ISP_WRAPPER_INC_ISP_PARAM_CONF_H
-+#if defined(CONFIG_ISP_SENSOR_OV5675) || defined(CONFIG_ISP_SENSOR_ARX3A0) || \
-+	defined(CONFIG_ISP_SENSOR_MT9M114)
-+#error "alp-sdk hal_alif patch 0016 keeps the ISP calibration in this header; the ISP_SENSOR_* per-sensor files would be silently ignored"
+diff --git a/drivers/isp/CMakeLists.txt b/drivers/isp/CMakeLists.txt
+index b65add0..4165c96 100644
+--- a/drivers/isp/CMakeLists.txt
++++ b/drivers/isp/CMakeLists.txt
+@@ -38,4 +38,11 @@ if (CONFIG_USE_ALIF_ISP_LIB)
+     zephyr_library_sources(isp_wrapper/src/imx335_isp_param_conf.c)
+     zephyr_library_sources(isp_wrapper/src/imx335_sensor_attributes.c)
+   endif()
++
++  # No sensor calibration selected: generic tables, with the OV5647 AE
++  # attributes (alp-sdk has always used these for a sensor without its own).
++  if (CONFIG_ISP_SENSOR_GENERIC)
++    zephyr_library_sources(isp_wrapper/src/generic_isp_param_conf.c)
++    zephyr_library_sources(isp_wrapper/src/ov5647_sensor_attributes.c)
++  endif()
+ endif()
+diff --git a/drivers/isp/Kconfig b/drivers/isp/Kconfig
+index 90a8a83..a77741d 100644
+--- a/drivers/isp/Kconfig
++++ b/drivers/isp/Kconfig
+@@ -90,6 +90,7 @@ choice ISP_SENSOR_PARAMS
+ 	default ISP_SENSOR_OV5675 if VIDEO_OV5675
+ 	default ISP_SENSOR_ARX3A0 if VIDEO_ARX3A0
+ 	default ISP_SENSOR_MT9M114 if VIDEO_MT9M114
++	default ISP_SENSOR_GENERIC
+ 	help
+ 	  Select exactly one sensor whose ISP calibration parameters
+ 	  (isp_calib_param) and AE sensor attributes (sensor_attributes)
+@@ -152,6 +153,18 @@ config ISP_SENSOR_IMX335
+ 	  to the ISP pipeline. alp-sdk addition (Alp Lab AB); selected by
+ 	  CONFIG_VIDEO_ISP_VSI_CALIB_IMX335.
+ 
++config ISP_SENSOR_GENERIC
++	bool "Generic (no sensor calibration)"
++	depends on !VIDEO_ISP_VSI_CALIB_OV5647
++	depends on !VIDEO_ISP_VSI_CALIB_IMX296
++	depends on !VIDEO_ISP_VSI_CALIB_IMX335
++	help
++	  Compile parameters for a build that selects no sensor calibration,
++	  for example one that uses the ISP test-pattern generator
++	  (generic_isp_param_conf.c, ov5647_sensor_attributes.c). The colours
++	  and the exposure are not right for any sensor in particular.
++	  alp-sdk addition (Alp Lab AB).
++
+ endchoice # ISP_SENSOR_PARAMS
+ 
+ endif # USE_ALIF_ISP_LIB
+diff --git a/drivers/isp/isp_wrapper/src/generic_isp_param_conf.c b/drivers/isp/isp_wrapper/src/generic_isp_param_conf.c
+new file mode 100644
+index 0000000..aa3342c
+--- /dev/null
++++ b/drivers/isp/isp_wrapper/src/generic_isp_param_conf.c
+@@ -0,0 +1,371 @@
++/*
++ * Copyright (C) 2026 Alif Semiconductor.
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * alp-sdk (Alp Lab AB): ISP calibration for a build with no sensor
++ * calibration selected (ISP_SENSOR_GENERIC). These are the ARX3A0 values
++ * that hal_alif v2.3.0 had in isp_param_conf.h. They are not the same as
++ * arx3a0_isp_param_conf.c, which hal_alif v2.4.0 tuned for the ARX3A0.
++ */
++#include "vsi_comm_calib.h"
++
++#ifdef __cplusplus
++extern "C"{
 +#endif
 +
- #include "vsi_comm_calib.h"
- 
- #ifdef __cplusplus
- extern "C"{
- #endif
- 
--extern ISP_CALIB_DATA_S isp_calib_param;
-+static ISP_CALIB_DATA_S isp_calib_param = {
++ISP_CALIB_DATA_S isp_calib_param = {
 +	.head = {
 +		.name = "ARX3A0_560P_LINEAR",
 +		.date = "2024_10_14",
@@ -372,46 +418,7 @@ index 3d4b7b7..4adb820 100644
 +#endif /* defined(CONFIG_ISP_LIB_CSM_MODULE) */
 +	},
 +};
- 
- #ifdef __cplusplus
- }
- #endif
--
--#endif /* DRIVERS_ISP_ISP_WRAPPER_INC_ISP_PARAM_CONF_H */
-diff --git a/drivers/isp/isp_wrapper/inc/sensor_attributes.h b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-index 3480b61..92e73dc 100644
---- a/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-+++ b/drivers/isp/isp_wrapper/inc/sensor_attributes.h
-@@ -11,7 +11,31 @@
- extern "C"{
- #endif
- 
--extern AE_SNS_DEFAULT_S sensor_attributes;
-+static AE_SNS_DEFAULT_S sensor_attributes = {
-+	.fullLinesMax = 0xFFFF,
-+	.fullLinesStd = 0xA47B,
-+	.fullLines = 0xA47B,
-+	.fps = 5 * ISP_SNS_FPS_ACCU,
-+	.maxIntLine = 0xA478,
-+	.minIntLine = 0x1,
-+	.intLineStep = 1,
-+	.maxAgain = 0x80000,
-+	.minAgain = 0x10000,
-+	.againStep = 1,
-+	.maxDgain = 0x1FF,
-+	.minDgain = 64,
-+	.dgainStep = 1,
-+	.aeRunInterval = 1,
-+	.aeTarget = 50,
 +
-+	.dampOver = 0x40,
-+	.dampUnder = 0x40,
-+	.tolerance = 1,
-+
-+	.initExposure = 80,
-+	.aeMode = AE_MODE_FIX_FRAME_RATE,
-+	.gainThreshold = 1024,
-+};
- 
- #ifdef __cplusplus
- }
++#ifdef __cplusplus
++}
++#endif

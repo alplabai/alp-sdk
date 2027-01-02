@@ -32,7 +32,7 @@ ledger is the one to trust.
 
 ## Summary
 
-113 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
+114 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
 (e.g. half a feature done, half pending), so glyph counts can
 exceed the row count.  This total EXCLUDES three kinds of row that
 would otherwise inflate it: the rows under "CI-only / tooling rows (no HIL gate)"
@@ -47,7 +47,7 @@ duplicated from the v0.4 section already counted above).
 
 | Glyph | Meaning | Count |
 |---|---|---|
-| `⏳` | untested | 31 |
+| `⏳` | untested | 32 |
 | `🟡` | partial | 61 |
 | `✅` | verified | 22 |
 | `❌` | failing | 1 |
@@ -494,6 +494,7 @@ crashing used to be invisible to `alp_rpc_send()`.
 | Linux V4L2 camera, IMX296LQ (generated DT fragment) on E1M-V2M103 | `docs/v2n-camera-csi.md` opt-in CRU/CSI-2 DT path (#1149) | 🟡 partial | The IMX296LQ sensor enumerates and streams through the Linux V4L2 CRU path on the A55 | Bench-proven 2026-10-08 on E1M-V2M103 `2026W38-0008` on the E1M-X EVK (`docs/v2n-camera-csi.md` Status); OV9281: hand-written DT bench-proven 2026-10-02, the generated fragment pending re-bench; every other module BENCH-UNVERIFIED | v0.17 |
 | Linux remoteproc attach-only on E1M-V2M103 (`rz_rproc`, `alp,rz-attach-only`; `ALP_V2N_REMOTEPROC = "1"`) | `meta-alp-sdk` remoteproc patches `0021`-`0024` + `e1m-v2n-remoteproc.dtsi` (`docs/rzv2n-m33-secure-boot.md` Lifecycle) | 🟡 partial | Linux probes `remoteproc-cm33` as `detached`, `echo start > state` attaches without disturbing the CM33, and `echo stop > state` is refused in the production image | Attach-only (production) half bench-run on E1M-V2M103 `2026W38-0008`, 2026-10-06, alp-sdk PR #2671 comments: probe `detached`, attach `attached` with the CM33 heartbeat at `0x4F700FF8` still advancing (0x89 to 0x8c in 3 s) and no virtio/rpmsg device, `echo stop` refused with `Operation not permitted`, `detached` again after a clean reboot.  **Not exercised**: the dev-image stop/start/reload half (needs `ALP_V2N_CM33_SRAM_NS = "1"` plus the marker file) | v0.17 |
 | TAS2563 tuning load check through `I2C_CKSUM` and tuning mode readback (#2580) | `chips/tas2563/tas2563.c` (`tas2563_load_tuning_verified()`, `tas2563_read_tuning_mode()`) | 🟡 partial | After a load, register `0x7E` of book 0x00 / page 0 holds the value that the caller expects, and a wrong book 0x00 byte changes it.  A real PPC3 block, with its records for register `0x7F` outside page 0, is accepted.  Data written to book 0x8C is NOT covered: the part does not count it | 2027-01-02, the fixed driver with the SDK's Linux I2C backend in a test program, kernel driver unbound, on both amps of one E1M-V2M103 (`0x4D` and `0x4E`, REVID `0x10`) in software shutdown: the block below as 9913 records is accepted with `0xbc`, refused with `0xf6` (`ALP_ERR_IO`), `0x7E` = `0xbc` both times, 2.84 s per load; mode register `0x20` after the load, `0x00` after `tas2563_init()`.  Same day, bench script (not the driver) on both amps (`0x4D` and `0x4E`, REVID `0x10`) in software shutdown, the first program block of linux-firmware `TAS2XXX3870.bin` (97 writes, 9913 data bytes): `0x7E` = `0xe0` after the first write, still `0xe0` after 5196 bytes to book 0x8C, `0xbc` at the end = `YChkSum` of the block = CRC-8 of the book 0x00 bytes; `PChkSum` is `0xf6`.  Tuning mode register reads `0x20` after the load and `0x00` after a software reset.  Book rule and register `0x7F` in CI: `tests/zephyr/chips`.  The driver refused such a block until the #2580 fix (`0x7F` on every page).  **Not exercised**: sound with a tuning, books other than 0x00 and 0x8C | v0.17 |
+| A55 power and temperature examples on V2N / V2M (`v2n-soc-temperature`, `v2n-pmic-inspect` read-only) (#1160) | `tests/hil/v2{n,m}10{1,2,3}-x-evk/v2n-soc-temperature.yaml`, `v2n-pmic-inspect.yaml` | ⏳ untested | Ten die temperature samples from the `cpu-thermal` zones; ACT88760 and DA9292 answer and match `power-tree.yaml` | Specs written and parsed by `tests/scripts/test_hil_run_smoke.py`; no board run | v0.19 |
 
 ## CI-only / tooling rows (no HIL gate)
 
