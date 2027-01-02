@@ -36,12 +36,10 @@
  *   - Run on a real TAS2563 (rev 0x10): playback through two amps
  *     (the sound test of `examples/aen/aen-trace-runner`), and
  *     @ref tas2563_load_tuning_verified and
- *     @ref tas2563_read_tuning_mode with short test streams (#2580).
- *   - Measured on two real parts, but with a bench script and not with
- *     this driver: the `I2C_CKSUM` value and the tuning mode readback
- *     after a complete PPC3 program block (#2580).
- *   - Still [UNTESTED]: a complete PPC3 tuning loaded by this driver,
- *     and sound played with a tuning.
+ *     @ref tas2563_read_tuning_mode with a complete PPC3 program block
+ *     on both amps of one E1M-V2M103, over the SDK's Linux I2C
+ *     backend, in software shutdown (#2580).
+ *   - Still [UNTESTED]: sound played with a tuning.
  *
  * @par Datasheet: every register address, bit field, reset value and
  *   mode encoding below is cited to TI **SLASET3D** ("TAS2563 6.1W
@@ -1205,10 +1203,11 @@ alp_status_t tas2563_load_tuning(tas2563_t                  *ctx,
  *
  * @note Bench result (real TAS2563, rev 0x10): a wrong expected value
  *   gives ALP_ERR_IO with the correct @p failed_index_out; a correct one
- *   gives ALP_OK.  That run used short book 0x00 streams.  The rule for
- *   other books comes from one complete PPC3 program block (4717 data
- *   bytes to book 0x00, 5196 to book 0x8C), written to two parts by a
- *   bench script: both read back the CRC-8 of the book 0x00 bytes.
+ *   gives ALP_OK.  Shown on two parts with one complete PPC3 program
+ *   block of 9913 records (4717 to book 0x00, 5196 to book 0x8C): both
+ *   read back the CRC-8 of the book 0x00 bytes.  One load took 2.84 s
+ *   on a 100 kHz bus.  After @ref tas2563_init 0x7E reads 0x2A, the
+ *   CRC-8 of 0x0E, the one data byte that init writes after its reset.
  *
  * @param[in]  ctx               Initialised context.
  * @param[in]  records           Tuning records (same rules as @ref
