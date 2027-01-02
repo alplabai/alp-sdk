@@ -219,20 +219,36 @@ pair-mirror cable links at 100M.)
 
 ### CAN-FD
 
-The two CAN-FD channels of the V2N/V2M modules are network interfaces. The
-TCAN1044 transceivers are on the module.
+> **Do not connect a CAN bus, a CAN adapter or a cable between the two CAN ports to
+> an E1M-X V2N/V2M module yet.** We have not confirmed how the CAN signals are routed
+> on the module and the carrier. Until then, treat the CAN pads as direct SoC signals:
+> bus voltages could damage the module. See
+> [#2332](https://github.com/alplabai/alp-sdk/issues/2332).
 
-| E1M bus | Linux interface | SoC channel | Transceiver |
-|---|---|---|---|
-| `E1M_X_CAN0` | `can1` | CANFD3 (P86/P87) | U15 |
-| `E1M_X_CAN1` | `can0` | CANFD2 (P84/P85) | U16 |
+Measured on 2027-01-02 on one E1M-V2M103 on the E1M-X EVK, with the CAN controller off
+and nothing knowingly connected to the ports:
+
+- A 99 ms low pulse on the CAN transmit pin appeared on the receive pin of the same
+  channel for its full length. This was so on both channels, 5 of 5 times each, with the
+  standby line low and again with it high.
+- With none of the four pins driven, all four read low.
+
+**A working CAN transceiver does not behave like this.** Other modules have not been
+tested this way.
+
+On Linux, the two CAN-FD channels are network interfaces:
+
+| E1M bus | Linux interface | SoC channel |
+|---|---|---|
+| `E1M_X_CAN0` | `can1` | CANFD3 (P86/P87) |
+| `E1M_X_CAN1` | `can0` | CANFD2 (P84/P85) |
 
 **The Linux numbers are swapped**, because `rcar_canfd` counts the channels
 upwards. `/proc/device-tree/alp,e1m-can-netdev` holds the interface name of each
 E1M bus (index = bus number), and `alp_can_open()` uses it.
 
 The interfaces stay down until you set a bitrate. The devicetree has none, and
-`<alp/can.h>` does not set one either:
+`<alp/can.h>` does not set one either. With nothing connected to the ports:
 
 ```bash
 tr '\0' '\n' < /proc/device-tree/alp,e1m-can-netdev    # can1, can0
@@ -245,119 +261,60 @@ ip -d link show can1                                   # clock, timing, state
 refuses `fd off` (`RTNETLINK answers: Operation not supported`), and the port then
 does not come up because its data bitrate is missing.
 
-**Do not force the sample points.** With `sample-point 0.8` and
-`dsample-point 0.7`, a lone node went BUS-OFF on the first classic frame. With the
-values that the driver chooses, a classic frame did not cause this.
+#### Standby line and the GD32 firmware
 
-#### Standby and the GD32 firmware
+The CAN standby line is GD32 `PB13` (bridge line 20, `can-stby`). Linux drives it low
+on **every boot of every V2N/V2M module**, even if no CAN interface is used. A carrier
+that does not want this adds `&reg_can_stby { status = "disabled"; };`.
 
-Both transceivers share one standby line, GD32 `PB13` (bridge line 20,
-`can-stby`). Linux drives it low on **every boot of every V2N/V2M module**, so
-both transceivers leave standby even if no CAN interface is used. A carrier that
-does not want this adds `&reg_can_stby { status = "disabled"; };`.
+```bash
+dmesg | grep -i -e 'GD32 bridge protocol' -e can-stby -e rcar_canfd
+grep can-stby /sys/kernel/debug/gpio                   # "out lo" = the line is low
+```
 
-**After a cold boot, wait for the standby line before you start CAN.** The CAN
-interfaces exist before the GD32 bridge answers: after about 1.7 s and 5 s in one
-cold boot of an E1M-V2M103. Until then the transceivers are still in standby, and an interface that
-sends can go BUS-OFF. A start-up script has two ways to handle this:
+**`out lo` means only that the line is low.** It does not show that a transceiver is
+active.
 
-- Wait until `can-stby` is `out lo`, and only then run `ip link set ... up`:
-
-  ```bash
-  for n in $(seq 30); do
-    grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio && break
-    sleep 1
-  done
-  grep -q 'can-stby.*out lo' /sys/kernel/debug/gpio || echo "CAN still in standby"
-  ```
-
-  Run it as root with debugfs mounted. The message also appears with a GD32
-  bridge older than protocol 0.13 and when `reg_can_stby` is disabled.
-
-- Or add `restart-ms 100` to the `ip link set ... type can` command. Linux then
-  restarts the interface by itself after a BUS-OFF.
+The CAN interfaces exist before the GD32 bridge answers: after about 1.7 s and 5 s in
+one cold boot of an E1M-V2M103 with an earlier devicetree. The line goes low only after
+the bridge answers.
 
 The line needs GD32 bridge protocol 0.13 or newer. On an older bridge the driver
 refuses it: the `reg_can_stby` regulator does not probe, and the rest of the
 bridge (Wi-Fi and Bluetooth enable, panel reset, I2C3) is not affected. The CAN
-interfaces still appear, but Linux never takes the transceivers out of standby,
-so do not expect traffic. Update the GD32 firmware in that case. This follows
-from the driver source; it has not been run on a module with such a bridge.
-
-```bash
-dmesg | grep -i -e 'GD32 bridge protocol' -e can-stby -e rcar_canfd
-grep can-stby /sys/kernel/debug/gpio                   # "out lo" = transceivers active
-```
+interfaces still appear. This follows from the driver source; it has not been run on a
+module with such a bridge.
 
 #### What has been tested
 
-On an E1M-V2M103 on 2026-12-29, with this devicetree and the kernel 6.1.141-cip43,
-after a warm reboot:
+On an E1M-V2M103, with this devicetree and the kernel 6.1.141-cip43:
 
-- Both channels registered after 2.0 s, with a CAN clock of 80 MHz. `E1M_X_CAN0` was
-  `can1` and `E1M_X_CAN1` was `can0`.
+- After a cold start, both interfaces registered (3 of 3).
+- After a warm reboot on 2026-12-29, both channels registered after 2.0 s, with a CAN
+  clock of 80 MHz. `E1M_X_CAN0` was `can1` and `E1M_X_CAN1` was `can0`.
 - P84 to P87 were at function 5, and `can-stby` was `out lo`.
 - A classic frame at 500 kbit/s on a lone node ended in ERROR-PASSIVE on each port,
-  with ACK errors only and no BUS-OFF. That is correct for a node without a partner.
+  with ACK errors only and no BUS-OFF. **This is no proof of a working transceiver:** on
+  the measured module the receive pin simply follows the transmit pin.
+- **An FD frame with bit-rate switching (BRS) on a lone node goes BUS-OFF.** An earlier
+  devicetree with the same pins did the same on 2026-09-30. The cause is open.
 - `restart-ms 100` and `tdc-mode manual` were accepted with the interface down. No
-  restart after a BUS-OFF was seen, because no port went BUS-OFF.
+  frame has been sent with `tdc-mode manual`.
 - Wi-Fi, Bluetooth, Ethernet and the DX-M1 were detected in the same state as with
   the old devicetree, and an application drew on the display. Wi-Fi and Bluetooth
   traffic was not tested.
 
-On 2026-09-30, with an earlier devicetree that had the same pins, **an FD frame with
-bit-rate switching (BRS) on a lone node went BUS-OFF.** The cause is not known. A
-missing ACK alone does not explain it.
-
 **Not proven yet:**
 
-- **No frame has been exchanged between two nodes**, so the bus wiring and FD with
-  BRS are open.
-- This devicetree has not been started from a cold power-on, and the wait loop above
-  has not been run. The times in the standby section are from the earlier one.
+- How the CAN signals are routed on the module and the carrier.
+- **No frame has been exchanged with another node.**
 - The devicetree of the V2N modules has not been booted.
 
-#### Two-node test
+#### Two-node test: on hold
 
-Connect the two ports of one board: CANH to CANH, CANL to CANL, and 120 ohm
-between CANH and CANL at each end. Then:
-
-```bash
-ssh root@<board-ip> touch /etc/alp-hil-can-cabled      # remove it with the cable
-python3 tests/hil/run_smoke.py --ssh-host root@<board-ip> tests/hil/v2m103-x-evk/v2m103-can-two-node.yaml
-```
-
-It sends a classic, an FD and an FD+BRS frame in each direction and then checks
-the state of both ports. The image needs `can-utils`. Without the marker file or
-the interfaces the runner reports `SKIP` and exits 1. To read a failure:
-
-- **Classic frames arrive, FD or FD+BRS frames do not, or a port goes BUS-OFF:**
-  the data phase. The partner sends an ACK here, so these are real bit errors.
-  `ip -d link show` prints `tdcv`, the measured transceiver delay. It means something
-  only after an FD+BRS frame; before that it is 0. After such a frame, 0 or nearly one
-  bit (40 clocks at 80 MHz and 2 Mbit/s) points to a wrong measurement. This has not
-  been checked with FD+BRS frames on a board.
-- **Nothing arrives in either direction:** the cable, the termination or the
-  standby line.
-- **Frames arrive in one direction only:** the transceiver or the wiring of one
-  port.
-
-If only the data phase fails, you can try to set the delay compensation by hand on
-both ports and repeat the frames with `cansend` and `candump`. The kernel
-6.1.141-cip43 accepts `tdc-mode manual`, but **no frame has been sent with it.** It
-needs an `iproute2` with `tdc-mode`:
-
-```bash
-for i in can0 can1; do
-  ip link set $i down
-  ip link set $i type can bitrate 500000 dbitrate 2000000 fd on tdc-mode manual tdco 30 tdcv 12
-  ip link set $i up
-done
-```
-
-`tdco` is the data sample point in clock periods (75 % of 40). Try `tdcv` 8, 12,
-16 and 20. `tdc-mode auto` is refused afterwards; set the bitrates again without
-`tdc-mode` to go back to the automatic setting.
+`tests/hil/v2m103-x-evk/v2m103-can-two-node.yaml` is on hold. It always reports `SKIP`
+and does not touch the CAN ports. Do not wire the two ports together for it. It can come
+back when the routing of the CAN signals is confirmed.
 
 ### Hand-building the kernel (outside bitbake)
 

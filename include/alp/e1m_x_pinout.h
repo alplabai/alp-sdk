@@ -90,7 +90,7 @@ extern "C" {
 #define ALP_E1M_X_PDM0      0u
 #define ALP_E1M_X_PDM1      1u
 
-/* CAN (E1M-X exposes two transceivers) */
+/* CAN (two buses on E1M-X) */
 #define ALP_E1M_X_CAN0      0u
 #define ALP_E1M_X_CAN1      1u
 

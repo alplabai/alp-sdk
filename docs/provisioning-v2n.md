@@ -746,7 +746,7 @@ functional_test:
                                 # carrier whose metadata/boards/<carrier>.yaml rtc_backup.element is not `none`
     ina228_rework: true         # this carrier has the input-monitor rework
     camera: <regex>             # a camera is fitted; the regex names its sensor driver
-    can_loopback: true          # CAN0 wired to CAN1, terminated
+    can_loopback: false         # keep off and wire nothing to the CAN ports (build-yocto-v2n.md, "CAN-FD", #2332)
     uart_loopback: /dev/ttySCn  # header UART, TX wired to RX
 ```
 
@@ -815,7 +815,7 @@ expected value; **data** = a data path was exercised end to end.
 | audio amplifiers | not tested | `audio`: both bound, a 2 s playback of silence in real time (data up to the amplifier input) | `carrier` |
 | display | not tested | `display_dsi`: connector registered (answers) | `carrier` |
 | camera | not tested | `camera`: the sensor's driver probed (ID) | `camera` |
-| CAN | not tested | `can_loopback` (data) | `can_loopback` |
+| CAN | not tested | on hold: `can_loopback` needs a cable between the CAN ports, which [must not be connected yet](build-yocto-v2n.md#can-fd) | - |
 | header UART | the console UART carries the whole flow (data) | `uart_loopback` (data) | `uart_loopback` |
 | push button | not tested | `gpio_keys`: input device registered (answers) | `carrier` |
 
@@ -853,7 +853,7 @@ by `eeprom_manifest`.
 Boot-mode switching (removes the three operator steps and allows a full unattended run), SD
 card insertion and the SD mux (`sd_card` without a person, and the SD steps), the console, power
 switching and current measurement on a bench without an SCPI supply (`supply_power_idle`),
-the header UART loopback (`uart_loopback`), a CAN node with a transceiver (`can_loopback`),
+the header UART loopback (`uart_loopback`),
 reading the LED lines and driving the button and encoder lines (the operator-observed rows),
 and loopbacks for the GD32's PWM / ADC / DAC pins. It does not help the radio, camera, display
 or audio rows.
@@ -922,7 +922,7 @@ bounds for a hung command, not the expected time.
 | `audio` | codec driver links, `aplay` 2 s of silence | both amplifiers bound, `aplay` exit 0, 1.8..2.5 s | 10 s | 2.3 s |
 | `display_dsi` | `/sys/class/drm/card*-DSI-*/status` | a DSI connector is registered | 5 s | 0.1 s |
 | `camera` | `/sys/class/video4linux/*/name` | a device matching the fixture's regex | 5 s | 0.1 s |
-| `can_loopback` | both links at 500 kbit/s, one frame CAN0 to CAN1 (python3), then both links back to their previous state | the frame arrives intact | 10 s | 1 s |
+| `can_loopback` (on hold, leave the fixture off: #2332) | both links at 500 kbit/s, one frame CAN0 to CAN1 (python3), then both links back to their previous state | the frame arrives intact | 10 s | 1 s |
 | `uart_loopback` | 24 bytes at 115200 on the header UART (python3) | the same bytes come back | 10 s | 0.5 s |
 
 ### First bench run
@@ -934,7 +934,8 @@ Nothing here has run on hardware. For the first run:
 2. Supply at **15 V** (the idle figures behind `supply_power_idle_w` were taken there).
 3. `bench.yaml`: set `functional_test.carrier`, and leave `ble_advertiser`, `dxm1_model`,
    `can_loopback` and `uart_loopback` **off** for the first pass (their tools and device nodes
-   are the least certain). `usb_stick`, `eth1_cable` and `wifi_ap` can be on if the bench has them.
+   are the least certain). Leave `can_loopback` off after that too, and connect nothing to the
+   CAN ports ([CAN-FD](build-yocto-v2n.md#can-fd)). `usb_stick`, `eth1_cable` and `wifi_ap` can be on if the bench has them.
 4. Run `--from cold_boot_test` on a provisioned unit, or `--only functional_test` on a unit
    already booted from its eMMC.
 5. Keep the step log `logs/<serial>/functional_test-<stamp>.log`: every check's value, then

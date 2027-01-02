@@ -24,8 +24,8 @@
 # (GET_VERSION on 0x70 is v2m103-gd32-getversion-i2c); A55<->CM33 RPC over
 # UIO: v2m103-rpmsg-echo-uio (needs the CM33 rpmsg-v2n image flashed and a
 # DSW1 mode 2 (xSPI) boot -- the mode 1 eMMC-boot BL2 does not start the CM33).
-# Opt-in, not read-only: v2m103-can-two-node (needs a CAN cable and the marker
-# file /etc/alp-hil-can-cabled; reports SKIP without them).
+# On hold (#2332), always SKIP: v2m103-can-two-node.  Connect nothing to the
+# CAN ports: docs/build-yocto-v2n.md, "CAN-FD".
 #
 # NOTE: E1M-V2M101 ships the same 4 GB part and the same D8S32 BL2 DDR
 # config as this SKU (#2991).

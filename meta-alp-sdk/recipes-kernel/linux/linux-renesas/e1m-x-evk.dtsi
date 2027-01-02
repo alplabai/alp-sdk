@@ -164,11 +164,11 @@
  *     src/backends/camera/v2n_n44_isp.c's DATA-GATED block.
  *
  *     See issue #1149.
- *   - CAN-FD: nothing to do here.  Both transceivers are on the module, so
- *     the channels and pads come from e1m-v2n-ownership.dtsi (generated)
- *     and the standby line from reg_can_stby in e1m-v2n-som.dtsi.  Set-up
- *     and limits: docs/build-yocto-v2n.md "CAN-FD".  The CM33 side is
- *     alp-sdk#1146.
+ *   - CAN-FD: nothing here.  The channels and pads come from
+ *     e1m-v2n-ownership.dtsi (generated) and the standby line from
+ *     reg_can_stby in e1m-v2n-som.dtsi.  Transceiver location not
+ *     confirmed: connect no CAN bus yet, see docs/build-yocto-v2n.md
+ *     "CAN-FD" (alp-sdk#2332).  The CM33 side is alp-sdk#1146.
  */
 
 #include <dt-bindings/interrupt-controller/irq.h>

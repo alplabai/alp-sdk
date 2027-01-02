@@ -253,7 +253,9 @@ the property is absent (a present property with no entry for the bus fails the o
 The same dtsi disables every CANFD channel that is not enabled so the rank equals the enabled order.
 On an E1M-V2M103, `can0` was SoC channel 2 and `can1` channel 3 (2026-09-30). Which connector
 each one reaches follows from the metadata; no frame has been exchanged between two nodes yet.
-Set-up, bridge firmware requirement and limits: [CAN-FD](../build-yocto-v2n.md#can-fd).
+**Do not connect a CAN bus, a CAN adapter or a cable between the two CAN ports yet:** the
+routing of the CAN signals is not confirmed, and bus voltages could damage the module. See
+[CAN-FD](../build-yocto-v2n.md#can-fd).
 
 A `board.yaml` `ownership:` entry may differ from the SoM default only where
 both cores' trees can follow it: the instance lists `m33` in `candidates` and

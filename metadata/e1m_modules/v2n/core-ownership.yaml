@@ -480,7 +480,7 @@ assignable:
   e1m_can0:
     soc_instance: "CANFD3"
     linux_enable: true
-    linux_evidence: "R01UH1071EJ0120 Table 1.2-3: P86 = CTX3, P87 = CRX3 at function 5; rcar_canfd binds &canfd. Bench 2026-09-30, E1M-V2M103 on E1M-X EVK, kernel 6.1.141-cip43 with a hand-written devicetree of the same pads and channels (#2341): rcar_canfd 12440000.can registered channel 2 and channel 3 (can_clk 80000000), and a classic frame on a lone node gave ACK errors only (ERROR-PASSIVE). Bench 2026-12-29, E1M-V2M103, warm reboot with the devicetree generated from this entry: the same result, P84 to P87 at function 5, can-stby low. BENCH-PENDING: no start from a cold power-on with it, no boot on a V2N module, no frame between two nodes, and an FD frame with BRS on a lone node went BUS-OFF on 2026-09-30 (#2332)."
+    linux_evidence: "R01UH1071EJ0120 Table 1.2-3: P86 = CTX3, P87 = CRX3 at function 5; rcar_canfd binds &canfd. Bench 2026-09-30, E1M-V2M103 on E1M-X EVK, kernel 6.1.141-cip43 with a hand-written devicetree of the same pads and channels (#2341): rcar_canfd 12440000.can registered channel 2 and channel 3 (can_clk 80000000), and a classic frame on a lone node gave ACK errors only (ERROR-PASSIVE). Bench 2026-12-29, E1M-V2M103, warm reboot with the devicetree generated from this entry: the same result, P84 to P87 at function 5, can-stby low. Later cold starts with it: both interfaces registered, 3 of 3. ACK errors are no proof of a live transceiver: on 2027-01-02, with the controller off, the receive pins of one E1M-V2M103 followed the transmit pins. BENCH-PENDING: transceiver location not confirmed, no boot on a V2N module, no frame between two nodes, and an FD frame with BRS on a lone node goes BUS-OFF, cause open (#2332)."
     default: "a55"
     # a55 only: hal_renesas rzv has no r_canfd module, so the CM33 cannot
     # drive CAN-FD.  E1M CAN0 = CANFD3 (B21/B22).
@@ -488,7 +488,7 @@ assignable:
     rows:
       - { peripheral: "CANFD3_CRX3", pad: "P87" }
       - { peripheral: "CANFD3_CTX3", pad: "P86" }
-    note: "E1M CAN0 = CANFD3 through the on-module transceiver U15. The standby line of both transceivers (GD32 PB13) is reg_can_stby in e1m-v2n-som.dtsi."
+    note: "E1M CAN0 = CANFD3. Transceiver location not confirmed: connect no CAN bus yet (#2332). The CAN standby line (GD32 PB13) is reg_can_stby in e1m-v2n-som.dtsi."
   e1m_can1:
     soc_instance: "CANFD2"
     linux_enable: true
@@ -498,7 +498,7 @@ assignable:
     rows:
       - { peripheral: "CANFD2_CRX2", pad: "P85" }
       - { peripheral: "CANFD2_CTX2", pad: "P84" }
-    note: "E1M CAN1 = CANFD2 (B24/B25) through the on-module transceiver U16. Same backend limit as e1m_can0."
+    note: "E1M CAN1 = CANFD2 (B24/B25). Transceiver location and backend limit: as for e1m_can0."
 
 # Fixed CM33 interrupt slots for `assignable` instances whose interrupts are
 # SELECT events on the CM33 (no vector of their own).  Software routes `event`

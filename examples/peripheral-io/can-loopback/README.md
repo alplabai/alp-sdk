@@ -67,6 +67,9 @@ M55-HP and E1M-AEN801.
 
 ## Normal mode: a real bus
 
+**Do not connect a CAN bus to an E1M-X V2N/V2M module yet.** The routing of its CAN
+signals is not confirmed: see [CAN-FD](../../../docs/build-yocto-v2n.md#can-fd).
+
 Add this to `prj.conf`:
 
 ```

@@ -58,9 +58,9 @@ versus the standard's max are:
 - **Wi-Fi 6 + BLE 5.4** — driven by an on-module Murata `LBEE5HY2FY`
   (Type2FY, Infineon `CYW55513`); `ANT_2.4GHz`, `ANT_5GHz`, and
   `ANT_6GHz` are all populated.
-- **CAN** — both `CAN0` and `CAN1` are routed, each through an
-  on-module CAN transceiver (board-side pads are bus-level
-  `CANxH` / `CANxL`).
+- **CAN** — both `CAN0` and `CAN1` are routed. Transceiver location not
+  confirmed: treat the CAN pads as direct SoC signals and
+  [connect no CAN bus yet](../../docs/build-yocto-v2n.md#can-fd).
 - **Boot strap** — E1M-X `BOOT3` (pad Y1) maps to Renesas
   `MD_BOOT4`, *not* `MD_BOOT3` (the chip has `MD_BOOT0/1/2/4`,
   no `MD_BOOT3`).  See

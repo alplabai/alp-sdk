@@ -775,19 +775,18 @@ def test_failed_spec_prints_board_output(capsys) -> None:
 
 @pytest.mark.parametrize("output, rc, ok, skipped, exit_code", [
     ("HIL_CAN2_PASS\nHIL_CAN2_DONE\n", 0, True, False, 0),
-    ("HIL_CAN2_SKIP cable marker not set\nHIL_CAN2_DONE\n", 0, False, True, 1),
+    ("HIL_CAN2_SKIP on hold\nHIL_CAN2_DONE\n", 0, False, True, 1),
     ("HIL_CAN2_SKIP x\nHIL_CAN2_DONE\n", 1, False, False, 1),
     ("HIL_CAN2_FAIL can-utils missing\nHIL_CAN2_DONE\n", 0, False, False, 1),
     ("HIL_CAN2_DONE\n", 0, False, False, 1),
 ])
 def test_can_two_node_skip_is_not_a_pass(
         monkeypatch, capsys, output, rc, ok, skipped, exit_code) -> None:
-    """#2332: a run without the CAN cable must not read as a frame exchange."""
+    """#2332: a skipped run must not read as a frame exchange."""
     import dataclasses
 
     spec = dataclasses.replace(run_smoke.parse_spec(
         _SHIPPED_HIL_DIR / "v2m103-x-evk" / "v2m103-can-two-node.yaml"), ssh_host="root@board")
-    assert "alp,e1m-can-netdev" in spec.ssh_command
     monkeypatch.setattr(run_smoke, "_run", lambda cmd, stdin=None: (rc, output))
     res = run_smoke.run_spec(spec)
     assert (res.ok, res.skipped) == (ok, skipped)
@@ -936,6 +935,39 @@ def _sh(script: str, bin_dir: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
         [shutil.which("sh"), "-s"], input=script.encode(), capture_output=True,
         env={"PATH": str(bin_dir)}, timeout=60)
+
+
+@_needs_posix_shell
+def test_can_two_node_is_on_hold_and_always_skips(tmp_path: Path, monkeypatch) -> None:
+    """#2332: the spec's own text, run with the old cable marker present, both CAN
+    interfaces there and working CAN tools, still skips and runs none of them."""
+    import dataclasses
+
+    spec = dataclasses.replace(run_smoke.parse_spec(
+        _SHIPPED_HIL_DIR / "v2m103-x-evk" / "v2m103-can-two-node.yaml"), ssh_host="root@board")
+    # Point the board paths the spec could look at into a tree that has them all.
+    root = tmp_path / "root"
+    for rel in ("etc/alp-hil-can-cabled", "sys/class/net/can0", "sys/class/net/can1"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).touch()
+    (root / "proc/device-tree").mkdir(parents=True)
+    (root / "proc/device-tree/alp,e1m-can-netdev").write_bytes(b"can1\0can0\0")
+    bins = _bin_dir(tmp_path)
+    used = tmp_path / "used"
+    for tool in ("ip", "cansend", "candump"):
+        _stub(bins / tool, f"#!/bin/sh\necho {tool} >>'{used}'\necho 'state ERROR-ACTIVE 11 22 33 44'\n")
+    for tool in ("grep", "sed", "rm"):
+        os.symlink(shutil.which(tool), bins / tool)
+
+    def on_host(_cmd, stdin=None):
+        res = _sh(re.sub(r"/(etc|sys|proc)/", rf"{root}/\1/", stdin), bins)
+        return res.returncode, res.stdout.decode()
+
+    monkeypatch.setattr(run_smoke, "_run", on_host)
+    res = run_smoke.run_spec(spec)
+    assert res.skipped and not res.ok
+    assert "on hold" in res.failures[0]
+    assert not used.exists()
 
 
 def _reader(board: str) -> str:

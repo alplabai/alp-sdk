@@ -385,7 +385,7 @@
       "board_category": "can",
       "board_macro": "XEVK_CAN_BUS0",
       "board_role": null,
-      "board_doc": "CAN0.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U15, SoC CANFD channel 3).",
+      "board_doc": "CAN0.  SoC CANFD channel 3 on V2N/V2M modules.  Transceiver location not confirmed: connect no CAN bus yet (#2332).",
       "dispatch": "direct"
     },
     {
@@ -393,7 +393,7 @@
       "board_category": "can",
       "board_macro": "XEVK_CAN_BUS1",
       "board_role": null,
-      "board_doc": "CAN1.  On V2N/V2M modules the TCAN1044 transceiver is on the module (U16, SoC CANFD channel 2).",
+      "board_doc": "CAN1.  SoC CANFD channel 2 on V2N/V2M modules.  Transceiver location not confirmed: connect no CAN bus yet (#2332).",
       "dispatch": "direct"
     },
     {

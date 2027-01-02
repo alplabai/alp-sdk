@@ -79,7 +79,7 @@ def _v2n_function_aliases(silicon_peripheral: str) -> list[str]:
     The V2N Renesas map is pad-first; rows the SoM netlist routes straight
     to an E1M edge ball carry that ball's function (RSPI/SSIU/RIIC/UART,
     #2331), but E1M-X names I2C pads dotted (`I2C0.SCL`) where the netlist
-    uses `I2C0_SCL`, and the CAN pads sit behind on-module transceivers,
+    uses `I2C0_SCL`, and the CAN rows carry combined names (`CAN0H/CAN0_TX`),
     so those rows still need an alias.  These aliases keep
     the checker from treating present direct buses as unbacked while still
     failing carrier sidebands that have no V2N route at all.

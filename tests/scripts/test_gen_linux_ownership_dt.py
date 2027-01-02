@@ -36,7 +36,7 @@ def test_committed_fragment_is_in_sync():
     assert r.returncode == 0, r.stderr
 
 
-# #3096: carrier parts are 1.8 V I/O; #2332: CAN-FD, transceivers on the module.
+# #3096: carrier parts are 1.8 V I/O; #2332: CAN-FD.
 RELEASED = {"rspi0", "i3c", "rsci_spi2", "rsci_spi3", "canfd"}
 
 

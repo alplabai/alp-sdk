@@ -414,7 +414,7 @@
 			"IO14", "IO16", "" /* 8: unrouted, gd32-bridge-firmware#298 */, "IO25", "IO27", "IO28",
 			"IO29", "IO30", "IO31", "IO32", "IO34", "IO35",
 			"bt-reg-on", "wl-reg-on",
-			"can-stby" /* 20: GD32 PB13, TCAN1044 STB (both transceivers) */,
+			"can-stby" /* 20: GD32 PB13, CAN standby line */,
 			"se-rst",
 			"IO15" /* 22: bridge bit 21, GD32 PB4 */,
 			"IO26" /* 23: bridge bit 22, GD32 PC2 */,
@@ -516,11 +516,11 @@
 		post-power-on-delay-ms = <200>;
 	};
 
-	/* Standby line of the two on-module TCAN1044 CAN-FD transceivers
-	 * (U15 = E1M CAN0, U16 = E1M CAN1): GD32 PB13, bridge line 20,
-	 * high = standby.  "Enabled" = line low = both transceivers active,
-	 * from boot on.  The channels and pads are in the generated ownership
-	 * fragment (scripts/gen_linux_ownership_dt.py).
+	/* CAN standby line: GD32 PB13, bridge line 20, high = standby.
+	 * "Enabled" = line low, from boot on.  The line says nothing about a
+	 * transceiver: the transceiver location is not confirmed, so connect
+	 * no CAN bus yet (#2332).  The channels and pads are in the generated
+	 * ownership fragment (scripts/gen_linux_ownership_dt.py).
 	 *
 	 * Deliberately NOT a gpio-hog in &gd32_gpio: the driver refuses line 20
 	 * (-ENODEV) on a bridge below protocol 0.13 and defers it while the
@@ -528,7 +528,7 @@
 	 * registration of the whole gpiochip -- Wi-Fi/BT REG_ON, panel reset,
 	 * I2C3 and PWM go with it.  Here only this node fails or waits; on an
 	 * old bridge the can<N> netdevs exist but the line is never driven.
-	 * A carrier that must stay off the bus: &reg_can_stby { status = "disabled"; };
+	 * A carrier that must not drive it: &reg_can_stby { status = "disabled"; };
 	 * No enable-active-high = active low for "regulator-fixed". */
 	reg_can_stby: regulator-can-stby {
 		compatible = "regulator-fixed";

@@ -1257,7 +1257,7 @@ def _carrier_checks(ctx, x: dict, cfg: dict) -> list[Check]:
             raise Fail(f"loopback failed: {' '.join(o.split())[-100:]!r}")
         return "loopback ok"
     out.append(Check(
-        "can_loopback", "a frame sent on CAN0 arrives on CAN1 (both transceivers, wired together)",
+        "can_loopback", "a frame sent on CAN0 arrives on CAN1 (on hold, connect nothing: #2332)",
         _CAN, j_loop, timeout_s=10, est_s=1.0, lane="loop", fixture="can_loopback", files={"can.py": _CAN_PY},
         tools=("ip", "python3", "sed", "head"), setup=_CAN_SETUP, restore=_CAN_RESTORE))
     tty = fx.get("uart_loopback")
