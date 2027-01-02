@@ -73,9 +73,11 @@
 extern "C" {
 #endif
 
-/** Backend selector.  AUTO routes to the best available NPU; the
- *  others force a specific backend (useful for benchmarking, or to
- *  fall through to CPU when the model doesn't map to NPU ops).
+/** Backend selector.  AUTO picks for you: on Linux by the model format
+ *  alone, on Zephyr the registered backend with the highest priority (an
+ *  NPU before the CPU).  The others force a specific backend (useful for
+ *  benchmarking).  On Linux each backend loads one format, so forcing
+ *  the CPU does not run a model compiled for an NPU.
  *
  *  The `ETHOS_U` token is a single customer-facing handle that
  *  covers every Arm Ethos NPU variant the SDK targets:

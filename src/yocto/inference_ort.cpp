@@ -8,15 +8,15 @@
  * Fills the ALP_INFERENCE_BACKEND_CPU slot of inference_yocto.c.  That file's
  * resolve_auto() picks the backend from the model format: under AUTO an
  * `.onnx` comes here, a DRP-AI or DXNN model never does -- this is the
- * portable CPU floor, not a replacement for the NPU paths.  Same posture as the DRP-AI (inference_drpai.cpp) and
- * DEEPX (inference_deepx.cpp) hooks: compiled only when its CMake option
- * (ALP_SDK_USE_ORT_CPU, default OFF) is on.  Ran on silicon 2026-09-28
- * (#1255, E1M-V2M103, libonnxruntime 1.20.1 from the DEEPX layer):
- * yolox-S_VOC.onnx matches Python ONNX Runtime on x86 to 3.6e-5 on every
- * output head.  Ran there again 2026-09-30 with the own recipe's former
- * version 1.28.0 (mobilenetv2-12.onnx).  A C API smoke test of the own 1.32.0
- * recipe's library passed on E1M-V2M103 (2026-12-17); this backend itself has
- * not yet run against it.
+ * portable CPU floor, not a replacement for the NPU paths.  Same posture as
+ * the DRP-AI (inference_drpai.cpp) and DEEPX (inference_deepx.cpp) hooks:
+ * compiled only when its CMake option (ALP_SDK_USE_ORT_CPU, default OFF) is
+ * on.  Ran on silicon 2026-09-28 (#1255, E1M-V2M103, libonnxruntime 1.20.1
+ * from the DEEPX layer): yolox-S_VOC.onnx matches Python ONNX Runtime on x86
+ * to 3.6e-5 on every output head.  Ran there again 2026-09-30 with the own
+ * recipe's former version 1.28.0 (mobilenetv2-12.onnx, outputs not
+ * compared).  A C API smoke test of the own 1.32.0 recipe's library passed on
+ * E1M-V2M103 (2026-12-17); this backend itself has not yet run against it.
  *
  * ----------------------------------------------------------------------
  * Real vendor API

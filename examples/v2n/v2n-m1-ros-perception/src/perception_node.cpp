@@ -38,14 +38,20 @@
 //
 // ── How V2N vs V2N-M1 differs ──────────────────────────────────
 //
-// Both SKUs run the same Yocto image + the same ROS 2 graph.  The
-// only difference is the backend the inference dispatcher resolves
-// to at startup:
+// Both SKUs run the same ROS 2 graph.  The difference is the NPU, and
+// with it the model the image must carry.  On Linux
+// alp_inference_open(backend=AUTO) picks the backend from the model
+// format, not from the SKU:
 //
-//   - V2N101..V2N106 ->
-//       alp_inference_open(backend=AUTO) -> ALP_INFERENCE_BACKEND_DRPAI
-//   - V2M101..V2M106 (V2N + DEEPX) ->
-//       alp_inference_open(backend=AUTO) -> ALP_INFERENCE_BACKEND_DEEPX_DXM1
+//   - ALP_INFERENCE_MODEL_DRPAI -> ALP_INFERENCE_BACKEND_DRPAI
+//       (V2N and V2M: both have the DRP-AI3)
+//   - ALP_INFERENCE_MODEL_DXNN  -> ALP_INFERENCE_BACKEND_DEEPX_DXM1
+//       (V2M only)
+//
+// A model is never converted from one format to the other.  The config in
+// deepx_dispatch.cpp names the DXNN format and ships without a model:
+// add a .dxnn for V2M, or a DRP-AI model and its format for V2N.  Until
+// then the open fails and the detections stay empty.
 //
 // The SoM preset's `capabilities:` block drives which backends the
 // A55/Yocto build compiles in -- both engines are Linux-side only
@@ -53,8 +59,9 @@
 // orchestrator emits -DALP_SDK_USE_DRPAI_V2N=ON on every V2N-family
 // SKU and additionally -DALP_SDK_USE_DEEPX_DXM1=ON on V2M101..V2M106
 // (`deepx_dxm1: true`).  On V2N101 (no DEEPX silicon) the DEEPX
-// body isn't compiled in and dispatch resolves to DRP-AI.  The
-// M33/Zephyr slice carries neither engine -- see issues #58/#59.
+// body isn't compiled in, so a DXNN model is refused there with
+// ALP_ERR_NOSUPPORT.  The M33/Zephyr slice carries neither engine --
+// see issues #58/#59.
 // Customer board.yaml does NOT pin a backend -- silicon is the
 // source of truth.
 
@@ -92,8 +99,8 @@ class PerceptionNode : public rclcpp::Node
 	{
 		RCLCPP_INFO(get_logger(), "alp_perception starting up on V2N family");
 
-		// Open the inference backend (AUTO -- the SDK picks DEEPX on
-		// V2M, DRP-AI on V2N).  The dispatcher publishes detections
+		// Open the inference backend (AUTO -- the SDK picks the NPU
+		// from the model format).  The dispatcher publishes detections
 		// on /alp/detections.
 		dispatcher_ = std::make_unique<DeepxDispatcher>(*this);
 

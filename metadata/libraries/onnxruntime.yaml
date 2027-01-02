@@ -13,10 +13,10 @@
 # and docs/portability-matrix.md marks every such SKU.  What has actually been
 # EXERCISED is narrower.
 #   Silicon: the SDK's ORT backend ran on E1M-V2M103 only (#1255), against the
-#   DEEPX layer's libonnxruntime 1.20.1 (2026-09-28) and this recipe's former
-#   version 1.28.0 (2026-09-30).  Of this recipe's 1.32.0 only a C API smoke
-#   test passed on E1M-V2M103 (2026-12-17); the SDK backend itself has not yet
-#   run against 1.32.0.
+#   DEEPX layer's libonnxruntime 1.20.1 (2026-09-28, outputs match an x86 run)
+#   and this recipe's former version 1.28.0 (2026-09-30, outputs not compared).
+#   Of this recipe's 1.32.0 only a C API smoke test passed on E1M-V2M103
+#   (2026-12-17); the SDK backend itself has not yet run against 1.32.0.
 #   Build (#1259): `alp-image-edge` of v0.19.0-rc1 built on 2026-12-19 for
 #   MACHINE e1m-v2m101-a55, e1m-v2m102-a55 and e1m-v2n102-a55 without
 #   meta-deepx-m1.  ALP_SDK_USE_ORT_CPU and ALP_SDK_ORT_REQUIRED were ON and

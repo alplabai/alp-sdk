@@ -749,14 +749,17 @@ the `alp_*_open()` contract from §5.1 provides the graceful failure.
 ### 5.3  Runtime detection — the fallback ladder pattern
 
 For inference dispatch in particular, the dispatcher's `AUTO`
-mode does the right thing most of the time:
+mode does the right thing most of the time. The two snippets in this
+section are for the M cores (Zephyr). On Linux `AUTO` picks the backend
+from the model format: DRP-AI, DXNN and `.onnx` models go to DRP-AI3,
+the DX-M1 and the CPU, and any other format, `.tflite` included, fails
+with `ALP_ERR_NOSUPPORT`.
 
 ```c
 #include "alp/inference.h"
 
-/* AUTO: dispatcher picks the highest-tier NPU present, falls
- * through to the CPU TFLM kernels if nothing maps.  Identical
- * call site on every supported SoM. */
+/* AUTO on Zephyr: the registered backend with the highest priority,
+ * so the Ethos-U when the build has it, else the CPU TFLM kernels. */
 alp_inference_t *m = alp_inference_open(&(alp_inference_config_t){
     .model_data  = vela_bytes,
     .model_size  = vela_size,
@@ -819,10 +822,11 @@ static alp_inference_t *open_preferred(const void *model, size_t n)
 }
 ```
 
-This compiles unchanged on every SoM the SDK supports.  Each call
-of `alp_inference_open()` with an explicit backend either succeeds
-(backend is present, model loads) or fails fast with
-`ALP_ERR_NOSUPPORT`.
+Each call of `alp_inference_open()` with an explicit backend either
+succeeds (backend is present, model loads) or fails fast with
+`ALP_ERR_NOSUPPORT`.  On Linux this ladder does not help: each backend
+loads one format, and a backend that is present refuses any other with
+`ALP_ERR_INVAL`.
 
 The same pattern generalises to other capability classes — request
 `alp_spi_open()` with `bus_id = ALP_E1M_SPI1` on a SoM that doesn't
