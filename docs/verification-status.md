@@ -32,7 +32,7 @@ ledger is the one to trust.
 
 ## Summary
 
-112 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
+113 silicon/HIL-gated ledger rows parsed across 14 sections.  A row can carry more than one glyph
 (e.g. half a feature done, half pending), so glyph counts can
 exceed the row count.  This total EXCLUDES three kinds of row that
 would otherwise inflate it: the rows under "CI-only / tooling rows (no HIL gate)"
