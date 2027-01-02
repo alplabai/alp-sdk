@@ -8,8 +8,8 @@
  * Every register address, bit position and reset value below cites
  * TI SLASET3D ("TAS2563 6.1W Boosted Class-D Audio Amplifier With
  * Integrated DSP and IV Sense", April 2019, revised January 2024).
- * Section/table/page numbers are that revision's.  None of it has
- * been read back off silicon.
+ * Section/table/page numbers are that revision's.  The header's
+ * "Verification status" says which parts have run on silicon.
  */
 
 #include <string.h>
@@ -138,11 +138,12 @@
 #define TAS2563_INT_CLK_PIN_CFG_LATCH 0x01u
 
 /* A page holds 128 registers and the device map is book/page paged --
- * §7.3.10 "Register Organization", p.34.  0x00 (PAGE) and 0x7F (BOOK)
- * are the paging registers themselves, so a tuning stream may only
- * carry payload registers 0x01..0x7E. */
+ * §7.3.10 "Register Organization", p.34.  0x00 is PAGE
+ * on every page, so a tuning stream may not carry it.  0x7F is BOOK on
+ * page 0 only (§7.5.62, p.94); on every other page it is a data
+ * register, and real PPC3 blocks write it (#2580). */
 #define TAS2563_TUNING_REG_MIN 0x01u
-#define TAS2563_TUNING_REG_MAX 0x7Eu
+#define TAS2563_TUNING_REG_MAX 0x7Fu
 
 static alp_status_t reg_read(tas2563_t *ctx, uint8_t reg, uint8_t *val_out)
 {
@@ -869,6 +870,7 @@ static bool tuning_reg_is_reserved(const tas2563_tuning_reg_t *r)
 static bool tuning_record_is_legal(const tas2563_tuning_reg_t *r)
 {
 	if (r->reg < TAS2563_TUNING_REG_MIN || r->reg > TAS2563_TUNING_REG_MAX) return false;
+	if (r->reg == TAS2563_REG_BOOK && r->page == 0u) return false;
 	return !tuning_reg_is_reserved(r);
 }
 

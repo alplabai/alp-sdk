@@ -11,9 +11,11 @@
  *      register file modelled here is book 0 / page 0 only; a write
  *      aimed anywhere else is recorded in the write log but not
  *      stored, which is all the tuning-replay tests need.  BOOK
- *      (0x7F) is reachable only from page 0 (§7.5.62, p.94), so a
- *      BOOK write from another page is NACKed -- that is how a driver
- *      that forgets to select page 0 first gets caught.
+ *      (0x7F) exists on page 0 only (§7.5.62, p.94).  On any other
+ *      page 0x7F is a data register -- real PPC3 blocks write it
+ *      (#2580) -- so a driver that forgets to select page 0 first does
+ *      not change the book, which the tests see in cur_book and in the
+ *      write log.
  *   2. Datasheet reset values, so a read-modify-write that clobbers a
  *      neighbouring field shows up as a wrong byte rather than as
  *      zero-vs-zero.
@@ -148,11 +150,6 @@ static int apply_write(struct fake_tas2563_data *d, uint8_t reg, uint8_t val)
 		return -EIO;
 	}
 
-	/* BOOK is documented at page 0 only; a driver that switches book
-	 * without selecting page 0 first would be addressing something
-	 * else entirely. */
-	if (reg == REG_BOOK && d->cur_page != 0u) return -EIO;
-
 	log_write(d, reg, val);
 
 	if (reg == REG_PAGE) {
@@ -161,7 +158,7 @@ static int apply_write(struct fake_tas2563_data *d, uint8_t reg, uint8_t val)
 		d->write_count[reg]++;
 		return 0;
 	}
-	if (reg == REG_BOOK) {
+	if (reg == REG_BOOK && d->cur_page == 0u) {
 		d->cur_book  = val;
 		d->regs[reg] = val;
 		d->write_count[reg]++;
@@ -231,7 +228,7 @@ fake_tas2563_transfer(const struct emul *target, struct i2c_msg *msgs, int num_m
 		const uint8_t reg = msgs[0].buf[0];
 		if (reg == REG_PAGE) {
 			msgs[1].buf[0] = d->cur_page;
-		} else if (reg == REG_BOOK) {
+		} else if (reg == REG_BOOK && d->cur_page == 0u) {
 			msgs[1].buf[0] = d->cur_book;
 		} else if (d->cur_book == 0u && d->cur_page == 1u && reg == 0x02u) {
 			msgs[1].buf[0] = d->app_mode;

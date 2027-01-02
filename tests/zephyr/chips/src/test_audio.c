@@ -1246,6 +1246,68 @@ ZTEST(alp_chips, test_tas2563_load_tuning_verified_counts_book0_only)
 	alp_i2c_close(bus);
 }
 
+/* 0x7F is BOOK on page 0 only.  On other pages it is a data register:
+ * the bursts of a real PPC3 block end there, in book 0x8C and in book
+ * 0x00.  It must load, and count in book 0x00. */
+ZTEST(alp_chips, test_tas2563_load_tuning_accepts_reg_7f_outside_page0)
+{
+	tas2563_t  ctx;
+	alp_i2c_t *bus    = tas_init(&ctx, 0x0Eu, NULL);
+	size_t     failed = SIZE_MAX;
+	uint8_t    got    = 0u;
+
+	const tas2563_tuning_reg_t records[] = {
+		{ 0x8Cu, 1u, 0x7Eu, 0x11u }, { 0x8Cu, 1u, 0x7Fu, 0x22u }, { 0x8Cu, 2u, 0x08u, 0x33u },
+		{ 0u, 2u, 0x7Eu, 0xAAu },    { 0u, 2u, 0x7Fu, 0xBBu },
+	};
+	zassert_equal(
+	    tas2563_load_tuning_verified(&ctx, records, ARRAY_SIZE(records), 0xB2u, &failed, &got),
+	    ALP_OK,
+	    "refused at record %zu",
+	    failed);
+	zassert_equal(got, 0xB2u, "0xAA, 0xBB: 0x7F counts in book 0x00, not in book 0x8C");
+
+	/* Every record arrived in its own book and page: 0x7F did not
+	 * select a book. */
+	size_t n = 0;
+	for (size_t i = 0; i < fake_tas2563_log_len() && n < ARRAY_SIZE(records); ++i) {
+		const struct fake_tas2563_write *w = fake_tas2563_log(i);
+		if (w->book == records[n].book && w->page == records[n].page && w->reg == records[n].reg &&
+		    w->val == records[n].val)
+			++n;
+	}
+	zassert_equal(n, ARRAY_SIZE(records), "record %zu is missing in the write log", n);
+	zassert_equal(fake_tas2563_cur_book(), 0u);
+	zassert_equal(fake_tas2563_cur_page(), 0u);
+
+	alp_i2c_close(bus);
+}
+
+/* On page 0, 0x7F selects the book -- in every book, not only in 0x00. */
+ZTEST(alp_chips, test_tas2563_load_tuning_rejects_reg_7f_on_page0)
+{
+	tas2563_t  ctx;
+	alp_i2c_t *bus = tas_init(&ctx, 0x0Eu, NULL);
+
+	static const uint8_t books[] = { 0x00u, 0x8Cu };
+	for (size_t i = 0; i < ARRAY_SIZE(books); ++i) {
+		const tas2563_tuning_reg_t records[] = {
+			{ 0u, 1u, 0x7Fu, 0xAAu },
+			{ books[i], 0u, 0x7Fu, 0x01u },
+		};
+		size_t failed = SIZE_MAX;
+		zassert_equal(tas2563_load_tuning(&ctx, records, 2u, &failed), ALP_ERR_INVAL);
+		zassert_equal(failed, 1u);
+		failed = SIZE_MAX;
+		zassert_equal(tas2563_load_tuning_verified(&ctx, records, 2u, 0u, &failed, NULL),
+		              ALP_ERR_INVAL);
+		zassert_equal(failed, 1u);
+	}
+	zassert_equal(fake_tas2563_log_len(), 0u, "rejected before any bus write");
+
+	alp_i2c_close(bus);
+}
+
 /* A write to another book that the part does not acknowledge is still an
  * error, although the checksum cannot see it. */
 ZTEST(alp_chips, test_tas2563_load_tuning_verified_reports_nack_outside_book0)
