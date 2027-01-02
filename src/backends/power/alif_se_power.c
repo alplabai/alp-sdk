@@ -7,9 +7,10 @@
  * E1M-AEN803.
  *
  * STATUS: STOP is bench-proven on the E1M-AEN803 (U8h: LPTIMER 500 ms / 5 s, RV-3028
- * countdown and alarm all woke, BKRAM survived, clocks restored).  STANDBY and the HE TCM
- * bank sizes are not.  CONFIG_ALP_SDK_POWER_ALIF_SE is off by default.  Items marked
- * [BENCH] below are still open hypotheses.
+ * countdown and alarm all woke, BKRAM survived, clocks restored).  STANDBY passed on the
+ * E1M-AEN803 M55-HE (3 of 3, 2026-10-10).  The HE TCM bank sizes and other modules are not
+ * verified.  CONFIG_ALP_SDK_POWER_ALIF_SE is off by default.  Items marked [BENCH] below
+ * are still open hypotheses.
  *
  * Cores: the M55-HE (E1M-AEN801 / E1M-AEN803, bench-proven) and the M55-HP
  * (CONFIG_SOC_AE822FA0E5597LS0_RTSS_HP; STOP bench-proven HP-only on the E1M-AEN803, 2026-10-10,

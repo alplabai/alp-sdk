@@ -1,9 +1,11 @@
 # RZ/V2N CAN-FD (CANFD2 / CANFD3) integration data
 
-Status: reference facts for issue #1146.  The A55/Linux side is off by
-default, and a carrier can enable it ([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332);
-this page records the integration facts the **CM33/Zephyr** side needs,
-and states exactly what is still missing.  Source: Renesas RZ/V2N Group
+Status: reference facts only.  CAN-FD on the CM33 is not supported and not
+planned (#1146, closed).  CAN on these modules is for Linux, where it is off
+by default and a carrier can enable it
+([build-yocto-v2n.md](build-yocto-v2n.md#can-fd), #2332).  This page keeps
+the integration facts the **CM33/Zephyr** side would need, as the start for
+a later project.  Source: Renesas RZ/V2N Group
 User's Manual: Hardware, R01UH1071EJ0120 Rev.1.20 (sections named below).
 Values are facts read from the manual, not a substitute for it.
 
@@ -114,7 +116,7 @@ There are also 14 DMA-request events
 
 CAN-FD is off after reset: `CPG_CLKON_9` initial `0x00000000`, `CPG_RST_10` initial `0x00000060` (bits 1/2 = 0, held in reset), `CPG_BUS_10_MSTOP` initial `0x0000DDEF` (bit 14 set, bus stopped).
 
-## What is still missing on the CM33 side
+## What is missing on the CM33 side
 
 1. **No FSP source.**  hal_renesas has no `fsp/src/rzv/r_canfd/`; only
    `canfd_iodefine.h` / `canfd_iobitmask.h` exist for RZ/V.  Upstream
@@ -128,8 +130,8 @@ CAN-FD is off after reset: `CPG_CLKON_9` initial `0x00000000`, `CPG_RST_10` init
 Core ownership is decided (maintainer, 2026-10-05): each CAN-FD channel is
 assignable per project and defaults to the A55 (`e1m_can0` and `e1m_can1`
 in `metadata/e1m_modules/v2n/core-ownership.yaml`).  Both list only `a55`
-as a candidate until a CM33 driver exists, so `m33` is refused today.
+as a candidate because there is no CM33 driver, so `m33` is refused today.
 
 Register base, events, interrupt slots, clock, reset, bus stop and PFC data
-are all known; what remains is code.  The CM33 driver and its DT node come
-when the first project needs them.
+are collected above; a CM33 driver and its DT node would still have to be
+written.  A project that needs them can ask in a GitHub issue.

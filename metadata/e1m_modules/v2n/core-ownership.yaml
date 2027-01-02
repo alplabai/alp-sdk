@@ -510,8 +510,10 @@ assignable:
 # SELECT events on the CM33 (no vector of their own).  Software routes `event`
 # (the SELnnn number) onto the CM33 slot `irq` = 353 + k (SELk, k = 0..126);
 # `irq` is the number a Zephyr `interrupts` cell takes.  Reserved ahead of any
-# CM33 driver (maintainer decision 2026-10-05, #1146), so a later `m33`
-# assignment needs no new allocation.  Nothing routes these slots today.
+# CM33 driver (maintainer decision 2026-10-05, #1146).  CM33 CAN-FD is not
+# planned (#1146 closed); the reservation stays for a later project, so that
+# an `m33` assignment would need no new allocation.  Nothing routes these
+# slots today.
 # Zephyr v4.4.1's r9a09g056.dtsi uses every slot from 353 to 453, so new
 # reservations start at 454.  scripts/validate_metadata.py rejects a slot that
 # is out of range, used twice, or already used by the SoC devicetree.

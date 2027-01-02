@@ -97,8 +97,8 @@ still pending v0.4.  That is not the whole V2N story, though: the MIPI CSI-2
 camera path has a real registered backend elsewhere in the SDK
 (`src/backends/camera/v2n_n44_isp.c`, `silicon_ref="renesas:rzv2n:n44"`
 -- the sensor open/start/stop/capture/release/close calls route through
-Zephyr's real `video_*` API; only the N44 ISP's AE/AWB/AF/gain/LSC
-fine-tuning knobs are latch-only pending the register map), and the
+Zephyr's `video_*` API, but no V2N board defines a camera device there:
+capture from the CM33 is not planned, cameras run from Linux), and the
 GD32 supervisor-bridge + Yocto Linux boot stack is silicon-verified on
 the V2N EVK bench (see
 [`docs/verification-status.md`](../../docs/verification-status.md)).

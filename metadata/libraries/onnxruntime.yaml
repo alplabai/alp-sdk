@@ -1,9 +1,9 @@
 # ONNX Runtime -- the CPU inference floor on the Cortex-A / Yocto peer.
 #
 # Fills the `ALP_INFERENCE_BACKEND_CPU` slot in src/yocto/inference_yocto.c.
-# It is the CPU floor, not an NPU replacement: `resolve_auto()` keeps the
-# Ethos-U, DRP-AI and DEEPX NPU backends ahead of CPU -- an NPU-bearing SoM
-# never silently falls back to ORT under AUTO.
+# It is the CPU floor, not an NPU replacement: `resolve_auto()` chooses by
+# the model format.  An ONNX model goes to the CPU (ORT); a DRP-AI or DXNN
+# model goes to its NPU and never falls back to ORT under AUTO.
 #
 # CAPABILITY vs VERIFICATION -- read `requires:` below as the capability claim
 # and this paragraph as the verification status; they are deliberately not the
@@ -21,8 +21,8 @@
 # itself has not yet run against 1.32.0.
 # V2M101/102 and V2N102 are now wired into the image (alp-sdk `ort`
 # PACKAGECONFIG, ALP_ENABLE_ORT_CPU in their MACHINE confs, #1259) but await a
-# build + silicon pass of their own; V2N102 has no DX-M1, so its CPU floor sits
-# behind DRP-AI only.
+# build + silicon pass of their own; V2N102 has no DX-M1, so DRP-AI is its
+# only NPU.
 #
 # WHY THIS IS OUR OWN RECIPE, NOT A VENDOR LAYER DEPENDENCY.
 #   Neither `openembedded-core` nor `meta-openembedded` -- the only layers

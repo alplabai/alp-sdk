@@ -64,6 +64,8 @@ bus: brd_i2c   # RIIC8; pads P06 (SDA8) / P07 (SCL8)
 # per boot mode, the pinmux core for P64 / P65 / PA6, the CM33 &i2c8, the
 # Linux i2c8 status per boot mode, the RIIC8 clock-keep hunk, the U-Boot
 # 0004 GPIO5 gate, and the GPIO5 level here.  cross_check() enforces it.
+# None of this is planned: CM33 as the first boot core was closed as not
+# planned (alp-sdk#2289).
 boot_modes:
   a55_boot:
     status: supported
