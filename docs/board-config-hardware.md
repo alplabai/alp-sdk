@@ -60,18 +60,20 @@ for this hardware" two ways:
   app-overridden `k_sys_fatal_error_handler()` it becomes a reboot loop
   that re-applies those early pad drives on every cycle.
   On an AEN target with the CC3501E GPIO proxy enabled
-  (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 get a STRONGER,
-  per-pin runtime guard on top of this boot-banner warning:
-  `src/backends/gpio/cc3501e_proxy.c`'s `px_open()` refuses
-  `ALP_ERR_NOSUPPORT` on any of those three pads unless a CRC-valid
-  manifest confirms the SAME `hw_rev` match this banner check tests,
-  failing CLOSED (not just warning) on a missing, unprovisioned, or
-  mismatched manifest -- see
-  [#2144](https://github.com/alplabai/alp-sdk/issues/2144), which
-  replaced the earlier all-or-nothing guard
-  ([#1859](https://github.com/alplabai/alp-sdk/issues/1859)) that
-  dropped every proxied pin, including revision-independent ones, on
-  any disagreement.
+  (`CONFIG_ALP_SDK_GPIO_CC3501E_PROXY`), IO8/IO10/IO21 do not depend on
+  the built `hw_rev` in this way: the image carries their routes for every
+  buildable `hw_rev`, and the proxy uses the ones of the `hw_rev` in the
+  manifest.  With a missing, unprovisioned or corrupt manifest, or an
+  `hw_rev` the image has no routes for, `alp_gpio_open()` refuses the three
+  pads with `ALP_ERR_NOSUPPORT`.  The built `hw_rev` can only refuse more
+  of them: an image built for r2 refuses all three on an r1 module.  The
+  banner still warns about a mismatch,
+  because everything else in the image (devicetree, pinctrl) is built for
+  one `hw_rev`, and `CONFIG_ALP_SDK_HW_REV_MISMATCH_FATAL=y` still halts:
+  leave it off in an image that has to run on more than one revision.  See
+  "Revision-dependent pads" in [`cc3501e-bridge.md`](cc3501e-bridge.md),
+  [#2144](https://github.com/alplabai/alp-sdk/issues/2144) and
+  [#3162](https://github.com/alplabai/alp-sdk/issues/3162).
   There is no SoM-side ADC cross-check (`<alp/hw_info.h>`).  A
   carrier/EVK board may
   separately encode its own revision on a board-side BOARD_ID

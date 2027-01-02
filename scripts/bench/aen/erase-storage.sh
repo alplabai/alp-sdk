@@ -127,7 +127,8 @@
 #      FLOWD_DRY_RUN is now treated exactly like --dry-run and exits before
 #      any write session is even built; kept as defense in depth, same as
 #      every other Flow D writer
-#  14  the halt, or the watchdog of the old program being off, was not proven
+#  14  a note says that a flash of this board was not proven good (nothing written);
+#      or the halt, or the watchdog of the old program being off, was not proven
 #      before the write, or the core was reset during the write (alp-sdk#3293),
 #      or the read-back was good but did not show the core that wrote; the
 #      message says whether anything was written
@@ -139,11 +140,20 @@
 # data in RAM: CUT THE POWER as the next step. "verified" says only what the
 # read-back saw at that time. Exit 3 if it is not proven that the core still stands
 # after the read-back.
-# NOT covered: the M55-HP and the A32 keep running. They can write to the window,
-# and a watchdog of theirs can still restart the chip during the write. If the halt
-# works in the first session and fails only in the second, J-Link V9.74 writes
-# although the old program runs (V10.16 stops); the script reports that afterwards
-# with exit 14.
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP before the erase, because
+# its program could restart the chip, and stops before the write (exit 14) if that is
+# not proven. After the erase it stays halted until the power is cut, like the M55-HE:
+# its old program could write its data back too. If nothing was written, it runs
+# again. A port that gives no answer is only a warning. See "The other M55 core" in
+# bench-env.sh.
+# Tested in only one real write with a script, flash-jlink.sh, not this one
+# (alp-sdk#3331).
+#
+# NOT covered: the A32 keeps running. Linux on it can write to the window, and can
+# still restart the chip during the write. If the halt of the M55-HE works in the
+# first session and fails only in the second, J-Link V9.74 writes although the old
+# program runs (V10.16 stops); the script reports that afterwards with exit 14.
 set -e
 
 # shellcheck source=scripts/bench/aen/bench-env.sh
@@ -317,6 +327,7 @@ if [ "$DRY_RUN" != 1 ]; then
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -357,6 +368,7 @@ if [ "$DRY_RUN" != 1 ]; then
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 savebin $(bench_flowd_jlink_path "$TRAILER_SECTOR_FILE") $(printf '0x%X' "$((TRAILER_SECTOR_BASE))") $(printf '0x%X' "$ATOC_REGION_SIZE")
 exit
@@ -432,6 +444,10 @@ fi
 # aligned or not.
 if [ "$DRY_RUN" = 1 ]; then
 	export FLOWD_DRY_RUN=1
+else
+	# The advice after an erase is to cut the power. After an incomplete flash that would
+	# start half-written data.
+	bench_other_core_refuse_note erase-storage flash "Nothing was erased." || exit $?
 fi
 FLOWD_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/flowd-erase-storage-XXXXXX")" || exit 5
 bench_flowd_prepare_write erase-storage "$FLOWD_SCRATCH" "$ZEROS:$BASE" || exit 5
@@ -499,6 +515,7 @@ EOF
 
 if [ "$DRY_RUN" = 1 ]; then
 	echo "--- DRY RUN: nothing was written, no probe was opened ---"
+	bench_other_core_lines
 	bench_wdt_halt_lines
 	echo "--- write session, only if the session above proves the halt (#3293) ---"
 	cat "$ERASE_WRITE_JLINK"
@@ -529,6 +546,7 @@ bench_wdt_halt_check erase-storage "$FLOWD_SCRATCH" || exit $?
 # was written.
 CUT_POWER=1
 _last_words() {
+	bench_other_core_end || true
 	[ "$CUT_POWER" = 1 ] || return 0
 	echo "" >&2
 	echo "!! LAST STEP: CUT THE POWER OF THE MODULE NOW, before anything else. The old" >&2
@@ -536,12 +554,13 @@ _last_words() {
 	echo "   data back into the erased window. Do not start another J-Link session first:" >&2
 	echo "   when it ends, the core runs on." >&2
 }
-trap _last_words EXIT
+bench_other_core_on_exit _last_words
 write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$ERASE_WRITE_JLINK" \
 	> "$ERASE_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
 	CUT_POWER=0
+	bench_other_core_nothing_written
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
 	echo "   Refusing before any race check, proof, or write claim. Should be unreachable" >&2
 	echo "   now that FLOWD_DRY_RUN is treated exactly like --dry-run above; this is" >&2
@@ -555,6 +574,7 @@ if grep -qi "Could not connect to the target device" "$ERASE_WRITE_OUT"; then
 	echo "!! $JLINK_DEVICE_FLASH profile FAILED to connect -- the Alif MRAM loader was"
 	echo "   never unlocked. The window was NOT erased."
 	CUT_POWER=0
+	bench_other_core_nothing_written "$ERASE_WRITE_OUT"
 	exit 2
 fi
 bench_wdt_check erase-storage "$ERASE_WRITE_JLINK" "$ERASE_WRITE_OUT" || {
@@ -575,7 +595,7 @@ bench_wdt_check erase-storage "$ERASE_WRITE_JLINK" "$ERASE_WRITE_OUT" || {
 proof_failed=0
 held_unknown=0
 if ! bench_flowd_proof erase-storage "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread" hold; then
-	echo "!! READ-BACK PROOF FAILED -- the window is NOT uniformly 0x00. Do not ship this SoM."
+	bench_flowd_proof_failed "the erased window" "the window is NOT uniformly 0x00. Do not ship this SoM."
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -605,11 +625,12 @@ if [ "$race_failed" -eq 1 ]; then
 	exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-	exit 3
+	exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
 if [ "$held_unknown" -eq 1 ]; then
 	exit "$AEN_WDT_EXIT"
 fi
+bench_other_core_good || exit $?
 echo "NEXT (by hand, still owed): after the power cut below, switch the module on and"
 echo "     confirm the SE boots clean on the docs/aen-provisioning.md section 2"
 echo "     listener -- the ATOC band was not touched, so the banner must still show"

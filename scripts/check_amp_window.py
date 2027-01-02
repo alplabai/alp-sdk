@@ -21,8 +21,8 @@ with no error:
     tests/yocto/ may not restate the magic or a beacon word address (a second
     literal copy is how the three previous definitions drifted).  YAML HIL
     specs under tests/hil/ are shell scripts and may quote the beacon, but
-    every `devmem` address must be a current beacon word and a magic literal
-    must equal the header's.  Markdown is not scanned.
+    every `devmem` or `rd32` (the specs' own read-only reader) address must be
+    a current beacon word and a magic literal must equal the header's.  Markdown is not scanned.
 
     python3 scripts/check_amp_window.py [--root ROOT]
 """
@@ -153,11 +153,11 @@ def find_problems(root: Path) -> list[str]:
                     out.append(f"{rel}: beacon magic/address restated ({m.group(0)}) -- use {MAGIC_HOME}")
                 continue
             # A HIL spec is a shell script and cannot include a header, so it may quote the
-            # beacon -- but only correctly: each devmem address must be a current beacon word
+            # beacon -- but only correctly: each devmem / rd32 address must be a current beacon word
             # and any magic-looking (0xa10dXXXX) literal must be the current magic.
-            for m in re.finditer(r"devmem\s+(0x[0-9a-fA-F]+)", text):
-                if int(m.group(1), 16) not in words:
-                    out.append(f"{rel}: devmem {m.group(1)} is not a beacon word of the current rsctbl page")
+            for m in re.finditer(r"\b(devmem|rd32)\s+(0x[0-9a-fA-F]+)", text):
+                if int(m.group(2), 16) not in words:
+                    out.append(f"{rel}: {m.group(1)} {m.group(2)} is not a beacon word of the current rsctbl page")
             for m in re.finditer(r"0xa10d[0-9a-f]{4}", text, re.IGNORECASE):
                 if m.group(0).lower() != magic:
                     out.append(f"{rel}: magic {m.group(0)} != {magic} in {MAGIC_HOME}")

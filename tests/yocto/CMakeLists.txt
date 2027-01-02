@@ -1819,3 +1819,26 @@ target_compile_features(alp_test_temperature_soc PRIVATE c_std_99)
 
 add_test(NAME alp_test_temperature_soc
          COMMAND alp_test_temperature_soc)
+
+# <alp/dsp.h> results against the textbook definitions.  The same program
+# checks the portable C build and the ALP_HAS_CMSIS_DSP=ON build (#3205).
+add_executable(alp_test_dsp_results
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsp_results.c
+)
+target_link_libraries(alp_test_dsp_results PRIVATE alp::sdk m)
+target_include_directories(alp_test_dsp_results PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_compile_features(alp_test_dsp_results PRIVATE c_std_99)
+
+add_test(NAME alp_test_dsp_results
+         COMMAND alp_test_dsp_results)
+
+# With CMSIS-DSP inside libalp_sdk.so, none of its arm_* symbols may be
+# exported (cmake/alp-sdk-cmsis-dsp.cmake).
+if(ALP_HAS_CMSIS_DSP AND UNIX AND NOT APPLE)
+    add_test(NAME alp_test_cmsis_dsp_not_exported
+             COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM}
+                     -DLIB=$<TARGET_FILE:alp_sdk>
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/check-no-arm-exports.cmake)
+endif()

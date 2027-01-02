@@ -25,14 +25,17 @@ E1M-V2M103 with an IMX296LQ (see "Using `<alp/camera.h>` on Linux").
 The camera devicetree and kernel config are **generated** from metadata by
 `scripts/gen_camera_dt.py` (#2633); adding a camera is a metadata-only change
 (`metadata/camera_modules/<module_id>.yaml` plus its chip's `drivers.linux`
-block) followed by `python3 scripts/gen_camera_dt.py`.
+block) followed by `python3 scripts/gen_camera_dt.py`. The exception is a
+driver marked `opt_in` in `metadata/os/linux-kernel-drivers.yaml`: the
+`linux-renesas` bbappend also names its module ids.
 `scripts/check_camera_parity.py` fails CI when a committed generated file
 drifts from the metadata.
 
 | Piece | File (`meta-alp-sdk/recipes-kernel/linux/linux-renesas/`) | Source |
 |---|---|---|
 | Sensor + CSI-2 + CRU0 fragment, one per connector x module | `e1m-x-evk-cam0-<module_id>.dtsi` (generated) | `metadata/camera_modules/`, `metadata/chips/<chip>.yaml` `drivers.linux`, `metadata/boards/e1m-x-evk.yaml` `camera_connectors`, SoM `pad_routes`, SoC `linux_dt` |
-| Kernel config: CSI-2 receiver, CRU and every module's sensor driver, built in on every V2N/V2M machine | `camera-sensors.cfg` (generated) | SoC `linux_dt.CSI0.kconfig`, each chip's `drivers.linux.kconfig` |
+| Kernel config: CSI-2 receiver, CRU and every module's sensor driver except the opt-in one, built in on every V2N/V2M machine | `camera-sensors.cfg` (generated) | SoC `linux_dt.CSI0.kconfig`, each chip's `drivers.linux.kconfig` |
+| Kernel config of the opt-in `vc_mipi` driver, merged only when a Vision Components module is selected | `camera-vc_mipi.cfg` (generated) | the same, plus `opt_in` in `metadata/os/linux-kernel-drivers.yaml` |
 | Board dtb = base board + fragment | `#include` appended to the staged `e1m-v2{n,m}101-x-evk.dts` by the `linux-renesas` bbappend | `ALP_CAMERA_CAM0` |
 | Selection | `ALP_CAMERA_CAM0` in `linux-renesas_%.bbappend` | |
 
@@ -44,9 +47,9 @@ bridge line of the mux-select hog from the SoM `pad_routes` and SoC
 `linux_dt`; the sensor `*-supply` binding to a fixed always-on regulator and
 `lane-polarities` from the module's `lane_polarity` (default: no swap);
 the connector contributes `supply`. A pad the
-SoM route records as `TBD` (CAM0 enable and reset) is listed in the
-fragment's header as not modelled. A module that routes more lanes than the
-connector carries gets no fragment.
+SoM route records as `TBD` or `unrouted` (CAM0 enable and reset) is listed in
+the fragment's header as not modelled, with the SKUs. A module that routes
+more lanes than the connector carries gets no fragment.
 
 Each fragment also sets `aliases { alp-camera<N> = &cam<N>_sensor; }` for
 connector `CAM<N>` (CAM0 -> `alp-camera0 = &cam0_sensor;`): the `<alp/camera.h>`
@@ -95,11 +98,11 @@ to the A55 by default (`e1m_i2c2` in
 `scripts/check_amp_pad_claims.py` reports a CM33 board that enables it.
 
 A module only gets a fragment (and its sensor driver a line in
-`camera-sensors.cfg`) when the BSP kernel can serve it, per
+`camera-sensors.cfg`, or its own `camera-<driver>.cfg` when opt-in) when the BSP kernel can serve it, per
 `metadata/os/linux-kernel-drivers.yaml`: the driver is native, or the alp
 patch that adds it (or its lane count) exists in `linux-renesas/`. A module
 whose chip has no `drivers.linux` block is skipped silently; one skipped for
-a missing patch is reported by `gen_camera_dt.py`. All five modules qualify
+a missing patch is reported by `gen_camera_dt.py`. All seven modules qualify
 today:
 
 | `ALP_CAMERA_CAM0` | Sensor | Lanes | Bench |
@@ -109,6 +112,7 @@ today:
 | `raspberry_pi_camera_module_2` | IMX219 | 2 | BENCH-UNVERIFIED |
 | `raspberry_pi_camera_module_1` | OV5647 | 2 | bench-verified 2026-12-18 (30 fps, 1296x972 SBGGR10, no lane swap) |
 | `innomaker_cam_imx335` | IMX335 2-lane (patch `0029`) | 2 | BENCH-UNVERIFIED |
+| `vc_mipi_imx568` / `vc_mipi_imx568c` | Vision Components IMX568 mono / colour (`vc,vc_mipi`, opt-in patch `0038`) | 2 | BENCH-UNVERIFIED |
 
 `clock-noncontinuous` (the OV9281 endpoint): the native 6.1 `ov9282.c`
 ignores it and always writes the gated MIPI clock (`0x4800 = 0x20`); the
@@ -118,15 +122,42 @@ clock survives the driver swap.
 
 ## Not modelled (open, see the CSI TODO in `e1m-x-evk.dtsi`)
 
-- CAM0 enable / reset (E1M IO18 / IO20, SoM route `TBD`) and the GD32-owned
-  camera LDOs: Linux does not sequence sensor power. The mux select (IO16)
-  is a GD32 bridge line and is hogged by the fragment.
+- CAM0 enable / reset (E1M IO18 / IO20): see
+  "CAM0 enable and reset" in this guide.
+- The GD32-owned camera LDOs: Linux does not sequence sensor power. The mux
+  select (IO16) is a GD32 bridge line and is hogged by the fragment.
 - CAM1: its control bus (E1M-X I2C3) terminates on the GD32 bridge; Linux
   reaches it as adapter `i2c3` through the bridge's I2C proxy (protocol >= 0.17).
 - Connector-to-receiver and lane mapping (CAM0 -> receiver 0, 2 lanes
   is an assumption).
 - The Zephyr/CM33 side (`src/backends/camera/v2n_n44_isp.c`) is a
   separate gap: no upstream Zephyr RZ/V CSI-2 driver. Untouched.
+
+## CAM0 enable and reset (#3249)
+
+Linux cannot control `CAM0_EN` or `CAM0_RST` on any V2N or V2M module today:
+
+| Signal | E1M pad | V2M (`E1M-V2M101`..`106`) | V2N (`E1M-V2N101`..`106`) |
+|---|---|---|---|
+| `CAM0_EN` | IO18 (AR26) | DX-M1 boot strap `BOOT_CFG3` | not confirmed (`TBD`) |
+| `CAM0_RST` | IO20 (AR27) | DX-M1 boot strap `BOOT_CFG1` | not confirmed (`TBD`) |
+
+**On V2M** the two pads go to the DEEPX DX-M1, not to an RZ/V2N or GD32 pin
+(from Alp Lab's module records; not measured on each SKU). The generated
+fragment therefore has no `reset-gpios` / `pwdn-gpios` and no enable hog, and
+its header says so. The carrier has to set the level of both lines. A camera
+that needs a reset pulse or a switched enable from Linux does not work on CAM0.
+
+**The carrier can change how the DX-M1 boots.** The DX-M1 reads its straps
+at reset. IO20 is one of the three boot mode straps, with IO17 and IO19. A
+carrier or a camera that drives or pulls IO20 can put the DX-M1 in a
+different boot mode, and one that drives or pulls IO18 changes `BOOT_CFG3`.
+The X-EVK pulls IO17, IO19 and IO20 up; boot mode 0 needs all three low
+([`provisioning-v2n.md`](provisioning-v2n.md)). `CAM0_RST` is active-low, so
+with IO20 held low a camera that uses this line stays in reset.
+
+**On V2N**, which has no DX-M1, it is still open where the two pads go. Do
+not design a carrier that expects Linux to drive them.
 
 ## First-boot runbook
 
@@ -167,7 +198,9 @@ Report the outcome on #1149 before treating any of this as verified.
 receiver and CRU, into the kernel (`=y`) on every V2N/V2M machine -- built
 in rather than as modules because the `alp-image-*` images install no
 `kernel-modules` package -- so a camera works once its devicetree node is in the dtb,
-without any per-sensor kernel switch. Every module with a generated CAM0
+without any per-sensor kernel switch. The one exception is `vc_mipi`: its
+patch and config join the kernel only when `ALP_CAMERA_CAM0` selects one of
+its modules. Every module with a generated CAM0
 fragment (above) selects its node with `ALP_CAMERA_CAM0`; any other sensor
 needs your own node on the CAM0 I2C bus and a `csi20` endpoint.
 
@@ -178,10 +211,17 @@ needs your own node on the CAM0 I2C bus and a `csi20` endpoint.
 | IMX219 | `imx219` (in 6.1) | 2 | Bayer modes of the 6.1 driver | BENCH-UNVERIFIED (#1149) |
 | IMX296 (mono / colour) | `imx296` (v6.6 backport, patch 0028) | 1 | 1456x1088; `Y10_1X10` mono, `SBGGR10_1X10` colour | IMX296LQ (colour) bench-proven 2026-10-08 on E1M-V2M103 CAM0/J5 (generated fragment; 60.38 fps, zero CSI/CRU errors); colour / AWB is not tuned. No external trigger (XTRIG) in the driver: free-running only. No `sony,imx296.yaml` binding in 6.1, so `dtbs_check` does not validate the node |
 | IMX335 | `imx335` (6.1 + patch 0029) | 2 or 4 | 2 lanes: 1296x972 `SRGGB10_1X10`; 4 lanes: 2592x1940 `SRGGB12_1X12` and 1296x972 `SRGGB10_1X10` | BENCH-UNVERIFIED. With 2 lanes the 12-bit full frame does not fit the link at the default HMAX, so it is hidden |
+| IMX568 (Vision Components module, mono / colour) | `vc_mipi` (vendor GPL-2.0, opt-in patch 0038) | 2 (X-EVK CAM0); the module also runs 4 | RAW8, RAW10, RAW12 at 2464x2064, with and without 2x2 binning, as `Y8`/`Y10` (mono) or Bayer (colour); mono `Y12` has no receiver entry | BENCH-UNVERIFIED. Mono/colour, lane rate and modes are read from the module at probe. Sensor `0x1a` is the DT node; the module controller `0x10` is found by the driver. External trigger and strobe go through the driver's V4L2 controls ("Trigger Mode", "IO Mode", "Single Trigger") and need the module's trigger input wired. 2-lane RAW8 may exceed the receiver's 2128 Mbps cap (computed from the vendor mode table, not measured) |
 
 Devicetree each driver needs (all on the sensor's I2C node and its `port`
 endpoint; lane polarity goes on the `csi20` endpoint, see patch 0017):
 
+- **IMX568 (Vision Components)**: `compatible = "vc,vc_mipi"`, `reg = <0x1a>`,
+  endpoint `data-lanes = <1 2>`. The driver reads no clock, supply, enable or
+  reset from the devicetree (see "Vision Components IMX568" in this guide). It
+  exposes `V4L2_CID_PIXEL_RATE` (lane rate x lanes / bits per pixel) because
+  `rzg2l_csi2_calc_mbps()` derives the D-PHY rate from it alone; the lane rate
+  comes from the module descriptor.
 - **IMX296**: `compatible = "sony,imx296"` (or `sony,imx296ll` / `sony,imx296lq`
   to force mono / colour; plain `sony,imx296` auto-detects, which needs the settle delay patch 0028
   adds after leaving standby), `reg = <0x1a>`.
@@ -200,6 +240,47 @@ endpoint; lane polarity goes on the `csi20` endpoint, see patch 0017):
   `data-lanes = <1 2>`, and `clock-noncontinuous;` for the gated MIPI clock
   (without it the driver uses a continuous clock and different timing).
 
+## Vision Components IMX568 on CAM0 (J5), opt-in (#3118)
+
+**BENCH-UNVERIFIED.** No IMX568 module was available: the driver compiles
+against the BSP kernel, but it has never found a module or captured a frame on
+V2N or V2M. Issue #3118 stays open until one has run.
+
+Select `ALP_CAMERA_CAM0 = "vc_mipi_imx568"` (mono) or `"vc_mipi_imx568c"`
+(colour). Only then does the bbappend add patch `0038` and
+`camera-vc_mipi.cfg`; any other build has the same kernel as before.
+
+**CAM0 enable and reset are not used.** The driver asks for no GPIO. It resets
+the sensor through a register of the module controller (I2C `0x10`). This is
+what the fragment relies on, because Linux cannot drive `CAM0_EN` (IO18) or
+`CAM0_RST` (IO20) on V2M, and their route on V2N is not confirmed. For this
+module it means:
+
+- The carrier alone sets the level of both lines, and J5 supplies 3V3 all the
+  time. Check in the module's documentation that these levels let it start;
+  this was not checked.
+- Linux cannot switch the module off or pulse a hardware reset. If the module
+  controller stops answering on I2C, only removing power restarts it.
+- On V2M both pads are boot straps of the DEEPX DX-M1. Do not wire them so
+  that the camera module or the carrier drives them to suit the camera.
+
+**Lane polarity is a guess.** The module YAML names no `lane_polarity`, so the
+fragment assumes no swap. This was never checked, and a wrong value can do more
+than give no picture: the OV5647 on the same connector with the wrong polarity
+gave no frames, the stream hung and the board reset. Be ready for that at the
+first test. If no frames arrive, first add `lane_polarity: [1, 1, 1]` to
+`metadata/camera_modules/vc_mipi_imx568.yaml` (or `vc_mipi_imx568c.yaml`), run
+`python3 scripts/gen_camera_dt.py` and build again.
+
+**Without a module the boot takes longer.** The driver is built into the kernel
+and searches for the module controller at I2C `0x10` for about 2 seconds, then
+the probe fails with one message. If the I2C bus hangs, it stops after the
+first timeout (about 1 second). Another camera at `0x10`, for example an IMX219,
+also gives a failed probe with one message.
+
+**Also open:** the 2-lane data rates, and whether the module's current draw fits
+the J5 supply.
+
 ## OV9281 on CAM0 (J5), opt-in (#2612)
 
 A monochrome OmniVision OV9281 (RPi-style 15-pin module) on the E1M-X-EVK
@@ -217,9 +298,9 @@ Carrier facts the fragment encodes:
   = `&i2c2`. Sensor at `0x60` (typical RPi OV9281); some modules use
   `0x70` -- change `i2c_addr_7bit` in the module YAML and regenerate if
   `i2cdetect` shows that.
-- Camera enable (J5 pin 11, E1M IO18): not modelled. On V2M, IO18 is a
-  DEEPX DX-M1 GPIO/strap, not a Linux GPIO; the carrier pull-down leaves
-  the FET off.
+- Camera enable (J5 pin 11, E1M IO18): not modelled, because Linux cannot
+  drive IO18 (see "CAM0 enable and reset" in this guide); the
+  carrier pull-down leaves the FET off.
 - Power: J5 3V3 is always on. Clock: the module's own 24 MHz oscillator,
   represented by a `fixed-clock`.
 

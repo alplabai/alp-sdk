@@ -15,6 +15,7 @@
  *     rejecting filter-terminated chains.
  *   - One-sided FFT magnitude output (N/2+1 bins) + out-cap check.
  *   - Float-native apply_samples_f32 / apply_bins_f32.
+ *   - FIR over many tap counts and chunk lengths, against a textbook sum.
  *   - Q31 coefficients rejected on an IIR stage.
  *   - alp_dsp_stats_f32 summary statistics.
  *   - alp_dsp_biquad_design (RBJ cookbook) coefficients + arg checks.
@@ -27,7 +28,9 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
 #include "alp/adc.h"
@@ -877,6 +880,126 @@ ZTEST(alp_dsp_biquad, test_invalid_args_rejected)
 	    alp_dsp_biquad_design(ALP_DSP_BIQUAD_LOWPASS, 50.0f, 0.0f, 0.7f, c), ALP_ERR_INVAL, NULL);
 	zassert_equal(
 	    alp_dsp_biquad_design(ALP_DSP_BIQUAD_LOWPASS, 0.0f, 1000.0f, 0.7f, c), ALP_ERR_INVAL, NULL);
+}
+
+/* ---- FIR over many tap counts and chunk lengths ------------------- */
+
+#define FIR_LONG_N 200u
+
+/* The portable backend must match exactly; CMSIS-DSP adds the products
+ * in another order, so its result differs in the last bits. */
+#if defined(CONFIG_CMSIS_DSP)
+#define FIR_TOL(v) (1e-4f * (1.0f + fabsf(v)))
+#else
+#define FIR_TOL(v) 0.0f
+#endif
+
+/* Textbook sum y[n] = sum taps[k] * x[n-k], x[<0] = 0. */
+static void fir_textbook(const float *taps, size_t m, const float *x, size_t len, float *y)
+{
+	for (size_t n = 0u; n < len; n++) {
+		float acc = taps[0] * x[n];
+		for (size_t k = 1u; k < m; k++) {
+			acc += taps[k] * ((k <= n) ? x[n - k] : 0.0f);
+		}
+		y[n] = acc;
+	}
+}
+
+/* The loop the portable backend used before #3205: a delay line that moves
+ * by one for every sample. */
+static void fir_shifting(const float *taps, size_t m, const float *x, size_t len, float *y)
+{
+	float state[ALP_DSP_MAX_FIR_TAPS] = { 0 };
+
+	for (size_t n = 0u; n < len; n++) {
+		const float x_n = x[n];
+		float       acc = taps[0] * x_n;
+		for (size_t k = 1u; k < m; k++) {
+			acc += taps[k] * state[k - 1u];
+		}
+		y[n] = acc;
+		for (size_t k = m - 1u; k >= 2u; k--) {
+			state[k - 1u] = state[k - 2u];
+		}
+		if (m > 1u) {
+			state[0] = x_n;
+		}
+	}
+}
+
+ZTEST(alp_dsp_chain_apply_samples, test_f32_fir_any_taps_and_chunking)
+{
+	/* Around 1 tap, the 8 outputs the portable loop computes side by side,
+	 * its 32-sample block, and the largest filter. */
+	static const uint16_t tap_counts[] = {
+		1u, 2u, 3u, 7u, 8u, 9u, 31u, 32u, 33u, 34u, ALP_DSP_MAX_FIR_TAPS
+	};
+	/* Chunk lengths, used in turn, so the length changes from call to call. */
+	static const uint8_t chunks[] = { 1u, 7u, 8u, 9u, 2u, 31u, 32u, 33u, 5u, 65u, 3u };
+	static float         taps[ALP_DSP_MAX_FIR_TAPS];
+	static float         in[FIR_LONG_N], want[FIR_LONG_N], old[FIR_LONG_N], out[FIR_LONG_N];
+	uint32_t             seed = 1u;
+
+	for (size_t t = 0u; t < ARRAY_SIZE(tap_counts); t++) {
+		const size_t m = tap_counts[t];
+
+		for (size_t i = 0u; i < m; i++) {
+			seed    = seed * 1664525u + 1013904223u;
+			taps[i] = (float)(int32_t)seed / 2147483648.0f;
+		}
+		for (size_t i = 0u; i < FIR_LONG_N; i++) {
+			seed  = seed * 1664525u + 1013904223u;
+			in[i] = (float)(int32_t)seed / 2147483648.0f;
+		}
+		fir_textbook(taps, m, in, FIR_LONG_N, want);
+		fir_shifting(taps, m, in, FIR_LONG_N, old);
+
+		/* Rounds 0..3: chunk list from four starting points, not in place
+		 * and in place (out == in) by turns.  Round 4: one long call. */
+		for (size_t round = 0u; round < 5u; round++) {
+			const bool      in_place = (round & 1u) != 0u;
+			alp_dsp_stage_t stage    = { 0 };
+			stage.kind               = ALP_DSP_STAGE_FIR;
+			stage.u.fir.coeff_format = ALP_DSP_COEFF_FORMAT_F32;
+			stage.u.fir.n_taps       = (uint16_t)m;
+			stage.u.fir.taps         = taps;
+			alp_dsp_chain_t *c       = alp_dsp_chain_open(&stage, 1u);
+			zassert_not_null(c, NULL);
+
+			memcpy(out, in, sizeof(out));
+			size_t next = round;
+			for (size_t off = 0u; off < FIR_LONG_N;) {
+				size_t len = (round == 4u) ? FIR_LONG_N : chunks[next++ % ARRAY_SIZE(chunks)];
+				size_t got = 0u;
+				len        = MIN(len, FIR_LONG_N - off);
+				zassert_equal(alp_dsp_chain_apply_samples_f32(
+				                  c, in_place ? &out[off] : &in[off], len, &out[off], len, &got),
+				              ALP_OK,
+				              NULL);
+				zassert_equal(got, len, NULL);
+				off += len;
+			}
+			alp_dsp_chain_close(c);
+
+			for (size_t i = 0u; i < FIR_LONG_N; i++) {
+				zassert_within(out[i],
+				               want[i],
+				               FIR_TOL(want[i]),
+				               "taps %zu round %zu sample %zu: textbook",
+				               m,
+				               round,
+				               i);
+				zassert_within(out[i],
+				               old[i],
+				               FIR_TOL(old[i]),
+				               "taps %zu round %zu sample %zu: old loop",
+				               m,
+				               round,
+				               i);
+			}
+		}
+	}
 }
 
 /* Test suites are auto-collected via ztest_register macros below.   */

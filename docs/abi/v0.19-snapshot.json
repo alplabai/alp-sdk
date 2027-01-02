@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-25",
+  "generated": "2026-12-29",
   "headers": {
     "alp/adc.h": {
       "functions": {
@@ -12599,6 +12599,10 @@
           "hash": "1dcbaf1cb5aefaf2",
           "signature": "alp_status_t alp_uart_write(alp_uart_t *port, const uint8_t *data, size_t len);"
         },
+        "alp_uart_write_timeout": {
+          "hash": "1cde73b085b7d336",
+          "signature": "alp_status_t alp_uart_write_timeout(alp_uart_t *port, const uint8_t *data, size_t len, size_t *written, uint32_t timeout_ms);"
+        },
         "alp_uptime_ms": {
           "hash": "3773450cbf6a197e",
           "signature": "uint64_t alp_uptime_ms(void);"
@@ -12628,6 +12632,10 @@
         "ALP_SPI_TARGET_CONFIG_DEFAULT": {
           "hash": "25fd53078b348a56",
           "value": "(id) ((alp_spi_target_config_t){ .bus_id = (id), .mode = ALP_SPI_MODE_0, .bits_per_word = 0u })"
+        },
+        "ALP_UART_CAP_WRITE_TIMEOUT": {
+          "hash": "f77003e2d4fab92d",
+          "value": "(1u << 0)"
         },
         "ALP_UART_CONFIG_DEFAULT": {
           "hash": "8294a351f7c5504f",

@@ -1,9 +1,11 @@
-# CPU benchmarks: compiler, optimisation level and C library on the AEN M55
+# CPU benchmarks: compiler, optimisation level and C library
 
 This page publishes the CPU measurements behind three alp-sdk build
 decisions: Clang/LLVM as the planned default Cortex-M compiler (#3200), `-O2`
 as the default optimisation level for SDK images (#3205), and the measured
-approach to hand-optimised kernels (#3227). Every figure was measured
+approach to hand-optimised kernels (#3227). The tables are for the AEN
+Cortex-M55; one section near the end covers the RZ/V2N Cortex-A55 under Linux
+(#3205). Every figure was measured
 on Alp Lab hardware and copied from the issue or change that recorded it.
 
 **These figures are a dated snapshot, December 2026.** They hold for the
@@ -31,6 +33,9 @@ that will replace this page with per-release tables is #3205.
   changed by more than 2 % with GCC and 1 of 54 with Clang (table 5).
 - The Alif CRC engine is slower than the C table for CRC-16 at every size
   measured, with GCC and with Clang. Use the C table (table 6).
+- On the RZ/V2N Cortex-A55, the CMSIS-DSP Neon paths made a 32x32 `f32` matrix
+  product 7.8 times as fast as GCC's own code at `-O3`, and a 64-tap `f32` FIR
+  slower (0.86).
 
 ## Hardware
 
@@ -306,11 +311,13 @@ booted before, and the M55-HP.
 [`examples/aen/aen-core-microbench`](../../examples/aen/aen-core-microbench/)
 is the fixed app for compiler and optimisation comparisons. It times
 `memcpy`/`memset` (including the 64 KiB aligned `memset` of table 3), CRC-32,
-CRC-16, multiply-add and `k_sem` with the DWT cycle counter, minimum and median of 20
-runs, and prints build settings (`BENCH-CFG`) and run-time cache, FPU and
-placement state (`BENCH-HW`) with every capture. Its README has the full
-matrix and the correctness checks; the short form, from inside the west
-workspace:
+CRC-16, multiply-add, `k_sem` and `memcpy` copy candidates (the linked `memcpy`, the
+SDK's word loop, an `LDM`/`STM` loop and, with the FPU on, a Helium loop; results
+with the loop and branch info cache off and on are in its README) with the DWT
+cycle counter, minimum and median of 20 runs, and prints build settings
+(`BENCH-CFG`) and run-time cache, FPU and placement state (`BENCH-HW`) with every
+capture. Its README has the full matrix and the correctness checks; the short
+form, from inside the west workspace:
 
 ```sh
 A=<alp-sdk>/examples/aen/aen-core-microbench
@@ -367,11 +374,42 @@ The SPI input clock is assumed, not measured. The I2C clock was not measured on
 a scope. Not measured: M55-HP, Clang, and
 UART and SPI transfers on real pins.
 
+## Cortex-A55 under Linux: DSP kernels (#3205)
+
+**Setup.** [`tests/bench/a55`](../../tests/bench/a55/) on an
+E1M-V2M103, Linux `6.1.141`, one core at 1700000 kHz (governor `performance`),
+Debian GCC 14.2.0, static binaries, CMSIS-DSP commit `45d23287f`, December 2026.
+Each figure is the best of three starts of one run of the program set, in ns
+per call, with the data warm in the cache.
+
+| Workload, `-O3 -mcpu=cortex-a55` | CMSIS-DSP, no vectors | CMSIS-DSP, compiler | CMSIS-DSP, Neon paths | alp-sdk portable C |
+|---|---|---|---|---|
+| FFT and magnitudes, 1024 points | 29844 | 24708 | 10126 | 107890 |
+| FIR, 64 taps, 1024 samples | 32951 | 32914 | 38477 | 314262 |
+| Biquad, 4 sections, 1024 samples | 45208 | 45210 | 46446 | 80352 |
+| Complex magnitude, 512 values | 7634 | 2304 | 2182 | not in the API |
+| Matrix product 32 x 32, `f32` | 87472 | 87468 | 11227 | not in the API |
+| Matrix product 32 x 32, `q7` | 104428 | 68060 | 18148 | not in the API |
+
+- The Neon paths are not faster everywhere: FIR is slower with them than
+  without.
+- The alp-sdk FIR takes 263358 ns at `-O2 -mcpu=cortex-a55`, less than at
+  `-O3`.
+- The alp-sdk FIR figures above are of its loop before the change in #3205.  The
+  new loop takes 73508 ns at `-O3 -mcpu=cortex-a55` and 76688 ns at `-O2` with the same `-mcpu`
+  (64 taps, 1024 samples per call).  Calls of one sample can be slower than before.
+- The FFT columns give the same result by different algorithms.
+
+The [README](../../tests/bench/a55/) has every workload, both `-O2`
+and `-O3`, and what was and was not examined. A Yocto build uses another
+compiler and was not measured. No default changes with these figures.
+
 ## Caveats
 
-- **One SoM, one core.** All figures are from the M55-HE of an Alif
-  Ensemble E8. The M55-HP, the V2N Cortex-M33 and the bridge firmware cores
-  are not measured here; #3205 plans them.
+- **One SoM, one core per table.** Apart from the Cortex-A55 section, all
+  figures are from the M55-HE of an Alif Ensemble E8. The M55-HP, the V2N
+  Cortex-M33 and the bridge firmware cores are not measured here; #3205 plans
+  them.
 - **TCM-resident code, not XIP.** Code ran from ITCM. Code executed in place
   from MRAM, the usual layout of a flashed image, is not measured.
 - **Table 1 compiled only the benchmark kernels with Clang**, and with
@@ -384,14 +422,18 @@ UART and SPI transfers on real pins.
 - **Cache state is only partly recorded.** Table 3 ran with caches on;
   table 1 does not record it. On an AEN RAM-run the D-cache state can be
   inherited from an earlier boot stage (see the `ccr_dc` note in the
-  `aen-core-microbench` README).
+  `aen-core-microbench` README). No table here records the loop and branch
+  info cache (`CCR.LOB`). An earlier AEN RAM-run capture read `CCR` =
+  `0x000b0611`, which has it on (see the app's `prj.conf`). New captures of
+  `aen-core-microbench`, loaded with `tan flash --ram` from `v0.9.0-rc5`, have
+  it off outside the `_lob` lines; `ccr_lob=` reports what the image found.
 - **A dated snapshot.** These numbers will not be updated in place; the
   #3205 suite will publish new tables per release.
 
 ## References
 
 - [#3200](https://github.com/alplabai/alp-sdk/issues/3200): build Cortex-M C with LLVM; table 1 and the rollout plan.
-- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; tables 2 and 5.
+- [#3205](https://github.com/alplabai/alp-sdk/issues/3205): the planned benchmark suite and the performance candidates it decides; tables 2 and 5 and the Cortex-A55 section.
 - [#3227](https://github.com/alplabai/alp-sdk/issues/3227): per-core hot kernels with C fallbacks; table 6.
 - [picolibc/picolibc#1520](https://github.com/picolibc/picolibc/issues/1520): `memset-thumb2.S` is slower than the generic C `memset` on Cortex-M55; table 3.
 - [picolibc/picolibc#1521](https://github.com/picolibc/picolibc/pull/1521): the proposed faster loop.

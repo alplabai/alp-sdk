@@ -86,8 +86,8 @@ It does **not** prove:
 
 | Header                            | Local test(s)                                                                                                         | Bench evidence (flips ✅ per HW-IN-LOOP.md) |
 |-----------------------------------|------------------------------------------------------------------------------------------------------------------------|---------------------------------------|
-| `<alp/peripheral.h>` — I²C        | `tests/yocto/peripheral_i2c.c` + `tests/unit/i2c_registry/`                                                  | AEN bench + Yocto bench       |
-| `<alp/peripheral.h>` — SPI        | `tests/yocto/peripheral_spi.c` + `tests/unit/spi_registry/`                                                            | AEN bench + Yocto bench       |
+| `<alp/peripheral.h>` — I²C        | `tests/yocto/peripheral_i2c.c` + `tests/unit/i2c_registry/` + `tests/unit/i2c_zero_length/`                                                  | AEN bench + Yocto bench       |
+| `<alp/peripheral.h>` — SPI        | `tests/yocto/peripheral_spi.c` + `tests/unit/spi_registry/` + `tests/unit/spi_dw_alif_lock/`                                                            | AEN bench + Yocto bench       |
 | `<alp/peripheral.h>` — UART       | `tests/yocto/peripheral_uart.c` + `tests/unit/uart_registry/` + `examples/peripheral-io/uart-echo/`                                   | AEN bench + Yocto bench       |
 | `<alp/peripheral.h>` — UART RX ringbuf | `tests/unit/uart_registry/` (rx_ringbuf scenario) + `examples/peripheral-io/uart-rx-ringbuf/`                              | AEN bench                     |
 | `<alp/peripheral.h>` — GPIO       | `tests/yocto/peripheral_gpio.c` + `tests/unit/gpio_registry/` + `examples/peripheral-io/gpio-button-led/`                             | AEN bench + Yocto bench       |

@@ -24,10 +24,25 @@
 # $JLINK_DEVICE_FLASH names (the M55-HE by default) halts; then the write session
 # halts it and switches its watchdog off before the write. Exit 14 if one of these
 # is not proven, or if the core was reset during the write.
-# NOT covered: the M55-HP and the A32 keep running, and a watchdog of theirs can
-# still restart the chip during the write. If the halt works in the first session
-# and fails only in the second, J-Link V9.74 writes although the old program runs
-# (V10.16 stops); the script reports that afterwards with exit 14. When the write
+#
+# THE OTHER M55 (alp-sdk#3331): the script holds the M55-HP for the write, because its
+# program could restart the chip, and stops before the write (exit 14) if that is not
+# proven. The boot list that this script writes has no program for the M55-HP, so after
+# the reset its port should give no answer: that is good. If it answers, it must run
+# again and the reset must be proven to have come to it; else the script says so, reads
+# nothing more and ends with exit 15. After a failed or unknown write it stays
+# halted: run the same command again, without a reset. A port that gives no answer is
+# only a warning. See "The other M55 core" in bench-env.sh.
+# While a write by another script is not proven good, this script stops after its own good
+# write and before its reset (exit 15). So it does not start the new program: do what it
+# says, then run it again.
+# Tested in only one real write with a script, flash-jlink.sh, not this one
+# (alp-sdk#3331).
+#
+# NOT covered: the A32 keeps running, and Linux on it can still restart the chip
+# during the write. If the halt of the M55-HE works in the first session and fails
+# only in the second, J-Link V9.74 writes although the old program runs (V10.16
+# stops); the script reports that afterwards with exit 14. When the write
 # session ends, the old program runs on (watchdog off) until the boot step.
 set -e
 
@@ -90,6 +105,7 @@ read_ulog_words() {
 device $JLINK_DEVICE_READ
 si SWD
 speed $JLINK_SPEED
+$(bench_write_core_pin_lines)
 connect
 mem32 $ULOG_ADDR, 0x4
 exit
@@ -137,11 +153,12 @@ echo ">>> AEN firmware-update-log HE firewall-probe ATOC" >&2
 ./app-gen-toc -f build/config/firmware-update-log-firewall-probe.json >"${TMPDIR:-/tmp}/firmware-update-log-firewall-probe-gentoc.log" 2>&1 \
 	|| { echo "gen-toc FAILED"; tail -20 "${TMPDIR:-/tmp}/firmware-update-log-firewall-probe-gentoc.log"; exit 1; }
 bench_atoc_extent_guard build/app-package-map.txt || exit 1
+bench_other_core_list build/config/firmware-update-log-firewall-probe.json
 
 PKG="$SET/build/AppTocPackage.bin"
 ATOC_ADDR=$(awk '/APP Package Start Address:/{print $NF}' build/app-package-map.txt | tail -1)
 [ -z "$ATOC_ADDR" ] && { echo "could not parse APP Package Start Address" >&2; exit 1; }
-echo "    package: $PKG ($(stat -c%s "$PKG") B) -> MRAM $ATOC_ADDR" >&2
+echo "    package: $PKG ($(bench_file_size "$PKG") B) -> MRAM $ATOC_ADDR" >&2
 
 if [ "$PACKAGE_ONLY" -eq 1 ]; then
 	echo "package-only: not flashing MRAM" >&2
@@ -175,6 +192,7 @@ cat > "${TMPDIR:-/tmp}/fwprobe-preflight.jlink" <<EOF
 si SWD
 speed $JLINK_SPEED
 device $JLINK_DEVICE_READ
+$(bench_write_core_pin_lines)
 connect
 exit
 EOF
@@ -240,6 +258,7 @@ if [ -n "$FLOWD_DRY_RUN" ]; then
 	# alp-sdk#2233 review round 3, finding 4: "no probe was opened" was false
 	# -- the read-only DPIDR preflight above already opened one.
 	echo "--- DRY RUN: nothing written, no write session was run (read-only probe access only, FLOWD_DRY_RUN) ---"
+	bench_other_core_lines
 	bench_wdt_halt_lines
 	echo "--- write session, only if the session above proves the halt (#3293) ---"
 	cat "$FLOWD_WRITE_JLINK"
@@ -263,6 +282,7 @@ write_rc=0
 "${JLINK_ARGS[@]}" -nogui 1 -ExitOnError 1 -CommanderScript "$FLOWD_WRITE_JLINK" \
 	> "$FLOWD_WRITE_OUT" 2>&1 || write_rc=$?
 if [ "$write_rc" -eq 13 ]; then
+	bench_other_core_nothing_written
 	echo "!! bench_jlink_run REFUSED the write session -- FLOWD_DRY_RUN backstop (rc=13)." >&2
 	echo "   Refusing before any race check, proof, or boot." >&2
 	exit 13
@@ -273,6 +293,7 @@ grep -iE "could not connect|fail|error|Verify|O\\.K\\.|Reset|Writing|Programming
 if grep -qiE "Could not connect to the target device|Cannot connect to the probe/programmer" \
 	"$FLOWD_WRITE_OUT"; then
 	echo "!! $JLINK_DEVICE_FLASH profile failed to connect" >&2
+	bench_other_core_nothing_written "$FLOWD_WRITE_OUT"
 	exit 2
 fi
 bench_wdt_check flash-update-log-firewall-probe "$FLOWD_WRITE_JLINK" "$FLOWD_WRITE_OUT" || exit $?
@@ -303,12 +324,12 @@ bench_wdt_check flash-update-log-firewall-probe "$FLOWD_WRITE_JLINK" "$FLOWD_WRI
 # persistence proof across a power cycle.
 proof_failed=0
 if ! bench_flowd_proof flash-update-log-firewall-probe "$FLOWD_MANIFEST" "$FLOWD_SCRATCH/postread"; then
-	echo "!! READ-BACK PROOF FAILED -- MRAM does NOT match the padded image for $PKG @ $ATOC_ADDR." >&2
-	echo "   Do not treat this board as flashed." >&2
+	bench_flowd_proof_failed "the padded image for $PKG @ $ATOC_ADDR" >&2
 	echo "   The board was NOT reset or booted (#1526): the reset/boot CommanderScript" >&2
-	echo "   runs only past this gate, so the HE probe never ran and" >&2
-	echo "   alp_ulog_partition is intact.  MRAM now holds an image that failed proof --" >&2
-	echo "   reflash before booting this board." >&2
+	echo "   runs only past this gate, so the HE probe never ran, and" >&2
+	echo "   alp_ulog_partition is intact." >&2
+	[ "$AEN_PROOF_EXIT" != 3 ] ||
+		echo "   MRAM now holds an image that failed proof -- reflash before booting this board." >&2
 	proof_failed=1
 fi
 if [ "$proof_failed" -eq 0 ]; then
@@ -331,8 +352,9 @@ if [ "$race_failed" -eq 1 ]; then
 	exit 11
 fi
 if [ "$proof_failed" -eq 1 ]; then
-	exit 3
+	exit "$AEN_PROOF_EXIT" # 15: nothing could be read back
 fi
+bench_other_core_good || exit $?
 
 # ONLY NOW reset into the image (#1526).  Separate CommanderScript so the boot
 # is genuinely downstream of the verify result -- inside one script JLinkExe
@@ -354,6 +376,8 @@ if grep -qiE "Could not connect to the target device|Cannot connect to the probe
 	echo "   board was not booted; alp_ulog_partition is untouched." >&2
 	exit 2
 fi
+# Before the generic device reads the beacons.
+bench_other_core_good booted "${TMPDIR:-/tmp}/firmware-update-log-firewall-probe-boot.out" || exit $?
 
 echo "flash complete; reading firewall-probe beacon" >&2
 sleep 3

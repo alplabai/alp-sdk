@@ -94,8 +94,8 @@ Zephyr side: an entry may carry an `m33:` block (`dt_label`, `alias`,
 `disabled` with the pinctrl group built from the rows + `linux_dt` codes, and
 only a project whose resolved owner is `m33` gets it `okay` + the alias
 + the `kconfig` lines from `--emit dts-overlay` / `zephyr-conf`.  No entry
-carries an `m33:` block yet: the CAN-FD PFC codes, the SPI_B CM33 interrupt
-routing and the SCI-B SPI child nodes are not in metadata, so an `m33` assignment
+carries an `m33:` block yet: a CM33 CAN-FD driver, the SPI_B CM33 interrupt
+routing and the SCI-B SPI child nodes do not exist here, so an `m33` assignment
 of an instance without one fails at emit with a message saying so.
 
 Linux side: `scripts/gen_linux_ownership_dt.py` projects the SoM defaults into
@@ -107,7 +107,8 @@ requires `linux_evidence`) and the SoC `linux_dt` has every PFC code; the
 default is false, so the shipped image changes no behaviour (an alias-less
 rz-rsci port would register as ttySC0 and steal the console -- bench
 2026-09-26).  Enabled today: `e1m_spi0` (`&rspi0`), `e1m_i3c0` (`&i3c`),
-`e1m_spi1` (`&rsci_spi2`) and `e1m_spi2` (`&rsci_spi3`); every other instance
+`e1m_spi1` (`&rsci_spi2`), `e1m_spi2` (`&rsci_spi3`), and `e1m_can0` /
+`e1m_can1` (one `&canfd` node, channels 3 and 2); every other instance
 is a "left at the vendor status" comment.  The fragment
 follows the SoM default.  `--vendor-dtsi
 <r9a09g056.dtsi>` verifies the referenced node labels exist in the kernel

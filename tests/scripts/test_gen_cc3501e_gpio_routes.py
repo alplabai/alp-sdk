@@ -21,6 +21,8 @@ Covers:
   shallow/single-commit CI checkout);
 - revision-awareness end to end: a board.yaml with `som.hw_rev: r1` (the
   AEN family's non-default rev) produces the r1 map, not r2's;
+- the per-hw_rev tables (issue #3162): exactly the buildable revisions with
+  known routes get one, keyed by the string the module's EEPROM carries;
 - idempotency of the real generator run -- redirected into a tmp dir via
   `_out_path_for()`, never mutating the tracked examples/ tree, and
   SKIPPED (not failed) when no clang-format is on PATH, matching
@@ -36,6 +38,7 @@ Covers:
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import re
 import shutil
@@ -229,6 +232,127 @@ def test_r1_board_yaml_produces_the_r1_map_not_r2s(gen_module, tmp_path):
     # Everything r2 and r1 agree on stays proxied identically.
     assert pins.get("E1M_GPIO_IO9") == 12
     assert pins.get("E1M_GPIO_IO20") == 26
+
+
+def test_board_rows_are_the_same_for_r1_and_r2(gen_module, tmp_path):
+    """Issue #3162: the per-app table must not depend on the built hw_rev,
+    or one image could not serve both module revisions."""
+    src_board_yaml = REPO / "examples" / "aen" / "aen-cc3501e-gpio" / "board.yaml"
+    doc = yaml.safe_load(src_board_yaml.read_text(encoding="utf-8"))
+    rows = {}
+    for rev in ("r1", "r2"):
+        doc["som"]["hw_rev"] = rev
+        board_yaml = tmp_path / rev / "board.yaml"
+        board_yaml.parent.mkdir()
+        board_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        composed = gen_module._composed_routes(board_yaml)
+        assert composed["hw_rev"] == rev
+        rows[rev] = gen_module._board_rows(composed)
+    assert rows["r1"] == rows["r2"]
+    pads = {e1m for e1m, _pin, _doc in rows["r1"]}
+    assert "E1M_GPIO_IO20" in pads
+    assert not pads & gen_module.REVISION_DEPENDENT_E1M_PADS
+
+
+# --- one route table per buildable hw_rev (issue #3162) ---------------------
+
+_R1 = [("E1M_GPIO_IO8", "CC3501E_REV_DIRECT", 0),
+       ("E1M_GPIO_IO10", "CC3501E_REV_DIRECT", 0),
+       ("E1M_GPIO_IO21", "CC3501E_REV_BRIDGE", 30)]
+_R2 = [("E1M_GPIO_IO8", "CC3501E_REV_BRIDGE", 30),
+       ("E1M_GPIO_IO10", "CC3501E_REV_BRIDGE", 35),
+       ("E1M_GPIO_IO21", "CC3501E_REV_UNROUTED", 0)]
+
+
+def _tables(gen_module, family, skus=None) -> dict[str, list[tuple]]:
+    tables = gen_module._revision_tables(family, skus or gen_module._aen_sku_pad_routes())
+    return {key: [tuple(row) for row in rows] for key, _rev, rows in tables}
+
+
+@pytest.fixture
+def family(gen_module):
+    """A private copy of the real AEN family table, to edit in a test."""
+    return copy.deepcopy(gen_module.AEN_HW_REVISIONS)
+
+
+def test_real_metadata_gives_exactly_the_r1_and_r2_tables(gen_module, family):
+    assert _tables(gen_module, family) == {"2626-r1": _R1, "2626-r2": _R2}
+
+
+def test_committed_file_carries_exactly_the_r1_and_r2_tables(gen_module):
+    # Read from the C text, against values typed here: swapping the two
+    # tables, or adding one for a reserved revision, fails.
+    text = gen_module.REV_DEPENDENT_OUT_PATH.read_text(encoding="utf-8")
+    arrays = {
+        name: [(e1m, dispatch, int(pin)) for e1m, dispatch, pin in re.findall(
+            r"\{\s*ALP_(E1M_GPIO_IO\d+),\s*(CC3501E_REV_\w+),\s*(\d+)u\s*\}", body)]
+        for name, body in re.findall(
+            r"cc3501e_rev_route_t (\w+)\[\]\s*=\s*\{(.*?)\n\};", text, re.DOTALL)
+    }
+    index = re.search(r"cc3501e_gpio_rev_tables\[\]\s*=\s*\{(.*?)\n\};", text, re.DOTALL)
+    assert index
+    keys = re.findall(r'\{\s*"([^"]+)",\s*(\w+),', index.group(1))
+    assert {key: arrays[name] for key, name in keys} == {"2626-r1": _R1, "2626-r2": _R2}
+    assert len(arrays) == len(keys) == 2
+
+
+def test_reserved_revision_gets_no_table_even_with_known_routes(gen_module, family):
+    r3 = family["hw_revisions"]["r3"]
+    assert r3["status"] == "reserved"
+    r3["pad_route_overrides"] = family["hw_revisions"]["r1"]["pad_route_overrides"]
+    assert set(_tables(gen_module, family)) == {"2626-r1", "2626-r2"}
+
+
+@pytest.mark.parametrize("override", (
+    {"e1m": "E1M_GPIO_IO8", "dispatch": "TBD"},
+    {"e1m": "E1M_GPIO_IO8"},
+))
+def test_buildable_revision_with_unknown_route_gets_no_table(gen_module, family, override, capsys):
+    family["hw_revisions"]["r3"].update(status="production", pad_route_overrides=[override])
+    assert set(_tables(gen_module, family)) == {"2626-r1", "2626-r2"}
+    assert "r3: no route table (route not known: E1M_GPIO_IO8)" in capsys.readouterr().out
+
+
+def test_buildable_revision_uses_its_own_datecode(gen_module, family):
+    family["hw_revisions"]["r3"].update(
+        status="production", board_datecode="2641", pad_route_overrides=[])
+    tables = _tables(gen_module, family)
+    assert set(tables) == {"2626-r1", "2626-r2", "2641-r3"}
+    assert tables["2641-r3"] == _R2  # no overrides: the base pad_routes
+
+
+def test_new_moving_pad_widens_every_table(gen_module, family):
+    family["hw_revisions"]["r3"]["pad_route_overrides"] = [
+        {"e1m": "E1M_GPIO_IO20", "dispatch": "TBD"}]
+    for rows in _tables(gen_module, family).values():
+        assert ("E1M_GPIO_IO20", "CC3501E_REV_BRIDGE", 26) in rows
+
+
+def test_key_that_does_not_fit_the_manifest_fails(gen_module, family):
+    family["hw_revisions"]["r2"]["board_datecode"] = "26260"
+    with pytest.raises(SystemExit):
+        _tables(gen_module, family)
+
+
+def test_skus_that_disagree_fail(gen_module, family):
+    skus = copy.deepcopy(gen_module._aen_sku_pad_routes())
+    assert len(skus) > 1
+    for row in next(iter(skus.values())):
+        if row["e1m"] == "E1M_GPIO_IO8":
+            row["dispatch_pin"] = 31
+    with pytest.raises(SystemExit):
+        _tables(gen_module, family, skus)
+
+
+def test_reserved_cc3501e_pad_is_refused_not_delegated(gen_module):
+    row = {"e1m": "E1M_GPIO_IO8", "dispatch": "cc3501e", "dispatch_pin": 17}
+    assert tuple(gen_module._rev_route("r9", "E1M_GPIO_IO8", row)) == (
+        "E1M_GPIO_IO8", "CC3501E_REV_UNROUTED", 0)
+
+
+def test_rev_route_without_dispatch_pin_fails(gen_module):
+    with pytest.raises(SystemExit):
+        gen_module._rev_route("r9", "E1M_GPIO_IO8", {"dispatch": "cc3501e"})
 
 
 @pytest.mark.skipif(not _HAS_CLANG_FORMAT, reason="clang-format not on PATH")

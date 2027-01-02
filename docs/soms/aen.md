@@ -296,6 +296,12 @@ The rise time of the lines makes the real rate lower. At 100 kHz one
 message can carry about 5 KiB before the driver's 500 ms timeout ends it.
 Split longer transfers or raise `CONFIG_I2C_TRANSFER_TIMEOUT_MS` (#3274).
 
+`CONFIG_I2C_TRANSFER_TIMEOUT_MS` (default 500) counts for each message, not
+for the whole call. `alp_i2c_write_read()` sends two messages, so it can take
+twice as long before it returns `ALP_ERR_TIMEOUT` (#3247). Do not use the
+devicetree property `zephyr,transfer-timeout-ms` here: the I2C driver in
+Zephyr 4.5.0 ignores it.
+
 ## Carrier requirement: an external brownout supervisor on POR_N
 
 **The module carries no reset or brownout supervisor, and omitting one on the

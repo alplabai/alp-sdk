@@ -515,6 +515,28 @@
 		reset-gpios = <&gd32_gpio 19 GPIO_ACTIVE_LOW>;
 		post-power-on-delay-ms = <200>;
 	};
+
+	/* Standby line of the two on-module TCAN1044 CAN-FD transceivers
+	 * (U15 = E1M CAN0, U16 = E1M CAN1): GD32 PB13, bridge line 20,
+	 * high = standby.  "Enabled" = line low = both transceivers active,
+	 * from boot on.  The channels and pads are in the generated ownership
+	 * fragment (scripts/gen_linux_ownership_dt.py).
+	 *
+	 * Deliberately NOT a gpio-hog in &gd32_gpio: the driver refuses line 20
+	 * (-ENODEV) on a bridge below protocol 0.13 and defers it while the
+	 * bridge is silent, and a hog that cannot be requested fails the
+	 * registration of the whole gpiochip -- Wi-Fi/BT REG_ON, panel reset,
+	 * I2C3 and PWM go with it.  Here only this node fails or waits; on an
+	 * old bridge the can<N> netdevs exist but the line is never driven.
+	 * A carrier that must stay off the bus: &reg_can_stby { status = "disabled"; };
+	 * No enable-active-high = active low for "regulator-fixed". */
+	reg_can_stby: regulator-can-stby {
+		compatible = "regulator-fixed";
+		regulator-name = "can-stby";
+		gpio = <&gd32_gpio 20 GPIO_ACTIVE_LOW>;
+		regulator-boot-on;
+		regulator-always-on;
+	};
 };
 
 /* SoC RTC (RTCA-3, RTXIN/RTXOUT). RTXIN has no discrete 32.768 kHz

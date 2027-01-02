@@ -89,8 +89,8 @@ properties:
       closest available and cuts the overrun from ~16x to ~2x.
 
       Divide-by-32 was tried on the bench and does not work: HWRM's "Others:
-      Reserved" is real -- the conversion never completes and adc_read() never
-      returns -- so the range stops at 16.  #1823 stays open as a vendor
+      Reserved" is real -- the conversion never completes and adc_read()
+      fails with -ETIMEDOUT -- so the range stops at 16.  #1823 stays open as a vendor
       question.
 
     enum: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
@@ -164,7 +164,8 @@ properties:
     type: string
     default: "ADC_PGA_GAIN_12_DB"
     description: |
-      PGA gain applied when a channel is configured differential.
+      PGA gain applied when a channel is configured differential.  It is one
+      value for the whole ADC.  A single-ended read leaves the PGA on.
 
       ADC12 and ADC24 have DIFFERENT gain ladders and they are not
       interchangeable (HWRM 8.3.6.3.10):
@@ -199,7 +200,9 @@ properties:
 
   adc_channel_scan:
     type: string
-    description: select for scanning single channel or multiple channel
+    description: |
+      select for scanning single channel or multiple channel.  With
+      SINGLE_CHANNEL_SCAN a read of more than one input fails with -ENOTSUP.
     required: true
     enum:
       -  "MULTIPLE_CHANNEL_SCAN"

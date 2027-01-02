@@ -144,7 +144,8 @@
 # OpenOCD exited 0 but the readback is missing or inconsistent (resumed), or
 # --debug-off did not switch debug off (resumed);
 # 14 the watchdog of the old program was not proven off before load_image
-# (alp-sdk#3293; the message says whether the image was loaded);
+# (alp-sdk#3293; the message says whether the image was loaded), or --debug-off while
+# a note says that a flash script halted the other M55 (#3331, nothing loaded);
 # any other non-zero is OpenOCD's own exit code (transcript path printed).
 set -e
 
@@ -188,6 +189,11 @@ case "$CORE" in
 esac
 
 bench_require_openocd "$CFG" || exit $?
+# --debug-off lets both M55 cores run, also one that a flash script left halted because
+# the MRAM may be incomplete (alp-sdk#3331).
+if [ "$DEBUG_OFF" -eq 1 ]; then
+	bench_other_core_refuse_note "openocd-ram-run --debug-off" held "Nothing was loaded." || exit $?
+fi
 BIN="$BD/zephyr/zephyr.bin"
 if [ ! -f "$BIN" ]; then
 	echo "openocd-ram-run: no '$BIN' -- build the app first (scripts/bench/aen/build.sh)." >&2

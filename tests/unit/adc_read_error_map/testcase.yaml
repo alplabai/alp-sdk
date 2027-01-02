@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+common:
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - alp
+    - adc
+    - unit
+# One build per backend that reads through Zephyr's adc_read().
+tests:
+  alp.unit.adc_read_error_map.zephyr_drv: {}
+  alp.unit.adc_read_error_map.alif_e7:
+    extra_configs:
+      - CONFIG_ALP_SOC_ALIF_ENSEMBLE_E7=y
+  alp.unit.adc_read_error_map.alif_e8:
+    extra_configs:
+      - CONFIG_ALP_SOC_ALIF_ENSEMBLE_E8=y

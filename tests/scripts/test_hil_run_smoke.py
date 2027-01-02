@@ -15,6 +15,10 @@ Run locally:
 
 from __future__ import annotations
 
+import os
+import re
+import shutil
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -769,6 +773,41 @@ def test_failed_spec_prints_board_output(capsys) -> None:
     assert "quiet" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("output, rc, ok, skipped, exit_code", [
+    ("HIL_CAN2_PASS\nHIL_CAN2_DONE\n", 0, True, False, 0),
+    ("HIL_CAN2_SKIP cable marker not set\nHIL_CAN2_DONE\n", 0, False, True, 1),
+    ("HIL_CAN2_SKIP x\nHIL_CAN2_DONE\n", 1, False, False, 1),
+    ("HIL_CAN2_FAIL can-utils missing\nHIL_CAN2_DONE\n", 0, False, False, 1),
+    ("HIL_CAN2_DONE\n", 0, False, False, 1),
+])
+def test_can_two_node_skip_is_not_a_pass(
+        monkeypatch, capsys, output, rc, ok, skipped, exit_code) -> None:
+    """#2332: a run without the CAN cable must not read as a frame exchange."""
+    import dataclasses
+
+    spec = dataclasses.replace(run_smoke.parse_spec(
+        _SHIPPED_HIL_DIR / "v2m103-x-evk" / "v2m103-can-two-node.yaml"), ssh_host="root@board")
+    assert "alp,e1m-can-netdev" in spec.ssh_command
+    monkeypatch.setattr(run_smoke, "_run", lambda cmd, stdin=None: (rc, output))
+    res = run_smoke.run_spec(spec)
+    assert (res.ok, res.skipped) == (ok, skipped)
+    assert run_smoke._print_summary([res]) == exit_code
+    out = capsys.readouterr().out
+    assert ("[SKIP]" in out) == skipped and ("[PASS]" in out) == ok
+    # A skip next to a pass does not turn a board-directory run red.
+    good = run_smoke.SmokeResult(spec, True, ())
+    assert run_smoke._print_summary([good, res]) == (0 if ok or skipped else 1)
+
+
+def test_skip_on_needs_ssh_command(tmp_path: Path) -> None:
+    d = _make_spec_dir(tmp_path)
+    (d / "s.yaml").write_text(
+        "schema_version: 1\nname: s\nexample: examples/peripheral-io/can-loopback\n"
+        "serial:\n  skip_on: NOPE\n  expect_contains: [OK]\n", encoding="utf-8")
+    with pytest.raises(run_smoke.SpecError, match="skip_on needs ssh_command"):
+        run_smoke.parse_spec(d / "s.yaml")
+
+
 def test_ssh_command_nonzero_exit_fails_despite_matching_output(tmp_path: Path, monkeypatch) -> None:
     import dataclasses
     import subprocess
@@ -842,3 +881,142 @@ def test_ssh_run_wrapper_propagates_example_status(tmp_path: Path) -> None:
     body = wrapper.split("&& ", 1)[1].replace(f"/tmp/{run_smoke._artifact_name(spec)}", stub.as_posix())
     res = subprocess.run([sh, "-c", body], capture_output=True, timeout=30)
     assert res.returncode == 139
+
+
+# ---------------------------------------------------------------------
+# Shell logic inside the shipped V2M ssh_command specs (#1160).  Runs the
+# spec's own text on the host with stub tools; no board involved.
+# ---------------------------------------------------------------------
+
+_V2M_BOARDS = ("v2m101", "v2m102", "v2m103")
+_needs_posix_shell = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("sh") is None, reason="needs a POSIX sh")
+
+
+def _ssh_command(board: str, name: str) -> str:
+    path = _SHIPPED_HIL_DIR / f"{board}-x-evk" / f"{board}-{name}.yaml"
+    return run_smoke.parse_spec(path).ssh_command
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("board", _V2M_BOARDS)
+@pytest.mark.parametrize("sample, found", [
+    (" gpio-409 (se-rst              )\n", True),                  # debugfs
+    (' line  21:  "se-rst"   unused   input  active-high\n', True),  # gpioinfo v1
+    (' line  21:\t"se-rst"\tinput\n', True),                         # gpioinfo v2
+    (" line 21: se-rst input\n", True),
+    (" gpio-409 (IO15                )\n", False),
+    (" gpio-409 (phase-rst           )\n", False),
+])
+def test_se_rst_line_pattern(board: str, sample: str, found: bool) -> None:
+    cmd = _ssh_command(board, "optiga-se-rst-line")
+    pattern = re.search(r"""grep -q '([^']*se-rst[^']*)'""", cmd).group(1)
+    rc = subprocess.run(["grep", "-q", pattern], input=sample.encode()).returncode
+    assert (rc == 0) is found
+
+
+def _stub(path: Path, body: str) -> None:
+    path.write_text(body, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _bin_dir(tmp: Path) -> Path:
+    """A PATH holding only the basic tools the specs use, so the host's own
+    devmem / python3 cannot leak into the fallback."""
+    d = tmp / "bin"
+    d.mkdir()
+    for tool in ("cat", "ls", "tail", "tr"):
+        os.symlink(shutil.which(tool), d / tool)
+    _stub(d / "sleep", "#!/bin/sh\n")
+    return d
+
+
+def _sh(script: str, bin_dir: Path) -> subprocess.CompletedProcess:
+    # `sh -s` with the script on stdin, as run_smoke sends it.
+    return subprocess.run(
+        [shutil.which("sh"), "-s"], input=script.encode(), capture_output=True,
+        env={"PATH": str(bin_dir)}, timeout=60)
+
+
+def _reader(board: str) -> str:
+    """The spec's `bad` and `rd32` definitions, then one captured read.
+
+    0x4ff0 lies in a 4 KiB page whose start, 0x4000, is also a multiple of
+    16 KiB: a host with 16 KiB pages (macOS on Apple silicon) refuses to map a
+    file at any other offset.
+    """
+    cmd = _ssh_command(board, "remoteproc-lifecycle")
+    bad = re.search(r"^bad\(\) .*$", cmd, re.M).group(0)
+    rd32 = re.search(r"^rd32\(\) \{\n.*?^\}$", cmd, re.M | re.S).group(0)
+    return f"{bad}\n{rd32}\nv=$(rd32 0x4ff0); echo \"rc=$? v=$v\"\n"
+
+
+def _python3_on_file(bin_dir: Path, mem: Path) -> None:
+    """A `python3` that runs the spec's one-liner against `mem` instead of
+    /dev/mem, so the real read and format code is exercised."""
+    _stub(bin_dir / "python3", textwrap.dedent(f"""\
+        #!{sys.executable}
+        import sys
+        code = sys.argv[2]
+        assert "os.O_RDONLY" in code and "PROT_WRITE" not in code
+        sys.argv = ["-c"] + sys.argv[3:]
+        exec(code.replace("/dev/mem", {str(mem)!r}))
+        """))
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("board", _V2M_BOARDS)
+def test_rproc_reader_prefers_devmem_and_lowercases(board: str, tmp_path: Path) -> None:
+    bin_dir = _bin_dir(tmp_path)
+    _stub(bin_dir / "devmem", "#!/bin/sh\n[ \"$1 $2\" = \"0x4ff0 32\" ] && echo 0xA10D0683\n")
+    _stub(bin_dir / "python3", "#!/bin/sh\necho 0xdeadbeef\n")
+    assert _sh(_reader(board), bin_dir).stdout == b"rc=0 v=0xa10d0683\n"
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("board", _V2M_BOARDS)
+def test_rproc_reader_python_fallback_is_zero_padded(board: str, tmp_path: Path) -> None:
+    bin_dir = _bin_dir(tmp_path)
+    mem = tmp_path / "mem"
+    mem.write_bytes(b"\0" * 0x4FF0 + (5).to_bytes(4, "little") + b"\0" * 12)
+    _python3_on_file(bin_dir, mem)
+    assert _sh(_reader(board), bin_dir).stdout == b"rc=0 v=0x00000005\n"
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("tool, body, reason", [
+    ("devmem", "#!/bin/sh\necho 'mmap: Operation not permitted' >&2; exit 1\n",
+     "Operation not permitted"),
+    ("python3", "#!/bin/sh\necho Traceback >&2; echo 'PermissionError: x' >&2; exit 1\n",
+     "PermissionError"),
+    ("devmem", "#!/bin/sh\necho junk\n", "unexpected output junk"),
+    (None, "", "neither devmem nor python3"),
+])
+def test_rproc_reader_failure_says_why(
+    tool: str | None, body: str, reason: str, tmp_path: Path,
+) -> None:
+    bin_dir = _bin_dir(tmp_path)
+    if tool:
+        _stub(bin_dir / tool, body)
+    proc = _sh(_reader("v2m103"), bin_dir)
+    assert proc.stdout == b"rc=1 v=\n"
+    assert b"HIL_RPROC_BAD read 0x4ff0" in proc.stderr
+    assert reason.encode() in proc.stderr
+
+
+@_needs_posix_shell
+@pytest.mark.parametrize("board", _V2M_BOARDS)
+def test_rproc_spec_does_not_touch_remoteproc_when_unreadable(
+    board: str, tmp_path: Path,
+) -> None:
+    rp = tmp_path / "remoteproc0"
+    rp.mkdir()
+    (rp / "name").write_text("remoteproc-cm33\n", encoding="utf-8")
+    (rp / "state").write_text("detached\n", encoding="utf-8")
+    cmd = _ssh_command(board, "remoteproc-lifecycle")
+    assert "/sys/class/remoteproc/remoteproc0" in cmd
+    proc = _sh(cmd.replace("/sys/class/remoteproc/remoteproc0", str(rp)),
+               _bin_dir(tmp_path))
+    assert b"neither devmem nor python3" in proc.stderr
+    assert b"HIL_RPROC_DONE beacon not readable" in proc.stdout
+    assert (rp / "state").read_text(encoding="utf-8") == "detached\n"

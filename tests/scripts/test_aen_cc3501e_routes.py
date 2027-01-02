@@ -171,8 +171,16 @@ def test_example_route_tables_match_som_metadata_subset(path):
     # `som.hw_rev: r1` (#1859 PR review: this previously hardcoded the
     # TSV's r2 set minus IO16/IO17, so it could never validate the PR's
     # own headline feature -- per-example revision-awareness).
+    #
+    # Minus the revision-dependent pads: the proxy routes those from the
+    # SDK's per-hw_rev tables and ignores a row here (issue #3162).
     board_yaml = path.parent.parent / "board.yaml"
-    expected = _composed_cc3501e_gpio_routes(board_yaml)
+    moving = _revision_dependent_e1m_pads()
+    expected = {
+        e1m: pin
+        for e1m, pin in _composed_cc3501e_gpio_routes(board_yaml).items()
+        if e1m not in moving
+    }
 
     assert _example_gpio_routes(path) == expected
 

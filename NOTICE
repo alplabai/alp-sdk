@@ -43,6 +43,15 @@ respective component (under vendors/<name>/ or the referenced upstream).
   Copyright (c) Renesas Electronics Corporation.
   Referenced for the RZ/V2N NPU compile path; see vendors/renesas-rzv2n/.
 
+- Vision Components VC MIPI camera driver (Linux kernel) — GPL-2.0-only.
+  By Vision Components GmbH.
+  Redistributed as a kernel patch with local changes, listed in its header:
+  meta-alp-sdk/recipes-kernel/linux/linux-renesas/
+  0038-media-i2c-add-vision-components-mipi-csi-2-camera-module-driver.patch.
+  From https://github.com/VC-MIPI-modules/vc_mipi_nxp, commit cf45bf1d4fa1,
+  and https://github.com/VC-MIPI-modules/vc_mipi_core, commit b63cdec6bff0.
+  Upstream states the licence only through MODULE_LICENSE("GPL v2").
+
 - Mbed TLS — Apache-2.0. Copyright (c) Arm Limited and contributors.
   Build-time dependency via Zephyr.
 

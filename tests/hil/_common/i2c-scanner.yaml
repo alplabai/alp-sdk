@@ -15,8 +15,7 @@
 #
 # What this proves end-to-end:
 #   - alp_i2c_open(E1M_I2C0) returns a real handle on the active SoM.
-#   - alp_i2c_write(addr, NULL, 0) probes the bus without writing
-#     payload (zero-length probe pattern).
+#   - A 1-byte alp_i2c_read() at each address works as a probe.
 #   - At least one device on the bus ACKs (proves I2C lines are
 #     pulled up + clock is generating).
 

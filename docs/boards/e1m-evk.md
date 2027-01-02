@@ -365,7 +365,7 @@ responder to 0 and back with `CAM_EN`.
   The same app also builds for Zephyr's upstream
   `raspberry_pi_camera_module_2` shield (IMX219, issue #3245). That one is not
   among the four above: it **builds only and has not been tested on
-  hardware**, and no frame is expected with the Zephyr v4.5.0 driver. See
+  hardware**. Its driver needs three upstream fixes carried as one patch. See
   [`docs/camera-shields.md`](../camera-shields.md)'s IMX219 section, also for
   the adapter and the unknown pin-11 behaviour.
 
