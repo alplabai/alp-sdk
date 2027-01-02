@@ -663,8 +663,8 @@ An E1M-V2M has two NPUs, and they are independent hardware (own drivers,
 IRQs and DMA engines), so one model on each can run at the same time:
 open one handle with `.backend = ALP_INFERENCE_BACKEND_DRPAI` and one
 with `.backend = ALP_INFERENCE_BACKEND_DEEPX_DXM1`, and invoke each from
-its own thread. Do not use `ALP_INFERENCE_BACKEND_AUTO` -- it resolves to
-the same backend every time. `alp_inference_config_t.accel_unit_mask`
+its own thread. (`ALP_INFERENCE_BACKEND_AUTO` picks by the model `format`,
+so naming the backend is the explicit form.) `alp_inference_config_t.accel_unit_mask`
 chooses the unit(s) inside a backend (bit `n` = unit `n`, `0` = default):
 the DX-M1 handle can name NPU cores (`0x7` is all three), while DRP-AI3 is
 one unit and takes only `0` or `0x1`; any other mask fails the open with
@@ -680,9 +680,9 @@ this and prints per-NPU latency and combined FPS.
 > runtime but `libalp_sdk` has no DRP-AI backend, and
 > `.backend = ALP_INFERENCE_BACKEND_DRPAI` fails with `ALP_ERR_NOSUPPORT`
 > (the `alp-sdk` recipe warns at parse time when it sees this combination).
-> On a build with both backends, `ALP_INFERENCE_BACKEND_AUTO` resolves to
-> the DX-M1, so the DRP-AI handle must name `ALP_INFERENCE_BACKEND_DRPAI`
-> explicitly. Shared DDR bandwidth, CPU pre/post-processing, power and
+> On a build with both backends, `ALP_INFERENCE_BACKEND_AUTO` follows the
+> model format: a DRP-AI model goes to DRP-AI, a DXNN model to the DX-M1.
+> Shared DDR bandwidth, CPU pre/post-processing, power and
 > thermal under both NPUs at full load are unmeasured.
 >
 > **CPU threads.** The DRP-AI TVM runtime starts a CPU worker pool
