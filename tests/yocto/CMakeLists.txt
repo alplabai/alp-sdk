@@ -1135,6 +1135,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_compile_features(alp_bench_camera_cr10 PRIVATE c_std_99)
 
+    # Cached against uncached frame read, no camera needed (not a ctest): board only.
+    add_executable(alp_bench_camera_cache
+        ${CMAKE_CURRENT_SOURCE_DIR}/camera_cache_bench.c
+    )
+    target_include_directories(alp_bench_camera_cache PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../src/backends/camera
+    )
+    target_compile_features(alp_bench_camera_cache PRIVATE c_std_99)
+
     # A static libalp_sdk.a must keep every Linux backend that sits in its own
     # TU beside the class's catch-all stub (#2790): only the stub is reachable
     # from the dispatcher.  Link a tiny binary against alp::sdk, then require

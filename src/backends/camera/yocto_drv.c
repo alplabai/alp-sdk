@@ -49,6 +49,16 @@
  *      bytesused is short of the negotiated frame, is requeued and
  *      reported as ALP_ERR_IO; it is never handed to the caller.
  *
+ * @par Cached capture buffers
+ *      REQBUFS asks for V4L2_MEMORY_FLAG_NON_COHERENT buffers, which the CPU
+ *      reads through its cache (#2792).  The kernel then cleans the cache at
+ *      QBUF and invalidates it at DQBUF; this file never passes the
+ *      V4L2_BUF_FLAG_NO_CACHE_* hints that skip it, so a frame is never stale.
+ *      A driver that does not set vb2_queue.allow_cache_hints ignores the
+ *      request.  Then, or when REQBUFS, mmap or the QBUF at start() refuses,
+ *      the uncached mapping and its bounce copy are used.  The RZ CRU needs kernel
+ *      patch 0039 of meta-alp-sdk.  One LOG_DEBUG syslog line names the kind.
+ *
  * @par Threading
  *      One thread per handle: capture(), release(), start() and stop() on the
  *      same handle must not run concurrently (the dispatcher serialises close
@@ -88,6 +98,7 @@
 #include <sys/ioctl.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <linux/media-bus-format.h>
@@ -152,6 +163,8 @@ typedef struct cam {
 	void    *map[CAM_NBUF];
 	size_t   map_len[CAM_NBUF];
 	uint8_t *out[CAM_NBUF];
+	bool     cached;         /* map[] is cacheable; the kernel syncs it at QBUF/DQBUF */
+	bool     no_cached;      /* cached buffers were refused: do not ask again */
 	bool     held[CAM_NBUF]; /* app owns out[i] (copy) / map[i] (direct) */
 	bool     dead;           /* a requeue failed twice: the queue is short, stop capturing */
 	bool     streaming;
@@ -233,10 +246,9 @@ static void cam_munmap(void *p, size_t len)
  * are bounced into the cached @p scratch and unpacked from there with NEON
  * (cam_cr10_unpack.h).  The bounce holds CAM_CR10_BOUNCE_ROWS rows so the
  * copy phase issues back-to-back uncached reads (and prefetches the next
- * rows) before the unpack phase runs on L1-resident data.  A cached mapping
- * (V4L2_MEMORY_FLAG_NON_COHERENT) was not adopted: it needs the CRU queue to
- * allow cache hints, which is unverified on silicon.  Ceiling: one extra
- * cached copy of ~2 MB per frame; fine until a sensor outgrows it.
+ * rows) before the unpack phase runs on L1-resident data.  Ceiling: about
+ * 19 ms per 1456x1088 frame, too slow for 60 fps; a cached mapping (see
+ * cam_reqbufs) takes cam_cr10_unpack_cached instead.
  */
 static void cam_cr10_unpack_mapped(const uint8_t *src,
                                    uint32_t       stride,
@@ -261,6 +273,21 @@ static void cam_cr10_unpack_mapped(const uint8_t *src,
 			                    out_bytes,
 			                    shift);
 		}
+	}
+}
+
+/** @brief Unpack from a cached V4L2 mapping: no bounce; stride padding is not read either. */
+static void cam_cr10_unpack_cached(const uint8_t *src,
+                                   uint32_t       stride,
+                                   uint32_t       w,
+                                   uint32_t       h,
+                                   uint8_t       *dst,
+                                   unsigned       out_bytes,
+                                   unsigned       shift)
+{
+	for (uint32_t y = 0; y < h; ++y) {
+		cam_cr10_unpack_row(
+		    src + (size_t)y * stride, w, dst + (size_t)y * w * out_bytes, out_bytes, shift);
 	}
 }
 
@@ -535,20 +562,45 @@ static void cam_free_buffers(cam_t *c)
 	c->nbuf    = 0;
 }
 
+/* REQBUFS(CAM_NBUF): cached buffers when the driver has them, else the plain
+ * uncached ones.  Cached needs both the capability and the flag in the reply:
+ * a driver without cache hints clears the flag, and one that ignores the field
+ * would echo it. */
+static int cam_reqbufs(cam_t *c, struct v4l2_requestbuffers *rb)
+{
+	bool ask  = !c->no_cached;
+	c->cached = false;
+	for (;;) {
+		memset(rb, 0, sizeof(*rb));
+		rb->count  = CAM_NBUF;
+		rb->type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		rb->memory = V4L2_MEMORY_MMAP;
+#ifdef V4L2_MEMORY_FLAG_NON_COHERENT /* kernel headers 5.16 and newer */
+		if (ask) rb->flags = V4L2_MEMORY_FLAG_NON_COHERENT;
+#endif
+		if (cam_ioctl(c->hop[c->nhop - 1u].fd, VIDIOC_REQBUFS, rb) == 0) break;
+		if (!ask) return -1;
+		ask = false;
+	}
+#ifdef V4L2_MEMORY_FLAG_NON_COHERENT
+	c->cached = ask && (rb->flags & V4L2_MEMORY_FLAG_NON_COHERENT) != 0u &&
+	            (rb->capabilities & V4L2_BUF_CAP_SUPPORTS_MMAP_CACHE_HINTS) != 0u;
+#endif
+	syslog(
+	    LOG_USER | LOG_DEBUG, "alp_camera: %s capture buffers", c->cached ? "cached" : "uncached");
+	return 0;
+}
+
 static alp_status_t cam_alloc_buffers(cam_t *c)
 {
 	int fd = c->hop[c->nhop - 1u].fd;
 
 	struct v4l2_requestbuffers rb;
-	memset(&rb, 0, sizeof(rb));
-	rb.count  = CAM_NBUF;
-	rb.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	rb.memory = V4L2_MEMORY_MMAP;
-	if (cam_ioctl(fd, VIDIOC_REQBUFS, &rb) < 0) return alp_status_from_posix_errno(errno);
+	if (cam_reqbufs(c, &rb) < 0) return alp_status_from_posix_errno(errno);
 	if (rb.count < 2u) return ALP_ERR_NOMEM;
 	if (rb.count > CAM_NBUF) rb.count = CAM_NBUF;
 
-	if (c->unpack) {
+	if (c->unpack && !c->cached) {
 		c->scratch = malloc((size_t)((c->width + 5u) / 6u) * 8u * CAM_CR10_BOUNCE_ROWS);
 		if (c->scratch == NULL) return ALP_ERR_NOMEM;
 	}
@@ -843,6 +895,25 @@ static alp_status_t cam_discover(uint32_t camera_id, cam_t *c)
 
 static void y_close(alp_camera_backend_state_t *st);
 
+/* Replace refused cached buffers by uncached ones.  Not while the app holds a
+ * frame: its memory would be freed under it. */
+static alp_status_t cam_realloc_uncached(cam_t *c)
+{
+	for (unsigned i = 0; i < CAM_NBUF; ++i) {
+		if (c->held[i]) return ALP_ERR_IO;
+	}
+	cam_free_buffers(c);
+	c->no_cached = true;
+	struct v4l2_requestbuffers rb; /* count 0: empty the queue and free the kernel side */
+	memset(&rb, 0, sizeof(rb));
+	rb.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	rb.memory = V4L2_MEMORY_MMAP;
+	(void)cam_ioctl(c->hop[c->nhop - 1u].fd, VIDIOC_REQBUFS, &rb);
+	alp_status_t rc = cam_alloc_buffers(c);
+	if (rc != ALP_OK) cam_free_buffers(c); /* nbuf 0: the next start() tries again */
+	return rc;
+}
+
 static alp_status_t
 y_open(const alp_camera_config_t *cfg, alp_camera_backend_state_t *st, alp_capabilities_t *caps_out)
 {
@@ -859,12 +930,26 @@ y_open(const alp_camera_config_t *cfg, alp_camera_backend_state_t *st, alp_capab
 		if (c->cancel_fd < 0) rc = ALP_ERR_IO;
 	}
 	if (rc == ALP_OK) rc = cam_configure(c, cfg);
-	if (rc == ALP_OK) rc = cam_alloc_buffers(c);
+	if (rc == ALP_OK) {
+		rc = cam_alloc_buffers(c);
+		if (rc != ALP_OK && c->cached) rc = cam_realloc_uncached(c);
+	}
 	if (rc != ALP_OK) {
 		y_close(st);
 		return rc;
 	}
 	st->fps_x1000 = cam_read_fps_x1000(c);
+	return ALP_OK;
+}
+
+static alp_status_t cam_qbuf_all(cam_t *c)
+{
+	for (unsigned i = 0; i < c->nbuf; ++i) {
+		/* Unpacked frames live in out[]; the V4L2 buffer is always ours. */
+		if (!c->copy && c->held[i]) continue; /* app still owns it until release() */
+		alp_status_t rc = cam_qbuf(c, i);
+		if (rc != ALP_OK) return rc;
+	}
 	return ALP_OK;
 }
 
@@ -875,11 +960,11 @@ static alp_status_t y_start(alp_camera_backend_state_t *st)
 	if (c->streaming) return ALP_OK;
 	int          fd   = c->hop[c->nhop - 1u].fd;
 	int          type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	alp_status_t rc   = ALP_OK;
-	for (unsigned i = 0; i < c->nbuf && rc == ALP_OK; ++i) {
-		/* Unpacked frames live in out[]; the V4L2 buffer is always ours. */
-		if (!c->copy && c->held[i]) continue; /* app still owns it until release() */
-		rc = cam_qbuf(c, i);
+	alp_status_t rc   = c->nbuf == 0u ? cam_realloc_uncached(c) : ALP_OK;
+	if (rc == ALP_OK) rc = cam_qbuf_all(c);
+	if (rc != ALP_OK && c->cached) {
+		rc = cam_realloc_uncached(c);
+		if (rc == ALP_OK) rc = cam_qbuf_all(c);
 	}
 	if (rc == ALP_OK && cam_ioctl(fd, VIDIOC_STREAMON, &type) < 0) {
 		rc = alp_status_from_posix_errno(errno);
@@ -962,7 +1047,15 @@ y_capture(alp_camera_backend_state_t *st, alp_camera_frame_t *out, uint32_t time
 	}
 
 	if (c->copy) {
-		if (c->unpack) {
+		if (c->unpack && c->cached) {
+			cam_cr10_unpack_cached(c->map[b.index],
+			                       c->stride,
+			                       c->width,
+			                       c->height,
+			                       c->out[slot],
+			                       c->out_bytes,
+			                       c->shift);
+		} else if (c->unpack) {
 			cam_cr10_unpack_mapped(c->map[b.index],
 			                       c->stride,
 			                       c->width,

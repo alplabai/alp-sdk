@@ -521,7 +521,7 @@ bytes.
 
 **Known limits.** (1) A 60 fps request on the IMX296LQ settles near 40 fps
 (24.9 ms per frame); the sensor and CRU can do 60 fps, the backend's frame
-path cannot yet (#2792). (2) A plain non-CMake static link of `libalp_sdk.a`
+path cannot yet (#2792); see "Cached capture buffers" below. (2) A plain non-CMake static link of `libalp_sdk.a`
 must add `-Wl,--undefined=_alp_backend_force_camera_yocto_drv`, otherwise only
 the stub is linked; CMake consumers of `alp::sdk` get that option, and the
 matching one for every other Linux backend, automatically (#2790). A
@@ -529,4 +529,21 @@ non-CMake link takes them from the installed `alp-sdk.pc`:
 `pkg-config --cflags --libs alp-sdk` (#2829).
 (3) One thread per handle: do not run `capture()` and
 `release()` on the same handle concurrently.
+
+**Cached capture buffers (not run with a camera yet).** The CPU reads the
+normal CRU buffers uncached. On an E1M-V2M103, copying one 1456x1088 RAW10
+frame out of an uncached display buffer takes 16.59 ms, and 18.89 ms with the
+unpack; a frame at 60 fps lasts 16.7 ms. The backend therefore asks V4L2 for
+cached buffers (`V4L2_MEMORY_FLAG_NON_COHERENT`). The kernel then cleans the
+cache when a buffer is queued and invalidates it when a frame is taken, so the
+application has nothing to do.
+
+- **Kernel:** it needs kernel patch `0039` of `meta-alp-sdk`. With an older
+  kernel the backend uses the uncached buffers, as before, without an error.
+- **Cost:** the kernel does this for the whole buffer, 12673024 bytes, not only
+  for the about 2 MB of pixel data, because the CRU pads each line to 11648
+  bytes. `tests/yocto/camera_cache_bench.c` measures this on the board without
+  a camera.
+- **Which one is in use:** the backend writes one debug line to syslog,
+  `alp_camera: cached capture buffers` or `alp_camera: uncached capture buffers`.
 

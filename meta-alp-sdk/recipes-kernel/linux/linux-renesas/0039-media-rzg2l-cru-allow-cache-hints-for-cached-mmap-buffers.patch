@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alp Lab AB <contact@alplab.ai>
+Date: Sat, 2 Jan 2027 12:00:00 +0000
+Subject: [PATCH] media: rzg2l-cru: allow cache hints, for cached MMAP buffers
+
+The CRU capture queue hands out coherent MMAP buffers only, which
+userspace maps uncached.  Reading one 1456x1088 CR10 frame through an
+uncached mapping takes about 17 ms on RZ/V2N, more than a 60 fps frame.
+
+Set vb2_queue.allow_cache_hints, so that userspace can ask for
+V4L2_MEMORY_FLAG_NON_COHERENT buffers.  videobuf2-dma-contig then
+allocates one contiguous block, maps it cached and does the cache
+maintenance itself: clean at QBUF, invalidate at DQBUF.  The driver never
+touches the buffer with the CPU, so nothing else changes.  Without that
+flag the buffers stay coherent, as before.
+
+Not run with a camera yet.
+
+Upstream-Status: Pending
+---
+ drivers/media/platform/renesas/rzg2l-cru/rzg2l-video.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/media/platform/renesas/rzg2l-cru/rzg2l-video.c b/drivers/media/platform/renesas/rzg2l-cru/rzg2l-video.c
+index ed4c3fd..283e0b7 100644
+--- a/drivers/media/platform/renesas/rzg2l-cru/rzg2l-video.c
++++ b/drivers/media/platform/renesas/rzg2l-cru/rzg2l-video.c
+@@ -1364,6 +1364,7 @@ int rzg2l_cru_dma_register(struct rzg2l_cru_dev *cru)
+ 	q->mem_ops = &vb2_dma_contig_memops;
+ 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+ 	q->min_buffers_needed = 4;
++	q->allow_cache_hints = 1;
+ 	q->dev = cru->dev;
+ 
+ 	ret = vb2_queue_init(q);
+-- 
+2.43.0

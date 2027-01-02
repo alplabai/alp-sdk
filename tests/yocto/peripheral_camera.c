@@ -82,6 +82,23 @@ static bool     g_qbuf_fail_once; /* the next QBUF fails, then they work again *
 static bool     g_reqbufs_fail;
 static int      g_hop_fd[3];
 
+/* Cached (NON_COHERENT) buffers.  For them the fake keeps the "DRAM" the camera
+ * writes apart from the mapping the CPU reads: only DQBUF copies one to the
+ * other, as the kernel's invalidate does, and only if QBUF did not opt out. */
+static bool     g_hints;           /* the driver allows cache hints */
+static bool     g_echo_flag;       /* a driver that ignores rb.flags and leaves it set */
+static bool     g_reqbufs_no_hint; /* REQBUFS with the flag fails */
+static bool     g_qbuf_no_cached;  /* QBUF of a cached buffer fails */
+static bool     g_mmap_no_cached;  /* mmap of a cached buffer fails */
+static bool     g_dqbuf_fail;      /* DQBUF, so the sync in it, fails */
+static bool     g_alloc_cached;    /* what the last REQBUFS gave */
+static int      g_reqbufs_calls;   /* REQBUFS with count != 0 */
+static int      g_reqbufs_free;    /* REQBUFS with count == 0 */
+static uint8_t  g_dram[CAM_NBUF][96u * 4u];
+static uint32_t g_qbuf_flags; /* OR of every QBUF's flags */
+static uint32_t g_qlog[32];   /* buffer index of each QBUF */
+static unsigned g_nqlog;
+
 static int fake_ioctl(int fd, unsigned long req, void *arg)
 {
 	switch (req) {
@@ -159,6 +176,21 @@ static int fake_ioctl(int fd, unsigned long req, void *arg)
 			errno = ENOMEM;
 			return -1;
 		}
+		if (r->count == 0u) {
+			++g_reqbufs_free;
+			g_nmap = 0;
+			return 0;
+		}
+		++g_reqbufs_calls;
+		bool want = (r->flags & V4L2_MEMORY_FLAG_NON_COHERENT) != 0u;
+		if (want && g_reqbufs_no_hint) {
+			errno = ENOMEM;
+			return -1;
+		}
+		g_alloc_cached  = want && g_hints;
+		r->capabilities = V4L2_BUF_CAP_SUPPORTS_MMAP;
+		if (g_hints) r->capabilities |= V4L2_BUF_CAP_SUPPORTS_MMAP_CACHE_HINTS;
+		if (!g_hints && !g_echo_flag) r->flags = 0; /* as vb2 validate_memory_flags() */
 		r->count = CAM_NBUF;
 		return 0;
 	}
@@ -168,7 +200,12 @@ static int fake_ioctl(int fd, unsigned long req, void *arg)
 		b->m.offset           = b->index * 4096u;
 		return 0;
 	}
-	case VIDIOC_QBUF:
+	case VIDIOC_QBUF: {
+		struct v4l2_buffer *b = arg;
+		if (g_alloc_cached && g_qbuf_no_cached) {
+			errno = EINVAL;
+			return -1;
+		}
 		if (g_qbuf_fail_once) {
 			g_qbuf_fail_once = false;
 			errno            = EINVAL;
@@ -179,9 +216,21 @@ static int fake_ioctl(int fd, unsigned long req, void *arg)
 			return -1;
 		}
 		++g_qbuf;
+		g_qbuf_flags |= b->flags;
+		if (g_nqlog < 32u) g_qlog[g_nqlog++] = b->index;
+		/* the camera owns the buffer now: a late read must see garbage */
+		if (g_alloc_cached) memset(g_maps[b->index], 0xA5, sizeof(g_dram[0]));
 		return 0;
+	}
 	case VIDIOC_DQBUF: {
 		struct v4l2_buffer *b = arg;
+		if (g_dqbuf_fail) {
+			errno = EIO;
+			return -1;
+		}
+		if (g_alloc_cached && (g_qbuf_flags & V4L2_BUF_FLAG_NO_CACHE_INVALIDATE) == 0u) {
+			memcpy(g_maps[g_dq_index], g_dram[g_dq_index], sizeof(g_dram[0]));
+		}
 		b->index              = g_dq_index;
 		b->timestamp.tv_sec   = 5;
 		b->timestamp.tv_usec  = 250000;
@@ -219,6 +268,7 @@ static void *fake_mmap(int fd, size_t len, off_t off)
 {
 	(void)fd;
 	(void)off;
+	if (g_alloc_cached && g_mmap_no_cached) return NULL;
 	g_maps[g_nmap] = calloc(1, len);
 	return g_maps[g_nmap++];
 }
@@ -251,6 +301,11 @@ static void reset(void)
 	g_dq_bytesused                    = 0;
 	g_qbuf_fail_after                 = -1;
 	g_streamon_fail                   = false;
+	g_hints = g_echo_flag = g_reqbufs_no_hint = false;
+	g_qbuf_no_cached = g_mmap_no_cached = g_dqbuf_fail = g_alloc_cached = false;
+	g_reqbufs_calls = g_reqbufs_free = 0;
+	g_qbuf_flags = g_nqlog = 0;
+	memset(g_dram, 0, sizeof(g_dram));
 	g_cam_discover                    = NULL;
 	g_cam_ioctl                       = fake_ioctl;
 	g_cam_poll                        = fake_poll;
@@ -983,8 +1038,202 @@ static void test_cancel_wakes_capture_not_ready(void)
 	cam_close_hops(&c);
 }
 
+/* ---- cached capture buffers (#2792) ------------------------------- */
+
+static void cached_open(cam_t *c, alp_camera_backend_state_t *st, uint32_t mbus)
+{
+	g_sensor_codes[0] = mbus;
+	g_nsensor_codes   = 1;
+	make_chain(c);
+	alp_camera_config_t cfg = cfg_of(ALP_PIXFMT_GREY8, 12, 4, 0);
+	ALP_ASSERT_EQ_INT(cam_configure(c, &cfg), ALP_OK);
+	memset(st, 0, sizeof(*st));
+	st->be_data = c;
+	g_poll_ret  = 1;
+}
+
+/* Capture from V4L2 buffer @p idx holding value @p v (10 bit) in pixel 7 of
+ * row 1, written by the "camera" into @p mem; the frame must show exactly it. */
+static void expect_frame(alp_camera_backend_state_t *st, uint8_t *mem, uint32_t idx, uint32_t v)
+{
+	alp_camera_frame_t fr;
+	memset(mem, 0, sizeof(g_dram[0]));
+	pack_px(mem + 96, 7, v);
+	g_dq_index = idx;
+	ALP_ASSERT_EQ_INT(y_capture(st, &fr, 10), ALP_OK);
+	ALP_ASSERT_EQ_INT(((uint8_t *)fr.data)[12 + 7], v >> 2);
+	ALP_ASSERT_EQ_INT(((uint8_t *)fr.data)[0], 0);
+	ALP_ASSERT_EQ_INT(y_release(st, &fr), ALP_OK);
+}
+
+/* Supported: one REQBUFS, no bounce buffer, fresh data each time a buffer comes
+ * round again, buffers requeued in the order they came, no sync opt-out. */
+static void test_cached_buffers(void)
+{
+	static const uint32_t      order[] = { 2, 0, 3, 1, 2, 2 };
+	cam_t                      c;
+	alp_camera_backend_state_t st;
+	reset();
+	g_hints = true;
+	cached_open(&c, &st, MEDIA_BUS_FMT_Y10_1X10);
+	ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+	ALP_ASSERT_TRUE(c.cached && c.scratch == NULL);
+	ALP_ASSERT_EQ_INT(g_reqbufs_calls, 1);
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	g_nqlog = 0;
+	for (unsigned i = 0; i < 6u; ++i)
+		expect_frame(&st, g_dram[order[i]], order[i], 100u + 40u * i);
+	ALP_ASSERT_EQ_INT(g_nqlog, 6);
+	ALP_ASSERT_TRUE(memcmp(g_qlog, order, sizeof(order)) == 0);
+	ALP_ASSERT_EQ_INT(
+	    g_qbuf_flags & (V4L2_BUF_FLAG_NO_CACHE_CLEAN | V4L2_BUF_FLAG_NO_CACHE_INVALIDATE), 0);
+	c.streaming = false;
+	cam_free_buffers(&c);
+}
+
+/* Direct frames (no unpack) point into the cached buffer: it goes back to the
+ * camera at release(), not before, in release order. */
+static void test_cached_direct_frames(void)
+{
+	cam_t                      c;
+	alp_camera_backend_state_t st;
+	alp_camera_frame_t         a, b;
+	reset();
+	g_hints = true;
+	cached_open(&c, &st, MEDIA_BUS_FMT_Y8_1X8);
+	c.copy = false; /* as if bytesperline == width */
+	ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	g_nqlog      = 0;
+	g_dram[1][5] = 11;
+	g_dram[3][5] = 33;
+	g_dq_index   = 1;
+	ALP_ASSERT_EQ_INT(y_capture(&st, &a, 10), ALP_OK);
+	g_dq_index = 3;
+	ALP_ASSERT_EQ_INT(y_capture(&st, &b, 10), ALP_OK);
+	ALP_ASSERT_EQ_INT(g_nqlog, 0);
+	ALP_ASSERT_EQ_INT(((uint8_t *)a.data)[5], 11);
+	ALP_ASSERT_EQ_INT(((uint8_t *)b.data)[5], 33);
+	ALP_ASSERT_EQ_INT(y_release(&st, &b), ALP_OK);
+	ALP_ASSERT_EQ_INT(y_release(&st, &a), ALP_OK);
+	ALP_ASSERT_TRUE(g_nqlog == 2u && g_qlog[0] == 3u && g_qlog[1] == 1u);
+	c.streaming = false;
+	cam_free_buffers(&c);
+}
+
+/* Not offered (flag cleared, or only echoed) or refused with an error at
+ * REQBUFS: uncached buffers with the bounce copy, and no error. */
+static void test_cached_refused_at_reqbufs(void)
+{
+	for (int mode = 0; mode < 3; ++mode) {
+		cam_t                      c;
+		alp_camera_backend_state_t st;
+		reset();
+		g_echo_flag       = mode == 1;
+		g_hints           = mode == 2;
+		g_reqbufs_no_hint = mode == 2;
+		cached_open(&c, &st, MEDIA_BUS_FMT_Y10_1X10);
+		ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+		ALP_ASSERT_TRUE(!c.cached && c.scratch != NULL);
+		ALP_ASSERT_EQ_INT(g_reqbufs_calls, mode == 2 ? 2 : 1);
+		ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+		expect_frame(&st, g_maps[2], 2, 0x3FFu);
+		c.streaming = false;
+		cam_free_buffers(&c);
+	}
+}
+
+/* Cached buffers that QBUF refuses are replaced once by uncached ones. */
+static void test_cached_refused_at_qbuf(void)
+{
+	cam_t                      c;
+	alp_camera_backend_state_t st;
+	reset();
+	g_hints          = true;
+	g_qbuf_no_cached = true;
+	cached_open(&c, &st, MEDIA_BUS_FMT_Y10_1X10);
+	ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+	ALP_ASSERT_TRUE(c.cached);
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	ALP_ASSERT_TRUE(c.streaming && !c.cached && c.scratch != NULL);
+	ALP_ASSERT_EQ_INT(g_munmap_calls, CAM_NBUF); /* the refused set is gone */
+	ALP_ASSERT_EQ_INT(g_reqbufs_free, 1);
+	ALP_ASSERT_EQ_INT(g_qbuf, CAM_NBUF);
+	expect_frame(&st, g_maps[1], 1, 0x3FFu);
+
+	/* a later start() does not ask for cached buffers again */
+	ALP_ASSERT_EQ_INT(y_stop(&st), ALP_OK);
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	ALP_ASSERT_EQ_INT(g_reqbufs_calls, 2);
+	c.streaming = false;
+	cam_free_buffers(&c);
+
+	/* a frame the app holds is never freed: the start() fails instead */
+	reset();
+	g_hints = true;
+	cached_open(&c, &st, MEDIA_BUS_FMT_Y10_1X10);
+	ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+	c.held[0]        = true;
+	g_qbuf_no_cached = true;
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_ERR_IO);
+	ALP_ASSERT_EQ_INT(g_munmap_calls, 0);
+	c.held[0] = false;
+	/* released, but no memory for the new set: an error, then a retry works */
+	g_reqbufs_fail = true;
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_ERR_NOMEM);
+	g_reqbufs_fail = false;
+	g_nmap         = 0;
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	ALP_ASSERT_TRUE(!c.cached);
+	c.streaming = false;
+	cam_free_buffers(&c);
+}
+
+/* Cached buffers that cannot be mapped: open() still works, uncached. */
+static void test_cached_refused_at_mmap(void)
+{
+	reset();
+	g_hints                        = true;
+	g_mmap_no_cached               = true;
+	g_sensor_codes[0]              = MEDIA_BUS_FMT_Y10_1X10;
+	g_nsensor_codes                = 1;
+	g_cam_discover                 = fake_discover;
+	alp_camera_config_t        cfg = cfg_of(ALP_PIXFMT_GREY8, 12, 4, 0);
+	alp_camera_backend_state_t st;
+	memset(&st, 0, sizeof(st));
+	ALP_ASSERT_EQ_INT(y_open(&cfg, &st, NULL), ALP_OK);
+	if (st.be_data != NULL) ALP_ASSERT_TRUE(!((cam_t *)st.be_data)->cached);
+	y_close(&st);
+}
+
+/* The kernel syncs inside DQBUF: when that fails, no frame is handed out. */
+static void test_cached_sync_failure_gives_no_frame(void)
+{
+	cam_t                      c;
+	alp_camera_backend_state_t st;
+	alp_camera_frame_t         fr = { 0 };
+	reset();
+	g_hints = true;
+	cached_open(&c, &st, MEDIA_BUS_FMT_Y10_1X10);
+	ALP_ASSERT_EQ_INT(cam_alloc_buffers(&c), ALP_OK);
+	ALP_ASSERT_EQ_INT(y_start(&st), ALP_OK);
+	g_dqbuf_fail = true;
+	ALP_ASSERT_EQ_INT(y_capture(&st, &fr, 10), ALP_ERR_IO);
+	ALP_ASSERT_TRUE(fr.data == NULL && !c.held[0]);
+	g_dqbuf_fail = false;
+	expect_frame(&st, g_dram[0], 0, 0x3FFu);
+	c.streaming = false;
+	cam_free_buffers(&c);
+}
+
 int main(void)
 {
+	test_cached_buffers();
+	test_cached_direct_frames();
+	test_cached_refused_at_reqbufs();
+	test_cached_refused_at_qbuf();
+	test_cached_refused_at_mmap();
+	test_cached_sync_failure_gives_no_frame();
 	test_cancel_wakes_capture_not_ready();
 	test_missing_alias_is_not_ready();
 	test_negotiation_y10_grey8();
